@@ -83,9 +83,11 @@ impl Holding {
 }
 
 /// The open store as a command's one read reads it: the standing, the
-/// count of the store's log, each proposal's own columns, and an event of
-/// the log by its name and a field's value
-/// (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+/// count of the store's log, each proposal's own columns, the events
+/// passed over with the client id of the copy that it reads, and an event
+/// of the log by its name and a field's value
+/// (a-rollway-command-opens-its-store-only-to-read-or-write-it,
+/// each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 pub struct Reading<'a> {
     store: &'a OpenStore,
 }
@@ -99,6 +101,17 @@ impl Reading<'_> {
     /// Each proposal's own columns, in the order of their ids.
     pub fn proposals(&self) -> Result<Vec<ProposalColumns>, String> {
         tables::proposal_columns(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The events that the store passed over, in the store's order.
+    pub fn passed_over(&self) -> Result<Vec<PassedOver>, String> {
+        tables::passed_over(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The client id of the copy that this read reads, the host's own,
+    /// which marks each act passed over that this host took.
+    pub fn client(&self) -> &str {
+        self.store.client_id()
     }
 
     /// How many events the store's log holds.
@@ -348,7 +361,7 @@ mod tests {
     use crate::store::open::local;
     use crate::store::open::tests::{accounts, attach};
     use crate::store::tables::tests::{
-        id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
+        client_of, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
     };
     use crate::store::tables::Reason;
 
@@ -520,6 +533,47 @@ mod tests {
             assert_eq!(logged, Some(answer));
             assert_eq!(none, None);
             assert_eq!(names(&kit, &local()).await.len(), 3, "the store is shut");
+        });
+    }
+
+    /// A second proposal for `boomdrivedev/rollway`, committed with no judge
+    /// while the first waits: the one read gives that event passed over
+    /// under `repository-waits`, with the store's client id, its proposal
+    /// and its place; and `client()` is the text of the file `client-id` of
+    /// the store's folder.
+    #[test]
+    fn a_read_of_the_acts_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let copy = held(&kit, &local()).await;
+            copy.commit(vec![proposal(2, ROLLWAY).input().unwrap()])
+                .await
+                .unwrap();
+            copy.shut().await.unwrap();
+            drop(copy);
+
+            let (client, passed) = store
+                .reading(|reading| Ok((reading.client().to_string(), reading.passed_over()?)))
+                .await
+                .unwrap();
+            assert_eq!(client, client_of(kit.state()));
+            assert_eq!(client.len(), 32, "{client}");
+            assert_eq!(passed.len(), 1, "{passed:?}");
+            assert_eq!(
+                passed[0],
+                PassedOver {
+                    number: 2,
+                    event: "v1.ProposalMade".into(),
+                    rule: "repository-waits".into(),
+                    words: passed[0].words.clone(),
+                    client,
+                    proposal: Some(id(0xa2)),
+                    place: Some(PLACE.into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(passed[0].words.contains(&id(0xa1)), "{}", passed[0].words);
         });
     }
 
