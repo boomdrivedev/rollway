@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["biome.json", "crates/rules/tests/cases/**", "crates/rules/tests/wasm/**"]
+    "includes": [
+      "biome.json",
+      "crates/rules/tests/cases/**",
+      "crates/rules/tests/wasm/**",
+      "crates/rollway/tests/drafts/**",
+      "crates/rollway/tests/settings/**"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

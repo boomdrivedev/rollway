@@ -1,0 +1,39 @@
+{
+  "count": 41,
+  "place": "d2cc1b95c40d350c9809f8713c480b18",
+  "draft": {
+    "reasons": [
+      {
+        "why": "asked",
+        "link": "the move of the drive from crew"
+      }
+    ],
+    "bolts": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "name": "signed-answers",
+        "goal": "The goal of signed-answers."
+      }
+    ],
+    "units": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": "signed-answers",
+        "name": "the-signature",
+        "kind": "change",
+        "words": "The words of the-signature.",
+        "points": 3,
+        "claims": ["a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"]
+      },
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": "signed-answers",
+        "name": "the-check",
+        "kind": "change",
+        "words": "The words of the-check.",
+        "points": 3,
+        "waits": ["the-signature"]
+      }
+    ]
+  }
+}

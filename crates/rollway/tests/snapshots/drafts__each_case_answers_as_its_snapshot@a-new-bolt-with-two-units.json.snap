@@ -1,0 +1,59 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-new-bolt-with-two-units.json
+---
+{
+  "at": "2026-12-11T09:00:00Z",
+  "bolts": [
+    {
+      "bolt": "00000000000000000000000000000001",
+      "goal": "The goal of signed-answers.",
+      "name": "signed-answers",
+      "new": true,
+      "repository": "boomdrivedev/rollway"
+    }
+  ],
+  "place": "d2cc1b95c40d350c9809f8713c480b18",
+  "point": 41,
+  "proposal": "00000000000000000000000000000004",
+  "reasons": [
+    {
+      "link": "the move of the drive from crew",
+      "why": "asked"
+    }
+  ],
+  "repositories": [
+    "boomdrivedev/rollway"
+  ],
+  "units": [
+    {
+      "bolt": "00000000000000000000000000000001",
+      "claims": [
+        "a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"
+      ],
+      "does": "add",
+      "id": "00000000000000000000000000000002",
+      "kind": "change",
+      "name": "the-signature",
+      "points": 3,
+      "repository": "boomdrivedev/rollway",
+      "waits": [],
+      "words": "The words of the-signature."
+    },
+    {
+      "bolt": "00000000000000000000000000000001",
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000003",
+      "kind": "change",
+      "name": "the-check",
+      "points": 3,
+      "repository": "boomdrivedev/rollway",
+      "waits": [
+        "00000000000000000000000000000002"
+      ],
+      "words": "The words of the-check."
+    }
+  ]
+}

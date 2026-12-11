@@ -1,0 +1,30 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-chore.json
+---
+{
+  "at": "2026-12-11T09:00:00Z",
+  "bolts": [],
+  "place": null,
+  "point": 3,
+  "proposal": "00000000000000000000000000000002",
+  "reasons": [],
+  "repositories": [
+    "boomdrivedev/flume"
+  ],
+  "units": [
+    {
+      "bolt": null,
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000001",
+      "kind": "chore",
+      "name": "move-to-the-next-parser",
+      "points": 1,
+      "repository": "boomdrivedev/flume",
+      "waits": [],
+      "words": ""
+    }
+  ]
+}

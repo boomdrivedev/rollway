@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-draft-of-no-repository.json
+---
+refused: the draft names no repository: it gives no bolt and no unit

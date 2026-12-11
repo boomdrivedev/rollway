@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-name-that-is-not-kebab-case.json
+---
+refused: the proposal is refused: `v1.ProposalMade` is not of its schema: /units/0/name fails `pattern`

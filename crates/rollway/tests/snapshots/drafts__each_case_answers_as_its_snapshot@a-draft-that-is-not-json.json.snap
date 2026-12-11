@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-draft-that-is-not-json.json
+---
+refused: the draft is not JSON: EOF while parsing a list at line 1 column 24

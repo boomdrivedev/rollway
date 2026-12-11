@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/two-units-of-one-repository-with-one-name.json
+---
+refused: the draft gives two units of boomdrivedev/rollway named a-chore

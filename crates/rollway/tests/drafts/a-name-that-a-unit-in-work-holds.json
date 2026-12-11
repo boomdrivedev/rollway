@@ -1,0 +1,49 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "repository": "boomdrivedev/rollway",
+          "name": "a-drive-plans-in-rollway",
+          "goal": "A drive plans with Rollway's commands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "cccccccccccccccccccccccccccccccc",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "rollways-commands",
+          "kind": "change",
+          "words": "An agent proposes, and a member answers.",
+          "points": 5,
+          "claims": [],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+      }
+    },
+    "proposals": []
+  },
+  "count": 2,
+  "place": null,
+  "draft": {
+    "bolts": [],
+    "units": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": "a-drive-plans-in-rollway",
+        "name": "rollways-commands",
+        "kind": "change",
+        "words": "The words of rollways-commands.",
+        "points": 3
+      }
+    ]
+  }
+}

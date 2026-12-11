@@ -1,0 +1,19 @@
+{
+  "count": 0,
+  "place": null,
+  "draft": {
+    "bolts": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "name": "signed-answers",
+        "goal": "The goal of signed-answers."
+      },
+      {
+        "repository": "boomdrivedev/rollway",
+        "name": "signed-answers",
+        "goal": "The goal of signed-answers."
+      }
+    ],
+    "units": []
+  }
+}

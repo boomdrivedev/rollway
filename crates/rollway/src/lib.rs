@@ -9,6 +9,7 @@
 #[rustfmt::skip]
 pub mod events;
 pub mod commands;
+pub mod draft;
 pub mod drive;
 pub mod sign;
 pub mod store;

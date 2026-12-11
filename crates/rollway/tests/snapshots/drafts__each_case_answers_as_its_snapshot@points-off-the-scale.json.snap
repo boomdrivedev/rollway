@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/points-off-the-scale.json
+---
+refused under points-off-scale: unit 00000000000000000000000000000001 (a-chore) has 4 points, which is no number of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89

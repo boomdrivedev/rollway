@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-place-of-another-form.json
+---
+refused: the place "D2CC1B95C40D350C9809F8713C480B18" is not 32 lowercase hexadecimal digits
