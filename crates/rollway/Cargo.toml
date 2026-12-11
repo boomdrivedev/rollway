@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 description = "Rollway, the family's planning tool: the command line on each host, with its own store for each drive."
 publish = false
+# The revision the binary was built from and its build, which `--version`
+# names (build.rs).
+build = "build.rs"
 
 # The store of each drive, which the commands and the tests reach.
 [lib]

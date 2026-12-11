@@ -16,6 +16,21 @@ claims that it includes.
 the command line's crate and the rules' crate, with no behaviour yet.
 The code follows Rollway's claims in Boom.
 
+## Installing
+
+Each release is a tag, `v<x.y.z>`, with binaries for x86_64 and aarch64
+Linux and aarch64 macOS on its GitHub release, and Rollway's flake at
+the tag:
+
+```sh
+nix profile install github:boomdrivedev/rollway/v0.1.0
+rollway --version   # rollway revision <commit>, built by <rustc> for <target>
+```
+
+The binary names the revision that it was built from, never its
+version. The Boomdrive set takes Rollway from its flake at a release
+tag.
+
 ## Working here
 
 ```sh
