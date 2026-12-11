@@ -28,6 +28,6 @@ pub use json::judge_json;
 pub use judge::{judge, verdict};
 pub use plan::{Bolt, BoltState, NewUnit, Plan, Standing, Unit, UnitState};
 pub use proposal::{
-    Change, Does, NumberedChange, Proposal, ProposalState, ProposedBolt, ProposedUnit,
+    Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use verdict::{Refusal, Rule, Verdict};

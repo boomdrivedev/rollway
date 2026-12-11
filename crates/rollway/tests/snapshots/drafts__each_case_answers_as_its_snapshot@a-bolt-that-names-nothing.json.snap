@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-bolt-that-names-nothing.json
+---
+refused: unit key-settings of boomdrivedev/rollway is in the bolt the-drive-page, which is no bolt of the draft and no open bolt of boomdrivedev/rollway

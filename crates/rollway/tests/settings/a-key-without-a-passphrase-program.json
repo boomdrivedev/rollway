@@ -1,0 +1,5 @@
+{
+  "home": "/h",
+  "xdg_config_home": "/c",
+  "text": "key = { path = \"/keys/id_ed25519_sk\" }\n"
+}

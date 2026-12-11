@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-field-that-a-draft-lacks.json
+---
+refused: the draft does not read: missing field `points` at line 1 column 113

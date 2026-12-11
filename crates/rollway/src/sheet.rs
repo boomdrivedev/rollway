@@ -1,0 +1,381 @@
+//! A proposal's sheet, drawn by code from the proposal as its changes
+//! leave it and from the plan: its id, its state, why it is due, its place
+//! and its point, then a section for each repository with its bolts, new
+//! or open, their units and its chores, each unit marked with what the
+//! proposal does to it, then its changes in order
+//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+//!
+//! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
+//! one that it moves, naming the bolt that the plan holds it in, and `-`
+//! one that it drops. Each claim is given by its name and its version,
+//! which `boom show` opens.
+
+use std::collections::BTreeSet;
+
+use rollway_rules::{Does, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing};
+use serde_json::{json, Value};
+
+use crate::commands::plan::{columns, points_words, waits_words};
+use crate::commands::Answer;
+use crate::sign;
+use crate::store::tables::{ProposalColumns, Reason};
+
+/// A proposal's state, in words and as its JSON's word.
+pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
+    match state {
+        ProposalState::Waiting => ("waiting", "waiting"),
+        ProposalState::Approved => ("approved", "approved"),
+        ProposalState::SentBack => ("sent back", "sent-back"),
+        ProposalState::Dropped => ("dropped", "dropped"),
+    }
+}
+
+/// Why a proposal is due, in words.
+fn due(reasons: &[Reason]) -> String {
+    if reasons.is_empty() {
+        return "no reason given".to_owned();
+    }
+    reasons
+        .iter()
+        .map(|reason| match &reason.link {
+            Some(link) => format!("{}, {link}", reason.why),
+            None => reason.why.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Why a proposal is due, as JSON.
+fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
+    reasons
+        .iter()
+        .map(|reason| json!({"why": reason.why, "link": reason.link}))
+        .collect()
+}
+
+/// The sheet of the proposal `id` of `standing`, with its own columns
+/// `columns`, and, where it is answered, the arguments `answered` of the
+/// `v1.ProposalAnswered` that the store's log holds for it: none where
+/// `standing` holds no proposal `id`.
+pub fn drawn(
+    standing: &Standing,
+    id: &str,
+    columns: &ProposalColumns,
+    answered: Option<&Value>,
+) -> Option<Answer> {
+    let proposal = standing.proposal(id)?;
+    let proposed = standing.proposed(id, proposal.last_change())?;
+    let plan = &standing.plan;
+    let (state, state_json) = state_words(proposal.state);
+    let count = proposal.repositories.len();
+    let covered = if count == 1 {
+        "repository"
+    } else {
+        "repositories"
+    };
+    let mut text = format!("proposal {id}   {state}   {count} {covered}\n");
+    let by = columns
+        .place
+        .as_deref()
+        .map_or_else(|| "no place".to_owned(), |place| format!("place {place}"));
+    match columns.point {
+        Some(point) => text.push_str(&format!("made by {by}, after {point} events\n")),
+        None => text.push_str(&format!("made by {by}\n")),
+    }
+    text.push_str(&format!("due: {}\n\n", due(&columns.reasons)));
+
+    let mut sections = Vec::new();
+    let mut repositories: Vec<&str> = proposal.repositories.iter().map(String::as_str).collect();
+    repositories.sort_unstable();
+    for repository in repositories {
+        text.push_str(&format!("{repository}\n"));
+        let mut bolts = Vec::new();
+        for shown in bolts_of(&proposed, plan, repository) {
+            let units: Vec<&ProposedUnit> = proposed
+                .units
+                .iter()
+                .filter(|unit| {
+                    unit.repository == repository && unit.bolt.as_ref() == Some(&shown.id)
+                })
+                .collect();
+            let made = if shown.new { "new" } else { "open" };
+            text.push_str(&format!("  bolt {}   {made}\n", shown.name));
+            text.push_str(&rows(&proposed, plan, &units));
+            bolts.push(json!({
+                "bolt": shown.id,
+                "name": shown.name,
+                "goal": shown.goal,
+                "new": shown.new,
+                "units": units_json(&proposed, plan, &units),
+            }));
+        }
+        let chores: Vec<&ProposedUnit> = proposed
+            .units
+            .iter()
+            .filter(|unit| unit.repository == repository && unit.bolt.is_none())
+            .collect();
+        if !chores.is_empty() {
+            text.push_str("  chores\n");
+            text.push_str(&rows(&proposed, plan, &chores));
+        }
+        sections.push(json!({
+            "repository": repository,
+            "bolts": bolts,
+            "chores": units_json(&proposed, plan, &chores),
+        }));
+    }
+
+    text.push('\n');
+    if proposal.changes.is_empty() {
+        text.push_str("changes: none\n");
+    } else {
+        text.push_str("changes:\n");
+        for change in &proposal.changes {
+            let written = serde_json::to_string(&change.change).unwrap_or_default();
+            text.push_str(&format!("  {}   {written}\n", change.number));
+        }
+    }
+    let changes: Vec<Value> = proposal
+        .changes
+        .iter()
+        .map(|change| json!({"number": change.number, "change": change.change}))
+        .collect();
+    let answer = answered.map(|args| {
+        let (words, json) = answer_of(args);
+        text.push('\n');
+        text.push_str(&words);
+        json
+    });
+    Some(Answer {
+        text,
+        json: json!({
+            "proposal": id,
+            "state": state_json,
+            "repositories": proposal.repositories,
+            "place": columns.place,
+            "point": columns.point,
+            "reasons": reasons_json(&columns.reasons),
+            "sections": sections,
+            "changes": changes,
+            "answer": answer,
+        }),
+    })
+}
+
+/// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
+/// store's log holds them, in words and as JSON: the answer, the changes
+/// that it read, its notes, and the SHA-256 fingerprint of the key that its
+/// signature carries, with whether the signature verifies over the event's
+/// other arguments, as Rollway checks it before a write, or why not.
+fn answer_of(args: &Value) -> (String, Value) {
+    let answer = args["answer"].as_str().unwrap_or_default();
+    let changes = args["changes"].as_i64().unwrap_or_default();
+    let notes = args["notes"].as_str().unwrap_or_default();
+    let signature = args["signature"].as_str().unwrap_or_default();
+    let key = sign::signing_key(signature);
+    let fingerprint = key.as_ref().map(sign::fingerprint);
+    let checked = match &key {
+        None => Err("its signature is not an SSH signature that names a key".to_owned()),
+        Some(key) => {
+            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
+        }
+    };
+    let by = fingerprint.as_deref().unwrap_or("no key");
+    let check = match &checked {
+        Ok(()) => "the signature verifies".to_owned(),
+        Err(why) => format!("the signature is refused: {why}"),
+    };
+    let notes_words = if notes.is_empty() { "none" } else { notes };
+    let text = format!(
+        "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {check}\n",
+        answer.replace('-', " ")
+    );
+    let json = json!({
+        "answer": answer,
+        "changes": changes,
+        "notes": notes,
+        "key": fingerprint,
+        "verifies": checked.is_ok(),
+        "why": checked.err(),
+    });
+    (text, json)
+}
+
+/// A proposal's line in a list: its id, its state, the repositories that
+/// it covers, how many units it adds, changes, moves and drops, and why it
+/// is due.
+pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumns) -> Answer {
+    let units = standing
+        .proposed(&proposal.proposal, proposal.last_change())
+        .map(|proposed| proposed.units)
+        .unwrap_or_default();
+    let counted = |does: Does| units.iter().filter(|unit| unit.does == does).count();
+    let (adds, changes, moves, drops) = (
+        counted(Does::Add),
+        counted(Does::Change),
+        counted(Does::Move),
+        counted(Does::Drop),
+    );
+    let (state, state_json) = state_words(proposal.state);
+    let text = format!(
+        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}\n",
+        proposal.proposal,
+        proposal.repositories.join(", "),
+        due(&columns.reasons)
+    );
+    Answer {
+        text,
+        json: json!({
+            "proposal": proposal.proposal,
+            "state": state_json,
+            "repositories": proposal.repositories,
+            "adds": adds,
+            "changes": changes,
+            "moves": moves,
+            "drops": drops,
+            "reasons": reasons_json(&columns.reasons),
+        }),
+    }
+}
+
+/// A bolt of a section of the sheet.
+struct Shown {
+    id: String,
+    name: String,
+    goal: String,
+    /// Whether the proposal makes it.
+    new: bool,
+}
+
+/// Each bolt of `repository` that the sheet shows: those that the
+/// proposal makes or names, in its order, then each bolt of the plan that
+/// a unit of the proposal is in.
+fn bolts_of(proposed: &Proposed, plan: &Plan, repository: &str) -> Vec<Shown> {
+    let mut shown: Vec<Shown> = proposed
+        .bolts
+        .iter()
+        .filter(|named| named.repository == repository)
+        .map(|named| Shown {
+            id: named.bolt.clone(),
+            name: named.name.clone(),
+            goal: named.goal.clone(),
+            new: named.new,
+        })
+        .collect();
+    let mut seen: BTreeSet<String> = shown.iter().map(|named| named.id.clone()).collect();
+    for unit in proposed
+        .units
+        .iter()
+        .filter(|unit| unit.repository == repository)
+    {
+        if let Some(id) = &unit.bolt {
+            if seen.insert(id.clone()) {
+                let held = plan.bolt(id);
+                shown.push(Shown {
+                    id: id.clone(),
+                    name: held.map_or_else(|| id.clone(), |held| held.name.clone()),
+                    goal: held.map(|held| held.goal.clone()).unwrap_or_default(),
+                    new: false,
+                });
+            }
+        }
+    }
+    shown
+}
+
+/// The name of the unit `id`, as the proposal or the plan holds it, else
+/// its id.
+fn unit_name(proposed: &Proposed, plan: &Plan, id: &str) -> String {
+    proposed
+        .units
+        .iter()
+        .find(|unit| unit.id == id)
+        .map(|unit| unit.name.clone())
+        .or_else(|| plan.unit(id).map(|unit| unit.name.clone()))
+        .unwrap_or_else(|| id.to_owned())
+}
+
+/// Where the plan holds a unit that the proposal moves: the id and the
+/// name of its bolt, or none for a chore; none at all where the proposal
+/// does not move it or the plan does not hold it.
+fn moved_from(plan: &Plan, unit: &ProposedUnit) -> Option<(Option<String>, Option<String>)> {
+    if unit.does != Does::Move {
+        return None;
+    }
+    let held = plan.unit(&unit.id)?;
+    let name = held.bolt.as_ref().map(|id| {
+        plan.bolt(id)
+            .map_or_else(|| id.clone(), |held| held.name.clone())
+    });
+    Some((held.bolt.clone(), name))
+}
+
+/// The mark of what the proposal does to a unit.
+fn mark(does: Does) -> &'static str {
+    match does {
+        Does::Add => "+",
+        Does::Change => "~",
+        Does::Move => ">",
+        Does::Drop => "-",
+    }
+}
+
+/// The rows of `units`, under four spaces: each unit's mark and name, its
+/// kind, its points, and its claims, its waits and where it moved from.
+fn rows(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> String {
+    let rows: Vec<Vec<String>> = units
+        .iter()
+        .map(|unit| {
+            let mut more = Vec::new();
+            if !unit.claims.is_empty() {
+                more.push(unit.claims.join(", "));
+            }
+            let waits: Vec<String> = unit
+                .waits
+                .iter()
+                .map(|id| unit_name(proposed, plan, id))
+                .collect();
+            if !waits.is_empty() {
+                more.push(waits_words(&waits));
+            }
+            if let Some((_, from)) = moved_from(plan, unit) {
+                let from = from.unwrap_or_else(|| "the chores".to_owned());
+                more.push(format!("moved from: {from}"));
+            }
+            vec![
+                format!("{} {}", mark(unit.does), unit.name),
+                unit.kind.clone(),
+                points_words(unit.points),
+                more.join("   "),
+            ]
+        })
+        .collect();
+    columns(&rows, "    ")
+}
+
+/// `units` as JSON, each unit that a unit waits for by its id and its
+/// name, and each moved unit with where the plan holds it.
+fn units_json(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> Vec<Value> {
+    units
+        .iter()
+        .map(|unit| {
+            let waits: Vec<Value> = unit
+                .waits
+                .iter()
+                .map(|id| json!({"id": id, "name": unit_name(proposed, plan, id)}))
+                .collect();
+            let from = moved_from(plan, unit).map(|(id, name)| json!({"bolt": id, "name": name}));
+            json!({
+                "does": unit.does,
+                "id": unit.id,
+                "name": unit.name,
+                "kind": unit.kind,
+                "words": unit.words,
+                "points": unit.points,
+                "claims": unit.claims,
+                "waits": waits,
+                "moved_from": from,
+            })
+        })
+        .collect()
+}

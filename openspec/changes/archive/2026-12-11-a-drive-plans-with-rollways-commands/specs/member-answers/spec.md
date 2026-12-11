@@ -1,0 +1,104 @@
+# Spec Delta
+
+## Purpose
+
+How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's security key and checked before Rollway records it, and how a reader checks the signature of an answer that the store holds.
+
+## ADDED Requirements
+
+### Requirement: A member approves, sends back or drops a waiting proposal
+
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v1.ProposalAnswered` for the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
+
+#### Scenario: A yes
+
+- **WHEN** a member approves a waiting proposal that makes a bolt with two units, with `--notes "Yes."`
+- **THEN** the store holds one `v1.ProposalAnswered`, approved, reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
+
+#### Scenario: A proposal sent back
+
+- **WHEN** a member sends a waiting proposal back
+- **THEN** the store holds one `v1.ProposalAnswered`, sent back, naming no unit, and the plan stands as it stood
+
+### Requirement: A yes names each unit that it makes or changes with its claims
+
+A yes SHALL name each unit that the proposal, at its last change, adds, changes or moves, each with the claims by version that the proposal gives it. A send back and a drop SHALL name no unit.
+
+#### Scenario: A yes after a change
+
+- **WHEN** a proposal adds two units, each naming a claim, a change then sets one unit's points, and a member approves it
+- **THEN** the yes reads that change, and names both units, each with its claim at the version that the proposal gives it
+
+### Requirement: An answer that the rules refuse is refused before the key is asked
+
+Rollway SHALL judge the answer against the plan and its proposals as the host's copy holds them before it asks the member's key to sign. Where the rules refuse it, the command SHALL be refused with the rule, its words and its offer, and no key SHALL be asked.
+
+#### Scenario: An answer to an answered proposal
+
+- **WHEN** a member approves a proposal that a member already dropped
+- **THEN** the command is refused under `proposal-not-waiting`, no key is asked to sign, and the store holds the events that it held before
+
+### Requirement: The member's security key signs the answer
+
+The answer's `signature` SHALL be an armored SSH signature in the namespace `rollway`, made by `ssh-keygen -Y sign` with the member's key, over the RFC 8785 canonical JSON of the event's arguments without `signature`. Rollway SHALL hold no store while the key waits for its touch.
+
+#### Scenario: The bytes that are signed
+
+- **WHEN** a member approves a proposal with a security key made in software
+- **THEN** the event's signature verifies by that key, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`
+
+### Requirement: The key comes from --key, else Rollway's settings
+
+The key SHALL be the private key file that `--key` names, else the `path` of the table `key` of Rollway's settings, `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`. Where the settings name `askpass`, the signing program SHALL get it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`. Each path SHALL be absolute or start with `~/`.
+
+#### Scenario: The key and its passphrase program from the settings
+
+- **WHEN** Rollway's settings hold `key = { path = "~/.ssh/id_ecdsa_sk", askpass = "/bin/askpass" }` with `HOME` set to `/h`, and a member approves with no `--key`
+- **THEN** the signing program is given `/h/.ssh/id_ecdsa_sk`, with `SSH_ASKPASS` set to `/bin/askpass` and `SSH_ASKPASS_REQUIRE` to `force`
+
+#### Scenario: No key
+
+- **WHEN** a member approves with no `--key`, and Rollway's settings name no key
+- **THEN** the command is refused naming `--key` and the settings file, and nothing is written
+
+#### Scenario: Each kind of refusal of the settings
+
+- **WHEN** each case of the settings' table of cases, the variables and the file's text, is read
+- **THEN** each answer, the key that it names or the refusal's words, equals its snapshot
+
+### Requirement: Only a security key signs an answer
+
+Rollway SHALL read the key's public half from `<key>.pub`, and SHALL refuse a key that is not of the type `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`, naming its type, before it runs the signing program.
+
+#### Scenario: A key that is no security key
+
+- **WHEN** a member approves with `--key` naming a key whose public half is of the type `ssh-ed25519`
+- **THEN** the command is refused naming `ssh-ed25519`, no signing program runs, and nothing is written
+
+### Requirement: Rollway checks the signature before it writes the answer
+
+Rollway SHALL write the answer only where its signature is in the namespace `rollway`, hashed with SHA-512, by the key that was asked, verifies over the bytes that were signed, and has its user-presence flag set. Otherwise, or where the signing program fails, the command SHALL be refused, saying why, and nothing SHALL be written.
+
+#### Scenario: A signature with no user-presence flag
+
+- **WHEN** the key signs an answer with its user-presence flag unset
+- **THEN** the command is refused saying that the signature does not show the member present, and nothing is written
+
+#### Scenario: Each kind of refusal of a signature
+
+- **WHEN** each case of the signature's table of cases, a signature and the bytes and key that it is checked against, is checked
+- **THEN** each answer, verified or the refusal's words, equals its snapshot
+
+### Requirement: The sheet of an answered proposal checks its answer's signature
+
+The sheet of an answered proposal SHALL give its answer, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of the answer's event, read from the store's log, as Rollway checks it before a write, and SHALL say that it verifies, or why it does not.
+
+#### Scenario: An answer that verifies
+
+- **WHEN** a proposal that a member approved with a security key is shown
+- **THEN** the sheet gives it approved, the key's fingerprint, and that the signature verifies
+
+#### Scenario: An answer that does not verify
+
+- **WHEN** a proposal is shown whose answer the store holds with a signature over other bytes
+- **THEN** the sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why

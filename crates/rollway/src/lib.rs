@@ -1,5 +1,5 @@
-//! Rollway's command line as a library: the store of each drive, which the
-//! commands and the tests reach
+//! Rollway's command line as a library: the store of each drive, and the
+//! commands that read and write it, which `main` and the tests reach
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone).
 
 // The Rust that `weir schema gen schema --rust crates/rollway/src/events`
@@ -8,6 +8,12 @@
 // (each-stores-events-have-one-schema-and-one-generator).
 #[rustfmt::skip]
 pub mod events;
+pub mod commands;
+pub mod draft;
+pub mod drive;
+pub mod settings;
+pub mod sheet;
+pub mod sign;
 pub mod store;
 
 /// The check of `rollway:schema-generated`, the example's own file.

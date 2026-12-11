@@ -1,0 +1,5 @@
+---
+source: crates/rollway/src/sign.rs
+expression: answer
+---
+refused: a key of type ecdsa-sha2-nistp256 signs without showing its member present; an answer is signed by sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com

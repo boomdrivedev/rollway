@@ -1,0 +1,38 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-unit-for-an-open-bolt.json
+---
+{
+  "at": "2026-12-11T09:00:00Z",
+  "bolts": [
+    {
+      "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "goal": "A drive plans with Rollway's commands.",
+      "name": "a-drive-plans-in-rollway",
+      "new": false,
+      "repository": "boomdrivedev/rollway"
+    }
+  ],
+  "place": null,
+  "point": 2,
+  "proposal": "00000000000000000000000000000002",
+  "reasons": [],
+  "repositories": [
+    "boomdrivedev/rollway"
+  ],
+  "units": [
+    {
+      "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000001",
+      "kind": "change",
+      "name": "key-settings",
+      "points": 2,
+      "repository": "boomdrivedev/rollway",
+      "waits": [],
+      "words": "The words of key-settings."
+    }
+  ]
+}

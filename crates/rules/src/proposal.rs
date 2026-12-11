@@ -57,6 +57,17 @@ pub struct ProposedUnit {
     pub waits: Vec<String>,
 }
 
+/// A proposal as its changes up to one leave it, which a proposal's sheet
+/// draws: the bolts that it makes or names, in the proposal's order, and
+/// the units that it touches, in the order of their ids, each with what
+/// the proposal does to it
+/// (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposed {
+    pub bolts: Vec<ProposedBolt>,
+    pub units: Vec<ProposedUnit>,
+}
+
 /// What a proposal does to a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

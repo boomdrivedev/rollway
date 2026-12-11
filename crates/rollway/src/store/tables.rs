@@ -721,6 +721,89 @@ pub fn standing<E: Display>(
     Ok(standing)
 }
 
+/// Why a proposal is due, as a row of `proposal_reasons` holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Reason {
+    /// What made the repository due, as one kebab-case word.
+    pub why: String,
+    /// What it names, or none.
+    pub link: Option<String>,
+}
+
+/// A proposal's own columns: what its making and its answer give it that
+/// the rules do not read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProposalColumns {
+    pub proposal: String,
+    /// The place that made it, or none.
+    pub place: Option<String>,
+    /// How many events of the store's log it was made after.
+    pub point: Option<i64>,
+    /// The last change that its answer read, once it is answered.
+    pub changes: Option<i64>,
+    /// Its answer's notes, once it is answered.
+    pub notes: Option<String>,
+    /// Its answer's signature, once it is answered.
+    pub signature: Option<String>,
+    /// Why it is due, in its order.
+    pub reasons: Vec<Reason>,
+}
+
+/// The whole number of the column `column` of `row`, or none where it is
+/// null.
+fn optional_number_of(
+    table: &str,
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<Option<i64>, String> {
+    match row.get(column) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => number_of(table, row, column).map(Some),
+    }
+}
+
+/// Each proposal's own columns, in the order of their ids, read through
+/// `query`.
+pub fn proposal_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<ProposalColumns>, String> {
+    let mut reasons: BTreeMap<String, Vec<Reason>> = BTreeMap::new();
+    let table = "proposal_reasons";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, position, why, link FROM proposal_reasons ORDER BY proposal, position",
+    )? {
+        reasons
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(Reason {
+                why: text_of(table, &row, "why")?,
+                link: optional_of(table, &row, "link")?,
+            });
+    }
+    let table = "proposals";
+    read(
+        &query,
+        table,
+        "SELECT proposal, place, point, changes, notes, signature FROM proposals ORDER BY proposal",
+    )?
+    .into_iter()
+    .map(|row| {
+        let proposal = text_of(table, &row, "proposal")?;
+        Ok(ProposalColumns {
+            place: optional_of(table, &row, "place")?,
+            point: optional_number_of(table, &row, "point")?,
+            changes: optional_number_of(table, &row, "changes")?,
+            notes: optional_of(table, &row, "notes")?,
+            signature: optional_of(table, &row, "signature")?,
+            reasons: reasons.remove(&proposal).unwrap_or_default(),
+            proposal,
+        })
+    })
+    .collect()
+}
+
 /// The events passed over, in the store's order, read through `query`.
 pub fn passed_over<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
@@ -756,11 +839,11 @@ pub(crate) mod tests {
     use crate::store::{materialize, query, spoken, MAKERS, SPOKEN, STORE};
 
     pub(crate) const ROLLWAY: &str = "boomdrivedev/rollway";
-    const AT: &str = "2026-12-10T09:00:00Z";
-    const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
-    const SIGNATURE: &str =
+    pub(crate) const AT: &str = "2026-12-10T09:00:00Z";
+    pub(crate) const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+    pub(crate) const SIGNATURE: &str =
         "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n";
-    const CLAIM: &str = "rollway-keeps-the-plan@0123456789ab";
+    pub(crate) const CLAIM: &str = "rollway-keeps-the-plan@0123456789ab";
 
     /// The id `n`, as Rollway gives one: 32 hexadecimal digits.
     pub(crate) fn id(n: u8) -> String {

@@ -1,0 +1,5 @@
+{
+  "home": null,
+  "xdg_config_home": "/c",
+  "text": "key = { path = \"~/.ssh/id_ecdsa_sk\" }\n"
+}

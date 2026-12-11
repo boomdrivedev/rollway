@@ -1,0 +1,7 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/a-path-that-is-not-absolute.json
+---
+file: /h/.config/rollway/config.toml
+refused: /h/.config/rollway/config.toml: key.path is no path that is absolute or starts with ~/: "id_ecdsa_sk"
