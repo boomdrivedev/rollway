@@ -11,6 +11,7 @@ pub mod events;
 pub mod commands;
 pub mod draft;
 pub mod drive;
+pub mod planning;
 pub mod settings;
 pub mod sheet;
 pub mod sign;

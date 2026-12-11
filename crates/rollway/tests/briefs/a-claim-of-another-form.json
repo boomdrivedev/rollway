@@ -1,0 +1,38 @@
+{
+  "brief": {
+    "drive": "local",
+    "place": "0af7651916cd43dd8448eb211c80319c",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "members-sign-every-act@0c1d2e3f4a5b"
+          }
+        ],
+        "claims": [
+          {
+            "claim": "members-sign-every-act",
+            "statement": "Each act of a member is signed by their key.",
+            "held": false,
+            "intents": [
+              {
+                "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+                "state": "in-progress"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "intents": [
+      {
+        "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+        "state": "in-progress",
+        "kind": "research"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-repository-of-another-form.json
+---
+refused: the brief's repositories[0].repository "rollway" is not a repository: owner/name on its forge
