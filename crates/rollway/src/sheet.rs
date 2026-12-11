@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 use crate::commands::plan::{columns, points_words, waits_words};
 use crate::commands::Answer;
+use crate::sign;
 use crate::store::tables::{ProposalColumns, Reason};
 
 /// A proposal's state, in words and as its JSON's word.
@@ -53,8 +54,15 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 }
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
-/// `columns`: none where `standing` holds no proposal `id`.
-pub fn drawn(standing: &Standing, id: &str, columns: &ProposalColumns) -> Option<Answer> {
+/// `columns`, and, where it is answered, the arguments `answered` of the
+/// `v1.ProposalAnswered` that the store's log holds for it: none where
+/// `standing` holds no proposal `id`.
+pub fn drawn(
+    standing: &Standing,
+    id: &str,
+    columns: &ProposalColumns,
+    answered: Option<&Value>,
+) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
     let proposed = standing.proposed(id, proposal.last_change())?;
     let plan = &standing.plan;
@@ -132,6 +140,12 @@ pub fn drawn(standing: &Standing, id: &str, columns: &ProposalColumns) -> Option
         .iter()
         .map(|change| json!({"number": change.number, "change": change.change}))
         .collect();
+    let answer = answered.map(|args| {
+        let (words, json) = answer_of(args);
+        text.push('\n');
+        text.push_str(&words);
+        json
+    });
     Some(Answer {
         text,
         json: json!({
@@ -143,8 +157,48 @@ pub fn drawn(standing: &Standing, id: &str, columns: &ProposalColumns) -> Option
             "reasons": reasons_json(&columns.reasons),
             "sections": sections,
             "changes": changes,
+            "answer": answer,
         }),
     })
+}
+
+/// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
+/// store's log holds them, in words and as JSON: the answer, the changes
+/// that it read, its notes, and the SHA-256 fingerprint of the key that its
+/// signature carries, with whether the signature verifies over the event's
+/// other arguments, as Rollway checks it before a write, or why not.
+fn answer_of(args: &Value) -> (String, Value) {
+    let answer = args["answer"].as_str().unwrap_or_default();
+    let changes = args["changes"].as_i64().unwrap_or_default();
+    let notes = args["notes"].as_str().unwrap_or_default();
+    let signature = args["signature"].as_str().unwrap_or_default();
+    let key = sign::signing_key(signature);
+    let fingerprint = key.as_ref().map(sign::fingerprint);
+    let checked = match &key {
+        None => Err("its signature is not an SSH signature that names a key".to_owned()),
+        Some(key) => {
+            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
+        }
+    };
+    let by = fingerprint.as_deref().unwrap_or("no key");
+    let check = match &checked {
+        Ok(()) => "the signature verifies".to_owned(),
+        Err(why) => format!("the signature is refused: {why}"),
+    };
+    let notes_words = if notes.is_empty() { "none" } else { notes };
+    let text = format!(
+        "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {check}\n",
+        answer.replace('-', " ")
+    );
+    let json = json!({
+        "answer": answer,
+        "changes": changes,
+        "notes": notes,
+        "key": fingerprint,
+        "verifies": checked.is_ok(),
+        "why": checked.err(),
+    });
+    (text, json)
 }
 
 /// A proposal's line in a list: its id, its state, the repositories that

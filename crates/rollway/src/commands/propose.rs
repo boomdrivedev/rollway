@@ -79,7 +79,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
     let drawn = Act::from_event(event.name(), args)
         .ok()
         .and_then(|act| judge(&mut after, &act).ok())
-        .and_then(|()| sheet::drawn(&after, &id, &columns));
+        .and_then(|()| sheet::drawn(&after, &id, &columns, None));
     let made = format!("proposal {id} is made\n");
     Ok(match drawn {
         Some(sheet) => Answer {

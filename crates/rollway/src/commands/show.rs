@@ -1,6 +1,8 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
-//! of it
-//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+//! of it, and of an answered one its answer, whose signature it checks as
+//! the store's log holds it
+//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
+//! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key).
 
 use super::proposals::own;
 use super::{named, Host, Outcome, Refused};
@@ -17,12 +19,18 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            Ok(Ok((standing, id, columns)))
+            let answered = match standing.proposal(&id) {
+                Some(proposal) if !proposal.waits() => {
+                    reading.event("v1.ProposalAnswered", "proposal", &id)?
+                }
+                _ => None,
+            };
+            Ok(Ok((standing, id, columns, answered)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns) = read?;
-    sheet::drawn(&standing, &id, &columns)
+    let (standing, id, columns, answered) = read?;
+    sheet::drawn(&standing, &id, &columns, answered.as_ref())
         .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
 }
 
@@ -31,8 +39,15 @@ mod tests {
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Setup};
 
+    use ssh_key::HashAlg;
+
     use super::*;
+    use crate::commands::answer::{answer, Answering};
     use crate::commands::support::{self, chore, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+    use crate::sign::{
+        self,
+        soft::{Made, SoftKey, SoftKeys},
+    };
 
     const FLUME: &str = "boomdrivedev/flume";
 
@@ -144,6 +159,101 @@ mod tests {
             let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
             assert_eq!(unit["does"], "move");
             assert_eq!(unit["moved_from"], json!({"bolt": a, "name": "bolt-a"}));
+        });
+    }
+
+    /// A proposal that a member approved with a security key: the sheet
+    /// gives it approved, the changes that the answer read, its notes, the
+    /// key's fingerprint, and that the signature verifies.
+    #[test]
+    fn an_answer_that_verifies() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let keys = SoftKeys::default();
+            let path = kit.state().join("id_ed25519_sk");
+            let key = keys.make(&path, Made::SecurityKey);
+            host.keys = Box::new(keys);
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            answer(
+                &mut host,
+                Answering::Approve,
+                &made,
+                Some("Yes."),
+                Some(&path),
+            )
+            .await
+            .unwrap();
+            let sheet = show(&mut host, &made).await.unwrap();
+            let fingerprint = sign::fingerprint(&key);
+            assert!(
+                sheet
+                    .text
+                    .starts_with(&format!("proposal {made}   approved")),
+                "{}",
+                sheet.text
+            );
+            assert!(
+                sheet.text.ends_with(&format!(
+                    "answer: approved, reading its changes up to 0\nnotes: Yes.\nsigned by {fingerprint}: the signature verifies\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            assert_eq!(
+                sheet.json["answer"],
+                json!({
+                    "answer": "approved",
+                    "changes": 0,
+                    "notes": "Yes.",
+                    "key": fingerprint,
+                    "verifies": true,
+                    "why": null,
+                })
+            );
+        });
+    }
+
+    /// A proposal whose answer the store holds, committed with no judge,
+    /// with a signature over other bytes: the sheet gives the answer, the
+    /// key's fingerprint, and that the signature does not verify, saying
+    /// why.
+    #[test]
+    fn an_answer_that_does_not_verify() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &[]).await;
+            let member = SoftKey::new(Made::SecurityKey);
+            let signature = member.sign_as("rollway", HashAlg::Sha512, b"other bytes");
+            let dropped = json!({
+                "proposal": made,
+                "answer": "dropped",
+                "changes": 0,
+                "units": [],
+                "notes": "",
+                "signature": signature,
+                "at": AT,
+            });
+            support::commit(&kit, "v1.ProposalAnswered", dropped).await;
+            let sheet = show(&mut host, &made).await.unwrap();
+            let fingerprint = sign::fingerprint(&member.public_key());
+            assert!(
+                sheet.text.ends_with(&format!(
+                    "answer: dropped, reading its changes up to 0\nnotes: none\nsigned by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            assert_eq!(sheet.json["answer"]["verifies"], false);
+            assert_eq!(sheet.json["answer"]["key"], json!(fingerprint));
+            assert_eq!(sheet.json["state"], "dropped");
         });
     }
 
