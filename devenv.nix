@@ -2,6 +2,7 @@
   pkgs,
   lib,
   config,
+  inputs,
   ...
 }:
 
@@ -75,6 +76,21 @@ let
       };
     }
   );
+
+  # The flake's checks' tools (nix/moon.yml): the nix that nix:typecheck
+  # and nix:test evaluate with, and the statix that nix:lint runs, as
+  # boom's are pinned (boomdrivedev/boom 1cff1b1d). nixpkgs' builds, pinned
+  # by devenv.lock and asserted to be these versions, so every host that
+  # runs the gate runs the same (tools-at-their-pinned-versions).
+  # treefmt.nix's nixfmt and deadnix are from the same nixpkgs. The nix is
+  # reached by its path, ROLLWAY_FLAKE_NIX, and is not on PATH, where the
+  # host's own nix, which devenv runs on, stays.
+  flakeNix =
+    assert pkgs.nix.version == "2.34.8";
+    pkgs.nix;
+  statix =
+    assert pkgs.statix.version == "0.5.8-unstable-2026-07-17";
+    pkgs.statix;
 in
 {
   # The system tools are this file's, pinned by devenv.lock; moon and Rust
@@ -106,7 +122,32 @@ in
     # finds the host's libclang, which the tree does not pin
     # (tools-at-their-pinned-versions).
     pkgs.rustPlatform.bindgenHook
+    # The flake's lint (nix/moon.yml).
+    statix
   ];
+
+  # The flake's checks (nix/check.sh): the pinned nix by its path, and the
+  # flake's inputs as flake.lock locks them (nix/inputs.nix), fetched by
+  # this shell outside the gate's sandbox and given to nix:typecheck and
+  # nix:test by their store paths, which they read with no network and no
+  # nix daemon, so every host evaluates the flake against the inputs the
+  # lock pins (tools-at-their-pinned-versions).
+  env.ROLLWAY_FLAKE_NIX = "${flakeNix}/bin/nix";
+  env.ROLLWAY_FLAKE_INPUTS = builtins.toJSON (import ./nix/inputs.nix { }).paths;
+  # And each git source of Cargo.lock at the revision it names, by its
+  # tree's store path, fetched by sluice's nix/git-trees.nix at the release
+  # devenv.yaml's input `sluice` names, with sluice's check of the git
+  # crates' hashes against those trees, which nix:typecheck calls on
+  # nix/packages/git-crates.nix
+  # (a-tools-flake-takes-each-git-dependency-from-its-lock). A release
+  # that changes either one's arguments fails nix:typecheck in the change
+  # that moves it.
+  env.ROLLWAY_GIT_TREES = builtins.toJSON (
+    import "${inputs.sluice}/nix/git-trees.nix" {
+      lock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+    }
+  );
+  env.ROLLWAY_GIT_CRATES_CHECK = "${inputs.sluice}/nix/tests/git-crates.nix";
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common
   # dir, so every worktree shares them. The rest of .moon/cache records the
