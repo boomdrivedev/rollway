@@ -1972,6 +1972,7 @@ version = "0.0.0"
 dependencies = [
  "insta",
  "proptest",
+ "rollway-rules",
  "serde",
  "serde_json",
  "wasm-bindgen",

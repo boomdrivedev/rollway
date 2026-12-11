@@ -12,6 +12,8 @@
 //! each act, and keeps what the judge gives back.
 
 pub mod act;
+#[cfg(feature = "generate")]
+pub mod generate;
 mod json;
 mod judge;
 pub mod plan;
