@@ -4,7 +4,8 @@
 //!
 //! A strategy draws numbers, and each number picks an act against the
 //! standing that the events before it leave, over two repositories and a
-//! few bolts and units, so that most acts are taken. Each act is given as
+//! few bolts and units, and two intents at two versions each, so that most
+//! acts are taken. Each act is given as
 //! the store's log holds its event, `{ name, args }`, with every argument
 //! that version 1 of Rollway's store requires: a time, a place or a
 //! signature of a fixed armored form, a proposal's point and reasons, and
@@ -15,11 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit, Propose,
+    AddUnit, Answer, AnswerElaboration, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit,
+    Propose, ProposeElaboration,
 };
 use crate::{
-    judge, Act, Bolt, Change, Does, NewUnit, Proposal, ProposedBolt, ProposedUnit, Standing, Unit,
-    UnitState,
+    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, Proposal, ProposedBolt, ProposedUnit,
+    Standing, Unit, UnitState,
 };
 
 /// The repositories that the acts are of.
@@ -39,6 +41,12 @@ pub const SIGNATURE: &str =
     "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n";
 /// The member who holds and releases a bolt.
 pub const MEMBER: &str = "member-7f3a";
+/// The names of the intents whose next elaborations are proposed.
+pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
+/// The versions that each intent is cited at.
+const VERSIONS: [&str; 2] = ["5e6f7a8b9c0d", "0a1b2c3d4e5f"];
+/// The kinds that a next elaboration runs as.
+const ELABORATION_KINDS: [&str; 2] = ["elaboration", "research"];
 
 /// An event as the store's log holds it: its name, `v<N>.<Name>`, and its
 /// arguments.
@@ -90,13 +98,14 @@ pub fn sequence(seeds: &[Seed]) -> Vec<Event> {
         .collect()
 }
 
-/// The ids not yet given, for the acts that make a proposal, a bolt or a
-/// unit, and the count of the events made.
+/// The ids not yet given, for the acts that make a proposal, a bolt, a
+/// unit or a next elaboration, and the count of the events made.
 #[derive(Default)]
 pub struct Fresh {
     pub proposals: u32,
     pub bolts: u32,
     pub units: u32,
+    pub elaborations: u32,
     pub events: u32,
 }
 
@@ -117,6 +126,12 @@ impl Fresh {
     pub fn unit(&mut self) -> String {
         self.units += 1;
         format!("a{:031x}", self.units)
+    }
+
+    /// A next elaboration's id not yet given.
+    pub fn elaboration(&mut self) -> String {
+        self.elaborations += 1;
+        format!("c{:031x}", self.elaborations)
     }
 
     /// A name that another unit or bolt takes now and then.
@@ -174,7 +189,8 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    let kind = match seed.kind % 12 {
+    let kind = match seed.kind % 14 {
+        13 if standing.elaborations.is_empty() => 12,
         2..=4 if !waiting => 0,
         5..=8 if open.is_empty() && waiting => 4,
         5..=8 if open.is_empty() => 0,
@@ -208,10 +224,54 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         10 => Act::MergeUnit(OnUnit {
             unit: unit_id(UnitState::Started, seed.a),
         }),
-        _ => Act::DropUnit(OnUnit {
+        11 => Act::DropUnit(OnUnit {
             unit: unit_id(UnitState::Started, seed.a),
         }),
+        12 => propose_elaboration(standing, seed, fresh),
+        _ => answer_elaboration(standing, seed),
     }
+}
+
+/// An intent's next elaboration proposed, of one of two intents at one of
+/// two versions, now and then under the id of one already proposed.
+fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let intent = format!(
+        "{}@{}",
+        INTENTS[usize::from(seed.a) % INTENTS.len()],
+        VERSIONS[usize::from(seed.b) % VERSIONS.len()]
+    );
+    let elaboration = match pick(&standing.elaborations, seed.d) {
+        Some(taken) if seed.c.is_multiple_of(8) => taken.elaboration.clone(),
+        _ => fresh.elaboration(),
+    };
+    Act::ProposeElaboration(ProposeElaboration {
+        elaboration,
+        intent,
+        kind: ELABORATION_KINDS[usize::from(seed.d) % ELABORATION_KINDS.len()].to_owned(),
+    })
+}
+
+/// A member's answer to a next elaboration: mostly one that waits, now and
+/// then one already answered.
+fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
+    let waiting: Vec<&Elaboration> = standing
+        .elaborations
+        .iter()
+        .filter(|elaboration| elaboration.waits())
+        .collect();
+    let answered = if seed.c.is_multiple_of(4) || waiting.is_empty() {
+        pick(&standing.elaborations, seed.a)
+    } else {
+        pick(&waiting, seed.a).copied()
+    };
+    Act::AnswerElaboration(AnswerElaboration {
+        elaboration: answered.map_or_else(|| "c".repeat(32), |each| each.elaboration.clone()),
+        answer: match seed.b % 3 {
+            0 => Answer::Approved,
+            1 => Answer::SentBack,
+            _ => Answer::Dropped,
+        },
+    })
 }
 
 /// A proposal of a new bolt in each repository that it covers, with up to
