@@ -17,18 +17,24 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   typecheck:
     command: 'cargo check -p rollway --all-targets --all-features'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # A script, so it takes no argument after `--` and always runs the whole
   # suite.
   test:
     script: 'cargo test -p rollway'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # No layer, never cached and never run in CI: it runs the tests named
+  # after `--`, as `moon run rollway:test-files -- store::tables`, for a
+  # place at work, and is no check.
+  test-files:
+    command: 'cargo test -p rollway'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
