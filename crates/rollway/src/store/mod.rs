@@ -4,10 +4,12 @@
 //! a-store-of-a-drive-is-named-by-its-store-and-its-drive).
 //!
 //! `tables` holds the tables and the one reader of the standing from them,
-//! and `materialize` the store's LiveStore schema, whose materializers judge
-//! each event in the store's order.
+//! `materialize` the store's LiveStore schema, whose materializers judge
+//! each event in the store's order, and `open` the store's opening for a
+//! drive.
 
 pub mod materialize;
+pub mod open;
 pub mod tables;
 
 use livestore_schema::SqlValue;

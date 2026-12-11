@@ -1,0 +1,320 @@
+//! The opening of Rollway's store for a drive: the store's folder in
+//! Rollway's state folder, the account whose `host.toml` names the drive,
+//! and the store, opened through weir-resident as every tool of the family
+//! opens its store, with its schema and as the cloud speaks it
+//! (a-tool-opens-its-store-for-a-drive-through-weir-resident,
+//! a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+pub use weir_resident::store::DriveId;
+use weir_resident::store::{OpenError, OpenStore, Opening, STORES};
+use weir_resident::sync::{Attached, AttachedTokens};
+
+use super::{materialize, spoken, STORE};
+
+/// The drive whose store never syncs.
+pub const LOCAL: &str = weir_resident::store::LOCAL;
+
+/// The file of each account's folder that attaches the host to it, as
+/// flume writes it.
+pub const HOST_TOML: &str = "host.toml";
+
+/// The first word of each call that the host signs to the cloud, as
+/// flume's attach names it.
+const HOST_CALLS_WORD: &str = "boomdrive";
+
+/// The scheme of the header of each call that the host signs to the cloud.
+const HOST_CALLS_SCHEME: &str = "BoomdriveHost";
+
+/// The drive `local`.
+pub fn local() -> DriveId {
+    DriveId::new(LOCAL).expect("local is a drive")
+}
+
+/// The store's id, `rollway_<drive>`.
+pub fn store_id(drive: &DriveId) -> String {
+    format!("{STORE}_{}", drive.as_str())
+}
+
+/// The folder of the drive's store in Rollway's state folder `state`:
+/// `stores/rollway_<drive>/`.
+pub fn folder(state: &Path, drive: &DriveId) -> PathBuf {
+    state.join(STORES).join(store_id(drive))
+}
+
+/// Rollway's state folder: `rollway/` under `xdg_state_home`, else under
+/// `home`'s `.local/state`; none where neither is given.
+pub fn state_folder(xdg_state_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    xdg_state_home
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|home| home.join(".local").join("state")))
+        .map(|state| state.join(STORE))
+}
+
+/// The accounts folder of flume's configuration: `flume/accounts/` under
+/// `xdg_config_home`, else under `home`'s `.config`
+/// (a-hosts-attachment-lies-in-flumes-configuration-folder).
+pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    let config = xdg_config_home
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|home| home.join(".config")))?;
+    Some(config.join("flume").join("accounts"))
+}
+
+/// The host's credential store, reached at each ask for a sync token and
+/// at no other time, so no opening, and no store with no backend, reads
+/// it.
+struct HostCredentials;
+
+impl KeyStore for HostCredentials {
+    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
+        weir_attach::credential_store()?.keep(name, key)
+    }
+
+    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+        weir_attach::credential_store()?.read(name)
+    }
+}
+
+/// Where the host's attachments lie, as the family's other tools find
+/// them: flume's accounts folder, each account's `host.toml` in a folder of
+/// its own, with the store of the host's key.
+#[derive(Clone)]
+pub struct Accounts {
+    folder: PathBuf,
+    keys: Arc<dyn KeyStore + Send + Sync>,
+}
+
+impl Accounts {
+    /// The accounts of the folder `folder`, with the host's credential
+    /// store.
+    pub fn at(folder: &Path) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            keys: Arc::new(HostCredentials),
+        }
+    }
+
+    /// The accounts of the folder `folder`, whose host's key `keys` keeps:
+    /// a test's own, which reaches no credential store of the host.
+    pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            keys,
+        }
+    }
+
+    /// The accounts folder.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The `host.toml` that names `drive`: the first of the accounts, in
+    /// the order of their folders' names, whose file reads and names it;
+    /// none for the drive `local`, or where none names it.
+    pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
+        if drive.is_local() {
+            return None;
+        }
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
+            .ok()?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        folders.sort();
+        folders
+            .into_iter()
+            .map(|folder| folder.join(HOST_TOML))
+            .find(|path| {
+                matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
+                    if attachment.drives.iter().any(|named| named.id == drive.as_str()))
+            })
+    }
+
+    /// What attaches `drive`'s store to its object, where a `host.toml`
+    /// names it: none otherwise, and the store has no backend.
+    pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
+        let host_toml = self.naming(drive)?;
+        let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+            .expect("the host's calls' labels are labels");
+        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
+        Some(Attached {
+            host_toml,
+            tokens: Arc::new(tokens),
+        })
+    }
+}
+
+/// Opens the drive's store, `stores/rollway_<drive>/` of `state`, through
+/// weir-resident on the current runtime, with the store's schema and as
+/// the cloud speaks it, attached through `attached` where a `host.toml`
+/// names the drive, and with no backend otherwise. Its end runs on
+/// `tasks`, when `stop` is cancelled or the store is shut.
+pub async fn open(
+    state: &Path,
+    drive: &DriveId,
+    attached: Option<Attached>,
+    tasks: &TaskTracker,
+    stop: CancellationToken,
+) -> Result<OpenStore, OpenError> {
+    let mut opening = Opening::new(
+        state,
+        STORE,
+        drive.as_str(),
+        materialize::schema(),
+        spoken(),
+    );
+    opening.attached = attached;
+    weir_resident::store::open(opening, tasks, stop).await
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use weir_resident::health::SyncHealth;
+    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::sync::Backend;
+
+    use super::*;
+
+    /// The host's key store of a test: each key it gives is made in the
+    /// test, so no key of the host is read and none is in the tree.
+    pub(crate) struct MadeKeys;
+
+    impl KeyStore for MadeKeys {
+        fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+            Ok(())
+        }
+
+        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
+            HostKey::make().map(Some)
+        }
+    }
+
+    /// The accounts of the folder `accounts` in a test, with its own keys.
+    pub(crate) fn accounts(folder: &Path) -> Accounts {
+        Accounts::with_keys(folder, Arc::new(MadeKeys))
+    }
+
+    /// Writes the account `account`'s `host.toml` in `accounts`, attaching
+    /// the host for `drives` to the cloud at an origin that refuses every
+    /// connection.
+    pub(crate) fn attach(accounts: &Path, account: &str, drives: &[&str]) {
+        let folder = accounts.join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        let attachment = weir_attach::Attachment {
+            host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+            account_id: account.into(),
+            cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+            drives: drives
+                .iter()
+                .map(|id| weir_attach::Drive {
+                    id: (*id).to_string(),
+                    name: None,
+                })
+                .collect(),
+            tools: Default::default(),
+        };
+        weir_attach::write_attachment(&folder.join(HOST_TOML), &attachment).unwrap();
+    }
+
+    async fn opened(kit: &Kit, drive: &DriveId, attached: Option<Attached>) -> OpenStore {
+        open(
+            kit.state(),
+            drive,
+            attached,
+            kit.tasks().tracker(),
+            kit.tasks().token().child_token(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+    }
+
+    /// Rollway's state folder is `rollway` under `XDG_STATE_HOME`, else
+    /// under `HOME`'s `.local/state`, and a drive's store is
+    /// `stores/rollway_<drive>/` of it.
+    #[test]
+    fn the_state_folder() {
+        assert_eq!(
+            state_folder(Some(Path::new("/s")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/s/rollway"))
+        );
+        assert_eq!(
+            state_folder(None, Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.local/state/rollway"))
+        );
+        assert_eq!(
+            state_folder(Some(Path::new("")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.local/state/rollway"))
+        );
+        assert_eq!(state_folder(None, None), None);
+        assert_eq!(store_id(&local()), "rollway_local");
+        assert_eq!(
+            folder(Path::new("/s/rollway"), &local()),
+            Path::new("/s/rollway/stores/rollway_local")
+        );
+        assert_eq!(
+            accounts_folder(Some(Path::new("/c")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/c/flume/accounts"))
+        );
+        assert_eq!(
+            accounts_folder(None, Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.config/flume/accounts"))
+        );
+    }
+
+    /// A drive that no account's `host.toml` names, and the drive `local`
+    /// even where one names it, have no backend.
+    #[test]
+    fn no_account_names_the_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            let d1 = DriveId::new("d1").unwrap();
+            assert_eq!(accounts.naming(&d1), None, "no account is attached yet");
+            attach(accounts.folder(), "a", &[LOCAL, "d2"]);
+            std::fs::create_dir_all(accounts.folder().join("0")).unwrap();
+            std::fs::write(accounts.folder().join("0").join(HOST_TOML), "not toml [").unwrap();
+            assert_eq!(accounts.naming(&d1), None);
+            assert_eq!(accounts.naming(&local()), None);
+
+            let store = opened(&kit, &d1, accounts.attached(&d1)).await;
+            assert_eq!(store.id(), "rollway_d1");
+            assert_eq!(store.folder(), kit.state().join("stores/rollway_d1"));
+            assert!(matches!(store.backend(), Backend::None));
+            assert_eq!(store.health(), SyncHealth::NoBackend);
+            let local = opened(&kit, &local(), accounts.attached(&local())).await;
+            assert!(matches!(local.backend(), Backend::None));
+        });
+    }
+
+    /// The accounts `a` and `b` each hold a `host.toml` that names the
+    /// drive: the store syncs through `a`'s.
+    #[test]
+    fn two_accounts_name_the_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "b", &["d1"]);
+            attach(accounts.folder(), "a", &["d2", "d1"]);
+            let d1 = DriveId::new("d1").unwrap();
+            let named = accounts.folder().join("a").join(HOST_TOML);
+            assert_eq!(accounts.naming(&d1), Some(named.clone()));
+            let attached = accounts.attached(&d1).expect("a attaches d1");
+            assert_eq!(attached.host_toml, named);
+
+            let store = opened(&kit, &d1, Some(attached)).await;
+            match store.backend() {
+                Backend::Cloud { origin, .. } => {
+                    assert_eq!(origin.to_string(), "http://127.0.0.1:9");
+                }
+                other => panic!("d1's store has the backend {other:?}"),
+            }
+            assert!(matches!(store.health(), SyncHealth::Cloud(_)));
+        });
+    }
+}
