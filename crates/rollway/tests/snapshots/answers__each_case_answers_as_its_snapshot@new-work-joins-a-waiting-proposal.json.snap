@@ -1,0 +1,50 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/new-work-joins-a-waiting-proposal.json
+---
+[
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "new-bolt",
+        "bolt": "00000000000000000000000000000001",
+        "goal": "Each act is signed.",
+        "name": "acts-are-signed",
+        "repository": "boomdrivedev/rollway"
+      },
+      "number": 2,
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "proposal": "e0000000000000000000000000000001",
+      "signature": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "add",
+        "unit": {
+          "bolt": "00000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "id": "00000000000000000000000000000002",
+          "kind": "change",
+          "name": "sign-each-act",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Make sign-each-act hold."
+        }
+      },
+      "number": 3,
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "proposal": "e0000000000000000000000000000001",
+      "signature": null
+    }
+  }
+]

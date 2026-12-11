@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/an-answer-of-another-form.json
+---
+clashes: [
+  {
+    "clash": "unreadable",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 in .rollway-planning/answers.json does not read: missing field `goal`"
+  }
+]

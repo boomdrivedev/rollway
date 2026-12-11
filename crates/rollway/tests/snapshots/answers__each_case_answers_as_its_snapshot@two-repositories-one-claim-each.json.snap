@@ -1,0 +1,76 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/two-repositories-one-claim-each.json
+---
+[
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "00000000000000000000000000000001",
+          "goal": "Each act is signed.",
+          "name": "acts-are-signed",
+          "new": true,
+          "repository": "boomdrivedev/rollway"
+        },
+        {
+          "bolt": "00000000000000000000000000000003",
+          "goal": "Each claim is kept.",
+          "name": "claims-are-kept",
+          "new": true,
+          "repository": "boomdrivedev/boom"
+        }
+      ],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 41,
+      "proposal": "00000000000000000000000000000005",
+      "reasons": [
+        {
+          "link": "members-sign-every-act@0c1d2e3f4a5b",
+          "why": "not-holding"
+        },
+        {
+          "link": null,
+          "why": "asked"
+        }
+      ],
+      "repositories": [
+        "boomdrivedev/rollway",
+        "boomdrivedev/boom"
+      ],
+      "units": [
+        {
+          "bolt": "00000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000002",
+          "kind": "change",
+          "name": "sign-each-act",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Make sign-each-act hold."
+        },
+        {
+          "bolt": "00000000000000000000000000000003",
+          "claims": [
+            "a-store-keeps-each-claim@2b3c4d5e6f70"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000004",
+          "kind": "change",
+          "name": "keep-each-claim",
+          "points": 3,
+          "repository": "boomdrivedev/boom",
+          "waits": [],
+          "words": "Make keep-each-claim hold."
+        }
+      ]
+    }
+  }
+]
