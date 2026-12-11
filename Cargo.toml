@@ -10,3 +10,11 @@ members = ["crates/rollway", "crates/rules"]
 [workspace.package]
 version = "0.0.0"
 edition = "2021"
+
+# Each crate takes a dependency by name from here, at one version for the
+# workspace.
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+insta = { version = "1.49", features = ["glob"] }
+proptest = "1"

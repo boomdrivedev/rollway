@@ -5,7 +5,7 @@ Each check runs from the place's root as written. `rules:test-files` runs `cargo
 ## 1. The rules' tools
 
 - [x] 1.1 `crates/rules/moon.yml` holds `test-files`: `cargo test -p rollway-rules` with the arguments after `--`, with no tag, `cache: false` and `runInCI: false`, its comment saying that it runs the named tests for a place at work and is no check, as boom's `crates/judge/moon.yml` holds it (design.md, decision 8). Proved by `devenv shell -- moon run rules:test-files`.
-- [ ] 1.2 The workspace's `Cargo.toml` names serde, with `derive`, and serde_json under `[workspace.dependencies]`, and `crates/rules/Cargo.toml` takes them, wasm-bindgen `=0.2.127` under `[target.'cfg(target_arch = "wasm32")'.dependencies]` alone, and insta, with `glob`, and proptest as development dependencies, each with a comment that says what it is for. The crate takes no SQLite binding, async runtime or network client. Proved by `devenv shell -- moon run rules:typecheck`.
+- [x] 1.2 The workspace's `Cargo.toml` names serde, with `derive`, and serde_json under `[workspace.dependencies]`, and `crates/rules/Cargo.toml` takes them, wasm-bindgen `=0.2.127` under `[target.'cfg(target_arch = "wasm32")'.dependencies]` alone, and insta, with `glob`, and proptest as development dependencies, each with a comment that says what it is for. The crate takes no SQLite binding, async runtime or network client. Proved by `devenv shell -- moon run rules:typecheck`.
 
 ## 2. The planning objects, the judge and its JSON form
 
