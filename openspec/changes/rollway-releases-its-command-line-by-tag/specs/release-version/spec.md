@@ -1,3 +1,9 @@
+# Spec Delta
+
+## Purpose
+
+What a Rollway release is: a tag on a release commit off main that writes its version, made from each landing on main that has a new version, whose binaries are cargo's, run with no Nix and name the landing they were built from, and Rollway's flake, which gives `rollway` at the tree's version from each git crate's held hash.
+
 ## ADDED Requirements
 
 ### Requirement: main's tree names no release
