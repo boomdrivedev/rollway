@@ -16,7 +16,9 @@ use crate::sign::{Key, Keys, Signer};
 use crate::store::open::{self, local};
 use crate::store::DriveStore;
 
-pub(crate) use crate::store::tables::tests::{id, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE};
+pub(crate) use crate::store::tables::tests::{
+    client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
+};
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
@@ -150,6 +152,22 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
     .unwrap_or_else(|error| panic!("the store did not open: {error}"));
     store.commit(vec![event.input().unwrap()]).await.unwrap();
     store.shut().await.unwrap();
+}
+
+/// Commits the event `name` with `args` with no judge from the copy whose
+/// client id is `client`, as a sync leaves another host's act in the
+/// store's order; and gives the client id of the host's own copy, which
+/// is the drive `local`'s copy again after.
+pub(crate) async fn commit_on(kit: &Kit, client: &str, name: &str, args: Value) -> String {
+    let folder = kit.state().join("stores/rollway_local");
+    if !folder.join(weir_resident::store::CLIENT_ID).is_file() {
+        logged(kit).await;
+    }
+    let this = client_of(kit.state());
+    client_is(kit.state(), client);
+    commit(kit, name, args).await;
+    client_is(kit.state(), &this);
+    this
 }
 
 /// The name of each event of the drive `local`'s log, in its order.

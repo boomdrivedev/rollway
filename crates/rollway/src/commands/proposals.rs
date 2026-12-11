@@ -1,20 +1,33 @@
 //! `rollway proposals`: the proposals that wait, or with `--all` every
-//! proposal, each answered one with its answer.
+//! proposal, each answered one with its answer, then the acts on them that
+//! the store passed over
+//! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
+use rollway_rules::Standing;
 use serde_json::json;
 
 use super::{Answer, Host, Outcome, Refused};
+use crate::passed;
 use crate::sheet;
-use crate::store::tables::ProposalColumns;
+use crate::store::tables::{PassedOver, ProposalColumns};
 
 /// The proposals of the host's store that wait, or every one where `all`,
 /// in the order of their ids: each with its id, its state, the
 /// repositories that it covers, how many units it adds, changes, moves and
-/// drops, and why it is due.
+/// drops, and why it is due. Then, in the store's order, each act on a
+/// proposal that the store passed over whose proposal waits, is none that
+/// the store took, or is none; or, where `all`, each act on a proposal.
 pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
-    let (standing, columns) = host
+    let (standing, columns, over, client) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.proposals()?)))
+        .reading(|reading| {
+            Ok((
+                reading.standing()?,
+                reading.proposals()?,
+                reading.passed_over()?,
+                reading.client().to_owned(),
+            ))
+        })
         .await
         .map_err(Refused::Words)?;
     let mut text = String::new();
@@ -34,10 +47,29 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
             "no proposal waits\n"
         });
     }
+    let section = passed::section(
+        over.iter().filter(|act| listed_with(&standing, act, all)),
+        Some(&standing.plan),
+        &client,
+    );
+    text.push_str(&section.text);
     Ok(Answer {
         text,
-        json: json!({ "proposals": listed }),
+        json: json!({ "proposals": listed, "passed_over": section.json }),
     })
+}
+
+/// Whether the list gives `act`: an act on a proposal, and, but where
+/// `all`, one whose proposal waits, is none that `standing` holds, or is
+/// none.
+fn listed_with(standing: &Standing, act: &PassedOver, all: bool) -> bool {
+    passed::on_a_proposal(act)
+        && (all
+            || act
+                .proposal
+                .as_deref()
+                .and_then(|id| standing.proposal(id))
+                .is_none_or(|proposal| proposal.waits()))
 }
 
 /// The own columns of `id` among `columns`, or none of them.
@@ -55,7 +87,7 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
-    use crate::commands::support::{self, id, made_bolt, unit, AT, SIGNATURE};
+    use crate::commands::support::{self, id, made_bolt, unit, AT, OTHER, ROLLWAY, SIGNATURE};
 
     /// The store holds an approved proposal and a waiting one: the list
     /// gives the waiting one alone, and the list of all gives both, the
@@ -126,6 +158,106 @@ mod tests {
             );
             assert!(
                 all.text.contains(&format!("{answered}   approved")),
+                "{}",
+                all.text
+            );
+        });
+    }
+
+    /// Two proposals made for `boomdrivedev/rollway`, the second by another
+    /// place on another host's copy, as a sync leaves them: the list gives
+    /// the first, waiting, and the second's making among its acts passed
+    /// over, with its place, the other copy's client id, `repository-waits`
+    /// and its words.
+    #[test]
+    fn a_proposal_made_on_two_hosts() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xa2));
+            support::made(&host, &first, &[made_bolt(&id(0xb1), "one")], &[]).await;
+            let place = "5e884898da28047151d0e56f8dc62927";
+            let mut made = support::proposal_made(&second, &[made_bolt(&id(0xb2), "two")], &[]);
+            made["place"] = json!(place);
+            support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
+
+            let listed = proposals(&mut host, false).await.unwrap();
+            let words = format!(
+                "proposal {second} covers {ROLLWAY}, which proposal {first} covers and which waits"
+            );
+            assert_eq!(
+                listed.text,
+                format!(
+                    "{first}   waiting   {ROLLWAY}   adds 0, changes 0, moves 0, drops 0   due: asked, the move of the drive from crew\n\
+                     \n\
+                     passed over\n\
+                     \x20 2   v1.ProposalMade   proposal {second}   by place {place}   on host {OTHER}\n\
+                     \x20     repository-waits: {words}\n"
+                )
+            );
+            assert_eq!(listed.json["proposals"].as_array().unwrap().len(), 1);
+            assert_eq!(listed.json["proposals"][0]["proposal"], json!(first));
+            assert_eq!(
+                listed.json["passed_over"],
+                json!([{
+                    "number": 2,
+                    "event": "v1.ProposalMade",
+                    "proposal": second,
+                    "bolt": null,
+                    "unit": null,
+                    "place": place,
+                    "member": null,
+                    "key": null,
+                    "client": OTHER,
+                    "this_host": false,
+                    "rule": "repository-waits",
+                    "words": words,
+                }])
+            );
+        });
+    }
+
+    /// The store passed over a second answer of an approved proposal: the
+    /// list gives no act passed over, and the list of all gives that answer
+    /// under `proposal-not-waiting`.
+    #[test]
+    fn an_answer_passed_over_on_an_answered_proposal() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (approved, bolt) = (id(0xa1), id(0xb1));
+            support::approved(
+                &host,
+                approved.clone(),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let dropped = json!({
+                "proposal": approved,
+                "answer": "dropped",
+                "changes": 0,
+                "units": [],
+                "notes": "",
+                "signature": SIGNATURE,
+                "at": AT,
+            });
+            support::commit_on(&kit, OTHER, "v1.ProposalAnswered", dropped).await;
+
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert_eq!(listed.text, "no proposal waits\n");
+            assert_eq!(listed.json["passed_over"], json!([]));
+
+            let all = proposals(&mut host, true).await.unwrap();
+            let over = all.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0]["number"], 3);
+            assert_eq!(over[0]["event"], "v1.ProposalAnswered");
+            assert_eq!(over[0]["proposal"], json!(approved));
+            assert_eq!(over[0]["rule"], "proposal-not-waiting");
+            assert_eq!(over[0]["client"], OTHER);
+            assert!(
+                all.text.contains(&format!(
+                    "\npassed over\n  3   v1.ProposalAnswered   proposal {approved}   by a signature that names no key   on host {OTHER}\n      proposal-not-waiting: "
+                )),
                 "{}",
                 all.text
             );

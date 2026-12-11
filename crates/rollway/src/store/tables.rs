@@ -1,7 +1,9 @@
 //! The tables of Rollway's store: the plan and its proposals as the rules
 //! leave them in the store's order, with what each event adds, and the
-//! events passed over
-//! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
+//! events passed over, each with the copy that committed it, what it names
+//! and who made it
+//! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order,
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
 //! A table's columns are of two sorts. The standing's columns hold the plan
 //! and its proposals as the rules give them, and one reader reads the
@@ -109,13 +111,21 @@ pub fn tables() -> Vec<Table> {
             .column(Column::integer("number").primary_key())
             .column(Column::text("event"))
             .column(Column::text("rule"))
-            .column(Column::text("words")),
+            .column(Column::text("words"))
+            .column(Column::text("client"))
+            .column(Column::text("proposal").nullable())
+            .column(Column::text("bolt").nullable())
+            .column(Column::text("unit").nullable())
+            .column(Column::text("place").nullable())
+            .column(Column::text("member").nullable())
+            .column(Column::text("signature").nullable()),
     ]
 }
 
 /// An event that the rules refused, or could not read, in the store's
-/// order: a row of `passed_over`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// order: a row of `passed_over`. Each field from `proposal` on is the
+/// event's argument that names it, where that argument is text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PassedOver {
     /// The event's number in the store's order.
     pub number: i64,
@@ -125,6 +135,20 @@ pub struct PassedOver {
     pub rule: String,
     /// Why, in words.
     pub words: String,
+    /// The client id of the copy that committed it.
+    pub client: String,
+    /// The proposal that it names, or none.
+    pub proposal: Option<String>,
+    /// The bolt that it names, or none.
+    pub bolt: Option<String>,
+    /// The unit that it names, or none.
+    pub unit: Option<String>,
+    /// The place that it names, or none.
+    pub place: Option<String>,
+    /// The member's id that its `by` names, or none.
+    pub member: Option<String>,
+    /// The signature that it carries, as written, or none.
+    pub signature: Option<String>,
 }
 
 /// A table's standing columns: its name, its key's columns, and the
@@ -812,7 +836,7 @@ pub fn passed_over<E: Display>(
     read(
         &query,
         table,
-        "SELECT number, event, rule, words FROM passed_over ORDER BY number",
+        "SELECT number, event, rule, words, client, proposal, bolt, unit, place, member, signature FROM passed_over ORDER BY number",
     )?
     .into_iter()
     .map(|row| {
@@ -821,6 +845,13 @@ pub fn passed_over<E: Display>(
             event: text_of(table, &row, "event")?,
             rule: text_of(table, &row, "rule")?,
             words: text_of(table, &row, "words")?,
+            client: text_of(table, &row, "client")?,
+            proposal: optional_of(table, &row, "proposal")?,
+            bolt: optional_of(table, &row, "bolt")?,
+            unit: optional_of(table, &row, "unit")?,
+            place: optional_of(table, &row, "place")?,
+            member: optional_of(table, &row, "member")?,
+            signature: optional_of(table, &row, "signature")?,
         })
     })
     .collect()
@@ -837,6 +868,36 @@ pub(crate) mod tests {
     use super::*;
     use crate::events::{self, Event};
     use crate::store::{materialize, query, spoken, MAKERS, SPOKEN, STORE};
+
+    /// The client id of another host's copy of the drive's store.
+    pub(crate) const OTHER: &str = "9f86d081884c7d659a2feaa0c55ad015";
+
+    /// The client id of the drive `local`'s copy in the state folder
+    /// `state`, as the file `client-id` of its folder keeps it.
+    pub(crate) fn client_of(state: &std::path::Path) -> String {
+        std::fs::read_to_string(
+            state
+                .join("stores/rollway_local")
+                .join(weir_resident::store::CLIENT_ID),
+        )
+        .unwrap()
+        .trim()
+        .to_string()
+    }
+
+    /// Makes the drive `local`'s copy in the state folder `state` the copy
+    /// whose client id is `client`, while the store is shut: the events
+    /// that its next opening commits carry `client`, as a sync leaves
+    /// another host's events in the store's order.
+    pub(crate) fn client_is(state: &std::path::Path, client: &str) {
+        let folder = state.join("stores/rollway_local");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(weir_resident::store::CLIENT_ID),
+            format!("{client}\n"),
+        )
+        .unwrap();
+    }
 
     pub(crate) const ROLLWAY: &str = "boomdrivedev/rollway";
     pub(crate) const AT: &str = "2026-12-10T09:00:00Z";
@@ -868,6 +929,15 @@ pub(crate) mod tests {
         Event::read(name, args)
             .and_then(|event| event.input())
             .unwrap_or_else(|refused| panic!("{name} is refused: {refused}"))
+    }
+
+    /// Shuts `store`, and opens it again as the copy whose client id is
+    /// `client`.
+    async fn on_host(kit: &Kit, store: OpenStore, client: &str) -> OpenStore {
+        store.shut().await.unwrap();
+        drop(store);
+        client_is(kit.state(), client);
+        opened(kit).await
     }
 
     /// Commits the event `name` with `args` alone, with no judge at the
@@ -1109,17 +1179,24 @@ pub(crate) mod tests {
     }
 
     /// Two proposals for one repository in the store's order, each made at
-    /// one head on its own host: the tables hold the first, waiting, and no
-    /// row of the second, which `passed_over` holds under
-    /// `repository-waits`.
+    /// one head on its own host, the second under another client id: the
+    /// tables hold the first, waiting, and no row of the second, which
+    /// `passed_over` holds under `repository-waits`, with the client id of
+    /// the second host's copy, the second proposal's id and its place.
     #[test]
     fn two_hosts_propose_for_one_repository() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let (one, two) = (id(0xa1), id(0xa2));
             let first = proposal_made(&one, &id(0xb1), &[unit(&id(0xc1), &id(0xb1), "one", &[])]);
-            let second = proposal_made(&two, &id(0xb2), &[unit(&id(0xc2), &id(0xb2), "two", &[])]);
+            let mut second =
+                proposal_made(&two, &id(0xb2), &[unit(&id(0xc2), &id(0xb2), "two", &[])]);
+            let place = "5e884898da28047151d0e56f8dc62927";
+            second["place"] = json!(place);
             committed(&store, "v1.ProposalMade", first).await;
+            let this = store.client_id().to_string();
+            assert_ne!(this, OTHER);
+            let store = on_host(&kit, store, OTHER).await;
             committed(&store, "v1.ProposalMade", second).await;
 
             let standing = held(&store);
@@ -1146,8 +1223,129 @@ pub(crate) mod tests {
             );
             assert_eq!(over[0].rule, "repository-waits");
             assert!(over[0].words.contains(&one), "{}", over[0].words);
+            assert_eq!(
+                over[0],
+                PassedOver {
+                    number: 2,
+                    event: "v1.ProposalMade".into(),
+                    rule: "repository-waits".into(),
+                    words: over[0].words.clone(),
+                    client: OTHER.into(),
+                    proposal: Some(two.clone()),
+                    place: Some(place.into()),
+                    ..PassedOver::default()
+                }
+            );
             assert_eq!(logged(&store), ["v1.ProposalMade", "v1.ProposalMade"]);
         });
+    }
+
+    /// An open bolt held by a member on one host and again by a member on
+    /// another, and a waiting proposal changed by a change numbered 1 on
+    /// each host, each signed: `passed_over` holds the second hold under
+    /// `bolt-held`, with its bolt, its member and no place, and the second
+    /// change under `change-out-of-order`, with its proposal, its signature
+    /// and no place, each with the client id of the copy that committed it.
+    #[test]
+    fn what_an_event_passed_over_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let this = store.client_id().to_string();
+            let (approved, waiting) = (id(0xa1), id(0xa2));
+            let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
+            let made = proposal_made(&approved, &bolt, &[unit(&first, &bolt, "one", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            let answer = json!({
+                "proposal": approved,
+                "answer": "approved",
+                "changes": 0,
+                "units": [{"unit": first, "claims": [CLAIM]}],
+                "notes": "",
+                "signature": SIGNATURE,
+                "at": AT,
+            });
+            committed(&store, "v1.ProposalAnswered", answer).await;
+            let next = proposal_made(&waiting, &id(0xb2), &[unit(&second, &id(0xb2), "two", &[])]);
+            committed(&store, "v1.ProposalMade", next).await;
+            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
+            let other_signature =
+                "-----BEGIN SSH SIGNATURE-----\nT1RIRVI=\n-----END SSH SIGNATURE-----\n";
+            let change = |points: u32, signature: &str| {
+                json!({
+                    "proposal": waiting,
+                    "number": 1,
+                    "change": {"act": "points", "unit": second, "points": points},
+                    "place": null,
+                    "signature": signature,
+                    "at": AT,
+                })
+            };
+            committed(&store, "v1.BoltHeld", hold("m1")).await;
+            let store = on_host(&kit, store, OTHER).await;
+            committed(&store, "v1.ProposalChanged", change(5, other_signature)).await;
+            committed(&store, "v1.BoltHeld", hold("m2")).await;
+            let store = on_host(&kit, store, &this).await;
+            committed(&store, "v1.ProposalChanged", change(8, SIGNATURE)).await;
+
+            let over = passed(&store);
+            assert_eq!(over.len(), 2, "{over:?}");
+            assert_eq!(
+                over[0],
+                PassedOver {
+                    number: 6,
+                    event: "v1.BoltHeld".into(),
+                    rule: "bolt-held".into(),
+                    words: over[0].words.clone(),
+                    client: OTHER.into(),
+                    bolt: Some(bolt.clone()),
+                    member: Some("m2".into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(over[0].words.contains(&bolt), "{}", over[0].words);
+            assert_eq!(
+                over[1],
+                PassedOver {
+                    number: 7,
+                    event: "v1.ProposalChanged".into(),
+                    rule: "change-out-of-order".into(),
+                    words: over[1].words.clone(),
+                    client: this.clone(),
+                    proposal: Some(waiting.clone()),
+                    signature: Some(SIGNATURE.into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(over[1].words.contains(&waiting), "{}", over[1].words);
+            let standing = held(&store);
+            assert!(standing.plan.bolt(&bolt).unwrap().held);
+            assert_eq!(standing.proposal(&waiting).unwrap().changes.len(), 1);
+        });
+    }
+
+    /// An event whose arguments the rules cannot read names each column
+    /// whose argument is text, and an event that is no act names none.
+    #[test]
+    fn what_an_event_that_does_not_read_names() {
+        let named = |name: &str, args: Value| materialize::named(name, &args);
+        assert_eq!(
+            named(
+                "v1.UnitAdded",
+                json!({"unit": {"id": 7, "bolt": "b"}, "signature": "s"})
+            ),
+            [
+                SqlValue::Null,
+                SqlValue::Text("b".into()),
+                SqlValue::Null,
+                SqlValue::Null,
+                SqlValue::Null,
+                SqlValue::Text("s".into()),
+            ]
+        );
+        assert_eq!(
+            named("v9.Unknown", json!({"proposal": "p"})),
+            vec![SqlValue::Null; 6]
+        );
     }
 
     /// An intent's next elaboration proposed to a store that holds a waiting
