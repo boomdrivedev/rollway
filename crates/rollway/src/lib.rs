@@ -47,4 +47,37 @@ mod tests {
             "{named:?}"
         );
     }
+
+    /// Each example of each event file of `schema/v1/` reads as Rollway's
+    /// rules read it: each example of the eleven events of the plan as an
+    /// act, and each of the elaboration's two as no act. So the copy that
+    /// Rollway builds from is the one that its rules read.
+    #[test]
+    fn each_example_reads_as_the_rules_read_it() {
+        use rollway_rules::{Act, Unreadable};
+        use serde_json::Value;
+
+        let folder = check::schema().join("v1");
+        let mut read = Vec::new();
+        for name in events::NAMES {
+            let event = name.strip_prefix("v1.").expect("a version 1 event");
+            let path = folder.join(format!("{event}.schema.json"));
+            let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let examples = file["examples"].as_array().expect("its examples");
+            assert!(!examples.is_empty(), "{name} gives no example");
+            for (n, example) in examples.iter().enumerate() {
+                let act = Act::from_event(name, example.clone());
+                match event {
+                    "ElaborationProposed" | "ElaborationAnswered" => assert_eq!(
+                        act,
+                        Err(Unreadable::NoAct(name.to_string())),
+                        "{name}'s example {n}"
+                    ),
+                    _ => assert!(act.is_ok(), "{name}'s example {n}: {act:?}"),
+                }
+            }
+            read.push(event);
+        }
+        assert_eq!(read.len(), 13, "{read:?}");
+    }
 }
