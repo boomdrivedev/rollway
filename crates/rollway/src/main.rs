@@ -8,9 +8,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use rollway::commands::answer::Answering as Given;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
-use rollway::sign::{Key, Keys, Signer};
+use rollway::sign::SshKeygen;
 use rollway::store::DriveStore;
 
 /// Rollway, the family's planning tool: a drive's plan, and the proposals
@@ -75,15 +76,6 @@ struct Answering {
     key: Option<PathBuf>,
 }
 
-/// The signer of a command that this build does not run yet.
-struct Unbuilt;
-
-impl Keys for Unbuilt {
-    fn signer(&self, _: &Key) -> Result<Box<dyn Signer + '_>, String> {
-        Err("this build signs no answer".into())
-    }
-}
-
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let outcome = run(cli.drive.as_deref(), cli.command);
@@ -108,7 +100,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         vars: Vars::of_process(),
         clock: Box::new(commands::now),
         ids: Box::new(commands::random_id),
-        keys: Box::new(Unbuilt),
+        keys: Box::new(SshKeygen::default()),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -119,7 +111,6 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
 
 /// Runs `command` with `host`.
 async fn dispatch(host: &mut Host, command: Command) -> Outcome {
-    let unbuilt = |name: &str| Err(Refused::Words(format!("this build has no {name} yet")));
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
@@ -127,8 +118,20 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
         Command::Show { proposal } => commands::show::show(host, &proposal).await,
         Command::Plan => commands::plan::plan(host).await,
-        Command::Approve(_) => unbuilt("approve"),
-        Command::SendBack(_) => unbuilt("send-back"),
-        Command::Drop(_) => unbuilt("drop"),
+        Command::Approve(answering) => answer(host, Given::Approve, answering).await,
+        Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
+        Command::Drop(answering) => answer(host, Given::Drop, answering).await,
     }
+}
+
+/// Runs a member's answer `given` with its arguments `answering`.
+async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome {
+    commands::answer::answer(
+        host,
+        given,
+        &answering.proposal,
+        answering.notes.as_deref(),
+        answering.key.as_deref(),
+    )
+    .await
 }
