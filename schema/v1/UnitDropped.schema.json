@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A unit dropped",
+  "description": "A unit in flight was dropped: the place that ran it was dropped.",
+  "x-permission": "rollway.run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit", "place", "at"],
+  "properties": {
+    "unit": { "$ref": "shared.schema.json#/$defs/id" },
+    "place": {
+      "description": "The place whose drop ended it.",
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "at": { "description": "When it was dropped.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "unit": "9f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "at": "2026-12-11T11:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A proposal answered",
+  "description": "A member answered a proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version.",
+  "x-permission": "rollway.answer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposal", "answer", "changes", "units", "notes", "signature", "at"],
+  "properties": {
+    "proposal": { "$ref": "shared.schema.json#/$defs/id" },
+    "answer": { "$ref": "shared.schema.json#/$defs/answer" },
+    "changes": {
+      "description": "The number of the last change the member read, or 0 for none.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "units": {
+      "description": "Each unit the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.",
+      "type": "array",
+      "items": { "$ref": "shared.schema.json#/$defs/answered_unit" }
+    },
+    "notes": {
+      "description": "The member's notes, empty where they wrote none.",
+      "$ref": "shared.schema.json#/$defs/words"
+    },
+    "signature": { "$ref": "shared.schema.json#/$defs/signature" },
+    "at": { "description": "When it was answered.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "answer": "approved",
+      "changes": 4,
+      "units": [
+        {
+          "unit": "c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3",
+          "claims": ["a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b"]
+        },
+        {
+          "unit": "9f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          "claims": ["a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b"]
+        },
+        {
+          "unit": "1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e2b",
+          "claims": ["a-promotion-names-its-claims@6a7b8c9d0e1f"]
+        },
+        {
+          "unit": "3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e",
+          "claims": ["an-owner-adds-and-removes-a-key@2d3e4f5a6b7c"]
+        }
+      ],
+      "notes": "",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\nsnZjkl8iH7D2lfAeZJK7pqNwMB\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T09:30:00Z"
+    },
+    {
+      "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+      "answer": "sent-back",
+      "changes": 0,
+      "units": [],
+      "notes": "Make it a unit of the parser's bolt.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAkUO4rDe4fgjnZk+8lHpNTPxdB+ygAPukhf30p3mbHNK17l387XRDE01R0TH\nD59GTWV1tYuIxqPUJGcD++7WcG\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T09:31:00Z"
+    }
+  ]
+}

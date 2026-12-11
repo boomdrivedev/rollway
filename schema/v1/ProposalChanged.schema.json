@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A change to a waiting proposal",
+  "description": "A member or an agent changed a proposal that waits for an answer, by one act: a member's act carries their signature and no place, and an agent's its place and no signature.",
+  "x-permission": "rollway.propose",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposal", "number", "change", "place", "signature", "at"],
+  "properties": {
+    "proposal": { "$ref": "shared.schema.json#/$defs/id" },
+    "number": {
+      "description": "The change's number, from 1 in the proposal's order.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "change": { "$ref": "shared.schema.json#/$defs/change" },
+    "place": {
+      "description": "The place of the agent that made the act, or null where a member made it.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "signature": {
+      "description": "The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.",
+      "type": ["string", "null"],
+      "maxLength": 4000,
+      "pattern": "^-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+\n-----END SSH SIGNATURE-----\n?$"
+    },
+    "at": { "description": "When it was made.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "number": 1,
+      "change": { "act": "points", "unit": "c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3", "points": 5 },
+      "place": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECI/oQYVL1D88P91wp7xwLltlyvqdV3ehRB3jX7DqGRCjHl+dt7wJo4LfJ+Me\nBCiUramPD9tlYFq7OVFsO7mA0B\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T09:10:00Z"
+    },
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "number": 2,
+      "change": {
+        "act": "add",
+        "unit": {
+          "id": "3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e",
+          "repository": "boomdrivedev/boomdrive-cloud",
+          "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+          "name": "a-keys-add-and-removal",
+          "kind": "change",
+          "words": "A key's add and its removal, each signed by an owner.",
+          "points": 3,
+          "claims": ["an-owner-adds-and-removes-a-key@2d3e4f5a6b7c"],
+          "waits": ["c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3"]
+        }
+      },
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "signature": null,
+      "at": "2026-12-10T09:12:00Z"
+    },
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "number": 3,
+      "change": {
+        "act": "new-bolt",
+        "bolt": "7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d",
+        "repository": "boomdrivedev/boomdrive-cloud",
+        "name": "an-owner-manages-the-keys",
+        "goal": "An owner adds and removes each member's key."
+      },
+      "place": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAkqzQhVdraEI2FCnrCTMaqlvnO92N9B0mGWkkIC+Z93slq+roKHYwj2POJpx\n9B/eS3qw2uyThDpGEdr3M/YSAO\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T09:14:00Z"
+    },
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "number": 4,
+      "change": {
+        "act": "move",
+        "unit": "3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e",
+        "bolt": "7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d"
+      },
+      "place": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAMD7p9Va7Bh5iff3fh6UNAPK3BgFnSmjwTuD6lHZoEe0QcYRAI8VNGyQDp5v\nod/aUlQGRGXgiT8qIijBkZIZMG\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T09:15:00Z"
+    }
+  ]
+}

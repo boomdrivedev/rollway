@@ -34,6 +34,13 @@ in
     "**/.gitkeep"
     # insta's snapshots of the rules' table of cases, as insta writes them.
     "crates/rules/tests/snapshots/*.snap"
+    # The cloud's schema of Rollway's store, byte for byte as boomdrive-cloud
+    # holds it (a-released-schema-version-never-changes).
+    "schema/**"
+    # The store's events as weir's generator prints them, which
+    # rollway:schema-generated holds byte for byte to what weir writes
+    # (each-stores-events-have-one-schema-and-one-generator).
+    "crates/rollway/src/events/**"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"

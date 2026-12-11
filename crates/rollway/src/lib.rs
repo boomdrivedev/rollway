@@ -1,3 +1,50 @@
 //! Rollway's command line as a library: the store of each drive, which the
 //! commands and the tests reach
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone).
+
+// The Rust that `weir schema gen schema --rust crates/rollway/src/events`
+// writes from `schema/`. rollway:schema-generated checks it byte for byte,
+// so neither rustfmt nor a person edits it
+// (each-stores-events-have-one-schema-and-one-generator).
+#[rustfmt::skip]
+pub mod events;
+
+/// The check of `rollway:schema-generated`, the example's own file.
+#[cfg(test)]
+#[path = "../examples/schema-generated/check.rs"]
+mod check;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn differences(rust: &std::path::Path) -> Vec<String> {
+        check::differences(&check::schema(), rust).unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// The committed events are what weir's generator writes from the
+    /// schema, decided by the one check that `rollway:schema-generated`
+    /// runs, which this test takes from the example's own file; and a copy
+    /// with one byte of a version's file changed is named by that file
+    /// alone (each-stores-events-have-one-schema-and-one-generator).
+    #[test]
+    fn the_committed_events_are_what_weir_writes() {
+        let generated = check::generated();
+        assert_eq!(differences(&generated), Vec::<String>::new());
+
+        let copy = tempfile::TempDir::new().unwrap();
+        for name in ["mod.rs", "v1.rs"] {
+            std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
+        }
+        let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
+        std::fs::write(copy.path().join("v1.rs"), bytes).unwrap();
+        let named = differences(copy.path());
+        assert_eq!(named.len(), 1, "{named:?}");
+        assert!(
+            named[0].contains("v1.rs") && named[0].contains("differs"),
+            "{named:?}"
+        );
+    }
+}

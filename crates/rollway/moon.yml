@@ -25,6 +25,22 @@ tasks:
     inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The store's events, src/events/, are what weir's generator writes from
+  # schema/ now, file for file and byte for byte
+  # (each-stores-events-have-one-schema-and-one-generator). It builds and
+  # runs examples/schema-generated.rs, the one check of it, which the
+  # crate's unit test calls too. weir compares in memory, so it runs no
+  # test, writes nothing and reaches no network. It fails naming each file
+  # that differs, is missing or names no version. cargo takes the crates as
+  # Cargo.lock locks them (--locked). It builds the crate's library, a cargo
+  # build that no gate runs, so it is check-fast alone, and it builds in a
+  # target folder of its own.
+  schema-generated:
+    command: 'cargo run --quiet --locked -p rollway --example schema-generated'
+    inputs: ['/schema/**/*', '/crates/rollway/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # A script, so it takes no argument after `--` and always runs the whole
   # suite.
   test:

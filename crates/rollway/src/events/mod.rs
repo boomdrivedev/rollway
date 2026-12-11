@@ -1,0 +1,347 @@
+// Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
+#![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
+pub mod v1;
+/// The number of each version of the schema, in order.
+pub const VERSIONS: &[u32] = &[1];
+/// The name `v<N>.<Name>` of each event or body, by version and
+/// then by name.
+pub const NAMES: &[&str] = &[
+    "v1.BoltClosed",
+    "v1.BoltHeld",
+    "v1.BoltMoved",
+    "v1.BoltReleased",
+    "v1.ElaborationAnswered",
+    "v1.ElaborationProposed",
+    "v1.ProposalAnswered",
+    "v1.ProposalChanged",
+    "v1.ProposalMade",
+    "v1.UnitAdded",
+    "v1.UnitDropped",
+    "v1.UnitMerged",
+    "v1.UnitStarted",
+];
+/// The text of each version's files.
+const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA];
+/// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
+/// check does: every limit and format of the file, with the
+/// version's own shared definitions, fetching nothing.
+pub fn check(
+    name: &str,
+    args: &::serde_json::Value,
+) -> ::std::result::Result<(), ::weir_instance::Refused> {
+    ::weir_instance::check(SCHEMA, name, args)
+}
+/// Each event of each version: `<Name>` in the lowest version that
+/// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
+#[derive(Clone, Debug)]
+pub enum Event {
+    BoltClosed(v1::BoltClosed),
+    BoltHeld(v1::BoltHeld),
+    BoltMoved(v1::BoltMoved),
+    BoltReleased(v1::BoltReleased),
+    ElaborationAnswered(v1::ElaborationAnswered),
+    ElaborationProposed(v1::ElaborationProposed),
+    ProposalAnswered(v1::ProposalAnswered),
+    ProposalChanged(v1::ProposalChanged),
+    ProposalMade(v1::ProposalMade),
+    UnitAdded(v1::UnitAdded),
+    UnitDropped(v1::UnitDropped),
+    UnitMerged(v1::UnitMerged),
+    UnitStarted(v1::UnitStarted),
+}
+impl ::std::convert::From<v1::BoltClosed> for Event {
+    fn from(event: v1::BoltClosed) -> Self {
+        Event::BoltClosed(event)
+    }
+}
+impl ::std::convert::From<v1::BoltHeld> for Event {
+    fn from(event: v1::BoltHeld) -> Self {
+        Event::BoltHeld(event)
+    }
+}
+impl ::std::convert::From<v1::BoltMoved> for Event {
+    fn from(event: v1::BoltMoved) -> Self {
+        Event::BoltMoved(event)
+    }
+}
+impl ::std::convert::From<v1::BoltReleased> for Event {
+    fn from(event: v1::BoltReleased) -> Self {
+        Event::BoltReleased(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationAnswered> for Event {
+    fn from(event: v1::ElaborationAnswered) -> Self {
+        Event::ElaborationAnswered(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationProposed> for Event {
+    fn from(event: v1::ElaborationProposed) -> Self {
+        Event::ElaborationProposed(event)
+    }
+}
+impl ::std::convert::From<v1::ProposalAnswered> for Event {
+    fn from(event: v1::ProposalAnswered) -> Self {
+        Event::ProposalAnswered(event)
+    }
+}
+impl ::std::convert::From<v1::ProposalChanged> for Event {
+    fn from(event: v1::ProposalChanged) -> Self {
+        Event::ProposalChanged(event)
+    }
+}
+impl ::std::convert::From<v1::ProposalMade> for Event {
+    fn from(event: v1::ProposalMade) -> Self {
+        Event::ProposalMade(event)
+    }
+}
+impl ::std::convert::From<v1::UnitAdded> for Event {
+    fn from(event: v1::UnitAdded) -> Self {
+        Event::UnitAdded(event)
+    }
+}
+impl ::std::convert::From<v1::UnitDropped> for Event {
+    fn from(event: v1::UnitDropped) -> Self {
+        Event::UnitDropped(event)
+    }
+}
+impl ::std::convert::From<v1::UnitMerged> for Event {
+    fn from(event: v1::UnitMerged) -> Self {
+        Event::UnitMerged(event)
+    }
+}
+impl ::std::convert::From<v1::UnitStarted> for Event {
+    fn from(event: v1::UnitStarted) -> Self {
+        Event::UnitStarted(event)
+    }
+}
+impl Event {
+    /// The name `v<N>.<Name>` of each event, by version and then by
+    /// name.
+    pub const NAMES: &'static [&'static str] = self::NAMES;
+    /// The event's name, `v<N>.<Name>`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Event::BoltClosed(_) => "v1.BoltClosed",
+            Event::BoltHeld(_) => "v1.BoltHeld",
+            Event::BoltMoved(_) => "v1.BoltMoved",
+            Event::BoltReleased(_) => "v1.BoltReleased",
+            Event::ElaborationAnswered(_) => "v1.ElaborationAnswered",
+            Event::ElaborationProposed(_) => "v1.ElaborationProposed",
+            Event::ProposalAnswered(_) => "v1.ProposalAnswered",
+            Event::ProposalChanged(_) => "v1.ProposalChanged",
+            Event::ProposalMade(_) => "v1.ProposalMade",
+            Event::UnitAdded(_) => "v1.UnitAdded",
+            Event::UnitDropped(_) => "v1.UnitDropped",
+            Event::UnitMerged(_) => "v1.UnitMerged",
+            Event::UnitStarted(_) => "v1.UnitStarted",
+        }
+    }
+    /// The number of the event's version.
+    pub fn version(&self) -> u32 {
+        match self {
+            Event::BoltClosed(_) => 1,
+            Event::BoltHeld(_) => 1,
+            Event::BoltMoved(_) => 1,
+            Event::BoltReleased(_) => 1,
+            Event::ElaborationAnswered(_) => 1,
+            Event::ElaborationProposed(_) => 1,
+            Event::ProposalAnswered(_) => 1,
+            Event::ProposalChanged(_) => 1,
+            Event::ProposalMade(_) => 1,
+            Event::UnitAdded(_) => 1,
+            Event::UnitDropped(_) => 1,
+            Event::UnitMerged(_) => 1,
+            Event::UnitStarted(_) => 1,
+        }
+    }
+    /// The event's arguments, the JSON its type writes: null where
+    /// its type could not write it, which its check refuses.
+    pub fn args(&self) -> ::serde_json::Value {
+        let written = match self {
+            Event::BoltClosed(event) => ::serde_json::to_value(event),
+            Event::BoltHeld(event) => ::serde_json::to_value(event),
+            Event::BoltMoved(event) => ::serde_json::to_value(event),
+            Event::BoltReleased(event) => ::serde_json::to_value(event),
+            Event::ElaborationAnswered(event) => ::serde_json::to_value(event),
+            Event::ElaborationProposed(event) => ::serde_json::to_value(event),
+            Event::ProposalAnswered(event) => ::serde_json::to_value(event),
+            Event::ProposalChanged(event) => ::serde_json::to_value(event),
+            Event::ProposalMade(event) => ::serde_json::to_value(event),
+            Event::UnitAdded(event) => ::serde_json::to_value(event),
+            Event::UnitDropped(event) => ::serde_json::to_value(event),
+            Event::UnitMerged(event) => ::serde_json::to_value(event),
+            Event::UnitStarted(event) => ::serde_json::to_value(event),
+        };
+        written.unwrap_or(::serde_json::Value::Null)
+    }
+    /// Holds the event's arguments to its version.
+    pub fn check(&self) -> ::std::result::Result<(), ::weir_instance::Refused> {
+        self::check(self.name(), &self.args())
+    }
+    /// Reads the event of `name` from its arguments, only once they
+    /// pass its check: a name of no event is refused, and so are
+    /// arguments the check refuses, as it refuses them.
+    pub fn read(
+        name: &str,
+        args: ::serde_json::Value,
+    ) -> ::std::result::Result<Event, ::weir_instance::Refused> {
+        self::check(name, &args)?;
+        let unread = || ::weir_instance::Refused::Unread {
+            name: name.to_string(),
+        };
+        match name {
+            "v1.BoltClosed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltClosed)
+                    .map_err(|_| unread())
+            }
+            "v1.BoltHeld" => {
+                ::serde_json::from_value(args).map(Event::BoltHeld).map_err(|_| unread())
+            }
+            "v1.BoltMoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltMoved)
+                    .map_err(|_| unread())
+            }
+            "v1.BoltReleased" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltReleased)
+                    .map_err(|_| unread())
+            }
+            "v1.ElaborationAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationAnswered)
+                    .map_err(|_| unread())
+            }
+            "v1.ElaborationProposed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationProposed)
+                    .map_err(|_| unread())
+            }
+            "v1.ProposalAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalAnswered)
+                    .map_err(|_| unread())
+            }
+            "v1.ProposalChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalChanged)
+                    .map_err(|_| unread())
+            }
+            "v1.ProposalMade" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalMade)
+                    .map_err(|_| unread())
+            }
+            "v1.UnitAdded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::UnitAdded)
+                    .map_err(|_| unread())
+            }
+            "v1.UnitDropped" => {
+                ::serde_json::from_value(args)
+                    .map(Event::UnitDropped)
+                    .map_err(|_| unread())
+            }
+            "v1.UnitMerged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::UnitMerged)
+                    .map_err(|_| unread())
+            }
+            "v1.UnitStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::UnitStarted)
+                    .map_err(|_| unread())
+            }
+            _ => {
+                Err(::weir_instance::Refused::Unknown {
+                    name: name.to_string(),
+                })
+            }
+        }
+    }
+    /// LiveStore's input of the event, only once it passes its check.
+    pub fn input(
+        &self,
+    ) -> ::std::result::Result<
+        ::livestore_schema::EventInput,
+        ::weir_instance::Refused,
+    > {
+        self.check()?;
+        Ok(
+            match self {
+                Event::BoltClosed(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltHeld(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltMoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltReleased(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ElaborationAnswered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ElaborationProposed(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ProposalAnswered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ProposalChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ProposalMade(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::UnitAdded(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::UnitDropped(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::UnitMerged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::UnitStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+            },
+        )
+    }
+}
+impl ::std::cmp::PartialEq for Event {
+    fn eq(&self, other: &Self) -> bool {
+        self.name() == other.name() && self.args() == other.args()
+    }
+}
+impl ::std::cmp::Eq for Event {}
+impl ::serde::Serialize for Event {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> ::std::result::Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeStruct;
+        let mut form = serializer.serialize_struct("Event", 2)?;
+        form.serialize_field("name", self.name())?;
+        form.serialize_field("args", &self.args())?;
+        form.end()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for Event {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> ::std::result::Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Form {
+            name: ::std::string::String,
+            args: ::serde_json::Value,
+        }
+        let form = Form::deserialize(deserializer)?;
+        Event::read(&form.name, form.args).map_err(::serde::de::Error::custom)
+    }
+}
