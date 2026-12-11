@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-unit-whose-wait-has-not-merged.json
+---
+{
+  "refused": {
+    "rule": "wait-not-merged",
+    "words": "unit a0000000000000000000000000000002 (judge-a-yes) waits for unit a0000000000000000000000000000001 (judge-each-act), which is started",
+    "offer": []
+  }
+}

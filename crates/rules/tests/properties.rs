@@ -1,0 +1,311 @@
+//! The rules' properties, each over every standing that a sequence of
+//! acts makes from an empty plan (a-rule-over-every-input-is-one-property-test):
+//! a refused act names a rule and changes nothing, the plan keeps its shape
+//! after each taken act, and a refused move's or drop's offer, made in
+//! order, is taken with the refused change after it. The crate's generator
+//! (`generate`, which the store's property test takes too) gives each
+//! sequence as the store's log holds its events, each picked against the
+//! standing as it stands, and each is read here as the rules read it. An
+//! example test beside each property shows a reader what it holds.
+
+use proptest::prelude::*;
+use rollway_rules::act::{Answer, AnswerProposal, ChangeProposal, OnBolt, OnUnit, Propose};
+use rollway_rules::generate::{self, Event, Fresh, Seed, REPOSITORIES};
+use rollway_rules::{judge, Act, Change, ProposedBolt, Refusal, Rule, Standing, UnitState};
+
+/// The act of `event`, which every generated event is.
+fn read(event: &Event) -> Act {
+    Act::from_event(&event.name, event.args.clone())
+        .unwrap_or_else(|unreadable| panic!("{event:?} does not read: {unreadable:?}"))
+}
+
+/// Why `standing`'s plan is out of shape, if it is: a unit in a bolt of
+/// another repository, a unit that waits for itself, a queued unit that
+/// waits for a unit that is neither in its bolt nor merged, an open bolt
+/// that is not once in its repository's line or a closed bolt in one, or a
+/// repository in two waiting proposals.
+fn out_of_shape(standing: &Standing) -> Option<String> {
+    let plan = &standing.plan;
+    for unit in &plan.units {
+        if let Some(bolt) = &unit.bolt {
+            match plan.bolt(bolt) {
+                None => return Some(format!("unit {} is in no bolt {bolt}", unit.id)),
+                Some(held) if held.repository != unit.repository => {
+                    return Some(format!(
+                        "unit {} is in a bolt of another repository",
+                        unit.id
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        if reaches(standing, &unit.id, &unit.id, &mut Vec::new()) {
+            return Some(format!("unit {} waits for itself", unit.id));
+        }
+        if unit.state == UnitState::Queued {
+            for wait in &unit.waits {
+                let beside = plan.unit(wait).is_some_and(|waited| {
+                    waited.state == UnitState::Merged
+                        || (waited.bolt == unit.bolt && waited.repository == unit.repository)
+                });
+                if !beside {
+                    return Some(format!("unit {} waits across bolts for {wait}", unit.id));
+                }
+            }
+        }
+    }
+    for bolt in &plan.bolts {
+        let places = plan
+            .lines
+            .values()
+            .flatten()
+            .filter(|id| **id == bolt.bolt)
+            .count();
+        let in_own = plan
+            .lines
+            .get(&bolt.repository)
+            .is_some_and(|line| line.contains(&bolt.bolt));
+        let holds = if bolt.is_open() {
+            places == 1 && in_own
+        } else {
+            places == 0
+        };
+        if !holds {
+            return Some(format!(
+                "bolt {} stands {places} times in the lines",
+                bolt.bolt
+            ));
+        }
+    }
+    for line in plan.lines.values() {
+        for id in line {
+            if plan.bolt(id).is_none() {
+                return Some(format!("the line holds no bolt {id}"));
+            }
+        }
+    }
+    for repository in REPOSITORIES {
+        let waiting = standing
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.waits() && proposal.covers(repository))
+            .count();
+        if waiting > 1 {
+            return Some(format!("{repository} is in {waiting} waiting proposals"));
+        }
+    }
+    None
+}
+
+/// Whether `target` is reached from the units that `from` waits for.
+fn reaches(standing: &Standing, from: &str, target: &str, seen: &mut Vec<String>) -> bool {
+    let Some(unit) = standing.plan.unit(from) else {
+        return false;
+    };
+    for wait in &unit.waits {
+        if wait == target {
+            return true;
+        }
+        if !seen.contains(wait) {
+            seen.push(wait.clone());
+            if reaches(standing, wait, target, seen) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// What the judge gave for one act.
+type Judged = Result<(), Refusal>;
+
+/// Judges the act of each of `events` in turn from an empty plan, and calls
+/// `each` with the standing before the act, the act, what the judge gave,
+/// and the standing after it.
+fn drive(events: &[Event], mut each: impl FnMut(&Standing, &Act, &Judged, &Standing)) {
+    let mut standing = Standing::default();
+    for event in events {
+        let act = read(event);
+        let before = standing.clone();
+        let judged = judge(&mut standing, &act);
+        each(&before, &act, &judged, &standing);
+    }
+}
+
+/// That the offer of `refusal` of `act`, made in order against `standing`,
+/// is taken, and `act` after it.
+fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(), String> {
+    let Act::Change(change) = act else {
+        return Ok(());
+    };
+    if refusal.offer.is_empty() {
+        return Ok(());
+    }
+    let mut trial = standing.clone();
+    let mut number = change.number;
+    for offered in &refusal.offer {
+        let made = Act::Change(ChangeProposal {
+            proposal: change.proposal.clone(),
+            number,
+            change: offered.clone(),
+        });
+        judge(&mut trial, &made)
+            .map_err(|refused| format!("{offered:?} is refused: {refused:?}"))?;
+        number += 1;
+    }
+    let again = Act::Change(ChangeProposal {
+        number,
+        ..change.clone()
+    });
+    judge(&mut trial, &again)
+        .map_err(|refused| format!("the change after the offer is refused: {refused:?}"))
+}
+
+proptest! {
+    /// A refused act names a rule of the rules' list, and the standing is
+    /// equal to the standing before it.
+    #[test]
+    fn a_refused_act_changes_nothing(events in generate::sequences()) {
+        drive(&events, |before, _, judged, after| {
+            if let Err(refusal) = judged {
+                assert!(Rule::ALL.contains(&refusal.rule));
+                assert_eq!(before, after);
+            }
+        });
+    }
+
+    /// After each act that the rules take, the plan and its proposals keep
+    /// their shape.
+    #[test]
+    fn the_plan_keeps_its_shape(events in generate::sequences()) {
+        drive(&events, |_, act, judged, after| {
+            if judged.is_ok() {
+                if let Some(why) = out_of_shape(after) {
+                    panic!("{act:?} leaves the plan out of shape: {why}");
+                }
+            }
+        });
+    }
+
+    /// A refused move's or drop's offer, made in order, is taken, and the
+    /// refused change after it.
+    #[test]
+    fn an_offer_made_in_order_is_taken(events in generate::sequences()) {
+        drive(&events, |before, act, judged, _| {
+            if let Err(refusal) = judged {
+                if let Err(why) = offer_is_taken(before, act, refusal) {
+                    panic!("the offer of {act:?} is not taken: {why}");
+                }
+            }
+        });
+    }
+}
+
+/// A plan of one bolt of the first repository with two units, the second
+/// of which waits for the first, made by a proposal and its yes, and the
+/// ids of the two units.
+fn two_units_in_a_bolt() -> (Standing, Vec<String>) {
+    let mut fresh = Fresh::default();
+    let seed = Seed {
+        kind: 0,
+        a: 0,
+        b: 0,
+        c: 1,
+        d: 0b10,
+    };
+    let mut standing = Standing::default();
+    let propose = read(&generate::event(&standing, &seed, &mut fresh));
+    judge(&mut standing, &propose).unwrap();
+    let proposal = standing.proposals[0].proposal.clone();
+    let units = standing.yes_units(&proposal, 0).unwrap();
+    let yes = Act::Answer(AnswerProposal {
+        proposal,
+        answer: Answer::Approved,
+        changes: 0,
+        units: units.clone(),
+    });
+    judge(&mut standing, &yes).unwrap();
+    (standing, units.into_iter().map(|unit| unit.unit).collect())
+}
+
+/// A hold of a held bolt is refused under its rule, and leaves the
+/// standing as it was.
+#[test]
+fn a_hold_of_a_held_bolt_changes_nothing() {
+    let (mut standing, _) = two_units_in_a_bolt();
+    let hold = Act::HoldBolt(OnBolt {
+        bolt: standing.plan.bolts[0].bolt.clone(),
+    });
+    judge(&mut standing, &hold).unwrap();
+    let before = standing.clone();
+    let refusal = judge(&mut standing, &hold).unwrap_err();
+    assert_eq!(refusal.rule, Rule::BoltHeld);
+    assert_eq!(standing, before);
+}
+
+/// A bolt's units started and merged in the order of their waits, and the
+/// bolt closed, keep the plan in shape after each act.
+#[test]
+fn a_bolt_worked_and_closed_keeps_its_shape() {
+    let (mut standing, units) = two_units_in_a_bolt();
+    let bolt = standing.plan.bolts[0].bolt.clone();
+    for unit in &units {
+        for act in [
+            Act::StartUnit(OnUnit { unit: unit.clone() }),
+            Act::MergeUnit(OnUnit { unit: unit.clone() }),
+        ] {
+            judge(&mut standing, &act).unwrap();
+            assert_eq!(out_of_shape(&standing), None);
+        }
+    }
+    judge(&mut standing, &Act::CloseBolt(OnBolt { bolt })).unwrap();
+    assert_eq!(out_of_shape(&standing), None);
+    assert!(standing.plan.lines.is_empty());
+}
+
+/// A move of a unit away from the unit that it waits for is refused, and
+/// offers to move that unit first; made in order, the offer and then the
+/// move are taken.
+#[test]
+fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
+    let (mut standing, units) = two_units_in_a_bolt();
+    let mut fresh = Fresh {
+        proposals: 1,
+        bolts: 1,
+        units: 2,
+        ..Fresh::default()
+    };
+    let propose = Act::Propose(Propose {
+        proposal: fresh.proposal(),
+        repositories: vec![REPOSITORIES[0].to_owned()],
+        bolts: vec![ProposedBolt {
+            bolt: fresh.bolt(),
+            repository: REPOSITORIES[0].to_owned(),
+            name: "sign-bolt".to_owned(),
+            goal: String::new(),
+            new: true,
+        }],
+        units: Vec::new(),
+    });
+    judge(&mut standing, &propose).unwrap();
+    let proposal = standing.proposals[1].clone();
+    let target = proposal.bolts[0].bolt.clone();
+    let moved = Act::Change(ChangeProposal {
+        proposal: proposal.proposal.clone(),
+        number: 1,
+        change: Change::Move {
+            unit: units[1].clone(),
+            bolt: Some(target.clone()),
+        },
+    });
+    let refusal = judge(&mut standing, &moved).unwrap_err();
+    assert_eq!(refusal.rule, Rule::WaitAcrossBolts);
+    assert_eq!(
+        refusal.offer,
+        vec![Change::Move {
+            unit: units[0].clone(),
+            bolt: Some(target),
+        }]
+    );
+    assert_eq!(offer_is_taken(&standing, &moved, &refusal), Ok(()));
+}

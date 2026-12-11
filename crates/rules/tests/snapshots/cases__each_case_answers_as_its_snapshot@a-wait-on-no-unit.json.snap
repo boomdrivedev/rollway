@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-wait-on-no-unit.json
+---
+{
+  "refused": {
+    "rule": "wait-unknown",
+    "words": "unit a0000000000000000000000000000003 (keep-the-plan) waits for unit a0000000000000000000000000000007, which is no unit of the plan or the proposal",
+    "offer": []
+  }
+}

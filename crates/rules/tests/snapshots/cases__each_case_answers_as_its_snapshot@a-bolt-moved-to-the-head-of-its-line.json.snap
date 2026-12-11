@@ -1,0 +1,57 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-moved-to-the-head-of-its-line.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "a-first",
+          "goal": "The a first lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000002",
+          "repository": "boomdrivedev/rollway",
+          "name": "b-second",
+          "goal": "The b second lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000003",
+          "repository": "boomdrivedev/rollway",
+          "name": "c-third",
+          "goal": "The c third lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000004",
+          "repository": "boomdrivedev/boom",
+          "name": "boom-judges-claims",
+          "goal": "The boom judges claims lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/boom": [
+          "b0000000000000000000000000000004"
+        ],
+        "boomdrivedev/rollway": [
+          "b0000000000000000000000000000003",
+          "b0000000000000000000000000000001",
+          "b0000000000000000000000000000002"
+        ]
+      }
+    },
+    "proposals": []
+  }
+}

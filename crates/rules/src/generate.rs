@@ -1,0 +1,588 @@
+//! The generator of act sequences that the rules' property tests and the
+//! store's run, behind the feature `generate`, so that one generator serves
+//! both and neither holds its own (a-rule-over-every-input-is-one-property-test).
+//!
+//! A strategy draws numbers, and each number picks an act against the
+//! standing that the events before it leave, over two repositories and a
+//! few bolts and units, so that most acts are taken. Each act is given as
+//! the store's log holds its event, `{ name, args }`, with every argument
+//! that version 1 of Rollway's store requires: a time, a place or a
+//! signature of a fixed armored form, a proposal's point and reasons, and
+//! a start's and a landing's branch and revision.
+
+use proptest::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::act::{
+    AddUnit, Answer, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit, Propose,
+};
+use crate::{
+    judge, Act, Bolt, Change, Does, NewUnit, Proposal, ProposedBolt, ProposedUnit, Standing, Unit,
+    UnitState,
+};
+
+/// The repositories that the acts are of.
+pub const REPOSITORIES: [&str; 2] = ["boomdrivedev/rollway", "boomdrivedev/boom"];
+const NAMES: [&str; 4] = ["judge", "keep", "draw", "sign"];
+/// The points that a drawn unit takes: each on the scale but 4.
+const POINTS: [u32; 6] = [1, 2, 3, 5, 8, 4];
+/// The points that a proposal's unit takes, each on the scale.
+const ON_SCALE: [u32; 5] = [1, 2, 3, 5, 8];
+/// The claim that each unit makes hold, as Boom cites it.
+pub const CLAIM: &str = "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab";
+/// The place of each act that an agent makes, as flume's store names one.
+pub const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+/// The signature of each act that a member makes: version 1's armored form,
+/// over no key.
+pub const SIGNATURE: &str =
+    "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n";
+/// The member who holds and releases a bolt.
+pub const MEMBER: &str = "member-7f3a";
+
+/// An event as the store's log holds it: its name, `v<N>.<Name>`, and its
+/// arguments.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub name: String,
+    pub args: Value,
+}
+
+/// The numbers that pick one act.
+#[derive(Clone, Debug, Default)]
+pub struct Seed {
+    pub kind: u8,
+    pub a: u8,
+    pub b: u8,
+    pub c: u8,
+    pub d: u8,
+}
+
+/// Sequences of the numbers of up to 48 acts.
+pub fn seeds() -> impl Strategy<Value = Vec<Seed>> {
+    prop::collection::vec(
+        any::<(u8, u8, u8, u8, u8)>().prop_map(|(kind, a, b, c, d)| Seed { kind, a, b, c, d }),
+        1..48,
+    )
+}
+
+/// Sequences of up to 48 events, each picked against the standing that the
+/// events before it leave.
+pub fn sequences() -> impl Strategy<Value = Vec<Event>> {
+    seeds().prop_map(|seeds| sequence(&seeds))
+}
+
+/// The events that `seeds` pick from an empty plan, each against the
+/// standing that the rules leave over the events before it, passing over
+/// each that they refuse.
+pub fn sequence(seeds: &[Seed]) -> Vec<Event> {
+    let mut standing = Standing::default();
+    let mut fresh = Fresh::default();
+    seeds
+        .iter()
+        .map(|seed| {
+            let made = event(&standing, seed, &mut fresh);
+            if let Ok(act) = Act::from_event(&made.name, made.args.clone()) {
+                let _ = judge(&mut standing, &act);
+            }
+            made
+        })
+        .collect()
+}
+
+/// The ids not yet given, for the acts that make a proposal, a bolt or a
+/// unit, and the count of the events made.
+#[derive(Default)]
+pub struct Fresh {
+    pub proposals: u32,
+    pub bolts: u32,
+    pub units: u32,
+    pub events: u32,
+}
+
+impl Fresh {
+    /// A proposal's id not yet given.
+    pub fn proposal(&mut self) -> String {
+        self.proposals += 1;
+        format!("e{:031x}", self.proposals)
+    }
+
+    /// A bolt's id not yet given.
+    pub fn bolt(&mut self) -> String {
+        self.bolts += 1;
+        format!("b{:031x}", self.bolts)
+    }
+
+    /// A unit's id not yet given.
+    pub fn unit(&mut self) -> String {
+        self.units += 1;
+        format!("a{:031x}", self.units)
+    }
+
+    /// A name that another unit or bolt takes now and then.
+    pub fn name(&self, at: u8) -> String {
+        format!(
+            "{}-{}",
+            NAMES[usize::from(at) % NAMES.len()],
+            self.units % 3
+        )
+    }
+}
+
+/// The event that `seed` picks against `standing`.
+pub fn event(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Event {
+    let act = act(standing, seed, fresh);
+    let made = logged(standing, &act, seed, fresh);
+    fresh.events += 1;
+    made
+}
+
+/// The item of `items` that `at` picks.
+fn pick<T>(items: &[T], at: u8) -> Option<&T> {
+    (!items.is_empty()).then(|| &items[usize::from(at) % items.len()])
+}
+
+/// The open bolts of `standing`.
+fn open_bolts(standing: &Standing) -> Vec<&Bolt> {
+    standing
+        .plan
+        .bolts
+        .iter()
+        .filter(|bolt| bolt.is_open())
+        .collect()
+}
+
+/// The units of `standing` in `state`.
+fn units_in(standing: &Standing, state: UnitState) -> Vec<&Unit> {
+    standing
+        .plan
+        .units
+        .iter()
+        .filter(|unit| unit.state == state)
+        .collect()
+}
+
+/// The act that `seed` picks against `standing`.
+fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let open = open_bolts(standing);
+    let bolt_id = |at| pick(&open, at).map_or_else(|| "b".repeat(32), |bolt| bolt.bolt.clone());
+    let unit_id = |state, at| {
+        pick(&units_in(standing, state), at).map_or_else(|| "a".repeat(32), |unit| unit.id.clone())
+    };
+    let waiting = standing.proposals.iter().any(Proposal::waits);
+    let queued = !units_in(standing, UnitState::Queued).is_empty();
+    let started = !units_in(standing, UnitState::Started).is_empty();
+    // An act with nothing to act on becomes a proposal, its yes or a start,
+    // so that most acts are taken.
+    let kind = match seed.kind % 12 {
+        2..=4 if !waiting => 0,
+        5..=8 if open.is_empty() && waiting => 4,
+        5..=8 if open.is_empty() => 0,
+        9..=11 if !queued && !started && waiting => 4,
+        9..=11 if !queued && !started => 0,
+        10 | 11 if !started => 9,
+        9 if !queued => 10,
+        kind => kind,
+    };
+    match kind {
+        0 | 1 => propose(standing, seed, fresh),
+        2 | 3 => change(standing, seed, fresh),
+        4 => answer(standing, seed),
+        5 => add_unit(standing, seed, fresh),
+        6 => Act::MoveBolt(MoveBolt {
+            bolt: bolt_id(seed.a),
+            after: (!seed.c.is_multiple_of(3)).then(|| bolt_id(seed.b)),
+        }),
+        7 if seed.b.is_multiple_of(2) => Act::HoldBolt(OnBolt {
+            bolt: bolt_id(seed.a),
+        }),
+        7 => Act::ReleaseBolt(OnBolt {
+            bolt: bolt_id(seed.a),
+        }),
+        8 => Act::CloseBolt(OnBolt {
+            bolt: bolt_id(seed.a),
+        }),
+        9 => Act::StartUnit(OnUnit {
+            unit: unit_id(UnitState::Queued, seed.a),
+        }),
+        10 => Act::MergeUnit(OnUnit {
+            unit: unit_id(UnitState::Started, seed.a),
+        }),
+        _ => Act::DropUnit(OnUnit {
+            unit: unit_id(UnitState::Started, seed.a),
+        }),
+    }
+}
+
+/// A proposal of a new bolt in each repository that it covers, with up to
+/// three units in each, each of which may wait for the one before it, and
+/// now and then a change or a drop of a queued unit of the plan.
+fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let free: Vec<String> = REPOSITORIES
+        .iter()
+        .filter(|repository| {
+            seed.kind >> 4 == 0xe
+                || !standing
+                    .proposals
+                    .iter()
+                    .any(|proposal| proposal.waits() && proposal.covers(repository))
+        })
+        .map(|repository| (*repository).to_owned())
+        .collect();
+    let repositories: Vec<String> = match (seed.a % 3, free.len()) {
+        (_, 0) => return answer(standing, seed),
+        (2, _) => free,
+        (at, _) => vec![free[usize::from(at) % free.len()].clone()],
+    };
+    let mut bolts = Vec::new();
+    let mut units = Vec::new();
+    for repository in &repositories {
+        let bolt = fresh.bolt();
+        bolts.push(ProposedBolt {
+            bolt: bolt.clone(),
+            repository: repository.clone(),
+            name: format!("{}-bolt", fresh.name(seed.b)),
+            goal: String::new(),
+            new: true,
+        });
+        let mut before: Option<String> = None;
+        for k in 0..(seed.c % 3 + 1) {
+            let id = fresh.unit();
+            let waits = if seed.d & (1 << k) != 0 {
+                before.clone().into_iter().collect()
+            } else {
+                Vec::new()
+            };
+            units.push(ProposedUnit {
+                does: Does::Add,
+                id: id.clone(),
+                repository: repository.clone(),
+                bolt: Some(bolt.clone()),
+                name: fresh.name(seed.b.wrapping_add(k)),
+                kind: "change".to_owned(),
+                words: String::new(),
+                points: if seed.kind >> 4 == 0xf && k == 0 {
+                    4
+                } else {
+                    ON_SCALE[usize::from(seed.d.wrapping_add(k)) % ON_SCALE.len()]
+                },
+                claims: vec![CLAIM.to_owned()],
+                waits,
+            });
+            before = Some(id);
+        }
+    }
+    if seed.b & 0x80 != 0 {
+        let queued: Vec<&Unit> = units_in(standing, UnitState::Queued)
+            .into_iter()
+            .filter(|unit| repositories.contains(&unit.repository))
+            .collect();
+        if let Some(unit) = pick(&queued, seed.d) {
+            units.push(ProposedUnit {
+                does: if seed.b & 0x40 != 0 {
+                    Does::Drop
+                } else {
+                    Does::Change
+                },
+                id: unit.id.clone(),
+                repository: unit.repository.clone(),
+                bolt: unit.bolt.clone(),
+                name: unit.name.clone(),
+                kind: unit.kind.clone(),
+                words: unit.words.clone(),
+                points: 5,
+                claims: unit.claims.clone(),
+                waits: unit.waits.clone(),
+            });
+        }
+    }
+    Act::Propose(Propose {
+        proposal: fresh.proposal(),
+        repositories,
+        bolts,
+        units,
+    })
+}
+
+/// A change to a waiting proposal, on a unit or a bolt that the proposal
+/// made or that is of a repository that it covers.
+fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let waiting: Vec<&Proposal> = standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.waits())
+        .collect();
+    let Some(proposal) = pick(&waiting, seed.a) else {
+        return Act::Change(ChangeProposal {
+            proposal: "e".repeat(32),
+            number: 1,
+            change: Change::Drop {
+                unit: "a".repeat(32),
+            },
+        });
+    };
+    let covered = |repository: &String| proposal.repositories.contains(repository);
+    let units: Vec<String> = proposal
+        .units
+        .iter()
+        .map(|unit| unit.id.clone())
+        .chain(
+            units_in(standing, UnitState::Queued)
+                .into_iter()
+                .filter(|unit| covered(&unit.repository))
+                .map(|unit| unit.id.clone()),
+        )
+        .collect();
+    let mut bolts: Vec<Option<String>> = proposal
+        .bolts
+        .iter()
+        .map(|bolt| Some(bolt.bolt.clone()))
+        .chain(
+            open_bolts(standing)
+                .into_iter()
+                .filter(|bolt| covered(&bolt.repository))
+                .map(|bolt| Some(bolt.bolt.clone())),
+        )
+        .collect();
+    bolts.push(None);
+    let unit = pick(&units, seed.b)
+        .cloned()
+        .unwrap_or_else(|| "a".repeat(32));
+    let bolt = pick(&bolts, seed.d).cloned().flatten();
+    let repository = pick(&proposal.repositories, seed.d)
+        .cloned()
+        .unwrap_or_default();
+    let change = match seed.c % 10 {
+        0 | 1 => Change::Move { unit, bolt },
+        2 => Change::NewBolt {
+            bolt: fresh.bolt(),
+            repository,
+            name: format!("{}-bolt", fresh.name(seed.d)),
+            goal: String::new(),
+        },
+        3 => Change::RenameUnit {
+            unit,
+            name: fresh.name(seed.d),
+        },
+        4 => Change::RenameBolt {
+            bolt: bolt.unwrap_or_else(|| "b".repeat(32)),
+            name: format!("{}-bolt", fresh.name(seed.d)),
+        },
+        5 => Change::Kind {
+            unit,
+            kind: "spike".to_owned(),
+        },
+        6 => Change::Points {
+            unit,
+            points: POINTS[usize::from(seed.d) % POINTS.len()],
+        },
+        7 => Change::Waits {
+            unit,
+            waits: pick(&units, seed.d).cloned().into_iter().collect(),
+        },
+        8 => Change::Drop { unit },
+        _ => Change::Add {
+            unit: NewUnit {
+                id: fresh.unit(),
+                repository,
+                bolt,
+                name: fresh.name(seed.b),
+                kind: "change".to_owned(),
+                words: String::new(),
+                points: POINTS[usize::from(seed.b) % POINTS.len()],
+                claims: vec![CLAIM.to_owned()],
+                waits: pick(&units, seed.d).cloned().into_iter().collect(),
+            },
+        },
+    };
+    let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
+    Act::Change(ChangeProposal {
+        proposal: proposal.proposal.clone(),
+        number,
+        change,
+    })
+}
+
+/// An answer to a waiting proposal: mostly a yes that names the units
+/// that the proposal adds, changes or moves at the change it read.
+fn answer(standing: &Standing, seed: &Seed) -> Act {
+    let waiting: Vec<&Proposal> = standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.waits())
+        .collect();
+    let Some(proposal) = pick(&waiting, seed.a) else {
+        return Act::Answer(AnswerProposal {
+            proposal: "e".repeat(32),
+            answer: Answer::Approved,
+            changes: 0,
+            units: Vec::new(),
+        });
+    };
+    let last = proposal.last_change();
+    let changes = if seed.c.is_multiple_of(3) {
+        last.saturating_sub(1)
+    } else {
+        last
+    };
+    let (answer, units) = match seed.b % 4 {
+        0 | 1 if seed.d.is_multiple_of(8) => (Answer::Approved, Vec::new()),
+        0 | 1 => (
+            Answer::Approved,
+            standing
+                .yes_units(&proposal.proposal, changes)
+                .unwrap_or_default(),
+        ),
+        2 => (Answer::SentBack, Vec::new()),
+        _ => (Answer::Dropped, Vec::new()),
+    };
+    Act::Answer(AnswerProposal {
+        proposal: proposal.proposal.clone(),
+        answer,
+        changes,
+        units,
+    })
+}
+
+/// A unit added to an open bolt, which may wait for a unit of that bolt,
+/// and now and then of another repository than the bolt's.
+fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let open = open_bolts(standing);
+    let (bolt, mut repository) = pick(&open, seed.a).map_or_else(
+        || ("b".repeat(32), REPOSITORIES[0].to_owned()),
+        |bolt| (bolt.bolt.clone(), bolt.repository.clone()),
+    );
+    if seed.d.is_multiple_of(8) {
+        repository = REPOSITORIES[usize::from(seed.d / 8) % 2].to_owned();
+    }
+    let beside: Vec<&Unit> = standing
+        .plan
+        .units
+        .iter()
+        .filter(|unit| unit.bolt.as_deref() == Some(bolt.as_str()))
+        .collect();
+    let waits = if seed.c & 1 == 1 {
+        pick(&beside, seed.b)
+            .map(|unit| unit.id.clone())
+            .into_iter()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Act::AddUnit(AddUnit {
+        unit: NewUnit {
+            id: fresh.unit(),
+            repository,
+            bolt: Some(bolt),
+            name: fresh.name(seed.b),
+            kind: "change".to_owned(),
+            words: String::new(),
+            points: POINTS[usize::from(seed.c) % POINTS.len()],
+            claims: vec![CLAIM.to_owned()],
+            waits,
+        },
+    })
+}
+
+/// The arguments that `act` reads, as JSON.
+fn read_args(act: &impl Serialize) -> Value {
+    serde_json::to_value(act).expect("an act writes as JSON")
+}
+
+/// `act` as the store's log holds its event: its name, and the arguments
+/// that the rules read with every other argument that version 1 requires.
+/// The `seed`'s `d` picks whether a member or an agent made an act that
+/// either makes.
+fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
+    let at = format!(
+        "2026-12-10T{:02}:{:02}:00Z",
+        fresh.events / 60 % 24,
+        fresh.events % 60
+    );
+    let revision = format!("{:040x}", fresh.events + 1);
+    let by_member = seed.d.is_multiple_of(2);
+    let (place, signature) = if by_member {
+        (Value::Null, json!(SIGNATURE))
+    } else {
+        (json!(PLACE), Value::Null)
+    };
+    let (name, mut args, more) = match act {
+        Act::Propose(propose) => (
+            "v1.ProposalMade",
+            read_args(propose),
+            json!({
+                "place": place,
+                "point": fresh.events,
+                "reasons": if by_member {
+                    json!([{"why": "asked", "link": null}])
+                } else {
+                    json!([{"why": "not-holding", "link": CLAIM}, {"why": "signal", "link": "a signal"}])
+                },
+                "at": at,
+            }),
+        ),
+        Act::Change(change) => (
+            "v1.ProposalChanged",
+            read_args(change),
+            json!({"place": place, "signature": signature, "at": at}),
+        ),
+        Act::Answer(answer) => (
+            "v1.ProposalAnswered",
+            read_args(answer),
+            json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::AddUnit(add) => (
+            "v1.UnitAdded",
+            read_args(add),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::MoveBolt(moved) => (
+            "v1.BoltMoved",
+            read_args(moved),
+            json!({"place": place, "signature": signature, "at": at}),
+        ),
+        Act::HoldBolt(on) => (
+            "v1.BoltHeld",
+            read_args(on),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::ReleaseBolt(on) => (
+            "v1.BoltReleased",
+            read_args(on),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::CloseBolt(on) => {
+            let name = standing
+                .plan
+                .bolt(&on.bolt)
+                .map_or("no-bolt", |bolt| bolt.name.as_str());
+            (
+                "v1.BoltClosed",
+                read_args(on),
+                json!({"branch": format!("bolt/{name}"), "revision": revision, "at": at}),
+            )
+        }
+        Act::StartUnit(on) => (
+            "v1.UnitStarted",
+            read_args(on),
+            json!({"place": PLACE, "branch": format!("unit/{}", on.unit), "at": at}),
+        ),
+        Act::MergeUnit(on) => (
+            "v1.UnitMerged",
+            read_args(on),
+            json!({"branch": format!("unit/{}", on.unit), "revision": revision, "at": at}),
+        ),
+        Act::DropUnit(on) => (
+            "v1.UnitDropped",
+            read_args(on),
+            json!({"place": PLACE, "at": at}),
+        ),
+    };
+    if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
+        args.extend(more);
+    }
+    Event {
+        name: name.to_owned(),
+        args,
+    }
+}

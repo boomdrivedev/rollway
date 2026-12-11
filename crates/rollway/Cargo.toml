@@ -5,11 +5,80 @@ edition.workspace = true
 description = "Rollway, the family's planning tool: the command line on each host, with its own store for each drive."
 publish = false
 
+# The store of each drive, which the commands and the tests reach.
+[lib]
+path = "src/lib.rs"
+doctest = false
+
 [[bin]]
 name = "rollway"
 path = "src/main.rs"
 
-# The rules that check each change to a proposal, which the command line
-# runs (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
 [dependencies]
+# The rules that judge each act on a plan, which the command line runs at
+# the head of the host's copy and the store's materializers run in the
+# store's order (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
 rollway-rules = { path = "../rules" }
+# The events' types, as weir's generator writes them, the standing that the
+# tables read back, and the check of each event against its version, which
+# the generated events call.
+serde.workspace = true
+serde_json.workspace = true
+weir-instance.workspace = true
+# LiveStore's schema, which the generated events derive their LiveStore
+# event from and the store's tables and materializers are written in.
+livestore-schema.workspace = true
+# The store's opening through weir, and the host's attachment to the cloud
+# whose host.toml names the drives whose stores sync.
+weir-resident.workspace = true
+weir-attach.workspace = true
+# The family's limit for a try, the longest that an opening waits for a
+# store that another process holds.
+weir-bounded.workspace = true
+# The runtime of each read and each write, and the tasks that a store's
+# opening runs on and their stop.
+tokio.workspace = true
+tokio-util.workspace = true
+# The command line's arguments.
+clap.workspace = true
+# A member's signature of an answer, its key and its check, and the RFC
+# 8785 JSON that it is made over.
+ssh-key.workspace = true
+serde_json_canonicalizer.workspace = true
+# Rollway's settings.
+toml.workspace = true
+# The moment of a proposal and of an answer.
+time.workspace = true
+# The random bytes of each id that a proposal gives.
+getrandom.workspace = true
+
+[dev-dependencies]
+# weir's check, which holds the generated events to what weir's generator
+# writes from the schema, so no task needs a `weir` binary or Node:
+# examples/schema-generated.rs runs it for rollway:schema-generated, and
+# the crate's unit test through the same file.
+weir-schema.workspace = true
+# The scratch copy of the events that a unit test changes a byte of, and
+# the state folders of the store's tests.
+tempfile.workspace = true
+# The resident's test kit: the store's unit tests open it in the kit's
+# state folder on tokio's paused clock
+# (weir-residents-kit-makes-a-unit-test-the-easy-test).
+weir-resident = { workspace = true, features = ["kit"] }
+# An event built from its name and arguments alone, as a commit of another
+# version gives it.
+livestore-schema = { workspace = true, features = ["testing"] }
+# The rules' generator of act sequences, and proptest, which runs the
+# store's property over them: the plan that the tables give is the plan
+# that the rules alone give (a-rule-over-every-input-is-one-property-test).
+rollway-rules = { path = "../rules", features = ["generate"] }
+proptest.workspace = true
+# The tables of cases' answers, each compared with its snapshot
+# (wrong-input-is-one-table-of-cases-for-each-input).
+insta.workspace = true
+# The signer in software of the unit tests, a security key made at random
+# when a test runs, and the keys of other types that are refused, at the
+# versions that ssh-key takes so that one build holds one copy
+# (no-credential-in-the-repository).
+ed25519-dalek = "2"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }

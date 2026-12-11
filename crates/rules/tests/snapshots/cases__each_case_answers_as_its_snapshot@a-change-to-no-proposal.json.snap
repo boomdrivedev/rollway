@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-change-to-no-proposal.json
+---
+{
+  "refused": {
+    "rule": "proposal-unknown",
+    "words": "no proposal e0000000000000000000000000000001 is made",
+    "offer": []
+  }
+}

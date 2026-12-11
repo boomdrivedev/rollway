@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "What version 1's events share: the id Rollway gives each of its objects, a repository, flume's place, a record of Boom's, a kind, a name, words, points, a revision, a branch, a time, an answer, a member's signature, why a proposal is due, a bolt and a unit as a proposal names them, a unit as the yes makes it, and a change to a waiting proposal.",
+  "$defs": {
+    "id": {
+      "description": "The id Rollway gives a proposal, a bolt, a unit or an elaboration: 32 lowercase hexadecimal digits, made at random by the host that makes the object.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "repository": {
+      "description": "A repository, as flume's store names it: `owner/name` on its forge.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$"
+    },
+    "place_id": {
+      "description": "A place, by its id in flume's store: the 32 hexadecimal digits of its launch's trace.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "record": {
+      "description": "A record of Boom's, a claim or an intent, as Boom cites it: its name in kebab case, `@` and its version, 12 lowercase hexadecimal digits. It never holds the record's words, which Boom keeps.",
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[0-9a-f]{12}$"
+    },
+    "kind": {
+      "description": "A kind, by the name the drive gives it and with no version: the launch picks the kind's version.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^@]+$"
+    },
+    "name": {
+      "description": "A bolt's or a unit's name, in kebab case, as its branch names it.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "words": {
+      "description": "Words a person or an agent wrote: a unit's words, a bolt's goal, or an answer's notes.",
+      "type": "string",
+      "maxLength": 8000
+    },
+    "points": {
+      "description": "A unit's estimate in Flume's points, from 0 to 100, whose scale Rollway's rules check.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "revision": {
+      "description": "A commit, by its full id as sluice names it: 40 hexadecimal digits for SHA-1, or 64 for SHA-256.",
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "branch": {
+      "description": "A branch, by its name in git.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "time": {
+      "description": "A moment, in RFC 3339 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "answer": {
+      "description": "A member's answer: approved, sent back, or dropped.",
+      "type": "string",
+      "enum": ["approved", "sent-back", "dropped"]
+    },
+    "signature": {
+      "description": "A member's act, signed: an armored SSH signature in the namespace `rollway`, by the member's signing key, over the RFC 8785 canonical JSON of the event's arguments without `signature`. The key it carries names the member, by the key log of the drive's Account.",
+      "type": "string",
+      "maxLength": 4000,
+      "pattern": "^-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+\n-----END SSH SIGNATURE-----\n?$"
+    },
+    "reason": {
+      "description": "Why a proposal is due: a claim stopped holding, a member asked, a signal named the repository, a proposal came back, or a unit came back, with a link to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["why", "link"],
+      "properties": {
+        "why": {
+          "description": "What made the repository due.",
+          "type": "string",
+          "enum": ["not-holding", "asked", "signal", "proposal-back", "unit-back"]
+        },
+        "link": {
+          "description": "What it names: the claim that stopped holding, as a record; the ask, the signal, or the proposal or unit that came back, as its source gives it; or null where it names none.",
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      }
+    },
+    "bolt": {
+      "description": "A bolt that a proposal touches: its id, its repository, its name, its goal, and whether the proposal makes it new or adds to it open.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bolt", "repository", "name", "goal", "new"],
+      "properties": {
+        "bolt": { "$ref": "#/$defs/id" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "name": { "$ref": "#/$defs/name" },
+        "goal": {
+          "description": "What the bolt delivers once its units have merged.",
+          "$ref": "#/$defs/words"
+        },
+        "new": {
+          "description": "Whether the proposal makes the bolt, or touches an open one.",
+          "type": "boolean"
+        }
+      }
+    },
+    "unit": {
+      "description": "A unit: its id, its repository, its bolt or null for a chore, its name, its kind, its words, its points, the claims it makes hold, and the units it waits for.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "repository",
+        "bolt",
+        "name",
+        "kind",
+        "words",
+        "points",
+        "claims",
+        "waits"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "bolt": {
+          "description": "The bolt of its repository that it is in, or null for a chore.",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "name": { "$ref": "#/$defs/name" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "words": { "$ref": "#/$defs/words" },
+        "points": { "$ref": "#/$defs/points" },
+        "claims": {
+          "description": "The claims it makes hold, each by its version.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/record" }
+        },
+        "waits": {
+          "description": "The units it waits for.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "proposed_unit": {
+      "description": "A unit that a proposal touches, as the proposal leaves it, and what the proposal does to it: adds it, changes it, moves it, or drops it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "does",
+        "id",
+        "repository",
+        "bolt",
+        "name",
+        "kind",
+        "words",
+        "points",
+        "claims",
+        "waits"
+      ],
+      "properties": {
+        "does": {
+          "description": "What the proposal does to the unit.",
+          "type": "string",
+          "enum": ["add", "change", "move", "drop"]
+        },
+        "id": { "$ref": "#/$defs/id" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "bolt": {
+          "description": "The bolt of its repository that it is in, or null for a chore.",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "name": { "$ref": "#/$defs/name" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "words": { "$ref": "#/$defs/words" },
+        "points": { "$ref": "#/$defs/points" },
+        "claims": {
+          "description": "The claims it makes hold, each by its version.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/record" }
+        },
+        "waits": {
+          "description": "The units it waits for.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "answered_unit": {
+      "description": "A unit that a proposal's yes makes or changes, with the claims it makes hold, each by its version.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "claims"],
+      "properties": {
+        "unit": { "$ref": "#/$defs/id" },
+        "claims": {
+          "description": "The claims the unit makes hold, each by its version.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/record" }
+        }
+      }
+    },
+    "change": {
+      "description": "One member's or agent's act on a waiting proposal: move a unit to a bolt of its repository or make it a chore, make a new bolt, rename a unit or a bolt, change a unit's kind, points or waits, drop a unit, or add new work that joins the proposal.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit", "bolt"],
+          "properties": {
+            "act": { "const": "move" },
+            "unit": { "$ref": "#/$defs/id" },
+            "bolt": {
+              "description": "The bolt of its repository it moves to, or null to make it a chore.",
+              "type": ["string", "null"],
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "bolt", "repository", "name", "goal"],
+          "properties": {
+            "act": { "const": "new-bolt" },
+            "bolt": { "$ref": "#/$defs/id" },
+            "repository": { "$ref": "#/$defs/repository" },
+            "name": { "$ref": "#/$defs/name" },
+            "goal": { "$ref": "#/$defs/words" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit", "name"],
+          "properties": {
+            "act": { "const": "rename-unit" },
+            "unit": { "$ref": "#/$defs/id" },
+            "name": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "bolt", "name"],
+          "properties": {
+            "act": { "const": "rename-bolt" },
+            "bolt": { "$ref": "#/$defs/id" },
+            "name": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit", "kind"],
+          "properties": {
+            "act": { "const": "kind" },
+            "unit": { "$ref": "#/$defs/id" },
+            "kind": { "$ref": "#/$defs/kind" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit", "points"],
+          "properties": {
+            "act": { "const": "points" },
+            "unit": { "$ref": "#/$defs/id" },
+            "points": { "$ref": "#/$defs/points" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit", "waits"],
+          "properties": {
+            "act": { "const": "waits" },
+            "unit": { "$ref": "#/$defs/id" },
+            "waits": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/id" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit"],
+          "properties": {
+            "act": { "const": "drop" },
+            "unit": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "unit"],
+          "properties": {
+            "act": { "const": "add" },
+            "unit": {
+              "description": "The new work, whole, which joins the waiting proposal marked as added.",
+              "$ref": "#/$defs/unit"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

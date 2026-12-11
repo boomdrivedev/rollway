@@ -1,0 +1,17 @@
+{
+  "count": 0,
+  "place": null,
+  "draft": {
+    "bolts": [],
+    "units": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": null,
+        "name": "A Chore",
+        "kind": "chore",
+        "words": "The words of A Chore.",
+        "points": 3
+      }
+    ]
+  }
+}

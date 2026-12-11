@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A bolt moved in line",
+  "description": "A member or an agent moved a bolt in its repository's line: a member's move carries their signature and no place, and an agent's its place and no signature.",
+  "x-permission": "rollway.plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bolt", "after", "place", "signature", "at"],
+  "properties": {
+    "bolt": { "$ref": "shared.schema.json#/$defs/id" },
+    "after": {
+      "description": "The bolt of its repository it now comes after in line, or null for the line's head.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "place": {
+      "description": "The place of the agent that made the act, or null where a member made it.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "signature": {
+      "description": "The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.",
+      "type": ["string", "null"],
+      "maxLength": 4000,
+      "pattern": "^-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+\n-----END SSH SIGNATURE-----\n?$"
+    },
+    "at": { "description": "When it was moved.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "bolt": "7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d",
+      "after": null,
+      "place": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEALunIn9RlH+NKZaEA76zA0QtoHT7LYxLXq4GYzsggqt8gYatkgefZbl+68ru\nD3R6VtAKm5UC49G//gKA6T42sO\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T11:10:00Z"
+    },
+    {
+      "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+      "after": "7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d",
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "signature": null,
+      "at": "2026-12-10T11:11:00Z"
+    }
+  ]
+}

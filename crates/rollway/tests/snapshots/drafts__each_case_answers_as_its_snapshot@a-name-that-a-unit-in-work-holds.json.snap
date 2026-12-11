@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-name-that-a-unit-in-work-holds.json
+---
+refused under name-taken: unit 00000000000000000000000000000001 (rollways-commands) takes the name of unit cccccccccccccccccccccccccccccccc (rollways-commands) of boomdrivedev/rollway

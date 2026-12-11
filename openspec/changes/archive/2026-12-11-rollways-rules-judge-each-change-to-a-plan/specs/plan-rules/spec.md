@@ -1,0 +1,127 @@
+# Spec Delta
+
+## Purpose
+
+Rollway's rules judge each act on a drive's plan against the plan and its proposals as they stand, and hold the state machines of a bolt and a unit, so that the command line, the page and the cloud take and refuse the same acts.
+
+## ADDED Requirements
+
+### Requirement: The rules judge each act against the plan and its proposals as they stand
+
+Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting proposal, against the plan and its proposals as they stand. The rules SHALL take an act whole and give the plan and the proposals as the act leaves them, or refuse the act. A refusal SHALL name its rule and give its reason in words, and SHALL leave the plan and the proposals as they stood.
+
+#### Scenario: A refused act changes nothing
+
+- **WHEN** any act is judged against any plan and proposals that taken acts made, and the rules refuse it
+- **THEN** the refusal names one rule of the rules' list, and the plan and the proposals are equal to the plan and the proposals before the act
+
+#### Scenario: A taken act gives what it leaves
+
+- **WHEN** a hold of an open bolt that is not held is judged
+- **THEN** the rules take it, and give the plan with that bolt held and every other bolt, unit and proposal as it stood
+
+### Requirement: The plan keeps its shape after each taken act
+
+After each act that the rules take, each unit in a bolt SHALL be of the bolt's repository, and no unit SHALL wait for itself through the units that it waits for. Each queued unit SHALL wait only for units in its own bolt or merged. Each open bolt SHALL stand once in its repository's line and a closed bolt in none. Each repository SHALL be in at most one waiting proposal.
+
+#### Scenario: Any sequence of taken acts
+
+- **WHEN** any sequence of acts is judged from an empty plan, each against what the acts before it left
+- **THEN** after each act that the rules take, the plan and its proposals hold each of these properties
+
+### Requirement: A member adds a unit to an open bolt
+
+The rules SHALL take a unit that a member adds to a bolt only where the bolt is open in the plan and of the unit's repository, the unit's id names no unit of the plan, and each unit that it waits for is in that bolt or merged. The unit SHALL then stand queued in that bolt. The rules SHALL not ask whether a waiting proposal covers the bolt's repository.
+
+#### Scenario: A unit added to an open bolt
+
+- **WHEN** a member adds a unit to an open bolt of its repository, while a waiting proposal covers that repository
+- **THEN** the rules take it, and the unit stands queued in the bolt
+
+#### Scenario: A unit added to a closed bolt
+
+- **WHEN** a member adds a unit to a bolt that has closed
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+#### Scenario: A unit added to a bolt of another repository
+
+- **WHEN** a member adds a unit of one repository to an open bolt of another
+- **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: An open bolt moves in its repository's line
+
+The rules SHALL move an open bolt to the head of its repository's line, or to the place after another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
+
+#### Scenario: A bolt moved after another
+
+- **WHEN** a repository's line holds the open bolts A, B and C in that order, and C is moved after A
+- **THEN** the rules take it, and the line holds A, C and B
+
+#### Scenario: A bolt moved after a bolt of another repository
+
+- **WHEN** an open bolt is moved after an open bolt of another repository
+- **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: An open bolt is held and released
+
+The rules SHALL hold an open bolt that is not held, and release a held bolt. The rules SHALL refuse a hold of a held bolt, a release of a bolt that is not held, and either act on a bolt that is not open.
+
+#### Scenario: A held bolt held again
+
+- **WHEN** a hold of a bolt that is held is judged
+- **THEN** the rules refuse it under the rule that a bolt is held
+
+### Requirement: A bolt closes once each of its units has merged or been dropped
+
+The rules SHALL close an open bolt that is not held and whose units have each merged or been dropped. A closed bolt SHALL leave its repository's line and take no unit. The rules SHALL refuse the close of a held bolt, of a bolt that is not open, and of a bolt with a unit that is queued or started.
+
+#### Scenario: A bolt with a queued unit
+
+- **WHEN** the close of an open bolt is judged, and one of its units is queued
+- **THEN** the rules refuse it under the rule that a bolt has work
+
+#### Scenario: A held bolt closed
+
+- **WHEN** the close of a held bolt whose units have each merged is judged
+- **THEN** the rules refuse it under the rule that a bolt is held
+
+### Requirement: A unit starts once each unit it waits for has merged
+
+The rules SHALL start a queued unit whose bolt is open, or which is a chore, once each unit that it waits for has merged. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged.
+
+#### Scenario: A unit whose wait has not merged
+
+- **WHEN** the start of a queued unit is judged, and a unit that it waits for is started
+- **THEN** the rules refuse it under the rule that a wait has not merged
+
+### Requirement: A started unit merges or is dropped
+
+The rules SHALL merge a started unit, and drop a started unit at its place's drop. The rules SHALL refuse a merge or a drop of a unit that is not started.
+
+#### Scenario: A queued unit merged
+
+- **WHEN** the merge of a queued unit is judged
+- **THEN** the rules refuse it under the rule that a unit is not started
+
+### Requirement: An open bolt and a unit in work each have their own name in their repository
+
+No two open bolts of one repository SHALL share a name, and no two units of one repository that are queued or started SHALL share a name. The rules SHALL refuse each act that would give a bolt or a unit such a name, in the plan or in the plan as a waiting proposal leaves it.
+
+#### Scenario: A unit added under a queued unit's name
+
+- **WHEN** a member adds a unit to an open bolt under the name of a queued unit of the same repository
+- **THEN** the rules refuse it under the rule that a name is taken
+
+#### Scenario: A name that a merged unit had
+
+- **WHEN** a member adds a unit under the name of a merged unit of the same repository
+- **THEN** the rules take it
+
+### Requirement: A unit's points are on Flume's Fibonacci scale
+
+A unit's points SHALL be one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89. The rules SHALL refuse each act that gives a unit other points.
+
+#### Scenario: Points off the scale
+
+- **WHEN** a member adds a unit of 4 points, or of 0 points
+- **THEN** the rules refuse each under the rule that points are off the scale

@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/no-home-and-no-config-home.json
+---
+no settings file: neither XDG_CONFIG_HOME nor HOME is set

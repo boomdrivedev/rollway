@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-unit-added-under-a-queued-units-name.json
+---
+{
+  "refused": {
+    "rule": "name-taken",
+    "words": "unit a0000000000000000000000000000002 (judge-each-act) takes the name of unit a0000000000000000000000000000001 (judge-each-act) of boomdrivedev/rollway",
+    "offer": []
+  }
+}

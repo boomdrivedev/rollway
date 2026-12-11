@@ -1,0 +1,8 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/a-key-without-a-passphrase-program.json
+---
+file: /c/rollway/config.toml
+key: /keys/id_ed25519_sk
+askpass: none

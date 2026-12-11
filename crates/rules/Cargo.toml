@@ -8,3 +8,30 @@ publish = false
 # An rlib for the command line, and a cdylib for the browser's build.
 [lib]
 crate-type = ["rlib", "cdylib"]
+
+# The generator of act sequences, `generate`, which the rules' property
+# tests and the command line's store's take, and which takes proptest. No
+# build for the browser takes it.
+[features]
+generate = ["dep:proptest"]
+
+# The rules read the standing and an act, and write the verdict, in the
+# JSON form that both builds speak.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The strategies of the generator, with the feature `generate` alone.
+proptest = { workspace = true, optional = true }
+
+# The WebAssembly module's bindings for a JavaScript host. The wasm-bindgen
+# CLI that devenv.nix pins is this release.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.127"
+
+# insta holds the table of cases' answers, one snapshot for each case of a
+# folder (`glob`), and proptest runs the properties over the sequences that
+# the crate's own generator gives, with the feature `generate`.
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true
+rollway-rules = { path = ".", features = ["generate"] }

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-whose-unit-is-of-a-repository-it-does-not-cover.json
+---
+{
+  "refused": {
+    "rule": "repository-not-covered",
+    "words": "unit a0000000000000000000000000000005 (read-a-proposal) is of boomdrivedev/boom, which the proposal does not cover",
+    "offer": []
+  }
+}

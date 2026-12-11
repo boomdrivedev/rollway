@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-adds-a-unit-to-a-bolt-that-has-closed.json
+---
+{
+  "refused": {
+    "rule": "bolt-not-open",
+    "words": "bolt b0000000000000000000000000000004 (the-workspace-is-seeded) is closed",
+    "offer": []
+  }
+}

@@ -1,0 +1,201 @@
+//! The host of the commands' unit tests: the drive `local`'s store in the
+//! kit's state folder, standard input that a test gives, a fixed clock,
+//! ids from a counter, and keys made in software; and the events that set
+//! a test's plan up.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use serde_json::{json, Value};
+use time::OffsetDateTime;
+use weir_resident::kit::Kit;
+
+use super::{Host, Vars};
+use crate::events::Event;
+use crate::sign::{Key, Keys, Signer};
+use crate::store::open::{self, local};
+use crate::store::DriveStore;
+
+pub(crate) use crate::store::tables::tests::{id, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE};
+
+/// The moment of the tests' clock, as `at` gives it.
+pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
+
+/// The keys of a test that asks for none.
+pub(crate) struct NoKeys;
+
+impl Keys for NoKeys {
+    fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, String> {
+        panic!("a key was asked: {}", key.path.display())
+    }
+}
+
+/// The drive `local`'s store in the kit's state folder.
+pub(crate) fn store(kit: &Kit) -> DriveStore {
+    DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
+}
+
+/// The host of a test: standard input `stdin`, the clock at [`NOW`], each
+/// id from a counter from `0xe0`, and no key.
+pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
+    let stdin = stdin.to_owned();
+    let counter = Rc::new(Cell::new(0xe0u32));
+    Host {
+        store: store(kit),
+        stdin: Box::new(move || Ok(stdin.clone())),
+        vars: Vars::default(),
+        clock: Box::new(|| {
+            OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()
+        }),
+        ids: Box::new(move || {
+            let n = counter.get();
+            counter.set(n + 1);
+            Ok(format!("{n:032x}"))
+        }),
+        keys: Box::new(NoKeys),
+    }
+}
+
+/// A new bolt of `ROLLWAY`, as a proposal makes it.
+pub(crate) fn made_bolt(bolt: &str, name: &str) -> Value {
+    json!({
+        "bolt": bolt,
+        "repository": ROLLWAY,
+        "name": name,
+        "goal": format!("The goal of {name}."),
+        "new": true,
+    })
+}
+
+/// A unit of `ROLLWAY` that a proposal adds, in `bolt`, named `name`, that
+/// waits for `waits`.
+pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> Value {
+    json!({
+        "does": "add",
+        "id": id,
+        "repository": ROLLWAY,
+        "bolt": bolt,
+        "name": name,
+        "kind": "change",
+        "words": format!("The words of {name}."),
+        "points": 3,
+        "claims": [CLAIM],
+        "waits": waits,
+    })
+}
+
+/// A chore of `ROLLWAY` that a proposal adds.
+pub(crate) fn chore(id: &str, name: &str) -> Value {
+    json!({
+        "does": "add",
+        "id": id,
+        "repository": ROLLWAY,
+        "bolt": null,
+        "name": name,
+        "kind": "chore",
+        "words": format!("The words of {name}."),
+        "points": 1,
+        "claims": [],
+        "waits": [],
+    })
+}
+
+/// The arguments of `v1.ProposalMade` of `proposal` for each repository of
+/// `bolts` and `units`, made by `PLACE` after 7 events, because a member
+/// asked.
+pub(crate) fn proposal_made(proposal: &str, bolts: &[Value], units: &[Value]) -> Value {
+    let mut repositories: Vec<&str> = bolts
+        .iter()
+        .chain(units)
+        .filter_map(|object| object["repository"].as_str())
+        .collect();
+    repositories.sort_unstable();
+    repositories.dedup();
+    json!({
+        "proposal": proposal,
+        "repositories": repositories,
+        "place": PLACE,
+        "point": 7,
+        "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
+        "bolts": bolts,
+        "units": units,
+        "at": AT,
+    })
+}
+
+/// Writes the event `name` with `args`, judged at the head, and fails the
+/// test where it is refused.
+pub(crate) async fn write(host: &Host, name: &str, args: Value) {
+    let event =
+        Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
+    host.store
+        .write(&event)
+        .await
+        .unwrap_or_else(|error| panic!("{name} was not written: {error:?}"));
+}
+
+/// Commits the event `name` with `args` to the drive `local`'s store with
+/// no judge, as another host's event reaches the host's copy.
+pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
+    let event =
+        Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
+    let store = open::open(
+        kit.state(),
+        &local(),
+        None,
+        kit.tasks().tracker(),
+        kit.tasks().token().child_token(),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("the store did not open: {error}"));
+    store.commit(vec![event.input().unwrap()]).await.unwrap();
+    store.shut().await.unwrap();
+}
+
+/// The name of each event of the drive `local`'s log, in its order.
+pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
+    let store = open::open(
+        kit.state(),
+        &local(),
+        None,
+        kit.tasks().tracker(),
+        kit.tasks().token().child_token(),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("the store did not open: {error}"));
+    let names = crate::store::tables::tests::logged(&store);
+    store.shut().await.unwrap();
+    names
+}
+
+/// Makes the proposal `proposal` with `bolts` and `units`.
+pub(crate) async fn made(host: &Host, proposal: &str, bolts: &[Value], units: &[Value]) {
+    write(
+        host,
+        "v1.ProposalMade",
+        proposal_made(proposal, bolts, units),
+    )
+    .await;
+}
+
+/// Makes the proposal `proposal` with `bolts` and `units`, and approves it
+/// at its making, with a signature that no key made.
+pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], units: &[Value]) {
+    made(host, &proposal, bolts, units).await;
+    let (standing, _) = host.store.read().await.unwrap();
+    let units = standing.yes_units(&proposal, 0).unwrap();
+    write(
+        host,
+        "v1.ProposalAnswered",
+        json!({
+            "proposal": proposal,
+            "answer": "approved",
+            "changes": 0,
+            "units": units,
+            "notes": "",
+            "signature": SIGNATURE,
+            "at": AT,
+        }),
+    )
+    .await;
+}

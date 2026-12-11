@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-act-that-is-not-json.json
+---
+error: the act is not JSON: EOF while parsing a value at line 1 column 41

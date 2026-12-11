@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-wait-that-names-nothing.json
+---
+refused: unit key-settings of boomdrivedev/rollway waits for the-sheet, which is no unit of the draft and no queued or started unit of boomdrivedev/rollway

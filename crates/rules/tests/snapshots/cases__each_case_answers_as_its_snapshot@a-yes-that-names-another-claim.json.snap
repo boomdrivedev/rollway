@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-that-names-another-claim.json
+---
+{
+  "refused": {
+    "rule": "answer-units-differ",
+    "words": "the yes names unit a0000000000000000000000000000009 (draw-the-sheet) with the claims rollways-rules-judge-each-act-against-the-plan-as-it-stands@ba9876543210, and proposal e0000000000000000000000000000001 at change 0 gives it rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab",
+    "offer": []
+  }
+}

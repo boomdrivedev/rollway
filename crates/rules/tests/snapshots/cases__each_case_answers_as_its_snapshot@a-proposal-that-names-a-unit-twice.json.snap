@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-names-a-unit-twice.json
+---
+{
+  "refused": {
+    "rule": "named-twice",
+    "words": "proposal e0000000000000000000000000000002 names unit a0000000000000000000000000000005 (draw-the-card) twice",
+    "offer": []
+  }
+}

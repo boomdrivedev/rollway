@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-with-a-wait-left-across-bolts.json
+---
+{
+  "refused": {
+    "rule": "wait-across-bolts",
+    "words": "unit a0000000000000000000000000000002 (judge-a-yes) waits for unit a0000000000000000000000000000001 (judge-each-act), which is neither in bolt b0000000000000000000000000000001 nor merged",
+    "offer": []
+  }
+}

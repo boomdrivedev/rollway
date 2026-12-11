@@ -1,0 +1,52 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.ProposalMade",
+    "args": {
+      "proposal": "e0000000000000000000000000000002",
+      "repositories": ["boomdrivedev/rollway"],
+      "place": "f0000000000000000000000000000001",
+      "point": 4235,
+      "reasons": [
+        {
+          "why": "asked",
+          "link": null
+        }
+      ],
+      "bolts": [],
+      "units": [
+        {
+          "does": "add",
+          "id": "a0000000000000000000000000000005",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "draw-the-sheet",
+          "kind": "change",
+          "words": "Make draw the sheet hold.",
+          "points": 7,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": []
+        }
+      ],
+      "at": "2026-12-11T09:00:00Z"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/a-field-of-the-key-that-it-does-not-hold.json
+---
+file: /h/.config/rollway/config.toml
+refused: Rollway's settings /h/.config/rollway/config.toml are not read: unknown field `pin`, expected `path` or `askpass`

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-unit-added-under-an-id-of-the-plan.json
+---
+{
+  "refused": {
+    "rule": "unit-exists",
+    "words": "unit a0000000000000000000000000000001 (judge-a-yes) names unit a0000000000000000000000000000001 (judge-each-act), a unit of the plan",
+    "offer": []
+  }
+}

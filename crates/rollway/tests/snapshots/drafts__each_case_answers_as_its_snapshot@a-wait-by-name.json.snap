@@ -1,0 +1,73 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-wait-by-name.json
+---
+{
+  "at": "2026-12-11T09:00:00Z",
+  "bolts": [
+    {
+      "bolt": "00000000000000000000000000000001",
+      "goal": "The goal of signed-answers.",
+      "name": "signed-answers",
+      "new": true,
+      "repository": "boomdrivedev/rollway"
+    },
+    {
+      "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "goal": "A drive plans with Rollway's commands.",
+      "name": "a-drive-plans-in-rollway",
+      "new": false,
+      "repository": "boomdrivedev/rollway"
+    }
+  ],
+  "place": null,
+  "point": 2,
+  "proposal": "00000000000000000000000000000005",
+  "reasons": [],
+  "repositories": [
+    "boomdrivedev/rollway"
+  ],
+  "units": [
+    {
+      "bolt": "00000000000000000000000000000001",
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000002",
+      "kind": "change",
+      "name": "unit-a",
+      "points": 3,
+      "repository": "boomdrivedev/rollway",
+      "waits": [],
+      "words": "The words of unit-a."
+    },
+    {
+      "bolt": "00000000000000000000000000000001",
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000003",
+      "kind": "change",
+      "name": "unit-b",
+      "points": 3,
+      "repository": "boomdrivedev/rollway",
+      "waits": [
+        "00000000000000000000000000000002"
+      ],
+      "words": "The words of unit-b."
+    },
+    {
+      "bolt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claims": [],
+      "does": "add",
+      "id": "00000000000000000000000000000004",
+      "kind": "change",
+      "name": "unit-c",
+      "points": 3,
+      "repository": "boomdrivedev/rollway",
+      "waits": [
+        "cccccccccccccccccccccccccccccccc"
+      ],
+      "words": "The words of unit-c."
+    }
+  ]
+}

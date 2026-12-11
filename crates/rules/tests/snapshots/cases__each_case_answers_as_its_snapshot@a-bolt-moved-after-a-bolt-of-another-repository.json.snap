@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-moved-after-a-bolt-of-another-repository.json
+---
+{
+  "refused": {
+    "rule": "bolt-of-another-repository",
+    "words": "bolt b0000000000000000000000000000003 (c-third) is of boomdrivedev/rollway, and bolt b0000000000000000000000000000004 (boom-judges-claims) is of boomdrivedev/boom",
+    "offer": []
+  }
+}

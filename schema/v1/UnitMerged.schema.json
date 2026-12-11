@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A unit merged",
+  "description": "A unit merged: sluice landed its change.",
+  "x-permission": "rollway.run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit", "branch", "revision", "at"],
+  "properties": {
+    "unit": { "$ref": "shared.schema.json#/$defs/id" },
+    "branch": {
+      "description": "The branch sluice landed it on.",
+      "$ref": "shared.schema.json#/$defs/branch"
+    },
+    "revision": {
+      "description": "The revision sluice landed it as.",
+      "$ref": "shared.schema.json#/$defs/revision"
+    },
+    "at": { "description": "When it merged.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "unit": "c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3",
+      "branch": "bolt/a-member-signs-with-a-passkey",
+      "revision": "77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+      "at": "2026-12-11T10:00:00Z"
+    }
+  ]
+}

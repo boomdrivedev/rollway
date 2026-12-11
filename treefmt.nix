@@ -32,6 +32,18 @@ in
     ".gitignore"
     # Empty markers that keep OpenSpec's empty directories in the tree.
     "**/.gitkeep"
+    # insta's snapshots of the rules' table of cases, and of the command
+    # line's tables of cases and its signature's, as insta writes them.
+    "crates/rules/tests/snapshots/*.snap"
+    "crates/rollway/tests/snapshots/*.snap"
+    "crates/rollway/src/snapshots/*.snap"
+    # The cloud's schema of Rollway's store, byte for byte as boomdrive-cloud
+    # holds it (a-released-schema-version-never-changes).
+    "schema/**"
+    # The store's events as weir's generator prints them, which
+    # rollway:schema-generated holds byte for byte to what weir writes
+    # (each-stores-events-have-one-schema-and-one-generator).
+    "crates/rollway/src/events/**"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
@@ -57,6 +69,28 @@ in
   settings.formatter.shellcheck.priority = 1;
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
+
+  # Biome lays out biome.json, the rules' table of cases and the test of
+  # their WebAssembly module, and the command line's tables of cases of a
+  # draft and of the settings, by the settings biome.json holds, the ones
+  # rules:format, rules:lint and rollway:format check by, so the two never
+  # differ. Biome is
+  # the package devenv.nix puts in the shell.
+  settings.formatter.biome = {
+    command = "${pkgs.biome}/bin/biome";
+    options = [
+      "format"
+      "--write"
+      "--no-errors-on-unmatched"
+    ];
+    includes = [
+      "biome.json"
+      "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/wasm/*.mjs"
+      "crates/rollway/tests/drafts/*.json"
+      "crates/rollway/tests/settings/*.json"
+    ];
+  };
 
   # .prototools is TOML under a name with no extension.
   programs.taplo.enable = true;

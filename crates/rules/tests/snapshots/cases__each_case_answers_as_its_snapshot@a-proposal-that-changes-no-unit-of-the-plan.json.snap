@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-changes-no-unit-of-the-plan.json
+---
+{
+  "refused": {
+    "rule": "unit-unknown",
+    "words": "unit a0000000000000000000000000000007 (judge-each-act) is no unit of the plan",
+    "offer": []
+  }
+}

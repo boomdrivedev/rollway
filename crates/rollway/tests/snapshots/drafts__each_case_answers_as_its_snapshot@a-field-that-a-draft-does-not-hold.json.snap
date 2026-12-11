@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/drafts/a-field-that-a-draft-does-not-hold.json
+---
+refused: the draft does not read: unknown field `size`, expected one of `repository`, `bolt`, `name`, `kind`, `words`, `points`, `claims`, `waits` at line 1 column 151

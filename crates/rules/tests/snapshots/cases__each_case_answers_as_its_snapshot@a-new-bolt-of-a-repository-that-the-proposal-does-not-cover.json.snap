@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-new-bolt-of-a-repository-that-the-proposal-does-not-cover.json
+---
+{
+  "refused": {
+    "rule": "repository-not-covered",
+    "words": "bolt b0000000000000000000000000000008 (boom-signs-a-yes) is of boomdrivedev/boom, which the proposal does not cover",
+    "offer": []
+  }
+}
