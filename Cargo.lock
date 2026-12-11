@@ -1953,6 +1953,7 @@ name = "rollway"
 version = "0.0.0"
 dependencies = [
  "livestore-schema",
+ "proptest",
  "rollway-rules",
  "serde",
  "serde_json",

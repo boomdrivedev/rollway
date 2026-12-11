@@ -56,3 +56,8 @@ weir-resident = { workspace = true, features = ["kit"] }
 # An event built from its name and arguments alone, as a commit of another
 # version gives it.
 livestore-schema = { workspace = true, features = ["testing"] }
+# The rules' generator of act sequences, and proptest, which runs the
+# store's property over them: the plan that the tables give is the plan
+# that the rules alone give (a-rule-over-every-input-is-one-property-test).
+rollway-rules = { path = "../rules", features = ["generate"] }
+proptest.workspace = true
