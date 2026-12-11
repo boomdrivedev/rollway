@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 3,
+  "branch": "bolt/a-drive-runs-its-plan-from-rollway",
+  "head": "94cd68f372b7027233815d69406c5a464763a1b2",
+  "from": {
+    "agent": "change/each-read-shows-the-acts-a-sync-passed-over",
+    "worktree": "change/each-read-shows-the-acts-a-sync-passed-over",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--each-read-shows-the-acts-a-sync-passed-over",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T23:14:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "83dfdcfc712097b2dec1ce718c0c585a6329957c",
+    "on": "1f6bbec0d913c0656ccfedf3d24b56d4be4f6923",
+    "submissions": [
+      3
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ecfa28f8a0fe6bbb8d00cfcbfe20859672493246",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 55000,
+  "span": "00-49ea3fb24d3f6df1756ea7d83ab2e02b-d002ba7d8241d388-01"
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-drive-runs-its-plan-from-rollway",
+  "log": "sluice/log@1",
+  "base": "ecfa28f8a0fe6bbb8d00cfcbfe20859672493246",
+  "verified": true,
+  "covered_by": {
+    "at": "ecfa28f8a0fe6bbb8d00cfcbfe20859672493246",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 3
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ecfa28f8a0fe6bbb8d00cfcbfe20859672493246",
+  "kept": "2026-12-11T23:15:23Z"
+}
