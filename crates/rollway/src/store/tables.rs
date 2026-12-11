@@ -716,7 +716,11 @@ pub fn standing<E: Display>(
         });
     }
 
-    let mut standing = Standing { plan, proposals };
+    let mut standing = Standing {
+        plan,
+        proposals,
+        elaborations: Vec::new(),
+    };
     standing.normalize();
     Ok(standing)
 }

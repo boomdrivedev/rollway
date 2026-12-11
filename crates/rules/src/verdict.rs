@@ -22,7 +22,7 @@ pub enum Verdict {
 pub struct Refusal {
     pub rule: Rule,
     /// The reason, naming the bolt, the unit or the proposal by id and by
-    /// name.
+    /// name, or the next elaboration by id and by its intent.
     pub words: String,
     /// The changes that take a refused move's or drop's dependent units
     /// along, each its own change, in the order to make them; empty where
@@ -104,11 +104,20 @@ pub enum Rule {
     UnitWaitedFor,
     /// A start of a unit that waits for a unit that has not merged.
     WaitNotMerged,
+    /// A next elaboration whose id names one already proposed.
+    ElaborationExists,
+    /// A next elaboration of an intent, by its name, whose next
+    /// elaboration waits (an-intent-has-at-most-one-next-elaboration-waiting).
+    IntentWaits,
+    /// An answer to no next elaboration.
+    ElaborationUnknown,
+    /// An answer to a next elaboration that does not wait.
+    ElaborationNotWaiting,
 }
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 28] = [
+    pub const ALL: [Rule; 32] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -137,5 +146,9 @@ impl Rule {
         Rule::WaitsCircle,
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
+        Rule::ElaborationExists,
+        Rule::IntentWaits,
+        Rule::ElaborationUnknown,
+        Rule::ElaborationNotWaiting,
     ];
 }

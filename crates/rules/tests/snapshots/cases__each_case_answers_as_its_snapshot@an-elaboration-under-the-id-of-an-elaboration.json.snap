@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-under-the-id-of-an-elaboration.json
+---
+{
+  "refused": {
+    "rule": "elaboration-exists",
+    "words": "elaboration c0000000000000000000000000000001 of a-drive-trusts-its-acts@1a2b3c4d5e6f takes the id of elaboration c0000000000000000000000000000001 of members-sign-every-act@5e6f7a8b9c0d, which is approved",
+    "offer": []
+  }
+}

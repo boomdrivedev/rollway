@@ -577,6 +577,16 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(on),
             json!({"place": PLACE, "at": at}),
         ),
+        Act::ProposeElaboration(propose) => (
+            "v1.ElaborationProposed",
+            read_args(propose),
+            json!({"place": place, "at": at}),
+        ),
+        Act::AnswerElaboration(answer) => (
+            "v1.ElaborationAnswered",
+            read_args(answer),
+            json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);

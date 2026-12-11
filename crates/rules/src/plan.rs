@@ -1,6 +1,7 @@
 //! The plan of a drive, its bolts and units with the line of each
-//! repository's open bolts, and the standing, the plan and its proposals
-//! as they stand (plan; planning-objects-are-fixed-in-code).
+//! repository's open bolts, and the standing, the plan, its proposals and
+//! the intents' next elaborations as they stand (plan;
+//! planning-objects-are-fixed-in-code).
 
 use std::collections::BTreeMap;
 
@@ -8,12 +9,40 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::proposal::Proposal;
 
-/// The plan and its proposals as they stand: what the judge takes with an
-/// act, and what a taken act leaves.
+/// The plan, its proposals and the intents' next elaborations as they
+/// stand: what the judge takes with an act, and what a taken act leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {
     pub plan: Plan,
     pub proposals: Vec<Proposal>,
+    /// Absent from a standing written before the rules held next
+    /// elaborations, and left out of the text of one that holds none, so
+    /// that such a standing reads and writes as it did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elaborations: Vec<Elaboration>,
+}
+
+/// An intent's next elaboration, which Rollway proposes and holds for a
+/// member's yes (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
+/// planning-objects-are-fixed-in-code).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elaboration {
+    pub elaboration: String,
+    /// The intent, by its version, as Boom cites it.
+    pub intent: String,
+    /// The kind that runs it.
+    pub kind: String,
+    pub state: ElaborationState,
+}
+
+/// Where a next elaboration stands: it waits until a member answers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ElaborationState {
+    Waiting,
+    Approved,
+    SentBack,
+    Dropped,
 }
 
 /// The bolts and units of a drive, and the line of each repository: the
@@ -137,6 +166,24 @@ impl Unit {
     }
 }
 
+impl Elaboration {
+    /// Whether it waits for a member's answer.
+    pub fn waits(&self) -> bool {
+        self.state == ElaborationState::Waiting
+    }
+
+    /// The name of its intent, without the version.
+    pub fn intent_name(&self) -> &str {
+        intent_name(&self.intent)
+    }
+}
+
+/// The name of the intent that `intent` cites, without its version: the
+/// words before its `@`.
+pub fn intent_name(intent: &str) -> &str {
+    intent.split_once('@').map_or(intent, |(name, _)| name)
+}
+
 impl Bolt {
     /// Whether the bolt is open.
     pub fn is_open(&self) -> bool {
@@ -211,6 +258,22 @@ impl Standing {
             .find(|proposal| proposal.proposal == id)
     }
 
+    /// The next elaboration whose id is `id`.
+    pub fn elaboration(&self, id: &str) -> Option<&Elaboration> {
+        self.elaborations
+            .iter()
+            .find(|elaboration| elaboration.elaboration == id)
+    }
+
+    /// The next elaboration that waits for the intent named as `intent`
+    /// names it, at any version.
+    pub fn elaboration_waiting(&self, intent: &str) -> Option<&Elaboration> {
+        let name = intent_name(intent);
+        self.elaborations
+            .iter()
+            .find(|elaboration| elaboration.waits() && elaboration.intent_name() == name)
+    }
+
     /// Puts each list in the order of its ids, and drops each line that
     /// holds no bolt, so that one standing has one text.
     pub fn normalize(&mut self) {
@@ -224,5 +287,7 @@ impl Standing {
         for proposal in &mut self.proposals {
             proposal.normalize();
         }
+        self.elaborations
+            .sort_by(|a, b| a.elaboration.cmp(&b.elaboration));
     }
 }
