@@ -172,6 +172,22 @@ pub fn drawn(
     })
 }
 
+/// The sheet of the proposal `id` that the store never took: its id marked
+/// passed over, and the acts passed over that name it, `over`, as read by
+/// the copy whose client id is `client`
+/// (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> Answer {
+    let section = passed::section(over, Some(plan), client);
+    Answer {
+        text: format!("proposal {id}   passed over, never taken\n{}", section.text),
+        json: json!({
+            "proposal": id,
+            "state": "passed-over",
+            "passed_over": section.json,
+        }),
+    }
+}
+
 /// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
 /// store's log holds them, in words and as JSON: the answer, the changes
 /// that it read, its notes, and the SHA-256 fingerprint of the key that its

@@ -162,20 +162,27 @@ fn pretty(value: &Value) -> String {
     text
 }
 
-/// The id of the proposal of `standing` that `given` names: its id, or a
-/// prefix of the id that names one proposal of the drive. Refused naming
-/// the prefix and each proposal that it names where it names none or
-/// several.
-pub fn named(standing: &Standing, given: &str) -> Result<String, Refused> {
-    if standing.proposal(given).is_some() {
+/// The id of the proposal of the drive that `given` names: its id, or a
+/// prefix of the id that names one proposal of the drive. The proposals of
+/// the drive are those of `standing` and those of `never`, the proposals
+/// that the store never took, which `rollway show` gives and every other
+/// command gives as none
+/// (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+/// Refused naming the prefix and each proposal that it names where it
+/// names none or several.
+pub fn named(standing: &Standing, given: &str, never: &[String]) -> Result<String, Refused> {
+    if standing.proposal(given).is_some() || never.iter().any(|id| id == given) {
         return Ok(given.to_owned());
     }
-    let named: Vec<&str> = standing
+    let mut named: Vec<&str> = standing
         .proposals
         .iter()
         .map(|proposal| proposal.proposal.as_str())
+        .chain(never.iter().map(String::as_str))
         .filter(|id| !given.is_empty() && id.starts_with(given))
         .collect();
+    named.sort_unstable();
+    named.dedup();
     match named.as_slice() {
         [one] => Ok((*one).to_owned()),
         [] => Err(Refused::Words(format!(

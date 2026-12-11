@@ -1,9 +1,14 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
 //! of it, of an answered one its answer, whose signature it checks as the
-//! store's log holds it, and the acts on it that the store passed over
+//! store's log holds it, and the acts on it that the store passed over; or
+//! of a proposal that the store never took, its acts passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
 //! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+
+use std::collections::BTreeSet;
+
+use rollway_rules::Standing;
 
 use super::proposals::own;
 use super::{named, Host, Outcome, Refused};
@@ -11,13 +16,15 @@ use crate::passed;
 use crate::sheet;
 use crate::store::tables::PassedOver;
 
-/// The sheet of the proposal that `given` names.
+/// The sheet of the proposal that `given` names, among the proposals of the
+/// standing and those that the store never took.
 pub async fn show(host: &mut Host, given: &str) -> Outcome {
     let read = host
         .store
         .reading(|reading| {
             let standing = reading.standing()?;
-            let id = match named(&standing, given) {
+            let over = reading.passed_over()?;
+            let id = match named(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -28,15 +35,31 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
                 }
                 _ => None,
             };
-            let over = on_proposal(reading.passed_over()?, &id);
+            let over = on_proposal(over, &id);
             let client = reading.client().to_owned();
             Ok(Ok((standing, id, columns, answered, over, client)))
         })
         .await
         .map_err(Refused::Words)?;
     let (standing, id, columns, answered, over, client) = read?;
+    if standing.proposal(&id).is_none() {
+        return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
+    }
     sheet::drawn(&standing, &id, &columns, answered.as_ref(), &over, &client)
         .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
+}
+
+/// The ids of the proposals that an act of `over` names and `standing`
+/// does not hold, each once, in order: the proposals that the store never
+/// took.
+fn never_taken(standing: &Standing, over: &[PassedOver]) -> Vec<String> {
+    over.iter()
+        .filter_map(|act| act.proposal.as_deref())
+        .filter(|id| standing.proposal(id).is_none())
+        .map(str::to_owned)
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect()
 }
 
 /// The acts of `over` on the proposal `id`, in the store's order.
@@ -380,6 +403,101 @@ mod tests {
                     "  3   v1.ProposalChanged   proposal {made}   by key {fingerprint}   on this host\n"
                 )),
                 "{text}"
+            );
+        });
+    }
+
+    /// Two proposals made for `boomdrivedev/rollway`, the second by another
+    /// place on another host's copy, as a sync leaves them, and the second
+    /// shown by a prefix of its id: it exits 0, and gives the second marked
+    /// passed over, with its making under `repository-waits`, its place and
+    /// the client id of the copy that took it.
+    #[test]
+    fn the_proposal_of_two_that_the_store_never_took() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xd2));
+            support::made(&host, &first, &[made_bolt(&id(0xb1), "one")], &[]).await;
+            let place = "5e884898da28047151d0e56f8dc62927";
+            let mut made = support::proposal_made(&second, &[made_bolt(&id(0xb2), "two")], &[]);
+            made["place"] = json!(place);
+            support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
+
+            let outcome = show(&mut host, &second[..31]).await;
+            let words = format!(
+                "proposal {second} covers {ROLLWAY}, which proposal {first} covers and which waits"
+            );
+            let text = printed(&outcome, false);
+            assert_eq!(text.exit, 0);
+            assert_eq!(text.stderr, "");
+            assert_eq!(
+                text.stdout,
+                format!(
+                    "proposal {second}   passed over, never taken\n\
+                     \n\
+                     passed over\n\
+                     \x20 2   v1.ProposalMade   proposal {second}   by place {place}   on host {OTHER}\n\
+                     \x20     repository-waits: {words}\n"
+                )
+            );
+            let as_json = printed(&outcome, true);
+            assert_eq!(as_json.exit, 0);
+            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            assert_eq!(
+                value,
+                json!({
+                    "proposal": second,
+                    "state": "passed-over",
+                    "passed_over": [{
+                        "number": 2,
+                        "event": "v1.ProposalMade",
+                        "proposal": second,
+                        "bolt": null,
+                        "unit": null,
+                        "place": place,
+                        "member": null,
+                        "key": null,
+                        "client": OTHER,
+                        "this_host": false,
+                        "rule": "repository-waits",
+                        "words": words,
+                    }],
+                })
+            );
+            let first_sheet = show(&mut host, &first).await.unwrap();
+            assert_eq!(first_sheet.json["state"], "waiting");
+            assert_eq!(first_sheet.json["passed_over"], json!([]));
+        });
+    }
+
+    /// `rollway show` given a prefix that a waiting proposal's id and the
+    /// id of a proposal that the store never took share: refused naming the
+    /// prefix and both ids; and an answer names only a proposal of the
+    /// standing, so the one never taken is no proposal to it.
+    #[test]
+    fn a_prefix_of_a_proposal_held_and_one_never_taken() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xa2));
+            support::made(&host, &first, &[made_bolt(&id(0xb1), "one")], &[]).await;
+            let made = support::proposal_made(&second, &[made_bolt(&id(0xb2), "two")], &[]);
+            support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
+
+            let prefix = &first[..31];
+            let refused = show(&mut host, prefix).await.unwrap_err();
+            let Refused::Words(words) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains(prefix), "{words}");
+            assert!(words.contains(&first) && words.contains(&second), "{words}");
+            assert!(words.contains("names 2 proposals"), "{words}");
+
+            let refused = answer(&mut host, Answering::Drop, &second, None, None)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&refused, Refused::Words(words) if words.contains("names no proposal")),
+                "{refused:?}"
             );
         });
     }
