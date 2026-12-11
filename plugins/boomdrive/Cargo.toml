@@ -1,0 +1,15 @@
+[package]
+name = "rollway-boomdrive"
+version.workspace = true
+edition.workspace = true
+description = "Rollway's Boomdrive plugin: the package of the kind rollway/plan, a planning run whose stages climb the ladder from code to a small model to a larger model, which flume reads from the plugin's kinds folder."
+publish = false
+
+[lib]
+doctest = false
+
+# The test reads the package as flume reads it, through weir's kinds crate,
+# and reads its statechart's states as written.
+[dev-dependencies]
+toml.workspace = true
+weir-kinds.workspace = true
