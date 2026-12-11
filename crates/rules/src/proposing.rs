@@ -15,7 +15,7 @@ use crate::judge::{
 };
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
-    Change, Does, NumberedChange, Proposal, ProposalState, ProposedBolt, ProposedUnit,
+    Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 use crate::verdict::{Refusal, Rule};
 
@@ -232,6 +232,20 @@ impl Standing {
                 })
                 .collect(),
         )
+    }
+
+    /// The proposal `proposal` as its changes up to the one numbered
+    /// `changes` leave it: its bolts in its order, then each open bolt that
+    /// a change names, and its units in the order of their ids, each unit
+    /// of the plan that a change touches read from the plan as it stands.
+    /// None where no proposal `proposal` is made.
+    pub fn proposed(&self, proposal: &str, changes: u64) -> Option<Proposed> {
+        let proposal = self.proposal(proposal)?;
+        let view = View::of(proposal, &self.plan, changes);
+        Some(Proposed {
+            bolts: view.bolts,
+            units: view.units.into_values().collect(),
+        })
     }
 }
 
@@ -1008,4 +1022,123 @@ fn waited_for(id: &str, name: &str, waiter: &Unit) -> Refusal {
             unit_words(waiter)
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::judge::judge;
+    use crate::plan::NewUnit;
+
+    const ROLLWAY: &str = "boomdrivedev/rollway";
+
+    fn id(n: u8) -> String {
+        format!("{n:032x}")
+    }
+
+    /// The plan's open bolt `a` of `ROLLWAY`, with its queued unit `u`,
+    /// and the waiting proposal `p` that covers `ROLLWAY`, whose change 1
+    /// makes the bolt `b` and whose change 2 moves `u` to `b`.
+    fn standing() -> Standing {
+        let (a, b, u, p) = (id(0xa), id(0xb), id(0x1), id(0xf));
+        let mut standing = Standing::default();
+        standing.plan.bolts.push(Bolt {
+            bolt: a.clone(),
+            repository: ROLLWAY.to_owned(),
+            name: "the-plan".to_owned(),
+            goal: "The plan is kept.".to_owned(),
+            state: BoltState::Open,
+            held: false,
+        });
+        standing
+            .plan
+            .lines
+            .insert(ROLLWAY.to_owned(), vec![a.clone()]);
+        standing.plan.units.push(Unit::made(
+            &NewUnit {
+                id: u.clone(),
+                repository: ROLLWAY.to_owned(),
+                bolt: Some(a),
+                name: "keep-it".to_owned(),
+                kind: "change".to_owned(),
+                words: "Keep it.".to_owned(),
+                points: 3,
+                claims: vec!["the-plan-is-kept@0123456789ab".to_owned()],
+                waits: Vec::new(),
+            },
+            UnitState::Queued,
+        ));
+        let acts = [
+            Act::Propose(Propose {
+                proposal: p.clone(),
+                repositories: vec![ROLLWAY.to_owned()],
+                bolts: Vec::new(),
+                units: Vec::new(),
+            }),
+            Act::Change(ChangeProposal {
+                proposal: p.clone(),
+                number: 1,
+                change: Change::NewBolt {
+                    bolt: b.clone(),
+                    repository: ROLLWAY.to_owned(),
+                    name: "the-next-plan".to_owned(),
+                    goal: "The next plan is kept.".to_owned(),
+                },
+            }),
+            Act::Change(ChangeProposal {
+                proposal: p,
+                number: 2,
+                change: Change::Move {
+                    unit: u,
+                    bolt: Some(b),
+                },
+            }),
+        ];
+        for act in &acts {
+            judge(&mut standing, act).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        }
+        standing
+    }
+
+    /// A change that moves a queued unit of the plan to a new bolt gives
+    /// the unit in the new bolt, moved, with its fields from the plan.
+    #[test]
+    fn proposed_gives_a_unit_moved_to_a_new_bolt_there() {
+        let proposed = standing().proposed(&id(0xf), 2).unwrap();
+        assert_eq!(
+            proposed.bolts,
+            [ProposedBolt {
+                bolt: id(0xb),
+                repository: ROLLWAY.to_owned(),
+                name: "the-next-plan".to_owned(),
+                goal: "The next plan is kept.".to_owned(),
+                new: true,
+            }]
+        );
+        assert_eq!(proposed.units.len(), 1, "{proposed:?}");
+        let unit = &proposed.units[0];
+        assert_eq!(unit.id, id(0x1));
+        assert_eq!(unit.does, Does::Move);
+        assert_eq!(unit.bolt, Some(id(0xb)));
+        assert_eq!(unit.name, "keep-it");
+        assert_eq!(unit.claims, ["the-plan-is-kept@0123456789ab"]);
+    }
+
+    /// A change past `changes` is left out: at change 1 the proposal makes
+    /// the bolt and touches no unit, and at change 0 it holds nothing.
+    #[test]
+    fn proposed_leaves_out_a_change_past_the_one_read() {
+        let standing = standing();
+        let at_one = standing.proposed(&id(0xf), 1).unwrap();
+        assert_eq!(at_one.bolts.len(), 1);
+        assert_eq!(at_one.units, []);
+        let at_none = standing.proposed(&id(0xf), 0).unwrap();
+        assert_eq!(at_none.bolts, []);
+        assert_eq!(at_none.units, []);
+    }
+
+    #[test]
+    fn proposed_gives_none_for_an_unknown_id() {
+        assert_eq!(standing().proposed(&id(0xe), 2), None);
+    }
 }
