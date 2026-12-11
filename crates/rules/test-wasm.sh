@@ -1,0 +1,13 @@
+#!/bin/sh
+# Builds Rollway's rules as WebAssembly, with the module's one recipe
+# (build-wasm.sh), into wasm/rollway-rules of the target directory, and
+# holds the module to the table of cases in bun
+# (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+
+target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
+module="$target/wasm/rollway-rules"
+sh crates/rules/build-wasm.sh "$module"
+ROLLWAY_RULES_WASM="$module" bun test crates/rules/tests/wasm

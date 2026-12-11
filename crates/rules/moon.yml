@@ -15,10 +15,11 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The machine's build, then the browser's.
+  # The machine's build, then the browser's, then the WebAssembly module's
+  # test by Biome.
   lint:
-    script: 'cargo clippy -p rollway-rules --all-targets --all-features -- -D warnings && cargo clippy -p rollway-rules --target wasm32-unknown-unknown -- -D warnings'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    script: 'cargo clippy -p rollway-rules --all-targets --all-features -- -D warnings && cargo clippy -p rollway-rules --target wasm32-unknown-unknown -- -D warnings && biome lint crates/rules/tests/wasm'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The machine's build, then the browser's.
@@ -27,10 +28,11 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # A script, so it takes no argument after `--` and always runs the whole
-  # suite.
+  # The crate's tests, then the WebAssembly module built in release and
+  # held to the table of cases in bun (test-wasm.sh). A script, so it takes
+  # no argument after `--` and always runs the whole suite.
   test:
-    script: 'cargo test -p rollway-rules'
+    script: 'cargo test -p rollway-rules && sh crates/rules/test-wasm.sh'
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

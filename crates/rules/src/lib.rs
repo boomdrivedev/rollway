@@ -18,6 +18,8 @@ pub mod plan;
 pub mod proposal;
 mod proposing;
 pub mod verdict;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 
 pub use act::{Act, Unreadable};
 pub use json::judge_json;

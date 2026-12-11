@@ -89,6 +89,14 @@ in
     # their WebAssembly module, by the settings biome.json holds: treefmt
     # runs it, and rules:format checks by it.
     pkgs.biome
+    # The rules built as WebAssembly and held to the table of cases
+    # (crates/rules/test-wasm.sh): bun runs the module's test, jq reads the
+    # target directory from cargo, and the wasm-bindgen CLI writes the
+    # module's bindings. The CLI is the release of the crate wasm-bindgen
+    # that crates/rules/Cargo.toml pins with `=0.2.127`.
+    pkgs.bun
+    pkgs.jq
+    pkgs.wasm-bindgen-cli_0_2_127
   ];
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common

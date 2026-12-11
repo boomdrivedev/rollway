@@ -131,9 +131,9 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         5 => add_unit(standing, seed, fresh),
         6 => Act::MoveBolt(MoveBolt {
             bolt: bolt_id(seed.a),
-            after: (seed.c % 3 != 0).then(|| bolt_id(seed.b)),
+            after: (!seed.c.is_multiple_of(3)).then(|| bolt_id(seed.b)),
         }),
-        7 if seed.b % 2 == 0 => Act::HoldBolt(OnBolt {
+        7 if seed.b.is_multiple_of(2) => Act::HoldBolt(OnBolt {
             bolt: bolt_id(seed.a),
         }),
         7 => Act::ReleaseBolt(OnBolt {
@@ -335,7 +335,7 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
             },
         },
     };
-    let number = proposal.last_change() + if seed.a % 16 == 0 { 2 } else { 1 };
+    let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
     Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
         number,
@@ -360,13 +360,13 @@ fn answer(standing: &Standing, seed: &Seed) -> Act {
         });
     };
     let last = proposal.last_change();
-    let changes = if seed.c % 3 == 0 {
+    let changes = if seed.c.is_multiple_of(3) {
         last.saturating_sub(1)
     } else {
         last
     };
     let (answer, units) = match seed.b % 4 {
-        0 | 1 if seed.d % 8 == 0 => (Answer::Approved, Vec::new()),
+        0 | 1 if seed.d.is_multiple_of(8) => (Answer::Approved, Vec::new()),
         0 | 1 => (
             Answer::Approved,
             standing
@@ -392,7 +392,7 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         || ("b".repeat(32), REPOSITORIES[0].to_owned()),
         |bolt| (bolt.bolt.clone(), bolt.repository.clone()),
     );
-    if seed.d % 8 == 0 {
+    if seed.d.is_multiple_of(8) {
         repository = REPOSITORIES[usize::from(seed.d / 8) % 2].to_owned();
     }
     let beside: Vec<&Unit> = standing

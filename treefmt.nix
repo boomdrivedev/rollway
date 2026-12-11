@@ -60,9 +60,10 @@ in
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
 
-  # Biome lays out biome.json and the rules' table of cases, by the
-  # settings biome.json holds, the ones rules:format checks by, so the two
-  # never differ. Biome is the package devenv.nix puts in the shell.
+  # Biome lays out biome.json, the rules' table of cases and the test of
+  # their WebAssembly module, by the settings biome.json holds, the ones
+  # rules:format and rules:lint check by, so the two never differ. Biome is
+  # the package devenv.nix puts in the shell.
   settings.formatter.biome = {
     command = "${pkgs.biome}/bin/biome";
     options = [
@@ -73,6 +74,7 @@ in
     includes = [
       "biome.json"
       "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/wasm/*.mjs"
     ];
   };
 
