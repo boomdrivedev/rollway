@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use rollway_rules::{judge, Act, Refusal, Standing, Unreadable};
+use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -26,7 +27,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::open::{self, Accounts};
 use super::query;
-use super::tables::{self, PassedOver};
+use super::tables::{self, PassedOver, ProposalColumns};
 use crate::events::Event;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -78,6 +79,85 @@ impl Holding {
         self.stop.cancel();
         self.tasks.close();
         self.tasks.wait().await;
+    }
+}
+
+/// The open store as a command's one read reads it: the standing, the
+/// count of the store's log, each proposal's own columns, and an event of
+/// the log by its name and a field's value
+/// (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+pub struct Reading<'a> {
+    store: &'a OpenStore,
+}
+
+impl Reading<'_> {
+    /// The plan and its proposals that the host's copy holds.
+    pub fn standing(&self) -> Result<Standing, String> {
+        tables::standing(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// Each proposal's own columns, in the order of their ids.
+    pub fn proposals(&self) -> Result<Vec<ProposalColumns>, String> {
+        tables::proposal_columns(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// How many events the store's log holds.
+    pub fn count(&self) -> Result<u64, String> {
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let count = db
+            .eventlog_conn()
+            .query_row("SELECT count(*) FROM eventlog", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map_err(|error| self.unread(error))?;
+        Ok(u64::try_from(count).unwrap_or_default())
+    }
+
+    /// The arguments of the last event of the store's log named `name`
+    /// whose field `field` is the text `value`, as the log holds them; none
+    /// where no event is.
+    pub fn event(&self, name: &str, field: &str, value: &str) -> Result<Option<Value>, String> {
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let mut statement = db
+            .eventlog_conn()
+            .prepare(
+                "SELECT argsJson FROM eventlog WHERE name = ?1 ORDER BY seqNumGlobal, seqNumClient",
+            )
+            .map_err(|error| self.unread(error))?;
+        let written = statement
+            .query_map([name], |row| row.get::<_, String>(0))
+            .and_then(Iterator::collect::<Result<Vec<String>, _>>)
+            .map_err(|error| self.unread(error))?;
+        let mut found = None;
+        for text in written {
+            let args: Value = serde_json::from_str(&text).map_err(|error| {
+                format!(
+                    "an event {name} of {}'s log does not read: {error}",
+                    self.store.id()
+                )
+            })?;
+            if args.get(field).and_then(Value::as_str) == Some(value) {
+                found = Some(args);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Why the store's log is not read: the store is shut.
+    fn shut(&self) -> String {
+        format!("{} is shut", self.store.id())
+    }
+
+    /// Why the store's log is not read: a read of it panicked.
+    fn poisoned(&self) -> String {
+        format!("{}'s log is held by a read that failed", self.store.id())
+    }
+
+    /// Why the store's log is not read: `error`.
+    fn unread(&self, error: impl std::fmt::Display) -> String {
+        format!("{} does not read its log: {error}", self.store.id())
     }
 }
 
@@ -226,6 +306,20 @@ impl DriveStore {
         read
     }
 
+    /// Opens the store, gives it to `read`, and shuts it: a command's one
+    /// read, which holds the store no longer than `read` runs.
+    pub async fn reading<T>(
+        &self,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let holding = self.opened().await?;
+        let read = read(&Reading {
+            store: &holding.store,
+        });
+        holding.shut().await;
+        read
+    }
+
     /// Waits up to `push_for` for none of the store's events to wait on the
     /// cloud, where the store has a backend.
     async fn wait_for_push(&self, store: &OpenStore) {
@@ -253,7 +347,10 @@ mod tests {
     use super::*;
     use crate::store::open::local;
     use crate::store::open::tests::{accounts, attach};
-    use crate::store::tables::tests::{id, logged, proposal_made, unit, ROLLWAY};
+    use crate::store::tables::tests::{
+        id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
+    };
+    use crate::store::tables::Reason;
 
     /// The `v1.ProposalMade` of the proposal `n` for `repository`, which
     /// makes one bolt with one unit.
@@ -351,6 +448,78 @@ mod tests {
             assert_eq!(standing.proposals[0].proposal, id(0xa1));
             assert!(standing.proposals[0].waits());
             assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// A proposal made, changed and approved: the one read, run while the
+    /// store is open, counts a log of three events, gives the proposal's
+    /// place, reasons and answer as they were written, and the arguments of
+    /// its `v1.ProposalAnswered` from the log whole; and the store is shut
+    /// after it.
+    #[test]
+    fn a_read_of_the_log_and_a_proposals_columns() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let (made, unit) = (id(0xa1), id(0xc1));
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let change = json!({
+                "proposal": made,
+                "number": 1,
+                "change": {"act": "points", "unit": unit, "points": 5},
+                "place": PLACE,
+                "signature": null,
+                "at": AT,
+            });
+            let changed = Event::read("v1.ProposalChanged", change).unwrap();
+            store.write(&changed).await.unwrap();
+            let answer = json!({
+                "proposal": made,
+                "answer": "approved",
+                "changes": 1,
+                "units": [{"unit": unit, "claims": [CLAIM]}],
+                "notes": "Yes.",
+                "signature": SIGNATURE,
+                "at": AT,
+            });
+            let answered = Event::read("v1.ProposalAnswered", answer.clone()).unwrap();
+            store.write(&answered).await.unwrap();
+
+            let (count, columns, logged, none) = store
+                .reading(|reading| {
+                    Ok((
+                        reading.count()?,
+                        reading.proposals()?,
+                        reading.event("v1.ProposalAnswered", "proposal", &made)?,
+                        reading.event("v1.ProposalAnswered", "proposal", &id(0xa2))?,
+                    ))
+                })
+                .await
+                .unwrap();
+            assert_eq!(count, 3);
+            assert_eq!(columns.len(), 1, "{columns:?}");
+            let columns = &columns[0];
+            assert_eq!(columns.proposal, made);
+            assert_eq!(columns.place.as_deref(), Some(PLACE));
+            assert_eq!(columns.point, Some(7));
+            assert_eq!(
+                columns.reasons,
+                [
+                    Reason {
+                        why: "asked".into(),
+                        link: None
+                    },
+                    Reason {
+                        why: "not-holding".into(),
+                        link: Some(CLAIM.into())
+                    },
+                ]
+            );
+            assert_eq!(columns.changes, Some(1));
+            assert_eq!(columns.notes.as_deref(), Some("Yes."));
+            assert_eq!(columns.signature.as_deref(), Some(SIGNATURE));
+            assert_eq!(logged, Some(answer));
+            assert_eq!(none, None);
+            assert_eq!(names(&kit, &local()).await.len(), 3, "the store is shut");
         });
     }
 
