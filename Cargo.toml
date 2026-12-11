@@ -18,3 +18,38 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
+# weir's crates at one revision of weir's main, 8bbaccff, the landing of
+# `bolt/a-stable-store-format-never-changes`. weir-resident opens Rollway's
+# store for each drive, as every tool of the family opens its store
+# (a-tool-opens-its-store-for-a-drive-through-weir-resident).
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# A host's attachment to the cloud: the accounts' host.toml, which names
+# the drives whose stores sync, and the host's key that the sync's tokens
+# are asked with (a-hosts-attachment-lies-in-flumes-configuration-folder).
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# The one check of each event against its version, which the generated
+# events call.
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# The family's limit for a try, the longest that an opening waits for a
+# store that another process holds
+# (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# The check that the store's committed Rust is what weir's generator
+# writes from `schema/`, with no weir binary and no Node
+# (each-stores-events-have-one-schema-and-one-generator).
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# LiveStore's schema, which the generated events derive their LiveStore
+# event from and the store's tables and materializers are written in, at
+# the source and revision that weir's workspace names at the revision that
+# Rollway takes weir at, afterthought's livestore-contrib at fc59ceea, so
+# that a build holds one copy
+# (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
+livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+# The runtime that each read and each write of the store runs on, one
+# current-thread runtime a call, at the version weir takes.
+tokio = { version = "1", features = ["rt", "time"] }
+# The tasks that a store's opening runs on and their stop, at the version
+# weir-resident takes.
+tokio-util = { version = "0.7", features = ["rt"] }
+# Scratch folders for the store's tests.
+tempfile = "3"

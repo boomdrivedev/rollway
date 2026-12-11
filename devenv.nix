@@ -97,6 +97,15 @@ in
     pkgs.bun
     pkgs.jq
     pkgs.wasm-bindgen-cli_0_2_127
+    # bindgen's libclang and C headers from nixpkgs, on each system: the
+    # hook sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS. LiveStore's
+    # crates, which the drive's store takes at the revision weir's
+    # workspace names, turn on rusqlite's `session` feature, which turns on
+    # libsqlite3-sys's `buildtime_bindgen`, so bindgen builds SQLite's
+    # bindings at each build of libsqlite3-sys. Without the hook, bindgen
+    # finds the host's libclang, which the tree does not pin
+    # (tools-at-their-pinned-versions).
+    pkgs.rustPlatform.bindgenHook
   ];
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common
