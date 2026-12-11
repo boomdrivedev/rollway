@@ -1,11 +1,13 @@
 //! The store's property: whatever sequence of acts is committed to a
-//! store, each in turn and whether the rules take it or not, the plan and
-//! the proposals that its tables give after each event are those that the
-//! rules alone give over the same events in the same order, passing over
-//! each that they refuse, and `passed_over` holds the refused events
+//! store, each in turn and whether the rules take it or not, the plan, the
+//! proposals and the next elaborations that its tables give after each
+//! event are those that the rules alone give over the same events in the
+//! same order, passing over each that they refuse, and `passed_over` holds
+//! the refused events
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
-//! rules' own generator's. Each commit passes weir's check of the schema,
+//! rules' own generator's, elaborations' acts among them. Each commit
+//! passes weir's check of the schema,
 //! so a generated event that version 1 does not take fails the test. Each
 //! case opens a store, so the property runs 32 cases. An example test
 //! beside it shows a reader the property.
@@ -99,7 +101,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     /// After each event of any sequence, the tables give the plan, the
-    /// proposals and the passed-over events that the rules alone give.
+    /// proposals, the next elaborations and the passed-over events that the
+    /// rules alone give.
     #[test]
     fn the_tables_hold_what_the_rules_leave(events in generate::sequences()) {
         held_in_a_store(events);
@@ -146,7 +149,7 @@ fn a_proposal_worked_and_one_refused() {
             ..Seed::default()
         },
         Seed {
-            kind: 0xe4,
+            kind: 0xe0,
             a: 1,
             ..Seed::default()
         },
@@ -171,5 +174,50 @@ fn a_proposal_worked_and_one_refused() {
     assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
     assert_eq!(judged.refused[0].number, 6);
     assert_eq!(judged.refused[0].rule, "repository-waits");
+    held_in_a_store(events);
+}
+
+/// A next elaboration proposed, a second of its intent at another version
+/// refused under `intent-waits`, a yes to the first, and then a new one of
+/// the intent taken: the tables hold the next elaborations that the rules
+/// leave after each, and the refused one is passed over.
+#[test]
+fn an_elaboration_answered_and_one_refused() {
+    let propose = |b, d| Seed {
+        kind: 12,
+        b,
+        c: 1,
+        d,
+        ..Seed::default()
+    };
+    let seeds = [
+        propose(0, 0),
+        propose(1, 1),
+        Seed {
+            kind: 13,
+            c: 1,
+            ..Seed::default()
+        },
+        propose(1, 1),
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ElaborationProposed",
+            "v1.ElaborationProposed",
+            "v1.ElaborationAnswered",
+            "v1.ElaborationProposed",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 2);
+    assert_eq!(judged.refused[0].rule, "intent-waits");
+    assert_eq!(judged.standing.elaborations.len(), 2);
     held_in_a_store(events);
 }
