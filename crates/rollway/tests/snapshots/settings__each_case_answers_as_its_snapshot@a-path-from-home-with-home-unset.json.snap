@@ -1,0 +1,7 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/a-path-from-home-with-home-unset.json
+---
+file: /c/rollway/config.toml
+refused: /c/rollway/config.toml: key.path starts with ~/, and HOME is unset: "~/.ssh/id_ecdsa_sk"

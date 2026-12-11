@@ -1,0 +1,8 @@
+---
+source: crates/rollway/tests/settings.rs
+expression: answer(case)
+input_file: crates/rollway/tests/settings/a-key-with-its-passphrase-program.json
+---
+file: /h/.config/rollway/config.toml
+key: /h/.ssh/id_ecdsa_sk
+askpass: /bin/askpass
