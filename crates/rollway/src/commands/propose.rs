@@ -1,0 +1,309 @@
+//! `rollway propose`: an agent's proposal from a draft, read from a file or
+//! standard input, resolved against the host's copy and written as one
+//! `v1.ProposalMade`, judged by the rules at the head
+//! (an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name).
+
+use std::path::Path;
+
+use rollway_rules::{judge, Act};
+use serde_json::json;
+
+use super::{moment, Answer, Host, Outcome, Refused};
+use crate::draft::{self, Against};
+use crate::sheet;
+use crate::store::drive_store::WriteError;
+use crate::store::tables::{ProposalColumns, Reason};
+
+/// Proposes the draft of the file `file`, else of standard input, made by
+/// the place `place`: it reads the store, resolves the draft with the
+/// clock and fresh ids, writes the proposal, and answers its id and its
+/// sheet.
+pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) -> Outcome {
+    let text = match file {
+        Some(file) => std::fs::read_to_string(file).map_err(|error| {
+            Refused::Words(format!("the draft {} is not read: {error}", file.display()))
+        })?,
+        None => (host.stdin)().map_err(|error| {
+            Refused::Words(format!("the draft on standard input is not read: {error}"))
+        })?,
+    };
+    let (standing, count) = host
+        .store
+        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+        .await
+        .map_err(Refused::Words)?;
+    let at = moment((host.clock)());
+    let event = draft::proposal(
+        &text,
+        Against {
+            standing: &standing,
+            count,
+            place,
+            at: &at,
+            ids: &mut *host.ids,
+        },
+    )
+    .map_err(Refused::Words)?;
+    host.store
+        .write(&event)
+        .await
+        .map_err(|error| match error {
+            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Failed(words) => Refused::Words(words),
+        })?;
+
+    let args = event.args();
+    let id = args["proposal"].as_str().unwrap_or_default().to_owned();
+    let columns = ProposalColumns {
+        proposal: id.clone(),
+        place: place.map(str::to_owned),
+        point: i64::try_from(count).ok(),
+        reasons: args["reasons"]
+            .as_array()
+            .map(|reasons| {
+                reasons
+                    .iter()
+                    .map(|reason| Reason {
+                        why: reason["why"].as_str().unwrap_or_default().to_owned(),
+                        link: reason["link"].as_str().map(str::to_owned),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ..ProposalColumns::default()
+    };
+    // The sheet is drawn from the standing that the read gave with the
+    // proposal taken into it; where the head had moved past the read, the
+    // answer names the proposal alone.
+    let mut after = standing;
+    let drawn = Act::from_event(event.name(), args)
+        .ok()
+        .and_then(|act| judge(&mut after, &act).ok())
+        .and_then(|()| sheet::drawn(&after, &id, &columns));
+    let made = format!("proposal {id} is made\n");
+    Ok(match drawn {
+        Some(sheet) => Answer {
+            text: format!("{made}\n{}", sheet.text),
+            json: json!({"proposal": id, "sheet": sheet.json}),
+        },
+        None => Answer {
+            text: made,
+            json: json!({"proposal": id, "sheet": null}),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rollway_rules::Rule;
+    use serde_json::{json, Value};
+    use weir_resident::kit::{self, Setup};
+
+    use super::*;
+    use crate::commands::printed;
+    use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+
+    const FLUME: &str = "boomdrivedev/flume";
+
+    /// A draft with a new bolt and its two units in `ROLLWAY`, the second
+    /// waiting for the first, and a chore in `FLUME`.
+    fn draft() -> String {
+        json!({
+            "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
+            "bolts": [{
+                "repository": ROLLWAY,
+                "name": "a-drive-plans-in-rollway",
+                "goal": "A drive plans with Rollway's commands.",
+            }],
+            "units": [
+                {
+                    "repository": ROLLWAY,
+                    "bolt": "a-drive-plans-in-rollway",
+                    "name": "rollways-commands",
+                    "kind": "change",
+                    "words": "An agent proposes, and a member answers.",
+                    "points": 5,
+                    "claims": ["a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"],
+                },
+                {
+                    "repository": ROLLWAY,
+                    "bolt": "a-drive-plans-in-rollway",
+                    "name": "signed-answers",
+                    "kind": "change",
+                    "words": "A member's key signs the answer.",
+                    "points": 3,
+                    "waits": ["rollways-commands"],
+                },
+                {
+                    "repository": FLUME,
+                    "bolt": null,
+                    "name": "move-to-the-next-parser",
+                    "kind": "chore",
+                    "words": "",
+                    "points": 1,
+                },
+            ],
+        })
+        .to_string()
+    }
+
+    /// The draft proposed on standard input: the store holds one
+    /// `v1.ProposalMade` that covers both repositories, with the bolt new,
+    /// its two units in it and the chore in no bolt, each added, and the
+    /// answer names the proposal's id with its sheet.
+    #[test]
+    fn a_draft_across_two_repositories() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, &draft());
+            let answer = propose(&mut host, None, None).await.unwrap();
+            let made = id(0xe4);
+            assert_eq!(answer.json["proposal"], json!(made));
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let proposal = standing.proposal(&made).unwrap();
+            assert_eq!(proposal.repositories, [FLUME, ROLLWAY]);
+            assert_eq!(proposal.bolts.len(), 1);
+            assert!(proposal.bolts[0].new);
+            let bolt = Some(proposal.bolts[0].bolt.clone());
+            let units: Vec<(&str, &Option<String>, rollway_rules::Does)> = proposal
+                .units
+                .iter()
+                .map(|unit| (unit.name.as_str(), &unit.bolt, unit.does))
+                .collect();
+            assert_eq!(
+                units,
+                [
+                    ("rollways-commands", &bolt, rollway_rules::Does::Add),
+                    ("signed-answers", &bolt, rollway_rules::Does::Add),
+                    ("move-to-the-next-parser", &None, rollway_rules::Does::Add),
+                ]
+            );
+            assert_eq!(
+                answer.text,
+                format!(
+                    "proposal {made} is made\n\
+                     \n\
+                     proposal {made}   waiting   2 repositories\n\
+                     made by no place, after 0 events\n\
+                     due: asked, the move of the drive from crew\n\
+                     \n\
+                     {FLUME}\n\
+                     \x20 chores\n\
+                     \x20   + move-to-the-next-parser   chore   1 pt\n\
+                     {ROLLWAY}\n\
+                     \x20 bolt a-drive-plans-in-rollway   new\n\
+                     \x20   + rollways-commands   change   5 pts   a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1\n\
+                     \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
+                     \n\
+                     changes: none\n"
+                )
+            );
+        });
+    }
+
+    /// A proposal with `--place`, to a store whose log holds three events:
+    /// its place is that id, and its point is 3.
+    #[test]
+    fn a_place_and_a_point() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, &draft());
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
+            support::write(&host, "v1.BoltHeld", hold).await;
+            let answer = propose(&mut host, Some(PLACE), None).await.unwrap();
+            let made = answer.json["proposal"].as_str().unwrap().to_owned();
+            let columns = host
+                .store
+                .reading(|reading| reading.proposals())
+                .await
+                .unwrap();
+            let columns = columns.iter().find(|row| row.proposal == made).unwrap();
+            assert_eq!(columns.place.as_deref(), Some(PLACE));
+            assert_eq!(columns.point, Some(3));
+            assert_eq!(answer.json["sheet"]["point"], 3);
+            assert_eq!(answer.json["sheet"]["place"], PLACE);
+        });
+    }
+
+    /// A draft whose unit is in a bolt that names no bolt of the draft and
+    /// no open bolt of its repository: refused naming the unit, the bolt's
+    /// name and the repository, and the store holds what it held.
+    #[test]
+    fn a_bolt_that_names_nothing() {
+        let draft = json!({
+            "bolts": [],
+            "units": [{
+                "repository": ROLLWAY,
+                "bolt": "the-drive-page",
+                "name": "key-settings",
+                "kind": "change",
+                "words": "",
+                "points": 2,
+            }],
+        })
+        .to_string();
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, &draft);
+            let refused = propose(&mut host, None, None).await.unwrap_err();
+            let Refused::Words(words) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains("unit key-settings"), "{words}");
+            assert!(words.contains("the-drive-page"), "{words}");
+            assert!(words.contains(ROLLWAY), "{words}");
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// An agent proposes work for `ROLLWAY` with `--json` while a proposal
+    /// that covers it waits: exit 1, `refused` under `repository-waits`
+    /// with words that name the waiting proposal, and the store holds the
+    /// events that it held.
+    #[test]
+    fn a_proposal_that_the_rules_refuse() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, &draft());
+            let (waiting, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &waiting,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let outcome = propose(&mut host, None, None).await;
+            assert!(
+                matches!(&outcome, Err(Refused::Rules(refusal)) if refusal.rule == Rule::RepositoryWaits),
+                "{outcome:?}"
+            );
+            let printed = printed(&outcome, true);
+            assert_eq!(printed.exit, 1);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            assert_eq!(value["refused"]["rule"], "repository-waits");
+            let words = value["refused"]["words"].as_str().unwrap();
+            assert!(words.contains(&waiting), "{words}");
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+        });
+    }
+
+    /// A draft named by a file that is not there is refused naming it.
+    #[test]
+    fn a_draft_file_that_is_not_there() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let file = kit.state().join("no-draft.json");
+            let refused = propose(&mut host, None, Some(&file)).await.unwrap_err();
+            let Refused::Words(words) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains("no-draft.json"), "{words}");
+        });
+    }
+}

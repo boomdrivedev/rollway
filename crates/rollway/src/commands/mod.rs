@@ -19,6 +19,7 @@ use crate::sign::Keys;
 use crate::store::DriveStore;
 
 pub mod plan;
+pub mod propose;
 #[cfg(test)]
 pub(crate) mod support;
 

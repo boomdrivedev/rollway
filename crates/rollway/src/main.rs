@@ -121,7 +121,9 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
 async fn dispatch(host: &mut Host, command: Command) -> Outcome {
     let unbuilt = |name: &str| Err(Refused::Words(format!("this build has no {name} yet")));
     match command {
-        Command::Propose { .. } => unbuilt("propose"),
+        Command::Propose { place, draft } => {
+            commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
+        }
         Command::Proposals { .. } => unbuilt("proposals"),
         Command::Show { .. } => unbuilt("show"),
         Command::Plan => commands::plan::plan(host).await,
