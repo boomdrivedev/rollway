@@ -18,6 +18,10 @@ use time::OffsetDateTime;
 use crate::sign::Keys;
 use crate::store::DriveStore;
 
+pub mod plan;
+#[cfg(test)]
+pub(crate) mod support;
+
 /// What a command reads from the host beside its arguments.
 pub struct Host {
     /// The drive's store.
