@@ -31,3 +31,9 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # No layer, never cached and never run in CI: it runs the tests named
+  # after `--`, as `moon run rules:test-files -- --test cases`, for a place
+  # at work, and is no check.
+  test-files:
+    command: 'cargo test -p rollway-rules'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
