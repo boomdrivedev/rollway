@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 3,
+  "branch": "bolt/a-drive-plans-in-rollway",
+  "head": "bbd64c53e7a67b55953035c49bb94f81bb99008a",
+  "from": {
+    "agent": "change/a-drive-plans-with-rollways-commands",
+    "worktree": "change/a-drive-plans-with-rollways-commands",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--a-drive-plans-with-rollways-commands",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T18:33:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7d23e86f8913c72f4553436a7cde4a8cace53eff",
+    "on": "f35f7043fee376183a665b0ce6d68ea9065bf32c",
+    "submissions": [
+      3
+    ]
+  },
+  "result": "passed",
+  "landed_as": "536035048b1298d3d9695a5e2f9fd9f1f1748798",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 50000,
+  "span": "00-f41534c6599c1a9ef5cf6a2b7071daa4-0d87f74562cbe3ef-01"
+}

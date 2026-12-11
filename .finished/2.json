@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 2,
+  "branch": "bolt/a-drive-plans-in-rollway",
+  "head": "95bd8d515152d100f635862825ffff9e101b2e0a",
+  "from": {
+    "agent": "change/rollway-keeps-each-drives-plan-in-its-own-store",
+    "worktree": "change/rollway-keeps-each-drives-plan-in-its-own-store",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-keeps-each-drives-plan-in-its-own-store",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T17:38:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0617effd0c6d543cb43844ae147bcb986f9608bc",
+    "on": "ded896d093d03529970a71ff16f61e12348cf164",
+    "submissions": [
+      2
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f35f7043fee376183a665b0ce6d68ea9065bf32c",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 57000,
+  "span": "00-26833208d68ae817fc70e0fc25a50215-7e8d7f9170fd782f-01"
+}

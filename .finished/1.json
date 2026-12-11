@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 1,
+  "branch": "bolt/a-drive-plans-in-rollway",
+  "head": "3fa78b399dd886076c5599c7b680902f2404dab4",
+  "from": {
+    "agent": "change/rollways-rules-judge-each-change-to-a-plan",
+    "worktree": "change/rollways-rules-judge-each-change-to-a-plan",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollways-rules-judge-each-change-to-a-plan",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T16:50:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cf3f22ac0fbeb6177406762b735f83f6e4362b17",
+    "on": "6cadcc42fcb8bf4e1f07eb82867f23be4f67a23e",
+    "submissions": [
+      1
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ded896d093d03529970a71ff16f61e12348cf164",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 36000
+}

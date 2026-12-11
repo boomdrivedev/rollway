@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-drive-plans-in-rollway",
+  "log": "sluice/log@1",
+  "base": "536035048b1298d3d9695a5e2f9fd9f1f1748798",
+  "verified": true,
+  "covered_by": {
+    "at": "536035048b1298d3d9695a5e2f9fd9f1f1748798",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "536035048b1298d3d9695a5e2f9fd9f1f1748798",
+  "kept": "2026-12-11T18:34:42Z"
+}
