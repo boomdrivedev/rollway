@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::act::{Act, Answer, AnswerProposal, ChangeProposal, Propose};
+use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
 use crate::judge::{
     across, bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
     waits_hold,
@@ -212,6 +212,26 @@ impl View {
             .map(|unit| unit.name.clone())
             .or_else(|| plan.unit(id).map(|unit| unit.name.clone()))
             .unwrap_or_default()
+    }
+}
+
+impl Standing {
+    /// The units that a yes of the proposal `proposal`, which read its
+    /// changes up to the one numbered `changes`, names: each unit that the
+    /// proposal then adds, changes or moves, with the claims that it gives
+    /// it, in the order of their ids. None where no proposal `proposal` is
+    /// made.
+    pub fn yes_units(&self, proposal: &str, changes: u64) -> Option<Vec<AnsweredUnit>> {
+        let proposal = self.proposal(proposal)?;
+        let view = View::of(proposal, &self.plan, changes);
+        Some(
+            view.staying()
+                .map(|unit| AnsweredUnit {
+                    unit: unit.id.clone(),
+                    claims: unit.claims.clone(),
+                })
+                .collect(),
+        )
     }
 }
 
