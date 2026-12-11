@@ -1,8 +1,8 @@
 //! The built `rollway`, run as a member or an agent runs it, with `HOME`,
 //! `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder: a draft
 //! proposed and read back, a proposal that the rules refuse, and an answer
-//! refused for a key that is no security key
-//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
+//! refused for a key that is no security key, and the revision that
+//! `--version` names (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::io::Write as _;
 use std::path::Path;
@@ -117,4 +117,26 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 
     let still = rollway(home, &["--json", "proposals"], "");
     assert_eq!(printed(&still)["proposals"][0]["state"], "waiting");
+}
+
+/// `--version` names the revision the binary was built from, this
+/// checkout's HEAD, and the compiler that built it, never a version
+/// (rollway-is-released-as-millpond-is).
+#[test]
+fn the_version_names_the_revision_and_the_build() {
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("git runs");
+    assert!(head.status.success(), "{head:?}");
+    let head = String::from_utf8(head.stdout).unwrap();
+
+    let home = tempfile::tempdir().unwrap();
+    let asked = rollway(home.path(), &["--version"], "");
+    assert_eq!(asked.status.code(), Some(0), "{asked:?}");
+    let said = String::from_utf8(asked.stdout).unwrap();
+    let expected = format!("rollway revision {}, built by rustc ", head.trim());
+    assert!(said.starts_with(&expected), "{said}");
+    assert!(said.trim_end().contains(" for "), "{said}");
 }
