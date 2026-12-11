@@ -39,6 +39,18 @@ weir-bounded.workspace = true
 # opening runs on and their stop.
 tokio.workspace = true
 tokio-util.workspace = true
+# The command line's arguments.
+clap.workspace = true
+# A member's signature of an answer, its key and its check, and the RFC
+# 8785 JSON that it is made over.
+ssh-key.workspace = true
+serde_json_canonicalizer.workspace = true
+# Rollway's settings.
+toml.workspace = true
+# The moment of a proposal and of an answer.
+time.workspace = true
+# The random bytes of each id that a proposal gives.
+getrandom.workspace = true
 
 [dev-dependencies]
 # weir's check, which holds the generated events to what weir's generator
@@ -61,3 +73,12 @@ livestore-schema = { workspace = true, features = ["testing"] }
 # that the rules alone give (a-rule-over-every-input-is-one-property-test).
 rollway-rules = { path = "../rules", features = ["generate"] }
 proptest.workspace = true
+# The tables of cases' answers, each compared with its snapshot
+# (wrong-input-is-one-table-of-cases-for-each-input).
+insta.workspace = true
+# The signer in software of the unit tests, a security key made at random
+# when a test runs, and the keys of other types that are refused, at the
+# versions that ssh-key takes so that one build holds one copy
+# (no-credential-in-the-repository).
+ed25519-dalek = "2"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
