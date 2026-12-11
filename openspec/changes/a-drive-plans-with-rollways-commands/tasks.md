@@ -32,7 +32,7 @@ Each check runs from the place's root as written. `rollway:test-files` runs `car
 
 ## 6. The binary
 
-- [ ] 6.1 `crates/rollway/tests/binary.rs` runs the built `rollway`, `CARGO_BIN_EXE_rollway`, with `HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder, as design.md, decision 9, gives it: a draft proposed on standard input, then read back with `rollway --json show` and `rollway --json proposals`; a second proposal for the same repository, refused with `--json` under `repository-waits` with exit 1; and `rollway approve` with `--key` naming a key whose `.pub` holds an `ssh-ed25519` key made in the test, refused naming `ssh-ed25519` with exit 1, the proposal still waiting. Proved by `devenv shell -- moon run rollway:test-files -- --test binary`.
+- [x] 6.1 `crates/rollway/tests/binary.rs` runs the built `rollway`, `CARGO_BIN_EXE_rollway`, with `HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder, as design.md, decision 9, gives it: a draft proposed on standard input, then read back with `rollway --json show` and `rollway --json proposals`; a second proposal for the same repository, refused with `--json` under `repository-waits` with exit 1; and `rollway approve` with `--key` naming a key whose `.pub` holds an `ssh-ed25519` key made in the test, refused naming `ssh-ed25519` with exit 1, the proposal still waiting. Proved by `devenv shell -- moon run rollway:test-files -- --test binary`.
 
 ## Workflow follow-up
 
