@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-has-a-tagged-release",
+  "log": "sluice/log@1",
+  "base": "905786e9a02d9d0e90e9687f194a54249ad198ee",
+  "verified": true,
+  "covered_by": {
+    "at": "905786e9a02d9d0e90e9687f194a54249ad198ee",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 9
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "905786e9a02d9d0e90e9687f194a54249ad198ee",
+  "kept": "2026-12-11T21:42:09Z"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 2,
+  "branch": "bolt/rollway-has-a-tagged-release",
+  "head": "e6894b156a75428de82370cc482726508056cf2b",
+  "from": {
+    "agent": "chore/rollway-releases-its-command-line-by-tag",
+    "worktree": "chore/rollway-releases-its-command-line-by-tag",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-releases-its-command-line-by-tag",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T21:41:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f4c88f59bb8b955b36311f13ef7daa4763e84dba",
+    "on": "1f6bbec0d913c0656ccfedf3d24b56d4be4f6923",
+    "submissions": [
+      2
+    ]
+  },
+  "result": "passed",
+  "landed_as": "905786e9a02d9d0e90e9687f194a54249ad198ee",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 27000,
+  "span": "00-ddf3c3efa716ecabc689a41569ee6cc8-246c47e31dd8c839-01"
+}
