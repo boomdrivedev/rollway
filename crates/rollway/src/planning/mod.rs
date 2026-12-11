@@ -5,3 +5,4 @@
 //! planning-plans-each-repository-from-what-does-not-hold-there).
 
 pub mod brief;
+pub mod walk;
