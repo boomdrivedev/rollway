@@ -1,0 +1,5 @@
+---
+source: crates/rollway/src/sign.rs
+expression: answer
+---
+refused: its signature hashes with sha256, not sha512
