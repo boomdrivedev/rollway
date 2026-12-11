@@ -1,4 +1,132 @@
 //! Rollway's command line, which runs on each host
-//! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone).
+//! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone). It
+//! parses the command line and runs one command, on a runtime of its own,
+//! with what it reads from this host.
 
-fn main() {}
+use std::io::{Read as _, Write as _};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand};
+use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
+use rollway::drive::{self, ROLLWAY_DRIVE};
+use rollway::sign::{Key, Keys, Signer};
+use rollway::store::DriveStore;
+
+/// Rollway, the family's planning tool: a drive's plan, and the proposals
+/// that change it.
+#[derive(Parser)]
+#[command(name = "rollway")]
+struct Cli {
+    /// The drive, else ROLLWAY_DRIVE, else `local`
+    #[arg(long, global = true)]
+    drive: Option<String>,
+    /// Answer as JSON
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Propose the bolts, units and chores of a draft, from a file or
+    /// standard input
+    Propose {
+        /// The place that proposes, by its id
+        #[arg(long)]
+        place: Option<String>,
+        /// The draft's file, else standard input
+        draft: Option<PathBuf>,
+    },
+    /// The proposals that wait
+    Proposals {
+        /// Every proposal, each answered one with its answer
+        #[arg(long)]
+        all: bool,
+    },
+    /// The sheet of one proposal
+    Show {
+        /// The proposal, by its id or a prefix of it
+        proposal: String,
+    },
+    /// Each repository's line of open bolts, with their units, and its
+    /// chores
+    Plan,
+    /// Approve a waiting proposal, signed by your security key
+    Approve(Answering),
+    /// Send a waiting proposal back, signed by your security key
+    SendBack(Answering),
+    /// Drop a waiting proposal, signed by your security key
+    Drop(Answering),
+}
+
+/// The arguments of a member's answer.
+#[derive(Args)]
+struct Answering {
+    /// The proposal, by its id or a prefix of it
+    proposal: String,
+    /// The answer's notes
+    #[arg(long)]
+    notes: Option<String>,
+    /// Your security key's private key file, else the key of Rollway's
+    /// settings
+    #[arg(long)]
+    key: Option<PathBuf>,
+}
+
+/// The signer of a command that this build does not run yet.
+struct Unbuilt;
+
+impl Keys for Unbuilt {
+    fn signer(&self, _: &Key) -> Result<Box<dyn Signer + '_>, String> {
+        Err("this build signs no answer".into())
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let outcome = run(cli.drive.as_deref(), cli.command);
+    let printed = printed(&outcome, cli.json);
+    let _ = std::io::stdout().write_all(printed.stdout.as_bytes());
+    let _ = std::io::stderr().write_all(printed.stderr.as_bytes());
+    ExitCode::from(printed.exit)
+}
+
+/// Runs `command` on the store of the drive that `drive`, else
+/// `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
+/// where the drive is of no drive's form.
+fn run(drive: Option<&str>, command: Command) -> Outcome {
+    let variable = std::env::var(ROLLWAY_DRIVE).ok();
+    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
+    let mut host = Host {
+        store: DriveStore::of_host(drive),
+        stdin: Box::new(|| {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text).map(|_| text)
+        }),
+        vars: Vars::of_process(),
+        clock: Box::new(commands::now),
+        ids: Box::new(commands::random_id),
+        keys: Box::new(Unbuilt),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
+    runtime.block_on(dispatch(&mut host, command))
+}
+
+/// Runs `command` with `host`.
+async fn dispatch(_host: &mut Host, command: Command) -> Outcome {
+    let unbuilt = |name: &str| Err(Refused::Words(format!("this build has no {name} yet")));
+    match command {
+        Command::Propose { .. } => unbuilt("propose"),
+        Command::Proposals { .. } => unbuilt("proposals"),
+        Command::Show { .. } => unbuilt("show"),
+        Command::Plan => unbuilt("plan"),
+        Command::Approve(_) => unbuilt("approve"),
+        Command::SendBack(_) => unbuilt("send-back"),
+        Command::Drop(_) => unbuilt("drop"),
+    }
+}

@@ -1,0 +1,278 @@
+//! Rollway's commands. Each is a function that takes what it reads from
+//! the host, a [`Host`], so that a unit test runs it on weir-resident's kit
+//! with a fixed clock, fixed ids and a signer in software, and starts no
+//! process (logic-is-tested-as-units-and-few-tests-run-the-binary). Each
+//! gives an [`Answer`], printed on standard output as text for a person or
+//! as JSON with `--json`, with exit 0; or it is [`Refused`], writes
+//! nothing, and prints why on standard error, or as
+//! `{"refused": {"rule", "words", "offer"}}` on standard output with
+//! `--json`, with exit 1.
+
+use std::path::PathBuf;
+
+use rollway_rules::Refusal;
+use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+
+use crate::sign::Keys;
+use crate::store::DriveStore;
+
+/// What a command reads from the host beside its arguments.
+pub struct Host {
+    /// The drive's store.
+    pub store: DriveStore,
+    /// Standard input, read whole.
+    pub stdin: Box<dyn FnMut() -> std::io::Result<String>>,
+    /// The variables that a command reads.
+    pub vars: Vars,
+    /// The clock: the moment now, in UTC.
+    pub clock: Box<dyn Fn() -> OffsetDateTime>,
+    /// The source of the ids that Rollway gives.
+    pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// The signer of a member's answer, for the key that a command names.
+    pub keys: Box<dyn Keys>,
+}
+
+/// The variables that a command reads, each none where it is unset or
+/// empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Vars {
+    /// `HOME`.
+    pub home: Option<PathBuf>,
+    /// `XDG_CONFIG_HOME`.
+    pub xdg_config_home: Option<PathBuf>,
+}
+
+impl Vars {
+    /// The variables of this process.
+    pub fn of_process() -> Vars {
+        let var = |name: &str| {
+            std::env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        };
+        Vars {
+            home: var("HOME"),
+            xdg_config_home: var("XDG_CONFIG_HOME"),
+        }
+    }
+}
+
+/// A command's answer: its text for a person, and its JSON for a program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub text: String,
+    pub json: Value,
+}
+
+/// Why a command did nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Rollway's rules refused the act, with its rule, its words and the
+    /// changes that it offers.
+    Rules(Refusal),
+    /// The command could not do what it was asked, in words.
+    Words(String),
+}
+
+impl From<Refusal> for Refused {
+    fn from(refusal: Refusal) -> Refused {
+        Refused::Rules(refusal)
+    }
+}
+
+/// What a command gives.
+pub type Outcome = Result<Answer, Refused>;
+
+/// What a command prints, and its exit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Printed {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit: u8,
+}
+
+/// What `outcome` prints, as JSON where `json` holds: an answer on
+/// standard output with exit 0, and a refusal on standard error, or on
+/// standard output as JSON, with exit 1. A refusal that is not the rules'
+/// has no rule and offers nothing.
+pub fn printed(outcome: &Outcome, json: bool) -> Printed {
+    match outcome {
+        Ok(answer) => Printed {
+            stdout: if json {
+                pretty(&answer.json)
+            } else {
+                answer.text.clone()
+            },
+            stderr: String::new(),
+            exit: 0,
+        },
+        Err(refused) => {
+            let (rule, words, offer) = match refused {
+                Refused::Rules(refusal) => (
+                    serde_json::to_value(refusal.rule).unwrap_or(Value::Null),
+                    refusal.words.clone(),
+                    serde_json::to_value(&refusal.offer).unwrap_or_else(|_| json!([])),
+                ),
+                Refused::Words(words) => (Value::Null, words.clone(), json!([])),
+            };
+            if json {
+                Printed {
+                    stdout: pretty(&json!({
+                        "refused": {"rule": rule, "words": words, "offer": offer}
+                    })),
+                    stderr: String::new(),
+                    exit: 1,
+                }
+            } else {
+                let mut stderr = match rule.as_str() {
+                    Some(rule) => format!("rollway: refused under {rule}: {words}\n"),
+                    None => format!("rollway: refused: {words}\n"),
+                };
+                let offered = offer.as_array().map(Vec::as_slice).unwrap_or_default();
+                if !offered.is_empty() {
+                    stderr.push_str("it offers these changes, in this order:\n");
+                    for change in offered {
+                        stderr.push_str(&format!("  {change}\n"));
+                    }
+                }
+                Printed {
+                    stdout: String::new(),
+                    stderr,
+                    exit: 1,
+                }
+            }
+        }
+    }
+}
+
+/// `value` as pretty JSON, ending in a new line.
+fn pretty(value: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(value).expect("an answer's JSON is always written");
+    text.push('\n');
+    text
+}
+
+/// The host's clock: the moment now in UTC, to the second.
+pub fn now() -> OffsetDateTime {
+    let now = OffsetDateTime::now_utc();
+    now.replace_nanosecond(0).unwrap_or(now)
+}
+
+/// `at` in RFC 3339 in UTC, as an event's `at` gives it.
+pub fn moment(at: OffsetDateTime) -> String {
+    at.to_offset(time::UtcOffset::UTC)
+        .format(&Rfc3339)
+        .expect("a moment in UTC is always written in RFC 3339")
+}
+
+/// The host's source of ids: 32 lowercase hexadecimal digits from 16
+/// random bytes, as version 1's `id` gives them.
+pub fn random_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| format!("no random bytes for an id: {error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use rollway_rules::{Change, Rule};
+
+    use super::*;
+
+    fn refusal() -> Refused {
+        Refused::Rules(Refusal {
+            rule: Rule::WaitAcrossBolts,
+            words: "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged"
+                .into(),
+            offer: vec![Change::Move {
+                unit: "02".into(),
+                bolt: Some("0a".into()),
+            }],
+        })
+    }
+
+    /// A rules' refusal with an offer, printed as text: why and each
+    /// change that it offers on standard error, nothing on standard output,
+    /// and exit 1.
+    #[test]
+    fn a_refusal_printed_as_text() {
+        let printed = printed(&Err(refusal()), false);
+        assert_eq!(printed.exit, 1);
+        assert_eq!(printed.stdout, "");
+        assert_eq!(
+            printed.stderr,
+            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged\n\
+             it offers these changes, in this order:\n  \
+             {\"act\":\"move\",\"unit\":\"02\",\"bolt\":\"0a\"}\n"
+        );
+    }
+
+    /// The same refusal printed as JSON: `refused` with its rule, its
+    /// words and its offer on standard output, nothing on standard error,
+    /// and exit 1.
+    #[test]
+    fn a_refusal_printed_as_json() {
+        let printed = printed(&Err(refusal()), true);
+        assert_eq!(printed.exit, 1);
+        assert_eq!(printed.stderr, "");
+        let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+        assert_eq!(
+            value,
+            json!({"refused": {
+                "rule": "wait-across-bolts",
+                "words": "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged",
+                "offer": [{"act": "move", "unit": "02", "bolt": "0a"}],
+            }})
+        );
+    }
+
+    /// A refusal in words has no rule and offers nothing, both ways.
+    #[test]
+    fn a_refusal_in_words() {
+        let refused = Err(Refused::Words("the draft is not JSON".into()));
+        let text = printed(&refused, false);
+        assert_eq!(
+            (text.stdout.as_str(), text.stderr.as_str(), text.exit),
+            ("", "rollway: refused: the draft is not JSON\n", 1)
+        );
+        let as_json = printed(&refused, true);
+        assert_eq!(as_json.exit, 1);
+        let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+        assert_eq!(
+            value,
+            json!({"refused": {"rule": null, "words": "the draft is not JSON", "offer": []}})
+        );
+    }
+
+    /// An answer is its text, or its JSON, on standard output, with exit 0.
+    #[test]
+    fn an_answer_printed_both_ways() {
+        let answer = Ok(Answer {
+            text: "the plan holds no bolt\n".into(),
+            json: json!({"repositories": []}),
+        });
+        let text = printed(&answer, false);
+        assert_eq!(
+            (text.stdout.as_str(), text.stderr.as_str(), text.exit),
+            ("the plan holds no bolt\n", "", 0)
+        );
+        let as_json = printed(&answer, true);
+        assert_eq!(as_json.exit, 0);
+        assert_eq!(as_json.stdout, "{\n  \"repositories\": []\n}\n");
+    }
+
+    #[test]
+    fn a_moment_and_an_id() {
+        let at = OffsetDateTime::from_unix_timestamp(1_796_115_600).unwrap();
+        assert_eq!(moment(at), "2026-12-01T09:00:00Z");
+        let id = random_id().unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(
+            id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+            "{id}"
+        );
+        assert_ne!(id, random_id().unwrap());
+    }
+}

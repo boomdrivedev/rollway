@@ -8,7 +8,9 @@
 // (each-stores-events-have-one-schema-and-one-generator).
 #[rustfmt::skip]
 pub mod events;
+pub mod commands;
 pub mod drive;
+pub mod sign;
 pub mod store;
 
 /// The check of `rollway:schema-generated`, the example's own file.
