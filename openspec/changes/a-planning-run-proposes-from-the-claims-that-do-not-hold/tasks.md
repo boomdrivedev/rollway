@@ -31,7 +31,7 @@ Each check runs from the place's root as written. `rollway:test-files` runs `car
 
 ## 6. The built command line
 
-- [ ] 6.1 `crates/rollway/tests/binary.rs` runs the built `rollway`, `CARGO_BIN_EXE_rollway`, with `HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder, through one planning run in a scratch git worktree: `rollway planning walk` on a brief of one due repository with one claim, an answer to its one question committed by the test, then `rollway planning propose`, then `rollway --json --drive <the brief's drive> proposals`. It proves the scenario "A run end to end" of `planning-runs`. Proved by `devenv shell -- moon run rollway:test-files -- --test binary`.
+- [x] 6.1 `crates/rollway/tests/binary.rs` runs the built `rollway`, `CARGO_BIN_EXE_rollway`, with `HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder, through one planning run in a scratch git worktree: `rollway planning walk` on a brief of one due repository with one claim, an answer to its one question committed by the test, then `rollway planning propose`, then `rollway --json --drive <the brief's drive> proposals`. It proves the scenario "A run end to end" of `planning-runs`. Proved by `devenv shell -- moon run rollway:test-files -- --test binary`.
 
 ## Workflow follow-up
 
