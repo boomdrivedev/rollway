@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use rollway_rules::Refusal;
+use rollway_rules::{Refusal, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -19,7 +19,9 @@ use crate::sign::Keys;
 use crate::store::DriveStore;
 
 pub mod plan;
+pub mod proposals;
 pub mod propose;
+pub mod show;
 #[cfg(test)]
 pub(crate) mod support;
 
@@ -157,6 +159,33 @@ fn pretty(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).expect("an answer's JSON is always written");
     text.push('\n');
     text
+}
+
+/// The id of the proposal of `standing` that `given` names: its id, or a
+/// prefix of the id that names one proposal of the drive. Refused naming
+/// the prefix and each proposal that it names where it names none or
+/// several.
+pub fn named(standing: &Standing, given: &str) -> Result<String, Refused> {
+    if standing.proposal(given).is_some() {
+        return Ok(given.to_owned());
+    }
+    let named: Vec<&str> = standing
+        .proposals
+        .iter()
+        .map(|proposal| proposal.proposal.as_str())
+        .filter(|id| !given.is_empty() && id.starts_with(given))
+        .collect();
+    match named.as_slice() {
+        [one] => Ok((*one).to_owned()),
+        [] => Err(Refused::Words(format!(
+            "{given:?} names no proposal of the drive"
+        ))),
+        several => Err(Refused::Words(format!(
+            "{given:?} names {} proposals, {}: give more of the id",
+            several.len(),
+            several.join(", ")
+        ))),
+    }
 }
 
 /// The host's clock: the moment now in UTC, to the second.

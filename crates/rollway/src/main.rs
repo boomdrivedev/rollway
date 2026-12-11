@@ -124,8 +124,8 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
         }
-        Command::Proposals { .. } => unbuilt("proposals"),
-        Command::Show { .. } => unbuilt("show"),
+        Command::Proposals { all } => commands::proposals::proposals(host, all).await,
+        Command::Show { proposal } => commands::show::show(host, &proposal).await,
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(_) => unbuilt("approve"),
         Command::SendBack(_) => unbuilt("send-back"),
