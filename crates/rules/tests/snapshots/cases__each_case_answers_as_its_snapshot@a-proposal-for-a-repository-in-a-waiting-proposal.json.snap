@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-for-a-repository-in-a-waiting-proposal.json
+---
+{
+  "refused": {
+    "rule": "repository-waits",
+    "words": "proposal e0000000000000000000000000000002 covers boomdrivedev/rollway, which proposal e0000000000000000000000000000001 covers and which waits",
+    "offer": []
+  }
+}

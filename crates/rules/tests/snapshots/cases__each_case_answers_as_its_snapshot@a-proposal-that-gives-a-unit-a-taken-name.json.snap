@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-gives-a-unit-a-taken-name.json
+---
+{
+  "refused": {
+    "rule": "name-taken",
+    "words": "unit a0000000000000000000000000000005 (judge-each-act) takes the name of unit a0000000000000000000000000000001 (judge-each-act) of boomdrivedev/rollway",
+    "offer": []
+  }
+}

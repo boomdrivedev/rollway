@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-gives-a-new-bolt-a-taken-name.json
+---
+{
+  "refused": {
+    "rule": "name-taken",
+    "words": "bolt b0000000000000000000000000000005 (the-rules-judge) takes the name of bolt b0000000000000000000000000000001 (the-rules-judge) of boomdrivedev/rollway",
+    "offer": []
+  }
+}

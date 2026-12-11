@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-makes-a-bolt-under-the-id-of-a-bolt.json
+---
+{
+  "refused": {
+    "rule": "bolt-exists",
+    "words": "bolt b0000000000000000000000000000001 (the-page-draws-a-proposal) names bolt b0000000000000000000000000000001 (the-rules-judge), a bolt of the plan",
+    "offer": []
+  }
+}

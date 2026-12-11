@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-made-under-the-id-of-a-proposal.json
+---
+{
+  "refused": {
+    "rule": "proposal-exists",
+    "words": "proposal e0000000000000000000000000000001 is made already",
+    "offer": []
+  }
+}
