@@ -1,0 +1,18 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-move-that-leaves-a-wait-behind.json
+---
+{
+  "refused": {
+    "rule": "wait-across-bolts",
+    "words": "unit a0000000000000000000000000000002 (judge-a-yes) waits for unit a0000000000000000000000000000001 (judge-each-act), which is neither in bolt b0000000000000000000000000000009 nor merged",
+    "offer": [
+      {
+        "act": "move",
+        "unit": "a0000000000000000000000000000001",
+        "bolt": "b0000000000000000000000000000009"
+      }
+    ]
+  }
+}

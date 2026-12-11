@@ -1,0 +1,143 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000002",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-store-keeps-the-plan",
+          "goal": "The the store keeps the plan lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000003",
+          "repository": "boomdrivedev/boom",
+          "name": "boom-judges-claims",
+          "goal": "The boom judges claims lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000004",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-workspace-is-seeded",
+          "goal": "The the workspace is seeded lands.",
+          "state": "closed",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "judge-each-act",
+          "kind": "change",
+          "words": "Make judge each act hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000002",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "judge-a-yes",
+          "kind": "change",
+          "words": "Make judge a yes hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": ["a0000000000000000000000000000001"],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000003",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000002",
+          "name": "keep-the-plan",
+          "kind": "change",
+          "words": "Make keep the plan hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000004",
+          "repository": "boomdrivedev/boom",
+          "bolt": "b0000000000000000000000000000003",
+          "name": "judge-claims",
+          "kind": "change",
+          "words": "Make judge claims hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": [
+          "b0000000000000000000000000000001",
+          "b0000000000000000000000000000002"
+        ],
+        "boomdrivedev/boom": ["b0000000000000000000000000000003"]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [
+          {
+            "bolt": "b0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "name": "the-page-draws-a-proposal",
+            "goal": "The the page draws a proposal lands.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000009",
+            "name": "draw-the-sheet",
+            "kind": "change",
+            "words": "Make draw the sheet hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "proposal": "e0000000000000000000000000000001",
+      "number": 1,
+      "change": {
+        "act": "move",
+        "unit": "a0000000000000000000000000000003",
+        "bolt": "b0000000000000000000000000000004"
+      },
+      "place": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-11T09:00:00Z"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-change-on-a-started-unit.json
+---
+{
+  "refused": {
+    "rule": "unit-not-queued",
+    "words": "unit a0000000000000000000000000000003 (keep-the-plan) is started, not queued",
+    "offer": []
+  }
+}
