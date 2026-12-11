@@ -1,0 +1,92 @@
+# Rollway
+
+Rollway is the Boomdrive family's planning tool. It turns the claims
+that a member accepts in Boom into bolts and units, and keeps the plan
+alone, in its own store for each drive. It runs on each host as a
+command line, and in the cloud as its store's copy and the page's rules,
+and never in a repository's CI. It is designed, not built: the
+workspace holds two crates with no behaviour yet, `rollway`, the
+command line (`crates/rollway`), and `rollway-rules`, the one library
+of rules that the command line runs and that the page and the cloud run
+built for the browser (`crates/rules`, built for the machine and for
+`wasm32-unknown-unknown`).
+
+## The design
+
+Rollway's design is in Boom. Its narrative is
+`rollway-the-familys-planning-tool`: `boom show
+rollway-the-familys-planning-tool` gives it with each claim that it
+includes, and `boom page rollway-the-familys-planning-tool` serves it
+for a person to read. Start from
+`rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci` and
+`rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`. Where
+this repository and Boom disagree, Boom wins. Rollway's own work comes
+through Flume.
+
+## The family
+
+**The family.** This tool works with the others of the Boomdrive
+family: sluice (the merge queue), flume (places and their agents),
+Boomdrive (the runner), timber, weir and boom. Each tool's claims are
+in Boom, `boom query --repository <tool>`. Before designing or fixing a
+behavior here, look at how the related tools do the same thing, in
+their code and their claims: readiness, configuration, credentials,
+retries, what a place is. Where two tools do one thing, reconcile them
+into one design with one owner the others call or cite, and say so in
+the design. Never fix one tool alone when the cause is that the tools
+differ.
+
+**Specs.** `openspec/specs/` changes only through an OpenSpec change: a
+proposal, a delta spec, and tasks, validated with
+`openspec validate --strict` and archived with `openspec archive`, so
+the spec reconciles. This holds for a fix or a chore too. Where the
+work changes a requirement, it carries that change in the same branch.
+Never edit a spec file directly.
+
+## Rules and decisions
+
+Rollway's rules and decisions are claims in Boom, and nowhere else.
+This repository keeps no decision records and no rule pages. Before you
+change a file, read the claims that bind it:
+`boom query --path rollway:<file>`. `boom query --repository rollway`
+gives every claim that stands for Rollway, and `boom search <words>`
+finds a claim by its words. Only an accepted version binds work.
+
+A design or a commit that relies on a claim names it. One that departs
+from a claim names it and says why. Propose each new rule or decision
+to Boom as a claim, with `boom propose`, naming its provenance. A change
+to a rule or a decision is a new version of the claim that covers it,
+which amends the version that it replaces. The claim stays proposed
+until a person accepts it in Boom.
+
+## Checks
+
+Every tool runs through the shell, one command at a time:
+`devenv shell -- <command>`. moon runs the checks, tagged by layer
+(`.moon/workspace.yml`). `.config/sluice.toml` requires `#check-static`
+alone of every branch, for the projects a candidate affects: no test
+runs in a gate (the user, 2026-12-03). The layer `check-fast` is for
+agents and people to run by hand:
+
+| tag | what | who requires it |
+|---|---|---|
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the root's treefmt | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the root's format (treefmt), specs and open changes, each validated as it would archive | no gate |
+
+Run checks through sluice, so the agents on this host take turns under
+its bound. Run the tasks of each project that you changed, the tests
+among them, since no gate runs a test:
+`sluice exec main -- moon run <project>:<task>`. Then submit. The
+projects are those `.moon/workspace.yml` lists: `rollway`
+(`crates/rollway`), `rules` (`crates/rules`, which `rollway` depends
+on) and `root`. A quick, narrow call, `cargo check` or one unit test, is
+fine to run directly. `devenv shell -- moon run :#check-static` runs
+what the gate requires, and `devenv shell -- moon run :#check-fast` the
+fast layer.
+
+## Commits
+
+Stage by pathspec and commit the paths you wrote: `git add <paths>`, then
+`git commit -m "<subject>" -- <paths>`. Never `-a`, never `add .`.
+Conventional Commits subjects, scope the part of the tree touched; the
+commit-msg hook refuses any other.

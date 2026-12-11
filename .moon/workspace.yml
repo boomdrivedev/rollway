@@ -1,0 +1,27 @@
+# moon runs Rollway's checks: one project per crate, and the root, holding
+# what spans the tree (each-part-is-a-moon-project). A branch's policy
+# requires checks by tag (.config/sluice.toml):
+#   check-static  each project's format, lint and typecheck tasks, which
+#                 run no test: the one tag that every branch of every
+#                 boomdrive kit requires (the user, 2026-12-03)
+# Each check is tagged with its layer too, which agents and people run by
+# hand and no gate requires:
+#   check-fast    the crates' format, lint, type check and tests; the
+#                 root's format, specs and open changes
+# No task reads a Markdown file for its words (no-task-reads-markdown).
+# A task whose inputs are identical to a run that passed on this host, in
+# any worktree, replays from .moon/cache/outputs (a link into the git common
+# dir, made by devenv.nix) instead of running again.
+$schema: 'https://moonrepo.dev/schemas/workspace.json'
+
+projects:
+  rollway: 'crates/rollway'
+  rules: 'crates/rules'
+  root: '.'
+
+# --affected compares against the merge-base with main.
+vcs:
+  client: 'git'
+  defaultBranch: 'main'
+
+telemetry: false

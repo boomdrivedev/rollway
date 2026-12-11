@@ -1,0 +1,33 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# Rollway's rules, which the command line takes and which build for the
+# browser too (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
+# Each check is one task, in the fast layer (one-task-per-check).
+language: 'rust'
+layer: 'library'
+
+tasks:
+  format:
+    command: 'cargo fmt --check -p rollway-rules'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # The machine's build, then the browser's.
+  lint:
+    script: 'cargo clippy -p rollway-rules --all-targets --all-features -- -D warnings && cargo clippy -p rollway-rules --target wasm32-unknown-unknown -- -D warnings'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # The machine's build, then the browser's.
+  typecheck:
+    script: 'cargo check -p rollway-rules --all-targets --all-features && cargo check -p rollway-rules --target wasm32-unknown-unknown'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # A script, so it takes no argument after `--` and always runs the whole
+  # suite.
+  test:
+    script: 'cargo test -p rollway-rules'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}

@@ -1,0 +1,34 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# The command line, rollway. Each check is one task, in the fast layer
+# (one-task-per-check).
+language: 'rust'
+layer: 'application'
+
+# rollway takes its rules from rollway-rules, so a change to the rules runs
+# rollway's checks too.
+dependsOn: ['rules']
+
+tasks:
+  format:
+    command: 'cargo fmt --check -p rollway'
+    inputs: ['/crates/rollway/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  typecheck:
+    command: 'cargo check -p rollway --all-targets --all-features'
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # A script, so it takes no argument after `--` and always runs the whole
+  # suite.
+  test:
+    script: 'cargo test -p rollway'
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}

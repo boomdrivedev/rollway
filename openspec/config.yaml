@@ -1,0 +1,59 @@
+schema: spec-driven
+
+context: |
+  Rollway is the Boomdrive family's planning tool. It turns the claims
+  that a member accepts in Boom into bolts and units, and keeps the plan
+  alone, in its own store for each drive. It is a command line on each
+  host, and one library of rules, which the command line runs and the
+  page and the cloud run built for the browser. It never runs in a
+  repository's CI. The workspace is two crates: `rollway`, the command
+  line (crates/rollway), and `rollway-rules`, the rules (crates/rules),
+  which builds for the machine and for wasm32-unknown-unknown.
+
+  The design is in Boom: the narrative `rollway-the-familys-planning-tool`
+  and the claims that it includes, and the claims that bind Rollway,
+  which `boom query --repository rollway` gives. Where this repository
+  and Boom disagree, Boom wins. A part of the design that no longer
+  holds changes in Boom first, never worked around here.
+
+  Rules: Rollway's rules and decisions are claims in Boom, and this
+  repository keeps none of its own. The claims that bind a file are
+  `boom query --path rollway:<file>`. An artifact that rests on a claim
+  names it and never restates it. A new rule or decision is proposed to
+  Boom as a claim, or as a new version of the claim that covers it.
+
+  Stack: Rust in a cargo workspace; devenv for the shell, moon (through
+  proto) for the checks and treefmt for formatting. Every tool runs
+  through the shell, one command at a time: devenv shell -- <command>.
+  Each check is a moon task tagged with its layer; CLAUDE.md names the
+  layers. sluice gates every merge into a bolt and onto main on the tasks
+  tagged check-static alone, each project's format, lint and typecheck,
+  for the projects a candidate affects: no test runs in a gate, and the
+  layer check-fast is run by hand. treefmt fails on a tracked file no
+  formatter claims and no exclude names (treefmt.nix).
+
+  Commits: stage by pathspec and commit the paths you wrote, git add
+  <paths>, then git commit -m "<subject>" -- <paths>; never -a, never
+  add . Conventional Commits subjects, scoped to the part of the tree
+  touched; the commit-msg hook refuses any other.
+
+rules:
+  specs:
+    - "A spec changes only through a delta in the change that builds it, and each scenario is one a moon task proves. A scenario no existing check proves is a check this change adds, in its tasks; never a step done by hand."
+    - "Before you commit a change's specs, run the repository's check of each open change as it would archive (`moon run root:changes` in the shell) and fix each requirement it refuses. A requirement, as the archive writes it, holds 500 characters or less."
+  design:
+    - "Name each claim in Boom that this design relies on, as `boom query --path rollway:<file>` gives the claims of each file the change touches. Where the design departs from a claim, name the claim and say why. A rule or decision that the design makes is proposed to Boom as a claim."
+  tasks:
+    - "Each task says what must be true and names the moon task that proves it, run as `devenv shell -- moon run <project>:<task>`. No task is a step done by hand, a deploy or work after the landing."
+    - "A task that edits a spec names `moon run root:changes` as its check."
+    - "A task that adds a crate adds it to the workspace's `members` and as a moon project of its own in .moon/workspace.yml, with its language declared and a task per check, format, lint, typecheck and test, each tagged check-fast, the format, lint and typecheck tagged check-static too, each declaring its inputs, /devenv.nix, /devenv.lock and /.prototools among them (each-part-is-a-moon-project, one-task-per-check)."
+    - "A task that adds a tool pins its version in devenv.nix or .prototools, never a range, and runs it from there in every task (tools-at-their-pinned-versions)."
+    - "A task that adds a file type has treefmt.nix claim it with a formatter or name it in an exclude, with its reason, in the same task (each-tracked-file-has-a-formatter)."
+    - "The last task runs the checks of the moon projects the change touches, never the whole workspace, which sluice runs at the merge."
+
+operations:
+  apply:
+    guidance:
+      - "Tick a task only once the check it names passes, run as the task names it."
+      - "Where a task leaves a detail open, decide it the way a careful engineer would from the claims in Boom that bind the files it touches, openspec/specs, CLAUDE.md and the code, in that order, and name each choice in your summary. An open detail is not a reason to pause."
+      - "Pause only when the same check still fails after two attempts, or when passing would mean changing a claim in Boom or a spec under openspec/specs that the task does not tell you to change."

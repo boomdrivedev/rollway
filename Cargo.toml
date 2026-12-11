@@ -1,0 +1,12 @@
+# Rollway's crates: the command line, and its rules, which build for the
+# machine and for the browser
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci). Each is a moon
+# project of its own (each-part-is-a-moon-project).
+[workspace]
+resolver = "2"
+members = ["crates/rollway", "crates/rules"]
+
+# main names 0.0.0 (main-names-version-0-0-0).
+[workspace.package]
+version = "0.0.0"
+edition = "2021"

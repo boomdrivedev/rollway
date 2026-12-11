@@ -1,0 +1,15 @@
+[package]
+name = "rollway"
+version.workspace = true
+edition.workspace = true
+description = "Rollway, the family's planning tool: the command line on each host, with its own store for each drive."
+publish = false
+
+[[bin]]
+name = "rollway"
+path = "src/main.rs"
+
+# The rules that check each change to a proposal, which the command line
+# runs (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
+[dependencies]
+rollway-rules = { path = "../rules" }
