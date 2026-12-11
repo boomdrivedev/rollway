@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A proposal made",
+  "description": "A planning run or an agent proposed a change to the plan: the repositories it covers, why each is due, each bolt it touches, new or open, and each unit it adds, changes, moves or drops, as it leaves them. It waits for a member's answer.",
+  "x-permission": "rollway.propose",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposal", "repositories", "place", "point", "reasons", "bolts", "units", "at"],
+  "properties": {
+    "proposal": { "$ref": "shared.schema.json#/$defs/id" },
+    "repositories": {
+      "description": "The repositories it covers, one or more.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "shared.schema.json#/$defs/repository" }
+    },
+    "place": {
+      "description": "The place of the planning run or the agent that made it, or null where none did.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "point": {
+      "description": "How many events of Rollway's store it was made after.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "reasons": {
+      "description": "Why each repository is due.",
+      "type": "array",
+      "items": { "$ref": "shared.schema.json#/$defs/reason" }
+    },
+    "bolts": {
+      "description": "Each bolt it touches.",
+      "type": "array",
+      "items": { "$ref": "shared.schema.json#/$defs/bolt" }
+    },
+    "units": {
+      "description": "Each unit it touches.",
+      "type": "array",
+      "items": { "$ref": "shared.schema.json#/$defs/proposed_unit" }
+    },
+    "at": { "description": "When it was made.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "proposal": "5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f",
+      "repositories": ["boomdrivedev/boomdrive-cloud", "boomdrivedev/timber"],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 41,
+      "reasons": [
+        { "why": "not-holding", "link": "a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b" },
+        { "why": "asked", "link": null }
+      ],
+      "bolts": [
+        {
+          "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+          "repository": "boomdrivedev/boomdrive-cloud",
+          "name": "a-member-signs-with-a-passkey",
+          "goal": "Every act a member signs is signed with their passkey.",
+          "new": true
+        },
+        {
+          "bolt": "2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b",
+          "repository": "boomdrivedev/timber",
+          "name": "a-promotion-names-its-claims",
+          "goal": "A promotion names the claims it makes hold.",
+          "new": true
+        }
+      ],
+      "units": [
+        {
+          "does": "add",
+          "id": "c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3",
+          "repository": "boomdrivedev/boomdrive-cloud",
+          "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+          "name": "the-page-signs-accept-with-the-passkey",
+          "kind": "change",
+          "words": "The page signs a member's accept with their passkey.",
+          "points": 3,
+          "claims": ["a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b"],
+          "waits": []
+        },
+        {
+          "does": "add",
+          "id": "9f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          "repository": "boomdrivedev/boomdrive-cloud",
+          "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+          "name": "send-back-and-drop-sign-the-same-way",
+          "kind": "change",
+          "words": "Send back and Drop sign as Accept does.",
+          "points": 2,
+          "claims": ["a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b"],
+          "waits": ["c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3"]
+        },
+        {
+          "does": "add",
+          "id": "1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e2b",
+          "repository": "boomdrivedev/timber",
+          "bolt": "2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b",
+          "name": "a-promotion-names-its-claims",
+          "kind": "change",
+          "words": "Each promotion names the claims its version makes hold.",
+          "points": 5,
+          "claims": ["a-promotion-names-its-claims@6a7b8c9d0e1f"],
+          "waits": []
+        }
+      ],
+      "at": "2026-12-10T09:00:00Z"
+    },
+    {
+      "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+      "repositories": ["boomdrivedev/flume"],
+      "place": null,
+      "point": 57,
+      "reasons": [
+        { "why": "signal", "link": "https://github.com/boomdrivedev/flume/issues/12" }
+      ],
+      "bolts": [],
+      "units": [
+        {
+          "does": "add",
+          "id": "6b8d0f2a4c6e8b1d3f5a7c9e0b2d4f6a",
+          "repository": "boomdrivedev/flume",
+          "bolt": null,
+          "name": "move-to-the-next-version-of-its-parser",
+          "kind": "chore",
+          "words": "Move to the next version of its parser.",
+          "points": 1,
+          "claims": [],
+          "waits": []
+        }
+      ],
+      "at": "2026-12-10T09:05:00Z"
+    }
+  ]
+}

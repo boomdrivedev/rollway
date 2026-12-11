@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A unit started",
+  "description": "A unit started in flume's place, from the branch Rollway named.",
+  "x-permission": "rollway.run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit", "place", "branch", "at"],
+  "properties": {
+    "unit": { "$ref": "shared.schema.json#/$defs/id" },
+    "place": {
+      "description": "flume's place that runs it.",
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "branch": { "description": "The branch it starts from.", "$ref": "shared.schema.json#/$defs/branch" },
+    "at": { "description": "When it started.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "unit": "c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "branch": "bolt/a-member-signs-with-a-passkey",
+      "at": "2026-12-10T13:00:00Z"
+    }
+  ]
+}

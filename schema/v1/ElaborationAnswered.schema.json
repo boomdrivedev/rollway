@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "An intent's next elaboration answered",
+  "description": "A member answered an intent's next elaboration, signed by their key: approved it, sent it back or dropped it.",
+  "x-permission": "rollway.answer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["elaboration", "answer", "notes", "signature", "at"],
+  "properties": {
+    "elaboration": { "$ref": "shared.schema.json#/$defs/id" },
+    "answer": { "$ref": "shared.schema.json#/$defs/answer" },
+    "notes": {
+      "description": "The member's notes, empty where they wrote none.",
+      "$ref": "shared.schema.json#/$defs/words"
+    },
+    "signature": { "$ref": "shared.schema.json#/$defs/signature" },
+    "at": { "description": "When it was answered.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+      "answer": "approved",
+      "notes": "",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBQ2WTAFspK/GC+2tPWL5z84xJnci0cpXv2UxXIsXzPpXbbV2GTOyk7B07vee\nbUqZnfBS3TCRsQYJvi8XB4MSkM\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-10T10:05:00Z"
+    }
+  ]
+}

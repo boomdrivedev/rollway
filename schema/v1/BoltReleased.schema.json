@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A bolt released",
+  "description": "A member released a held bolt, in their own name and with no signature.",
+  "x-permission": "boomdrive.rail.answer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bolt", "by", "at"],
+  "properties": {
+    "bolt": { "$ref": "shared.schema.json#/$defs/id" },
+    "by": { "description": "The member's id.", "type": "string", "minLength": 1, "maxLength": 200 },
+    "at": { "description": "When it was released.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+      "by": "member-7f3a",
+      "at": "2026-12-10T12:30:00Z"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A bolt closed",
+  "description": "A bolt closed: its branch landed, with each of its units merged or dropped.",
+  "x-permission": "rollway.run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bolt", "branch", "revision", "at"],
+  "properties": {
+    "bolt": { "$ref": "shared.schema.json#/$defs/id" },
+    "branch": {
+      "description": "The branch its close landed on.",
+      "$ref": "shared.schema.json#/$defs/branch"
+    },
+    "revision": {
+      "description": "The revision its close landed as.",
+      "$ref": "shared.schema.json#/$defs/revision"
+    },
+    "at": { "description": "When it closed.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+      "branch": "main",
+      "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+      "at": "2026-12-12T16:00:00Z"
+    }
+  ]
+}

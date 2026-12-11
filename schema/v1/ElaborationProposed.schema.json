@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "An intent's next elaboration proposed",
+  "description": "Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.",
+  "x-permission": "rollway.propose",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["elaboration", "intent", "kind", "place", "at"],
+  "properties": {
+    "elaboration": { "$ref": "shared.schema.json#/$defs/id" },
+    "intent": {
+      "description": "The intent, as Boom cites it.",
+      "$ref": "shared.schema.json#/$defs/record"
+    },
+    "kind": {
+      "description": "The kind the elaboration runs as.",
+      "$ref": "shared.schema.json#/$defs/kind"
+    },
+    "place": {
+      "description": "The place of the planning run or the agent that proposed it, or null where none did.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "at": { "description": "When it was proposed.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+      "intent": "members-sign-every-act@5e6f7a8b9c0d",
+      "kind": "elaboration",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "at": "2026-12-10T10:00:00Z"
+    }
+  ]
+}
