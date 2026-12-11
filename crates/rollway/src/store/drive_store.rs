@@ -1,0 +1,443 @@
+//! `DriveStore`, the store of one drive as a command holds it: opened for
+//! one read or one write and shut after, so that no command holds it
+//! longer (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+//!
+//! A write judges its act by Rollway's rules at the head of the host's
+//! copy, and commits its event only where they take it. An opening that
+//! finds the store held by another process tries again for up to the
+//! family's limit for a try, and then says that another process holds it
+//! (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A write
+//! to a store with a backend waits, within its own bound, for its event to
+//! reach the cloud before it shuts the store; an event still waiting stays
+//! on the host's copy, and a read never waits for the cloud.
+//!
+//! Each wait is on tokio's clock, so a command runs the store on a runtime
+//! of its own, and a test on the kit's paused clock.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use rollway_rules::{judge, Act, Refusal, Standing, Unreadable};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use weir_resident::health::SyncHealth;
+use weir_resident::store::{DriveId, OpenError, OpenStore};
+
+use super::open::{self, Accounts};
+use super::query;
+use super::tables::{self, PassedOver};
+use crate::events::Event;
+
+/// How long a write to a store with a backend waits for none of its events
+/// to wait on the cloud before it shuts the store.
+pub const PUSH_FOR: Duration = Duration::from_secs(30);
+
+/// How often an opening of a held store, and a write's wait for its push,
+/// look again.
+const LOOKS_EVERY: Duration = Duration::from_millis(100);
+
+/// Why a write took no act.
+#[derive(Debug)]
+pub enum WriteError {
+    /// The rules refused the act at the head of the host's copy, with its
+    /// rule, its words and its offer, and nothing was committed.
+    Refused(Refusal),
+    /// The store did not open, did not read, or did not take the event.
+    Failed(String),
+}
+
+/// The store of one drive: in Rollway's state folder, synced through the
+/// account whose `host.toml` names the drive.
+#[derive(Clone)]
+pub struct DriveStore {
+    /// Rollway's state folder, or why it is unknown.
+    state: Result<PathBuf, String>,
+    drive: DriveId,
+    accounts: Option<Accounts>,
+    /// How long an opening tries again while another process holds the
+    /// store.
+    held_for: Duration,
+    /// How long a write waits for its push.
+    push_for: Duration,
+}
+
+/// An open store, with the tasks that its opening runs on and their stop.
+struct Holding {
+    store: OpenStore,
+    tasks: TaskTracker,
+    stop: CancellationToken,
+}
+
+impl Holding {
+    /// Shuts the store and ends its tasks. A lock still held at the end is
+    /// released with the folder's own lock all the same, and the act's
+    /// answer stands.
+    async fn shut(self) {
+        let _ = self.store.shut().await;
+        self.stop.cancel();
+        self.tasks.close();
+        self.tasks.wait().await;
+    }
+}
+
+impl DriveStore {
+    /// The store of `drive` in the state folder `state`, or none where it is
+    /// unknown, synced where an account of `accounts` names the drive.
+    pub fn new(state: Option<PathBuf>, drive: DriveId, accounts: Option<Accounts>) -> DriveStore {
+        DriveStore {
+            state: state.ok_or_else(|| {
+                "Rollway's state folder is unknown: neither XDG_STATE_HOME nor HOME names a folder"
+                    .to_string()
+            }),
+            drive,
+            accounts,
+            held_for: weir_bounded::TRY_FOR,
+            push_for: PUSH_FOR,
+        }
+    }
+
+    /// The store of `drive` on this host: in Rollway's state folder,
+    /// `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, synced
+    /// through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`, else
+    /// `~/.config/flume/accounts`.
+    pub fn of_host(drive: DriveId) -> DriveStore {
+        let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let (home, state, config) = (var("HOME"), var("XDG_STATE_HOME"), var("XDG_CONFIG_HOME"));
+        DriveStore::new(
+            open::state_folder(state.as_deref(), home.as_deref()),
+            drive,
+            open::accounts_folder(config.as_deref(), home.as_deref())
+                .map(|folder| Accounts::at(&folder)),
+        )
+    }
+
+    /// The same store, whose opening tries again for `held_for` while
+    /// another process holds it, and whose write waits `push_for` for its
+    /// push: shorter waits for a test.
+    pub fn waiting(self, held_for: Duration, push_for: Duration) -> DriveStore {
+        DriveStore {
+            held_for,
+            push_for,
+            ..self
+        }
+    }
+
+    /// The store's id, `rollway_<drive>`.
+    pub fn id(&self) -> String {
+        open::store_id(&self.drive)
+    }
+
+    /// Opens the store on the current runtime, trying again while another
+    /// process holds it, for up to `held_for`; why where it does not open.
+    async fn opened(&self) -> Result<Holding, String> {
+        let state = self.state.clone()?;
+        let attached = self
+            .accounts
+            .as_ref()
+            .and_then(|accounts| accounts.attached(&self.drive));
+        let (tasks, stop) = (TaskTracker::new(), CancellationToken::new());
+        let started = Instant::now();
+        let opened = loop {
+            let tried = open::open(
+                &state,
+                &self.drive,
+                attached.clone(),
+                &tasks,
+                stop.child_token(),
+            )
+            .await;
+            match tried {
+                Err(OpenError::Held(_) | OpenError::LiveStoreHeld { .. })
+                    if started.elapsed() < self.held_for =>
+                {
+                    tokio::time::sleep(LOOKS_EVERY).await;
+                }
+                Err(OpenError::Held(_) | OpenError::LiveStoreHeld { .. }) => {
+                    break Err(format!(
+                        "another process holds {}, after {} seconds",
+                        self.id(),
+                        self.held_for.as_secs()
+                    ));
+                }
+                Err(error) => break Err(error.to_string()),
+                Ok(store) => break Ok(store),
+            }
+        };
+        match opened {
+            Ok(store) => Ok(Holding { store, tasks, stop }),
+            Err(why) => {
+                stop.cancel();
+                tasks.close();
+                tasks.wait().await;
+                Err(why)
+            }
+        }
+    }
+
+    /// Writes `event`: it opens the store, reads the plan and its proposals
+    /// at the head of the host's copy, and judges the event's act. Where
+    /// the rules refuse it, it commits nothing and gives the refusal; where
+    /// they take it, it commits the event, waits for its push where the
+    /// store has a backend, and shuts the store. An event that is no act on
+    /// the plan, an intent's next elaboration, is committed with no judge.
+    pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
+        let input = event.input().map_err(|refused| {
+            WriteError::Failed(format!("{} is refused: {refused}", event.name()))
+        })?;
+        let act = match Act::from_event(event.name(), event.args()) {
+            Ok(act) => Some(act),
+            Err(Unreadable::NoAct(_)) => None,
+            Err(Unreadable::Args(name, why)) => {
+                return Err(WriteError::Failed(format!("{name} does not read: {why}")));
+            }
+        };
+        let holding = self.opened().await.map_err(WriteError::Failed)?;
+        let store = &holding.store;
+        let written = async {
+            if let Some(act) = act {
+                let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
+                    .map_err(WriteError::Failed)?;
+                judge(&mut standing, &act).map_err(WriteError::Refused)?;
+            }
+            store
+                .commit(vec![input])
+                .await
+                .map_err(|error| WriteError::Failed(error.to_string()))?;
+            self.wait_for_push(store).await;
+            Ok(())
+        }
+        .await;
+        holding.shut().await;
+        written
+    }
+
+    /// Reads the plan and its proposals that the host's copy holds, and the
+    /// events that it passed over, in the store's order, and shuts the
+    /// store.
+    pub async fn read(&self) -> Result<(Standing, Vec<PassedOver>), String> {
+        let holding = self.opened().await?;
+        let store = &holding.store;
+        let read = tables::standing(|sql, binds| query(store, sql, binds)).and_then(|standing| {
+            tables::passed_over(|sql, binds| query(store, sql, binds))
+                .map(|passed| (standing, passed))
+        });
+        holding.shut().await;
+        read
+    }
+
+    /// Waits up to `push_for` for none of the store's events to wait on the
+    /// cloud, where the store has a backend.
+    async fn wait_for_push(&self, store: &OpenStore) {
+        let started = Instant::now();
+        while waiting(store) > 0 && started.elapsed() < self.push_for {
+            tokio::time::sleep(LOOKS_EVERY).await;
+        }
+    }
+}
+
+/// How many of the store's events wait on the cloud: none with no backend.
+fn waiting(store: &OpenStore) -> usize {
+    match store.health() {
+        SyncHealth::NoBackend => 0,
+        SyncHealth::Cloud(sync) => sync.waiting,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rollway_rules::Rule;
+    use serde_json::json;
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::*;
+    use crate::store::open::local;
+    use crate::store::open::tests::{accounts, attach};
+    use crate::store::tables::tests::{id, logged, proposal_made, unit, ROLLWAY};
+
+    /// The `v1.ProposalMade` of the proposal `n` for `repository`, which
+    /// makes one bolt with one unit.
+    fn proposal(n: u8, repository: &str) -> Event {
+        let (bolt, made) = (id(0xb0 + n), id(0xc0 + n));
+        let mut args = proposal_made(&id(0xa0 + n), &bolt, &[unit(&made, &bolt, "one", &[])]);
+        args["repositories"] = json!([repository]);
+        args["bolts"][0]["repository"] = json!(repository);
+        args["units"][0]["repository"] = json!(repository);
+        Event::read("v1.ProposalMade", args).unwrap()
+    }
+
+    /// The drive `local`'s store in the kit's state folder.
+    fn local_store(kit: &Kit) -> DriveStore {
+        DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
+    }
+
+    /// The drive's store, opened apart from a `DriveStore`, as another
+    /// process holds it.
+    async fn held(kit: &Kit, drive: &DriveId) -> OpenStore {
+        open::open(
+            kit.state(),
+            drive,
+            None,
+            kit.tasks().tracker(),
+            kit.tasks().token().child_token(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+    }
+
+    /// The name of each event that the drive's store logs, read once it is
+    /// open again.
+    async fn names(kit: &Kit, drive: &DriveId) -> Vec<String> {
+        let store = held(kit, drive).await;
+        let names = logged(&store);
+        store.shut().await.unwrap();
+        names
+    }
+
+    fn names_of(events: &[&Event]) -> Vec<String> {
+        events
+            .iter()
+            .map(|event| event.name().to_string())
+            .collect()
+    }
+
+    /// An act written to the drive `local`: `stores/rollway_local/` of the
+    /// state folder holds the store, and the store holds the act's event.
+    #[test]
+    fn the_local_drives_store() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            assert_eq!(store.id(), "rollway_local");
+            let made = proposal(1, ROLLWAY);
+            store.write(&made).await.unwrap();
+            assert!(kit.state().join("stores/rollway_local").is_dir());
+            assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
+        });
+    }
+
+    /// A proposal for `boomdrivedev/rollway` written while a proposal that
+    /// covers it waits: refused under `repository-waits`, and the store
+    /// holds the events that it held before.
+    #[test]
+    fn a_refused_act() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let first = proposal(1, ROLLWAY);
+            store.write(&first).await.unwrap();
+            match store.write(&proposal(2, ROLLWAY)).await {
+                Err(WriteError::Refused(refusal)) => {
+                    assert_eq!(refusal.rule, Rule::RepositoryWaits);
+                    assert!(refusal.words.contains(&id(0xa1)), "{}", refusal.words);
+                }
+                other => panic!("the write answered {other:?}"),
+            }
+            assert_eq!(names(&kit, &local()).await, names_of(&[&first]));
+            let (standing, passed) = store.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1);
+            assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// A proposal written to an empty store: the store holds one
+    /// `v1.ProposalMade`, and its tables hold the proposal, waiting.
+    #[test]
+    fn a_taken_act() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            assert_eq!(names(&kit, &local()).await, ["v1.ProposalMade"]);
+            let (standing, passed) = store.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert_eq!(standing.proposals[0].proposal, id(0xa1));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// One write holds the drive's store, and a second write opens it: the
+    /// second waits, writes its act once the first shuts the store, and the
+    /// store holds both events.
+    #[test]
+    fn two_writes_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let first = proposal(1, ROLLWAY);
+            let second = proposal(2, "boomdrivedev/boom");
+            let holder = held(&kit, &local()).await;
+            let store = local_store(&kit);
+            let waiting = {
+                let second = second.clone();
+                tokio::spawn(async move { store.write(&second).await })
+            };
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert!(!waiting.is_finished(), "the second write did not wait");
+            holder.commit(vec![first.input().unwrap()]).await.unwrap();
+            holder.shut().await.unwrap();
+            drop(holder);
+            waiting.await.unwrap().unwrap();
+            assert_eq!(names(&kit, &local()).await, names_of(&[&first, &second]));
+        });
+    }
+
+    /// Another process holds `rollway_local` for longer than 30 seconds:
+    /// the write is refused, naming `rollway_local` and that another process
+    /// holds it, and keeps nothing.
+    #[test]
+    fn a_store_held_past_the_wait() {
+        kit::run(Setup::default(), |kit| async move {
+            assert_eq!(weir_bounded::TRY_FOR, Duration::from_secs(30));
+            let holder = held(&kit, &local()).await;
+            let store = local_store(&kit);
+            let started = Instant::now();
+            match store.write(&proposal(1, ROLLWAY)).await {
+                Err(WriteError::Failed(why)) => {
+                    assert!(why.contains("another process holds rollway_local"), "{why}");
+                }
+                other => panic!("the write answered {other:?}"),
+            }
+            assert!(started.elapsed() >= weir_bounded::TRY_FOR);
+            holder.shut().await.unwrap();
+            drop(holder);
+            assert_eq!(names(&kit, &local()).await, Vec::<String>::new());
+        });
+    }
+
+    /// An act written to a drive that an account's `host.toml` names, while
+    /// the cloud does not answer: the write takes the act once its wait of
+    /// 30 seconds ends, and the host's copy holds its event, waiting to be
+    /// pushed.
+    #[test]
+    fn a_write_while_the_cloud_does_not_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            assert_eq!(PUSH_FOR, Duration::from_secs(30));
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &["d1"]);
+            let d1 = DriveId::new("d1").unwrap();
+            let state = kit.state().join("state");
+            let synced = DriveStore::new(Some(state.clone()), d1.clone(), Some(accounts.clone()));
+            let made = proposal(1, ROLLWAY);
+            let started = Instant::now();
+            synced.write(&made).await.unwrap();
+            assert!(started.elapsed() >= PUSH_FOR, "{:?}", started.elapsed());
+
+            let copy = open::open(
+                &state,
+                &d1,
+                accounts.attached(&d1),
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap();
+            match copy.health() {
+                SyncHealth::Cloud(sync) => assert_eq!(sync.waiting, 1, "{sync:?}"),
+                other => panic!("d1's store has the health {other:?}"),
+            }
+            assert_eq!(logged(&copy), names_of(&[&made]));
+            copy.shut().await.unwrap();
+            drop(copy);
+            let on_host = DriveStore::new(Some(state), d1, None);
+            let (standing, _) = on_host.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1);
+        });
+    }
+}

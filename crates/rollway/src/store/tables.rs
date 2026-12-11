@@ -818,7 +818,7 @@ pub(crate) mod tests {
     }
 
     /// The name of each event of the store's log, in its order.
-    fn logged(store: &OpenStore) -> Vec<String> {
+    pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
         let leader = store.leader().expect("the store is open");
         let db = leader.db().lock().unwrap();
         let mut statement = db
@@ -832,7 +832,7 @@ pub(crate) mod tests {
     }
 
     /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
-    fn unit(unit: &str, bolt: &str, name: &str, waits: &[&str]) -> Value {
+    pub(crate) fn unit(unit: &str, bolt: &str, name: &str, waits: &[&str]) -> Value {
         json!({
             "id": unit,
             "repository": ROLLWAY,
@@ -848,7 +848,7 @@ pub(crate) mod tests {
 
     /// The arguments of `v1.ProposalMade` of `proposal` for `ROLLWAY`, which
     /// makes the bolt `bolt` with `units`, each added.
-    fn proposal_made(proposal: &str, bolt: &str, units: &[Value]) -> Value {
+    pub(crate) fn proposal_made(proposal: &str, bolt: &str, units: &[Value]) -> Value {
         let units: Vec<Value> = units
             .iter()
             .map(|unit| {

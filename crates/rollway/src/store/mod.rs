@@ -5,12 +5,16 @@
 //!
 //! `tables` holds the tables and the one reader of the standing from them,
 //! `materialize` the store's LiveStore schema, whose materializers judge
-//! each event in the store's order, and `open` the store's opening for a
-//! drive.
+//! each event in the store's order, `open` the store's opening for a
+//! drive, and `drive_store` the store as a command holds it for one read or
+//! one write.
 
+pub mod drive_store;
 pub mod materialize;
 pub mod open;
 pub mod tables;
+
+pub use drive_store::DriveStore;
 
 use livestore_schema::SqlValue;
 use serde_json::Value;
