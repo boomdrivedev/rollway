@@ -1,0 +1,143 @@
+//! The acts on a drive's plan or on a waiting proposal: the eleven events
+//! of version 1 of Rollway's store that change one, each read with the
+//! arguments that the rules judge, the rest ignored.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::plan::{present, NewUnit};
+use crate::proposal::{Change, ProposedBolt, ProposedUnit};
+
+/// One act on a drive's plan or on a waiting proposal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// `v1.ProposalMade`.
+    Propose(Propose),
+    /// `v1.ProposalChanged`.
+    Change(ChangeProposal),
+    /// `v1.ProposalAnswered`.
+    Answer(AnswerProposal),
+    /// `v1.UnitAdded`: a unit added to an open bolt.
+    AddUnit(AddUnit),
+    /// `v1.BoltMoved`: a bolt moved in its repository's line.
+    MoveBolt(MoveBolt),
+    /// `v1.BoltHeld`.
+    HoldBolt(OnBolt),
+    /// `v1.BoltReleased`.
+    ReleaseBolt(OnBolt),
+    /// `v1.BoltClosed`.
+    CloseBolt(OnBolt),
+    /// `v1.UnitStarted`.
+    StartUnit(OnUnit),
+    /// `v1.UnitMerged`.
+    MergeUnit(OnUnit),
+    /// `v1.UnitDropped`.
+    DropUnit(OnUnit),
+}
+
+/// The arguments of `v1.ProposalMade` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Propose {
+    pub proposal: String,
+    pub repositories: Vec<String>,
+    pub bolts: Vec<ProposedBolt>,
+    pub units: Vec<ProposedUnit>,
+}
+
+/// The arguments of `v1.ProposalChanged` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeProposal {
+    pub proposal: String,
+    pub number: u64,
+    pub change: Change,
+}
+
+/// The arguments of `v1.ProposalAnswered` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerProposal {
+    pub proposal: String,
+    pub answer: Answer,
+    /// The last change that the member read.
+    pub changes: u64,
+    pub units: Vec<AnsweredUnit>,
+}
+
+/// A member's answer to a waiting proposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Answer {
+    Approved,
+    SentBack,
+    Dropped,
+}
+
+/// A unit that a yes makes or changes, with the claims that it makes hold,
+/// each by its version: version 1's `answered_unit`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnsweredUnit {
+    pub unit: String,
+    pub claims: Vec<String>,
+}
+
+/// The arguments of `v1.UnitAdded` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddUnit {
+    pub unit: NewUnit,
+}
+
+/// The arguments of `v1.BoltMoved` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveBolt {
+    pub bolt: String,
+    /// The open bolt that it follows, or none for the head of the line.
+    #[serde(deserialize_with = "present")]
+    pub after: Option<String>,
+}
+
+/// The arguments of an act on one bolt that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnBolt {
+    pub bolt: String,
+}
+
+/// The arguments of an act on one unit that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnUnit {
+    pub unit: String,
+}
+
+/// Why an event is no act that the rules can read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The event's name names no act on the plan or a proposal.
+    NoAct(String),
+    /// The event's arguments lack a field that the rules read, or hold one
+    /// of another form, with serde's words.
+    Args(String, String),
+}
+
+impl Act {
+    /// The act that the event named `name` with the arguments `args` is.
+    pub fn from_event(name: &str, args: serde_json::Value) -> Result<Act, Unreadable> {
+        Ok(match name {
+            "v1.ProposalMade" => Act::Propose(read(name, args)?),
+            "v1.ProposalChanged" => Act::Change(read(name, args)?),
+            "v1.ProposalAnswered" => Act::Answer(read(name, args)?),
+            "v1.UnitAdded" => Act::AddUnit(read(name, args)?),
+            "v1.BoltMoved" => Act::MoveBolt(read(name, args)?),
+            "v1.BoltHeld" => Act::HoldBolt(read(name, args)?),
+            "v1.BoltReleased" => Act::ReleaseBolt(read(name, args)?),
+            "v1.BoltClosed" => Act::CloseBolt(read(name, args)?),
+            "v1.UnitStarted" => Act::StartUnit(read(name, args)?),
+            "v1.UnitMerged" => Act::MergeUnit(read(name, args)?),
+            "v1.UnitDropped" => Act::DropUnit(read(name, args)?),
+            _ => return Err(Unreadable::NoAct(name.to_owned())),
+        })
+    }
+}
+
+/// Reads the arguments of the event `name` that the rules judge.
+fn read<T: DeserializeOwned>(name: &str, args: serde_json::Value) -> Result<T, Unreadable> {
+    serde_json::from_value(args)
+        .map_err(|error| Unreadable::Args(name.to_owned(), error.to_string()))
+}
