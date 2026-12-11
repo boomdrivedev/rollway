@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-change-out-of-order.json
+---
+{
+  "refused": {
+    "rule": "change-out-of-order",
+    "words": "change 4 to proposal e0000000000000000000000000000001 is not one past its last change, 2",
+    "offer": []
+  }
+}

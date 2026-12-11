@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-move-to-a-closed-bolt.json
+---
+{
+  "refused": {
+    "rule": "bolt-not-open",
+    "words": "bolt b0000000000000000000000000000004 (the-workspace-is-seeded) is closed",
+    "offer": []
+  }
+}

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-whose-two-units-wait-for-each-other.json
+---
+{
+  "refused": {
+    "rule": "waits-circle",
+    "words": "unit a0000000000000000000000000000005 (draw-the-sheet) would wait for itself through the units that it waits for",
+    "offer": []
+  }
+}

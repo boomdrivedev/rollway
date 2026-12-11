@@ -1,0 +1,32 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "bolt": null,
+          "name": "bump-the-toolchain",
+          "kind": "chore",
+          "words": "Make bump the toolchain hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {}
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.UnitStarted",
+    "args": {
+      "unit": "a0000000000000000000000000000001",
+      "place": "f0000000000000000000000000000001",
+      "branch": "chore/bump-the-toolchain",
+      "at": "2026-12-11T09:00:00Z"
+    }
+  }
+}

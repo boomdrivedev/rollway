@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-send-back-that-names-a-unit.json
+---
+{
+  "refused": {
+    "rule": "answer-units-differ",
+    "words": "a send back or a drop of proposal e0000000000000000000000000000001 names no unit, and the answer names unit a0000000000000000000000000000009",
+    "offer": []
+  }
+}

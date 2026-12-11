@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-moved-after-itself.json
+---
+{
+  "refused": {
+    "rule": "line-after-itself",
+    "words": "bolt b0000000000000000000000000000002 (b-second) is moved after itself",
+    "offer": []
+  }
+}

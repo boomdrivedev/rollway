@@ -1,0 +1,141 @@
+//! What the judge gives: the act taken, with the standing that it leaves,
+//! or the act refused, with its rule, its reason in words and the changes
+//! that it offers.
+
+use serde::{Deserialize, Serialize};
+
+use crate::plan::Standing;
+use crate::proposal::Change;
+
+/// The judge's answer to one act.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    /// The act is taken, and leaves this standing.
+    Taken(Standing),
+    /// The act is refused, and the standing is as it was.
+    Refused(Refusal),
+}
+
+/// Why an act is refused, and what it offers instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub rule: Rule,
+    /// The reason, naming the bolt, the unit or the proposal by id and by
+    /// name.
+    pub words: String,
+    /// The changes that take a refused move's or drop's dependent units
+    /// along, each its own change, in the order to make them; empty where
+    /// it offers none.
+    pub offer: Vec<Change>,
+}
+
+impl Refusal {
+    /// A refusal under `rule` with `words`, which offers no change.
+    pub fn new(rule: Rule, words: impl Into<String>) -> Refusal {
+        Refusal {
+            rule,
+            words: words.into(),
+            offer: Vec::new(),
+        }
+    }
+}
+
+/// Each rule that an act is refused under, as one kebab-case word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Rule {
+    /// A proposal whose id names one already made.
+    ProposalExists,
+    /// A change or an answer to no proposal.
+    ProposalUnknown,
+    /// A change or an answer to a proposal that does not wait.
+    ProposalNotWaiting,
+    /// A proposal that covers a repository that a waiting proposal covers.
+    RepositoryWaits,
+    /// A bolt, a unit or new work of a repository that the proposal does
+    /// not cover.
+    RepositoryNotCovered,
+    /// A change whose number is not one past the last.
+    ChangeOutOfOrder,
+    /// An answer that names a change past the last.
+    ChangeUnknown,
+    /// An answer whose units or claims differ from the proposal's.
+    AnswerUnitsDiffer,
+    /// A proposal that names one bolt or one unit twice.
+    NamedTwice,
+    /// A new bolt whose id names a bolt.
+    BoltExists,
+    /// An act on, in or after a bolt that is not open, or that no proposal
+    /// makes.
+    BoltNotOpen,
+    /// A unit in, or a move to or after, a bolt of another repository.
+    BoltOfAnotherRepository,
+    /// A hold or a close of a held bolt.
+    BoltHeld,
+    /// A release of a bolt that is not held.
+    BoltNotHeld,
+    /// A close of a bolt with a queued or started unit.
+    BoltHasWork,
+    /// A bolt moved after itself.
+    LineAfterItself,
+    /// A new unit whose id names a unit.
+    UnitExists,
+    /// An act on no unit of the plan or the proposal.
+    UnitUnknown,
+    /// A change, a move, a drop or a start of a unit that is not queued,
+    /// or a change on a unit that the proposal drops.
+    UnitNotQueued,
+    /// A merge or a drop of a unit that is not started.
+    UnitNotStarted,
+    /// A unit that a proposal gives another repository than its own.
+    UnitOfAnotherRepository,
+    /// A name that an open bolt or a unit in work of the repository holds.
+    NameTaken,
+    /// Points that are no Fibonacci number from 1 to 89.
+    PointsOffScale,
+    /// A wait on no unit of the plan or the proposal.
+    WaitUnknown,
+    /// A wait on a unit that is neither in the unit's bolt nor merged.
+    WaitAcrossBolts,
+    /// Waits that make a circle.
+    WaitsCircle,
+    /// A drop of a unit that a unit that stays waits for.
+    UnitWaitedFor,
+    /// A start of a unit that waits for a unit that has not merged.
+    WaitNotMerged,
+}
+
+impl Rule {
+    /// Each rule, in the order of the design's list.
+    pub const ALL: [Rule; 28] = [
+        Rule::ProposalExists,
+        Rule::ProposalUnknown,
+        Rule::ProposalNotWaiting,
+        Rule::RepositoryWaits,
+        Rule::RepositoryNotCovered,
+        Rule::ChangeOutOfOrder,
+        Rule::ChangeUnknown,
+        Rule::AnswerUnitsDiffer,
+        Rule::NamedTwice,
+        Rule::BoltExists,
+        Rule::BoltNotOpen,
+        Rule::BoltOfAnotherRepository,
+        Rule::BoltHeld,
+        Rule::BoltNotHeld,
+        Rule::BoltHasWork,
+        Rule::LineAfterItself,
+        Rule::UnitExists,
+        Rule::UnitUnknown,
+        Rule::UnitNotQueued,
+        Rule::UnitNotStarted,
+        Rule::UnitOfAnotherRepository,
+        Rule::NameTaken,
+        Rule::PointsOffScale,
+        Rule::WaitUnknown,
+        Rule::WaitAcrossBolts,
+        Rule::WaitsCircle,
+        Rule::UnitWaitedFor,
+        Rule::WaitNotMerged,
+    ];
+}

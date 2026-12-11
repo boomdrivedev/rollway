@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-that-leaves-a-unit-out.json
+---
+{
+  "refused": {
+    "rule": "answer-units-differ",
+    "words": "the yes does not name unit a0000000000000000000000000000003 (keep-the-plan), which proposal e0000000000000000000000000000001 at change 0 adds, changes or moves",
+    "offer": []
+  }
+}

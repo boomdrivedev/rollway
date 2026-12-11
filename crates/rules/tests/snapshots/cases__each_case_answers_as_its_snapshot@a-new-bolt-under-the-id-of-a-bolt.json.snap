@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-new-bolt-under-the-id-of-a-bolt.json
+---
+{
+  "refused": {
+    "rule": "bolt-exists",
+    "words": "bolt b0000000000000000000000000000002 (the-page-signs-a-yes) names bolt b0000000000000000000000000000002 (the-store-keeps-the-plan), a bolt of the plan",
+    "offer": []
+  }
+}

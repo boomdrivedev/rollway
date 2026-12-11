@@ -32,6 +32,8 @@ in
     ".gitignore"
     # Empty markers that keep OpenSpec's empty directories in the tree.
     "**/.gitkeep"
+    # insta's snapshots of the rules' table of cases, as insta writes them.
+    "crates/rules/tests/snapshots/*.snap"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
@@ -57,6 +59,24 @@ in
   settings.formatter.shellcheck.priority = 1;
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
+
+  # Biome lays out biome.json, the rules' table of cases and the test of
+  # their WebAssembly module, by the settings biome.json holds, the ones
+  # rules:format and rules:lint check by, so the two never differ. Biome is
+  # the package devenv.nix puts in the shell.
+  settings.formatter.biome = {
+    command = "${pkgs.biome}/bin/biome";
+    options = [
+      "format"
+      "--write"
+      "--no-errors-on-unmatched"
+    ];
+    includes = [
+      "biome.json"
+      "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/wasm/*.mjs"
+    ];
+  };
 
   # .prototools is TOML under a name with no extension.
   programs.taplo.enable = true;

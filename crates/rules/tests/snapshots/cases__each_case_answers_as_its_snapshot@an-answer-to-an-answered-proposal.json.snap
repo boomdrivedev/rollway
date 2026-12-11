@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-answer-to-an-answered-proposal.json
+---
+{
+  "refused": {
+    "rule": "proposal-not-waiting",
+    "words": "proposal e0000000000000000000000000000001 is dropped, and waits no more",
+    "offer": []
+  }
+}

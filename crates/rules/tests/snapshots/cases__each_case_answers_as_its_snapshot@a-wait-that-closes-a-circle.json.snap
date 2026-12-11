@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-wait-that-closes-a-circle.json
+---
+{
+  "refused": {
+    "rule": "waits-circle",
+    "words": "unit a0000000000000000000000000000001 (judge-each-act) would wait for itself through the units that it waits for",
+    "offer": []
+  }
+}

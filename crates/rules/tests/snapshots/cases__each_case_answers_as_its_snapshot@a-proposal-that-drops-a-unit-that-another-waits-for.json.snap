@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-drops-a-unit-that-another-waits-for.json
+---
+{
+  "refused": {
+    "rule": "unit-waited-for",
+    "words": "unit a0000000000000000000000000000002 (judge-a-yes) stays and waits for unit a0000000000000000000000000000001 (judge-each-act), which the proposal drops",
+    "offer": []
+  }
+}

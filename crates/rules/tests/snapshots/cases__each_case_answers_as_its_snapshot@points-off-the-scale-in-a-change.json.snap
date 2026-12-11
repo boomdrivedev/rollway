@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/points-off-the-scale-in-a-change.json
+---
+{
+  "refused": {
+    "rule": "points-off-scale",
+    "words": "unit a0000000000000000000000000000003 (keep-the-plan) has 100 points, which is no number of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89",
+    "offer": []
+  }
+}

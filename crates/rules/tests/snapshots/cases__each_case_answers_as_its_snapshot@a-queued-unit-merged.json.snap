@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-queued-unit-merged.json
+---
+{
+  "refused": {
+    "rule": "unit-not-started",
+    "words": "unit a0000000000000000000000000000001 (judge-each-act) is queued, not started",
+    "offer": []
+  }
+}

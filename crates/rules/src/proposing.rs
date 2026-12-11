@@ -1,0 +1,1011 @@
+//! The acts on a proposal: a proposal made, each change to a waiting
+//! proposal, and its answer
+//! (rollways-rules-judge-each-act-against-the-plan-as-it-stands;
+//! a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one;
+//! a-repository-is-in-at-most-one-waiting-proposal; each-edit-is-its-own-call;
+//! a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
+//! a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
+use crate::judge::{
+    across, bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
+    waits_hold,
+};
+use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
+use crate::proposal::{
+    Change, Does, NumberedChange, Proposal, ProposalState, ProposedBolt, ProposedUnit,
+};
+use crate::verdict::{Refusal, Rule};
+
+/// A proposal as its changes up to one leave it: the bolts that it makes
+/// or names, in its order, and the units that it touches.
+#[derive(Clone, Debug)]
+pub(crate) struct View {
+    pub bolts: Vec<ProposedBolt>,
+    pub units: BTreeMap<String, ProposedUnit>,
+}
+
+impl View {
+    /// The proposal as it was made.
+    fn made(bolts: &[ProposedBolt], units: &[ProposedUnit]) -> View {
+        View {
+            bolts: bolts.to_vec(),
+            units: units
+                .iter()
+                .map(|unit| (unit.id.clone(), unit.clone()))
+                .collect(),
+        }
+    }
+
+    /// `proposal` as its changes up to the one numbered `last` leave it,
+    /// each unit or bolt that a change joins read from `plan`.
+    pub fn of(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        let mut view = View::made(&proposal.bolts, &proposal.units);
+        for change in proposal
+            .changes
+            .iter()
+            .filter(|change| change.number <= last)
+        {
+            view.apply(plan, &change.change);
+        }
+        view
+    }
+
+    /// The bolt that the proposal makes or names whose id is `id`.
+    fn bolt(&self, id: &str) -> Option<&ProposedBolt> {
+        self.bolts.iter().find(|bolt| bolt.bolt == id)
+    }
+
+    /// The unit whose id is `id`, joined from `plan` as `does` where the
+    /// proposal does not touch it yet.
+    fn join(&mut self, plan: &Plan, id: &str, does: Does) -> Option<&mut ProposedUnit> {
+        if !self.units.contains_key(id) {
+            let unit = plan.unit(id)?;
+            self.units.insert(id.to_owned(), proposed(unit, does));
+        }
+        self.units.get_mut(id)
+    }
+
+    /// The bolt whose id is `id`, joined from `plan` where the proposal
+    /// does not name it yet.
+    fn join_open(&mut self, plan: &Plan, id: &str) -> Option<&mut ProposedBolt> {
+        if self.bolt(id).is_none() {
+            let open = plan.bolt(id)?;
+            self.bolts.push(ProposedBolt {
+                bolt: open.bolt.clone(),
+                repository: open.repository.clone(),
+                name: open.name.clone(),
+                goal: open.goal.clone(),
+                new: false,
+            });
+        }
+        self.bolts.iter_mut().find(|bolt| bolt.bolt == id)
+    }
+
+    /// Applies `change`, which the rules took, reading from `plan` each
+    /// unit or bolt that it joins. A drop of a unit that the proposal adds
+    /// takes it out of the proposal.
+    pub fn apply(&mut self, plan: &Plan, change: &Change) {
+        match change {
+            Change::Move { unit, bolt } => {
+                if let Some(unit) = self.join(plan, unit, Does::Move) {
+                    unit.bolt.clone_from(bolt);
+                }
+            }
+            Change::NewBolt {
+                bolt,
+                repository,
+                name,
+                goal,
+            } => self.bolts.push(ProposedBolt {
+                bolt: bolt.clone(),
+                repository: repository.clone(),
+                name: name.clone(),
+                goal: goal.clone(),
+                new: true,
+            }),
+            Change::RenameUnit { unit, name } => {
+                if let Some(unit) = self.join(plan, unit, Does::Change) {
+                    unit.name.clone_from(name);
+                }
+            }
+            Change::RenameBolt { bolt, name } => {
+                if let Some(open) = self.join_open(plan, bolt) {
+                    open.name.clone_from(name);
+                }
+            }
+            Change::Kind { unit, kind } => {
+                if let Some(unit) = self.join(plan, unit, Does::Change) {
+                    unit.kind.clone_from(kind);
+                }
+            }
+            Change::Points { unit, points } => {
+                if let Some(unit) = self.join(plan, unit, Does::Change) {
+                    unit.points = *points;
+                }
+            }
+            Change::Waits { unit, waits } => {
+                if let Some(unit) = self.join(plan, unit, Does::Change) {
+                    unit.waits.clone_from(waits);
+                }
+            }
+            Change::Drop { unit } => {
+                if self
+                    .units
+                    .get(unit)
+                    .is_some_and(|unit| unit.does == Does::Add)
+                {
+                    self.units.remove(unit);
+                } else if let Some(unit) = self.join(plan, unit, Does::Change) {
+                    unit.does = Does::Drop;
+                }
+            }
+            Change::Add { unit } => {
+                self.units
+                    .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
+            }
+        }
+    }
+
+    /// The plan as the proposal leaves it: each bolt that it makes open at
+    /// the end of its repository's line, in the proposal's order, each
+    /// open bolt that it names with its name and goal, each unit that it
+    /// adds queued, each unit that it changes or moves with its fields, and
+    /// each unit that it drops dropped.
+    pub fn leaves(&self, plan: &Plan) -> Plan {
+        let mut left = plan.clone();
+        for proposed in &self.bolts {
+            if proposed.new {
+                if left.bolt(&proposed.bolt).is_none() {
+                    let made = Bolt {
+                        bolt: proposed.bolt.clone(),
+                        repository: proposed.repository.clone(),
+                        name: proposed.name.clone(),
+                        goal: proposed.goal.clone(),
+                        state: BoltState::Open,
+                        held: false,
+                    };
+                    left.enqueue(&made);
+                    left.bolts.push(made);
+                }
+            } else if let Some(open) = left.bolt_mut(&proposed.bolt) {
+                open.name.clone_from(&proposed.name);
+                open.goal.clone_from(&proposed.goal);
+            }
+        }
+        for unit in self.units.values() {
+            let exists = left.unit(&unit.id).is_some();
+            match unit.does {
+                Does::Add => {
+                    if !exists {
+                        left.units.push(unit_of(unit, UnitState::Queued));
+                    }
+                }
+                Does::Change | Does::Move => {
+                    if let Some(held) = left.unit_mut(&unit.id) {
+                        let state = held.state;
+                        *held = unit_of(unit, state);
+                    }
+                }
+                Does::Drop => {
+                    if let Some(held) = left.unit_mut(&unit.id) {
+                        held.state = UnitState::Dropped;
+                    }
+                }
+            }
+        }
+        left
+    }
+
+    /// The units that the proposal adds, changes or moves.
+    fn staying(&self) -> impl Iterator<Item = &ProposedUnit> {
+        self.units.values().filter(|unit| unit.does != Does::Drop)
+    }
+
+    /// The name of the unit whose id is `id`, as the proposal or `plan`
+    /// holds it.
+    fn name_of(&self, plan: &Plan, id: &str) -> String {
+        self.units
+            .get(id)
+            .map(|unit| unit.name.clone())
+            .or_else(|| plan.unit(id).map(|unit| unit.name.clone()))
+            .unwrap_or_default()
+    }
+}
+
+impl Standing {
+    /// The units that a yes of the proposal `proposal`, which read its
+    /// changes up to the one numbered `changes`, names: each unit that the
+    /// proposal then adds, changes or moves, with the claims that it gives
+    /// it, in the order of their ids. None where no proposal `proposal` is
+    /// made.
+    pub fn yes_units(&self, proposal: &str, changes: u64) -> Option<Vec<AnsweredUnit>> {
+        let proposal = self.proposal(proposal)?;
+        let view = View::of(proposal, &self.plan, changes);
+        Some(
+            view.staying()
+                .map(|unit| AnsweredUnit {
+                    unit: unit.id.clone(),
+                    claims: unit.claims.clone(),
+                })
+                .collect(),
+        )
+    }
+}
+
+/// `unit` of the plan, as a proposal that does `does` to it touches it.
+fn proposed(unit: &Unit, does: Does) -> ProposedUnit {
+    ProposedUnit {
+        does,
+        id: unit.id.clone(),
+        repository: unit.repository.clone(),
+        bolt: unit.bolt.clone(),
+        name: unit.name.clone(),
+        kind: unit.kind.clone(),
+        words: unit.words.clone(),
+        points: unit.points,
+        claims: unit.claims.clone(),
+        waits: unit.waits.clone(),
+    }
+}
+
+/// The unit of the plan that `unit` leaves, in `state`.
+fn unit_of(unit: &ProposedUnit, state: UnitState) -> Unit {
+    Unit {
+        id: unit.id.clone(),
+        repository: unit.repository.clone(),
+        bolt: unit.bolt.clone(),
+        name: unit.name.clone(),
+        kind: unit.kind.clone(),
+        words: unit.words.clone(),
+        points: unit.points,
+        claims: unit.claims.clone(),
+        waits: unit.waits.clone(),
+        state,
+    }
+}
+
+/// A proposal made, checked whole against the plan as it stands.
+pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), Refusal> {
+    let id = &propose.proposal;
+    if standing.proposal(id).is_some() {
+        return Err(Refusal::new(
+            Rule::ProposalExists,
+            format!("proposal {id} is made already"),
+        ));
+    }
+    let mut bolts = BTreeSet::new();
+    for proposed in &propose.bolts {
+        if !bolts.insert(&proposed.bolt) {
+            return Err(Refusal::new(
+                Rule::NamedTwice,
+                format!(
+                    "proposal {id} names bolt {} ({}) twice",
+                    proposed.bolt, proposed.name
+                ),
+            ));
+        }
+    }
+    let mut units = BTreeSet::new();
+    for unit in &propose.units {
+        if !units.insert(&unit.id) {
+            return Err(Refusal::new(
+                Rule::NamedTwice,
+                format!("proposal {id} names unit {} ({}) twice", unit.id, unit.name),
+            ));
+        }
+    }
+    for repository in &propose.repositories {
+        if let Some(waiting) = standing
+            .proposals
+            .iter()
+            .find(|proposal| proposal.waits() && proposal.covers(repository))
+        {
+            return Err(Refusal::new(
+                Rule::RepositoryWaits,
+                format!(
+                    "proposal {id} covers {repository}, which proposal {} covers and which waits",
+                    waiting.proposal
+                ),
+            ));
+        }
+    }
+    let view = View::made(&propose.bolts, &propose.units);
+    check(&standing.plan, &view, &propose.repositories)?;
+    standing.proposals.push(Proposal {
+        proposal: id.clone(),
+        repositories: propose.repositories.clone(),
+        bolts: propose.bolts.clone(),
+        units: propose.units.clone(),
+        changes: Vec::new(),
+        state: ProposalState::Waiting,
+    });
+    Ok(())
+}
+
+/// That a proposal, as `view` holds it, applies to `plan` as it stands:
+/// each of its bolts and units is its own and of a repository in
+/// `covered`, and the plan as it leaves it is sound. A proposal made and a
+/// yes each take this check.
+fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), Refusal> {
+    let covers = |repository: &str| covered.iter().any(|covered| covered == repository);
+    for proposed in &view.bolts {
+        let named = format!("bolt {} ({})", proposed.bolt, proposed.name);
+        if !covers(&proposed.repository) {
+            return Err(not_covered(&named, &proposed.repository));
+        }
+        if proposed.new {
+            if let Some(existing) = plan.bolt(&proposed.bolt) {
+                return Err(bolt_exists(&named, existing));
+            }
+        } else {
+            let open = bolt_open(plan, &proposed.bolt)?;
+            if open.repository != proposed.repository {
+                return Err(Refusal::new(
+                    Rule::BoltOfAnotherRepository,
+                    format!(
+                        "{} is of {}, and the proposal gives it {}",
+                        bolt_words(open),
+                        open.repository,
+                        proposed.repository
+                    ),
+                ));
+            }
+        }
+    }
+    for unit in view.units.values() {
+        let named = format!("unit {} ({})", unit.id, unit.name);
+        if !covers(&unit.repository) {
+            return Err(not_covered(&named, &unit.repository));
+        }
+        if unit.does == Does::Add {
+            if let Some(existing) = plan.unit(&unit.id) {
+                return Err(unit_exists(&named, existing));
+            }
+        } else {
+            let Some(held) = plan.unit(&unit.id) else {
+                return Err(Refusal::new(
+                    Rule::UnitUnknown,
+                    format!("{named} is no unit of the plan"),
+                ));
+            };
+            if held.state != UnitState::Queued {
+                return Err(not_queued(held));
+            }
+            if held.repository != unit.repository {
+                return Err(Refusal::new(
+                    Rule::UnitOfAnotherRepository,
+                    format!(
+                        "{} is of {}, and the proposal gives it {}",
+                        unit_words(held),
+                        held.repository,
+                        unit.repository
+                    ),
+                ));
+            }
+        }
+        if unit.does != Does::Drop {
+            placed(plan, view, unit)?;
+            if !on_scale(unit.points) {
+                return Err(off_scale(&named, unit.points));
+            }
+        }
+    }
+    let left = view.leaves(plan);
+    for proposed in &view.bolts {
+        if let Some(other) =
+            left.open_bolt_named(&proposed.repository, &proposed.name, &proposed.bolt)
+        {
+            return Err(name_taken(
+                &format!("bolt {} ({})", proposed.bolt, proposed.name),
+                &proposed.repository,
+                &bolt_words(other),
+            ));
+        }
+    }
+    for unit in view.staying() {
+        if let Some(other) = left.unit_in_work_named(&unit.repository, &unit.name, &unit.id) {
+            return Err(name_taken(
+                &format!("unit {} ({})", unit.id, unit.name),
+                &unit.repository,
+                &unit_words(other),
+            ));
+        }
+    }
+    let staying: Vec<&Unit> = view
+        .staying()
+        .filter_map(|unit| left.unit(&unit.id))
+        .collect();
+    for unit in &staying {
+        for wait in &unit.waits {
+            if left.unit(wait).is_none() {
+                return Err(Refusal::new(
+                    Rule::WaitUnknown,
+                    format!(
+                        "{} waits for unit {wait}, which is no unit of the plan or the proposal",
+                        unit_words(unit)
+                    ),
+                ));
+            }
+        }
+    }
+    for unit in &staying {
+        if circles(&left, unit) {
+            return Err(Refusal::new(
+                Rule::WaitsCircle,
+                format!(
+                    "{} would wait for itself through the units that it waits for",
+                    unit_words(unit)
+                ),
+            ));
+        }
+    }
+    for unit in by_id(&left) {
+        let touched = view.units.contains_key(&unit.id)
+            || unit.waits.iter().any(|wait| view.units.contains_key(wait));
+        if unit.state != UnitState::Queued || !touched {
+            continue;
+        }
+        for wait in &unit.waits {
+            if let Some(waited) = left.unit(wait) {
+                if waited.state != UnitState::Merged && !unit.beside(waited) {
+                    return Err(across(unit, waited));
+                }
+            }
+        }
+    }
+    for dropped in view.units.values().filter(|unit| unit.does == Does::Drop) {
+        if let Some(waiter) = waiter(&left, &dropped.id) {
+            return Err(waited_for(&dropped.id, &dropped.name, waiter));
+        }
+    }
+    Ok(())
+}
+
+/// That `unit` is a chore, or is in a bolt of its own repository that the
+/// proposal makes or names, or that is open.
+fn placed(plan: &Plan, view: &View, unit: &ProposedUnit) -> Result<(), Refusal> {
+    let Some(target) = &unit.bolt else {
+        return Ok(());
+    };
+    let (repository, words) = match view.bolt(target) {
+        Some(proposed) => (
+            proposed.repository.clone(),
+            format!("bolt {} ({})", proposed.bolt, proposed.name),
+        ),
+        None => {
+            let open = bolt_open(plan, target)?;
+            (open.repository.clone(), bolt_words(open))
+        }
+    };
+    if repository != unit.repository {
+        return Err(Refusal::new(
+            Rule::BoltOfAnotherRepository,
+            format!(
+                "unit {} ({}) is of {}, and {words} is of {repository}",
+                unit.id, unit.name, unit.repository
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Each unit of `plan`, in the order of its ids.
+fn by_id(plan: &Plan) -> Vec<&Unit> {
+    let mut units: Vec<&Unit> = plan.units.iter().collect();
+    units.sort_by(|a, b| a.id.cmp(&b.id));
+    units
+}
+
+/// The first unit in work of `plan`, by id, that waits for `unit`.
+fn waiter<'a>(plan: &'a Plan, unit: &str) -> Option<&'a Unit> {
+    by_id(plan)
+        .into_iter()
+        .find(|waiter| waiter.in_work() && waiter.waits.iter().any(|wait| wait == unit))
+}
+
+/// A change to a waiting proposal, judged alone against the proposal as
+/// the changes before it leave it and the plan as it stands. A refused move
+/// or drop offers the changes that take its dependent units along, where
+/// `offering` holds.
+pub(crate) fn change(
+    standing: &mut Standing,
+    change: &ChangeProposal,
+    offering: bool,
+) -> Result<(), Refusal> {
+    let Some(index) = standing
+        .proposals
+        .iter()
+        .position(|proposal| proposal.proposal == change.proposal)
+    else {
+        return Err(unknown(&change.proposal));
+    };
+    let proposal = &standing.proposals[index];
+    if !proposal.waits() {
+        return Err(not_waiting(proposal));
+    }
+    let last = proposal.last_change();
+    if change.number != last + 1 {
+        return Err(Refusal::new(
+            Rule::ChangeOutOfOrder,
+            format!(
+                "change {} to proposal {} is not one past its last change, {last}",
+                change.number, proposal.proposal
+            ),
+        ));
+    }
+    let plan = &standing.plan;
+    let view = View::of(proposal, plan, last);
+    touches(plan, &view, proposal, &change.change)?;
+    let mut next = view.clone();
+    next.apply(plan, &change.change);
+    let left = next.leaves(plan);
+    if let Err(mut refusal) = holds(&left, &view, plan, &change.change) {
+        if offering {
+            let offer = match &change.change {
+                Change::Move { unit, bolt } => move_offer(&left, unit, bolt.as_deref()),
+                Change::Drop { unit } => drop_offer(&left, unit),
+                _ => Vec::new(),
+            };
+            refusal.offer = offered(standing, change, offer);
+        }
+        return Err(refusal);
+    }
+    standing.proposals[index].changes.push(NumberedChange {
+        number: change.number,
+        change: change.change.clone(),
+    });
+    Ok(())
+}
+
+/// That `change` acts on what a change may touch: a unit or a bolt that
+/// the proposal touches, or a queued unit or an open bolt of a repository
+/// that it covers, and that what it gives a unit or a bolt is of the
+/// unit's or the bolt's repository, new where it makes one, and on the
+/// scale.
+fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Result<(), Refusal> {
+    match change {
+        Change::Move { unit, bolt } => {
+            let unit = touched_unit(plan, view, proposal, unit)?;
+            let moved = ProposedUnit {
+                bolt: bolt.clone(),
+                ..unit
+            };
+            placed(plan, view, &moved)
+        }
+        Change::RenameUnit { unit, .. }
+        | Change::Kind { unit, .. }
+        | Change::Waits { unit, .. }
+        | Change::Drop { unit } => touched_unit(plan, view, proposal, unit).map(|_| ()),
+        Change::Points { unit, points } => {
+            let unit = touched_unit(plan, view, proposal, unit)?;
+            if on_scale(*points) {
+                Ok(())
+            } else {
+                Err(off_scale(
+                    &format!("unit {} ({})", unit.id, unit.name),
+                    *points,
+                ))
+            }
+        }
+        Change::RenameBolt { bolt, .. } => {
+            if view.bolt(bolt).is_some() {
+                return Ok(());
+            }
+            let Some(held) = plan.bolt(bolt) else {
+                return Err(Refusal::new(
+                    Rule::BoltNotOpen,
+                    format!("bolt {bolt} is no bolt of the plan, and the proposal makes none"),
+                ));
+            };
+            if !proposal.covers(&held.repository) {
+                return Err(not_covered(&bolt_words(held), &held.repository));
+            }
+            bolt_open(plan, bolt).map(|_| ())
+        }
+        Change::NewBolt {
+            bolt,
+            repository,
+            name,
+            ..
+        } => {
+            let named = format!("bolt {bolt} ({name})");
+            if !proposal.covers(repository) {
+                return Err(not_covered(&named, repository));
+            }
+            if let Some(existing) = plan.bolt(bolt) {
+                return Err(bolt_exists(&named, existing));
+            }
+            if view.bolt(bolt).is_some() {
+                return Err(Refusal::new(
+                    Rule::BoltExists,
+                    format!("{named} names a bolt that the proposal makes"),
+                ));
+            }
+            Ok(())
+        }
+        Change::Add { unit } => {
+            let named = format!("unit {} ({})", unit.id, unit.name);
+            if let Some(existing) = plan.unit(&unit.id) {
+                return Err(unit_exists(&named, existing));
+            }
+            if view.units.contains_key(&unit.id) {
+                return Err(Refusal::new(
+                    Rule::UnitExists,
+                    format!("{named} names a unit of the proposal"),
+                ));
+            }
+            if !proposal.covers(&unit.repository) {
+                return Err(not_covered(&named, &unit.repository));
+            }
+            placed(plan, view, &ProposedUnit::of(unit, Does::Add))?;
+            if on_scale(unit.points) {
+                Ok(())
+            } else {
+                Err(off_scale(&named, unit.points))
+            }
+        }
+    }
+}
+
+/// The unit that a change acts on: one that the proposal touches and does
+/// not drop, or a queued unit of a repository that it covers.
+fn touched_unit(
+    plan: &Plan,
+    view: &View,
+    proposal: &Proposal,
+    id: &str,
+) -> Result<ProposedUnit, Refusal> {
+    if let Some(unit) = view.units.get(id) {
+        if unit.does == Does::Drop {
+            return Err(Refusal::new(
+                Rule::UnitNotQueued,
+                format!(
+                    "unit {} ({}) is one that the proposal drops",
+                    unit.id, unit.name
+                ),
+            ));
+        }
+        return Ok(unit.clone());
+    }
+    let Some(held) = plan.unit(id) else {
+        return Err(Refusal::new(
+            Rule::UnitUnknown,
+            format!("unit {id} is no unit of the plan or the proposal"),
+        ));
+    };
+    if !proposal.covers(&held.repository) {
+        return Err(not_covered(&unit_words(held), &held.repository));
+    }
+    if held.state != UnitState::Queued {
+        return Err(not_queued(held));
+    }
+    Ok(proposed(held, Does::Change))
+}
+
+/// That the plan as `change` leaves it, `left`, holds the rules of the
+/// change's kind: a moved unit's waits are in its bolt or merged; a name
+/// is free; waits name units, make no circle and stay in one bolt; and no
+/// unit that stays waits for a dropped one. `view` is the proposal before
+/// the change, over `plan` as it stands.
+fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), Refusal> {
+    match change {
+        Change::Move { unit, .. } => {
+            let Some(moved) = left.unit(unit) else {
+                return Ok(());
+            };
+            for wait in &moved.waits {
+                if let Some(waited) = left.unit(wait) {
+                    if waited.state != UnitState::Merged && !moved.beside(waited) {
+                        return Err(across(moved, waited));
+                    }
+                }
+            }
+            Ok(())
+        }
+        Change::NewBolt { bolt, .. } | Change::RenameBolt { bolt, .. } => {
+            let Some(named) = left.bolt(bolt) else {
+                return Ok(());
+            };
+            match left.open_bolt_named(&named.repository, &named.name, bolt) {
+                Some(other) => Err(name_taken(
+                    &bolt_words(named),
+                    &named.repository,
+                    &bolt_words(other),
+                )),
+                None => Ok(()),
+            }
+        }
+        Change::RenameUnit { unit, .. } => {
+            let Some(named) = left.unit(unit) else {
+                return Ok(());
+            };
+            match left.unit_in_work_named(&named.repository, &named.name, unit) {
+                Some(other) => Err(name_taken(
+                    &unit_words(named),
+                    &named.repository,
+                    &unit_words(other),
+                )),
+                None => Ok(()),
+            }
+        }
+        Change::Waits { unit, .. } => match left.unit(unit) {
+            Some(changed) => waits_hold(left, changed),
+            None => Ok(()),
+        },
+        Change::Add { unit } => {
+            let Some(added) = left.unit(&unit.id) else {
+                return Ok(());
+            };
+            if let Some(other) = left.unit_in_work_named(&added.repository, &added.name, &added.id)
+            {
+                return Err(name_taken(
+                    &unit_words(added),
+                    &added.repository,
+                    &unit_words(other),
+                ));
+            }
+            waits_hold(left, added)
+        }
+        Change::Drop { unit } => match waiter(left, unit) {
+            Some(waiter) => Err(waited_for(unit, &view.name_of(plan, unit), waiter)),
+            None => Ok(()),
+        },
+        Change::Kind { .. } | Change::Points { .. } => Ok(()),
+    }
+}
+
+/// The moves that take along each unit that the moved `unit` waits for,
+/// at any remove, and that is neither in the bolt `target` nor merged,
+/// the farthest wait first.
+fn move_offer(left: &Plan, unit: &str, target: Option<&str>) -> Vec<Change> {
+    fn visit(
+        left: &Plan,
+        unit: &Unit,
+        target: Option<&str>,
+        seen: &mut BTreeSet<String>,
+        offer: &mut Vec<Change>,
+    ) {
+        let mut waits = unit.waits.clone();
+        waits.sort();
+        for wait in waits {
+            let Some(waited) = left.unit(&wait) else {
+                continue;
+            };
+            let there = waited.bolt.as_deref() == target && waited.repository == unit.repository;
+            if waited.state == UnitState::Merged || there || !seen.insert(wait.clone()) {
+                continue;
+            }
+            visit(left, waited, target, seen, offer);
+            offer.push(Change::Move {
+                unit: wait,
+                bolt: target.map(str::to_owned),
+            });
+        }
+    }
+    let Some(moved) = left.unit(unit) else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::from([unit.to_owned()]);
+    let mut offer = Vec::new();
+    visit(left, moved, target, &mut seen, &mut offer);
+    offer
+}
+
+/// The drops that take along each unit that stays and waits for the
+/// dropped `unit`, at any remove, the last waiter first.
+fn drop_offer(left: &Plan, unit: &str) -> Vec<Change> {
+    fn visit(left: &Plan, unit: &str, seen: &mut BTreeSet<String>, offer: &mut Vec<Change>) {
+        for waiter in by_id(left) {
+            if waiter.in_work()
+                && waiter.waits.iter().any(|wait| wait == unit)
+                && seen.insert(waiter.id.clone())
+            {
+                visit(left, &waiter.id, seen, offer);
+                offer.push(Change::Drop {
+                    unit: waiter.id.clone(),
+                });
+            }
+        }
+    }
+    let mut seen = BTreeSet::from([unit.to_owned()]);
+    let mut offer = Vec::new();
+    visit(left, unit, &mut seen, &mut offer);
+    offer
+}
+
+/// `offer`, where each of its changes, made in order, is taken, and the
+/// refused `change` after them is taken; otherwise no change, since none
+/// can help.
+fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> Vec<Change> {
+    if offer.is_empty() {
+        return offer;
+    }
+    let mut trial = standing.clone();
+    for (number, each) in (change.number..).zip(offer.iter().chain([&change.change])) {
+        let act = Act::Change(ChangeProposal {
+            proposal: change.proposal.clone(),
+            number,
+            change: each.clone(),
+        });
+        if take(&mut trial, &act, false).is_err() {
+            return Vec::new();
+        }
+    }
+    offer
+}
+
+/// A member's answer to a waiting proposal. A yes applies the proposal as
+/// the change that it names leaves it, all or none; a send back or a drop
+/// ends it and leaves the plan.
+pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result<(), Refusal> {
+    let Some(index) = standing
+        .proposals
+        .iter()
+        .position(|proposal| proposal.proposal == answer.proposal)
+    else {
+        return Err(unknown(&answer.proposal));
+    };
+    let proposal = &standing.proposals[index];
+    if !proposal.waits() {
+        return Err(not_waiting(proposal));
+    }
+    let last = proposal.last_change();
+    if answer.changes > last {
+        return Err(Refusal::new(
+            Rule::ChangeUnknown,
+            format!(
+                "the answer to proposal {} names change {}, and its last change is {last}",
+                proposal.proposal, answer.changes
+            ),
+        ));
+    }
+    let state = match answer.answer {
+        Answer::Approved => {
+            let view = View::of(proposal, &standing.plan, answer.changes);
+            units_agree(&view, proposal, answer)?;
+            check(&standing.plan, &view, &proposal.repositories)?;
+            standing.plan = view.leaves(&standing.plan);
+            ProposalState::Approved
+        }
+        Answer::SentBack | Answer::Dropped => {
+            if let Some(unit) = answer.units.first() {
+                return Err(Refusal::new(
+                    Rule::AnswerUnitsDiffer,
+                    format!(
+                        "a send back or a drop of proposal {} names no unit, and the answer names unit {}",
+                        proposal.proposal, unit.unit
+                    ),
+                ));
+            }
+            if answer.answer == Answer::SentBack {
+                ProposalState::SentBack
+            } else {
+                ProposalState::Dropped
+            }
+        }
+    };
+    standing.proposals[index].state = state;
+    Ok(())
+}
+
+/// That a yes names each unit that the proposal, as `view` holds it, adds,
+/// changes or moves, and no other, each with the claims that the proposal
+/// gives it.
+fn units_agree(view: &View, proposal: &Proposal, answer: &AnswerProposal) -> Result<(), Refusal> {
+    let differ = |words: String| Err(Refusal::new(Rule::AnswerUnitsDiffer, words));
+    let at = format!(
+        "proposal {} at change {}",
+        proposal.proposal, answer.changes
+    );
+    let mut given: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for unit in &answer.units {
+        let claims = unit.claims.iter().map(String::as_str).collect();
+        if given.insert(&unit.unit, claims).is_some() {
+            return differ(format!("the yes names unit {} twice", unit.unit));
+        }
+    }
+    for unit in view.staying() {
+        let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
+        match given.get(unit.id.as_str()) {
+            None => {
+                return differ(format!(
+                    "the yes does not name unit {} ({}), which {at} adds, changes or moves",
+                    unit.id, unit.name
+                ));
+            }
+            Some(named) if *named != claims => {
+                return differ(format!(
+                    "the yes names unit {} ({}) with the claims {}, and {at} gives it {}",
+                    unit.id,
+                    unit.name,
+                    listed(named),
+                    listed(&claims)
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for unit in given.keys() {
+        if !view
+            .units
+            .get(*unit)
+            .is_some_and(|unit| unit.does != Does::Drop)
+        {
+            return differ(format!(
+                "the yes names unit {unit}, which {at} does not add, change or move"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `claims` in words.
+fn listed(claims: &BTreeSet<&str>) -> String {
+    if claims.is_empty() {
+        "none".to_owned()
+    } else {
+        claims.iter().copied().collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The refusal of an act on no proposal.
+fn unknown(id: &str) -> Refusal {
+    Refusal::new(Rule::ProposalUnknown, format!("no proposal {id} is made"))
+}
+
+/// The refusal of an act on `proposal`, which does not wait.
+fn not_waiting(proposal: &Proposal) -> Refusal {
+    let state = match proposal.state {
+        ProposalState::Waiting => "waiting",
+        ProposalState::Approved => "approved",
+        ProposalState::SentBack => "sent back",
+        ProposalState::Dropped => "dropped",
+    };
+    Refusal::new(
+        Rule::ProposalNotWaiting,
+        format!(
+            "proposal {} is {state}, and waits no more",
+            proposal.proposal
+        ),
+    )
+}
+
+/// The refusal of `named` of `repository`, which the proposal does not
+/// cover.
+fn not_covered(named: &str, repository: &str) -> Refusal {
+    Refusal::new(
+        Rule::RepositoryNotCovered,
+        format!("{named} is of {repository}, which the proposal does not cover"),
+    )
+}
+
+/// The refusal of a new bolt `named` whose id names `existing`.
+fn bolt_exists(named: &str, existing: &Bolt) -> Refusal {
+    Refusal::new(
+        Rule::BoltExists,
+        format!("{named} names {}, a bolt of the plan", bolt_words(existing)),
+    )
+}
+
+/// The refusal of a new unit `named` whose id names `existing`.
+fn unit_exists(named: &str, existing: &Unit) -> Refusal {
+    Refusal::new(
+        Rule::UnitExists,
+        format!("{named} names {}, a unit of the plan", unit_words(existing)),
+    )
+}
+
+/// The refusal of a drop of the unit `id`, named `name`, which `waiter`
+/// stays and waits for.
+fn waited_for(id: &str, name: &str, waiter: &Unit) -> Refusal {
+    Refusal::new(
+        Rule::UnitWaitedFor,
+        format!(
+            "{} stays and waits for unit {id} ({name}), which the proposal drops",
+            unit_words(waiter)
+        ),
+    )
+}

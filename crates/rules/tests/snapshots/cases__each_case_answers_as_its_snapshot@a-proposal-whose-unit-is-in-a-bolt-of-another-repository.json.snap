@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-whose-unit-is-in-a-bolt-of-another-repository.json
+---
+{
+  "refused": {
+    "rule": "bolt-of-another-repository",
+    "words": "unit a0000000000000000000000000000005 (read-a-proposal) is of boomdrivedev/rollway, and bolt b0000000000000000000000000000003 (boom-judges-claims) is of boomdrivedev/boom",
+    "offer": []
+  }
+}

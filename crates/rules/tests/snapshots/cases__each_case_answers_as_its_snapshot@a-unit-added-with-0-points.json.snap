@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-unit-added-with-0-points.json
+---
+{
+  "refused": {
+    "rule": "points-off-scale",
+    "words": "unit a0000000000000000000000000000001 (judge-each-act) has 0 points, which is no number of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89",
+    "offer": []
+  }
+}
