@@ -85,6 +85,10 @@ in
     pkgs.git
     proto
     openspec
+    # Biome lays out and lints the rules' table of cases and the test of
+    # their WebAssembly module, by the settings biome.json holds: treefmt
+    # runs it, and rules:format checks by it.
+    pkgs.biome
   ];
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common

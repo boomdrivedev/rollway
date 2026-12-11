@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-event-with-no-arguments.json
+---
+error: the act cannot be read: missing field `args` at line 1 column 23

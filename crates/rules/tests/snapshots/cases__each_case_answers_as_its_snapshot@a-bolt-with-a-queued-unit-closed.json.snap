@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-with-a-queued-unit-closed.json
+---
+{
+  "refused": {
+    "rule": "bolt-has-work",
+    "words": "bolt b0000000000000000000000000000001 (the-rules-judge) holds unit a0000000000000000000000000000002 (judge-a-yes), which is queued",
+    "offer": []
+  }
+}

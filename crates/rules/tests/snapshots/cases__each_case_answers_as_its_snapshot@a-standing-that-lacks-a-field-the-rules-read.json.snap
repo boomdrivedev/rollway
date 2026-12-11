@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-standing-that-lacks-a-field-the-rules-read.json
+---
+error: the standing cannot be read: missing field `lines` at line 1 column 214

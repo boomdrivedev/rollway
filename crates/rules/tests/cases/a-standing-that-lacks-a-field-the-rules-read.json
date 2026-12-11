@@ -1,0 +1,11 @@
+{
+  "standing": "{\"plan\": {\"bolts\": [{\"bolt\": \"b0000000000000000000000000000001\", \"repository\": \"boomdrivedev/rollway\", \"name\": \"the-rules-judge\", \"goal\": \"The the rules judge lands.\", \"state\": \"open\", \"held\": false}], \"units\": []}, \"proposals\": []}",
+  "act": {
+    "name": "v1.BoltHeld",
+    "args": {
+      "bolt": "b0000000000000000000000000000001",
+      "by": "a member",
+      "at": "2026-12-11T09:00:00Z"
+    }
+  }
+}

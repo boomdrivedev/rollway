@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-held-bolt-closed.json
+---
+{
+  "refused": {
+    "rule": "bolt-held",
+    "words": "bolt b0000000000000000000000000000001 (the-rules-judge) is held",
+    "offer": []
+  }
+}

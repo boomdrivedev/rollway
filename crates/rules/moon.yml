@@ -7,9 +7,12 @@ language: 'rust'
 layer: 'library'
 
 tasks:
+  # The Rust by rustfmt, then the table of cases by Biome, with the
+  # settings /biome.json holds, which treefmt formats them by too
+  # (each-tracked-file-has-a-formatter).
   format:
-    command: 'cargo fmt --check -p rollway-rules'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    script: 'cargo fmt --check -p rollway-rules && biome format crates/rules/tests'
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The machine's build, then the browser's.

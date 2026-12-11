@@ -1,0 +1,47 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000004",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-workspace-is-seeded",
+          "goal": "The the workspace is seeded lands.",
+          "state": "closed",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.UnitAdded",
+    "args": {
+      "unit": {
+        "id": "a0000000000000000000000000000001",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000004",
+        "name": "judge-each-act",
+        "kind": "change",
+        "words": "Make judge each act hold.",
+        "points": 3,
+        "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+        "waits": []
+      },
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-11T09:00:00Z"
+    }
+  }
+}

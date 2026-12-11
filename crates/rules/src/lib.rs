@@ -12,11 +12,16 @@
 //! each act, and keeps what the judge gives back.
 
 pub mod act;
+mod json;
+mod judge;
 pub mod plan;
 pub mod proposal;
+mod proposing;
 pub mod verdict;
 
 pub use act::{Act, Unreadable};
+pub use json::judge_json;
+pub use judge::{judge, verdict};
 pub use plan::{Bolt, BoltState, NewUnit, Plan, Standing, Unit, UnitState};
 pub use proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, ProposedBolt, ProposedUnit,
