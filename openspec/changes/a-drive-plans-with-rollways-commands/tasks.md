@@ -4,7 +4,7 @@ Each check runs from the place's root as written. `rollway:test-files` runs `car
 
 ## 1. The proposal as its changes leave it
 
-- [ ] 1.1 `crates/rules/src/proposing.rs` gives `Standing::proposed(proposal, changes)`, beside `yes_units`: the bolts of the proposal as its changes up to `changes` leave them, in the proposal's order, and its units in the order of their ids, each with what the proposal does to it, from the private `View`; none where no proposal of that id is made (design.md, decision 5). `src/lib.rs` exports what it gives. Unit tests show a proposal whose change moves a queued unit of the plan to a new bolt giving that unit with the new bolt and `move`, a change past `changes` left out, and none for an unknown id. Proved by `devenv shell -- moon run rules:test-files -- proposed` and `devenv shell -- moon run rules:lint`.
+- [x] 1.1 `crates/rules/src/proposing.rs` gives `Standing::proposed(proposal, changes)`, beside `yes_units`: the bolts of the proposal as its changes up to `changes` leave them, in the proposal's order, and its units in the order of their ids, each with what the proposal does to it, from the private `View`; none where no proposal of that id is made (design.md, decision 5). `src/lib.rs` exports what it gives. Unit tests show a proposal whose change moves a queued unit of the plan to a new bolt giving that unit with the new bolt and `move`, a change past `changes` left out, and none for an unknown id. Proved by `devenv shell -- moon run rules:test-files -- proposed` and `devenv shell -- moon run rules:lint`.
 
 ## 2. The command line's ground
 
