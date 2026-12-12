@@ -1,12 +1,12 @@
-# git-cliff: the next version and the release notes, from the
-# conventional commits since the newest v* tag by version. The release
-# workflow releases with it on each landing on main
-# (.github/workflows/release.yml). The version lives in the release commit
-# its tag names, written by set-version.sh; main's tree names 0.0.0
-# (a-release-tags-a-release-commit-off-main; main-names-version-0-0-0;
-# a-build-takes-its-version-from-its-tree).
+# git-cliff: the template of Rollway's notes. timber's publish renders
+# each version's notes under the cliff.toml of the landed revision
+# (a-versions-notes-are-rendered-by-the-version-rules-tool), and timber's
+# version rule, not this file, gives the bump, the initial version and the
+# prefix. The file names no output, so Rollway takes no release commit
+# and keeps no changelog file
+# (a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs).
 #
-# millpond's cliff.toml at boomdrivedev/millpond bbe1a236, which is boom's
+# millpond's cliff.toml at boomdrivedev/millpond a5648bd, which is boom's
 # at boomdrivedev/boom c2e8baa3, for Rollway: its addresses are Rollway's
 # repository's.
 
@@ -41,7 +41,6 @@ filter_unconventional = true
 split_commits = false
 protect_breaking_commits = true
 filter_commits = false
-tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
 topo_order = false
 sort_commits = "oldest"
 commit_preprocessors = [{ pattern = '(?m)^Co-Authored-By:.*$', replace = "" }]
@@ -57,8 +56,3 @@ commit_parsers = [
   { message = "^chore", skip = true },
   { message = ".*", skip = true },
 ]
-
-[bump]
-features_always_bump_minor = true
-breaking_always_bump_major = false
-initial_tag = "v0.1.0"

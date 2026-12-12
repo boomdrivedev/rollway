@@ -8,7 +8,7 @@
 # hand and no gate requires:
 #   check-fast    the crates' format, lint, type check and tests; the
 #                 flake's lint, type check and test; the root's format,
-#                 specs, open changes, versions and release workflow
+#                 specs and open changes
 # No task reads a Markdown file for its words (no-task-reads-markdown).
 # A task whose inputs are identical to a run that passed on this host, in
 # any worktree, replays from .moon/cache/outputs (a link into the git common
