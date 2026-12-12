@@ -58,7 +58,7 @@ once, after every task is done.
   `flume needs --to planner`, saying that this change waits on
   `boom-gives-rollway-at-its-tags-version` on the bolt. True when
   `git grep -n workspace.package -- flake.nix nix` prints nothing.
-- [ ] 3.2 `Cargo.toml`'s `[workspace.package]` holds `edition` and no
+- [x] 3.2 `Cargo.toml`'s `[workspace.package]` holds `edition` and no
   `version`, and its comment says that no manifest names Rollway's
   version and that cargo records `0.0.0` in `Cargo.lock` for a crate
   with none, which nothing reads as Rollway's version, naming
