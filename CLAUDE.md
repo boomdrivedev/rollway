@@ -79,7 +79,10 @@ among them, since no gate runs a test:
 `sluice exec main -- moon run <project>:<task>`. Then submit. The
 projects are those `.moon/workspace.yml` lists: `rollway`
 (`crates/rollway`), `rules` (`crates/rules`, which `rollway` depends
-on), `nix` (the flake) and `root`. A quick, narrow call, `cargo check`
+on), `plugin` (`plugins/boomdrive`, Rollway's Boomdrive plugin, the
+package of the kind `rollway/plan`), `claude-code`
+(`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the
+flake) and `root`. A quick, narrow call, `cargo check`
 or one unit test, is fine to run directly. `devenv shell -- moon run :#check-static` runs
 what the gate requires, and `devenv shell -- moon run :#check-fast` the
 fast layer.

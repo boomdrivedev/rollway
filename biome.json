@@ -13,7 +13,8 @@
       "crates/rollway/tests/answers/**",
       "crates/rollway/tests/briefs/**",
       "crates/rollway/tests/drafts/**",
-      "crates/rollway/tests/settings/**"
+      "crates/rollway/tests/settings/**",
+      "plugins/claude-code/**"
     ]
   },
   "formatter": {
