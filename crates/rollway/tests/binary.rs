@@ -1,8 +1,9 @@
 //! The built `rollway`, run as a member or an agent runs it, with `HOME`,
 //! `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder: a draft
-//! proposed and read back, a proposal that the rules refuse, and an answer
-//! refused for a key that is no security key, and the revision that
-//! `--version` names (logic-is-tested-as-units-and-few-tests-run-the-binary).
+//! proposed and read back, a proposal that the rules refuse, an answer
+//! refused for a key that is no security key, one planning run in a
+//! scratch git worktree, and the revision that `--version` names
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::io::Write as _;
 use std::path::Path;
@@ -117,6 +118,152 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 
     let still = rollway(home, &["--json", "proposals"], "");
     assert_eq!(printed(&still)["proposals"][0]["state"], "waiting");
+}
+
+/// Runs `program` with `arguments` in `folder`, with the variables of the
+/// scratch folder `home`, on no drive of the environment's.
+fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Output {
+    Command::new(program)
+        .args(arguments)
+        .current_dir(folder)
+        .env("HOME", home)
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env_remove("ROLLWAY_DRIVE")
+        .output()
+        .unwrap_or_else(|error| panic!("{program} does not run: {error}"))
+}
+
+/// Runs `git` with `arguments` in `folder`, and gives what it printed.
+fn git(home: &Path, folder: &Path, arguments: &[&str]) -> String {
+    let output = run_in(home, folder, "git", arguments);
+    assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The built `rollway` through one planning run in a scratch git worktree:
+/// the walk on a brief of one due repository with one claim, an answer to
+/// its one question committed as the small model commits it, then the
+/// proposal; each exits 0, the branch holds the three files' commits, and
+/// the brief's drive lists one proposal waiting.
+#[test]
+fn a_planning_run_end_to_end() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+    let place = home.join("place");
+    std::fs::create_dir_all(&place).unwrap();
+    git(home, &place, &["init", "--quiet", "--initial-branch=plan"]);
+    for (key, value) in [
+        ("user.name", "Rollway's tests"),
+        ("user.email", "tests@rollway.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(home, &place, &["config", key, value]);
+    }
+    git(
+        home,
+        &place,
+        &["commit", "--quiet", "--allow-empty", "-m", "chore: start"],
+    );
+
+    let claim = "members-sign-every-act@0c1d2e3f4a5b";
+    let brief = home.join("params.json");
+    let given = json!({
+        "drive": "local",
+        "place": null,
+        "kinds": ["change", "chore"],
+        "repositories": [{
+            "repository": ROLLWAY,
+            "reasons": [{"why": "not-holding", "link": claim}],
+            "claims": [{
+                "claim": claim,
+                "statement": "Each act of a member is signed by their key.",
+                "held": false,
+                "intents": [],
+            }],
+        }],
+        "intents": [],
+    });
+    std::fs::write(&brief, given.to_string()).unwrap();
+    let brief = brief.to_str().unwrap();
+    let binary = env!("CARGO_BIN_EXE_rollway");
+
+    let walked = run_in(home, &place, binary, &["planning", "walk", brief]);
+    assert_eq!(walked.status.code(), Some(0), "{walked:?}");
+    let questions: Value = serde_json::from_slice(
+        &std::fs::read(place.join(".rollway-planning/questions.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(questions["questions"][0]["question"], 1);
+    assert_eq!(questions["questions"][0]["ask"], "place");
+
+    let answers = json!({"answers": [{
+        "question": 1,
+        "unit": "sign-each-act",
+        "bolt": "acts-are-signed",
+        "goal": "Each act is signed.",
+        "kind": "change",
+        "words": "Each act of a member is signed by their key.",
+        "points": 3,
+        "waits": [],
+    }]});
+    std::fs::write(
+        place.join(".rollway-planning/answers.json"),
+        answers.to_string(),
+    )
+    .unwrap();
+    git(
+        home,
+        &place,
+        &["add", "--", ".rollway-planning/answers.json"],
+    );
+    git(
+        home,
+        &place,
+        &[
+            "commit",
+            "--quiet",
+            "-m",
+            "chore(planning): answer the questions",
+            "--",
+            ".rollway-planning/answers.json",
+        ],
+    );
+
+    let proposed = run_in(home, &place, binary, &["planning", "propose", brief]);
+    assert_eq!(proposed.status.code(), Some(0), "{proposed:?}");
+
+    let files = git(
+        home,
+        &place,
+        &[
+            "log",
+            "--format=",
+            "--name-only",
+            "--reverse",
+            "HEAD~3..HEAD",
+        ],
+    );
+    let files: Vec<&str> = files.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(
+        files,
+        [
+            ".rollway-planning/questions.json",
+            ".rollway-planning/answers.json",
+            ".rollway-planning/proposed.json",
+        ]
+    );
+
+    let listed = rollway(home, &["--json", "--drive", "local", "proposals"], "");
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
+    let proposals = printed(&listed)["proposals"].clone();
+    assert_eq!(proposals.as_array().map(Vec::len), Some(1), "{proposals}");
+    assert_eq!(proposals[0]["state"], "waiting");
+    let named: Value = serde_json::from_slice(
+        &std::fs::read(place.join(".rollway-planning/proposed.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(named["proposal"], proposals[0]["proposal"]);
 }
 
 /// `--version` names the revision the binary was built from, this

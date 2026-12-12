@@ -47,7 +47,27 @@
     rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
     hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
   };
+  "weir-cadence-0.0.0" = {
+    rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
+    hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
+  };
+  "weir-capture-0.0.0" = {
+    rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
+    hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
+  };
+  "weir-engine-0.0.0" = {
+    rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
+    hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
+  };
   "weir-instance-0.0.0" = {
+    rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
+    hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
+  };
+  "weir-kinds-0.0.0" = {
+    rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
+    hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
+  };
+  "weir-policy-0.0.0" = {
     rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28";
     hash = "sha256-TaGfQRC2WdnKocFUorQ4GMGmaGeYVrSLvEHfUGJ4TAk=";
   };

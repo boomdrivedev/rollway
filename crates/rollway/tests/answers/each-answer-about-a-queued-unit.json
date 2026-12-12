@@ -1,0 +1,341 @@
+{
+  "brief": {
+    "drive": "local",
+    "place": "0af7651916cd43dd8448eb211c80319c",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "members-sign-every-act@0c1d2e3f4a5b"
+          }
+        ],
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      }
+    ],
+    "intents": []
+  },
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "a-member-signs",
+          "goal": "A member signs each answer.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "000000000000000000000000000000c1",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "keep-this",
+          "kind": "change",
+          "words": "The words of keep-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "000000000000000000000000000000c2",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "amend-this",
+          "kind": "change",
+          "words": "The words of amend-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "000000000000000000000000000000c3",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "split-this",
+          "kind": "change",
+          "words": "The words of split-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "000000000000000000000000000000c4",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "cancel-this",
+          "kind": "change",
+          "words": "The words of cancel-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": []
+  },
+  "questions": {
+    "drive": "local",
+    "point": 41,
+    "questions": [
+      {
+        "question": 1,
+        "repository": "boomdrivedev/rollway",
+        "ask": "version",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "unit": {
+          "name": "amend-this",
+          "bolt": "a-member-signs",
+          "kind": "change",
+          "words": "The words of amend-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": []
+        },
+        "names": "members-sign-every-act@0a0a0a0a0a0a",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [
+          {
+            "name": "amend-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "cancel-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "keep-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "split-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          }
+        ],
+        "kinds": ["change", "chore"]
+      },
+      {
+        "question": 2,
+        "repository": "boomdrivedev/rollway",
+        "ask": "version",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "unit": {
+          "name": "cancel-this",
+          "bolt": "a-member-signs",
+          "kind": "change",
+          "words": "The words of cancel-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": []
+        },
+        "names": "members-sign-every-act@0a0a0a0a0a0a",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [
+          {
+            "name": "amend-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "cancel-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "keep-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "split-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          }
+        ],
+        "kinds": ["change", "chore"]
+      },
+      {
+        "question": 3,
+        "repository": "boomdrivedev/rollway",
+        "ask": "version",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "unit": {
+          "name": "keep-this",
+          "bolt": "a-member-signs",
+          "kind": "change",
+          "words": "The words of keep-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": []
+        },
+        "names": "members-sign-every-act@0a0a0a0a0a0a",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [
+          {
+            "name": "amend-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "cancel-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "keep-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "split-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          }
+        ],
+        "kinds": ["change", "chore"]
+      },
+      {
+        "question": 4,
+        "repository": "boomdrivedev/rollway",
+        "ask": "version",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "unit": {
+          "name": "split-this",
+          "bolt": "a-member-signs",
+          "kind": "change",
+          "words": "The words of split-this.",
+          "points": 3,
+          "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
+          "waits": []
+        },
+        "names": "members-sign-every-act@0a0a0a0a0a0a",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [
+          {
+            "name": "amend-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "cancel-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "keep-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          },
+          {
+            "name": "split-this",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-every-act@0a0a0a0a0a0a"]
+          }
+        ],
+        "kinds": ["change", "chore"]
+      }
+    ],
+    "elaborations": [],
+    "unplanned": [],
+    "in_flight": []
+  },
+  "answers": {
+    "answers": [
+      {
+        "question": 1,
+        "answer": "amend",
+        "words": "Each act is signed, as the claim's new version says."
+      },
+      {
+        "question": 2,
+        "answer": "cancel"
+      },
+      {
+        "question": 3,
+        "answer": "keep"
+      },
+      {
+        "question": 4,
+        "answer": "split",
+        "units": [
+          {
+            "unit": "sign-a-change",
+            "kind": "change",
+            "words": "Each change is signed.",
+            "points": 2,
+            "waits": []
+          },
+          {
+            "unit": "sign-an-answer",
+            "kind": "change",
+            "words": "Each answer is signed.",
+            "points": 2,
+            "waits": ["sign-a-change"]
+          }
+        ]
+      }
+    ]
+  }
+}

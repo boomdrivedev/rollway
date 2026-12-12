@@ -11,6 +11,7 @@ pub mod events;
 pub mod commands;
 pub mod draft;
 pub mod drive;
+pub mod planning;
 pub mod settings;
 pub mod sheet;
 pub mod sign;
@@ -56,12 +57,13 @@ mod tests {
     }
 
     /// Each example of each event file of `schema/v1/` reads as Rollway's
-    /// rules read it: each example of the eleven events of the plan as an
-    /// act, and each of the elaboration's two as no act. So the copy that
-    /// Rollway builds from is the one that its rules read.
+    /// rules read it: each example of each of the thirteen events as an
+    /// act, the eleven of the plan, `v1.ElaborationProposed` and
+    /// `v1.ElaborationAnswered`. So the copy that Rollway builds from is the
+    /// one that its rules read.
     #[test]
     fn each_example_reads_as_the_rules_read_it() {
-        use rollway_rules::{Act, Unreadable};
+        use rollway_rules::Act;
         use serde_json::Value;
 
         let folder = check::schema().join("v1");
@@ -74,12 +76,12 @@ mod tests {
             assert!(!examples.is_empty(), "{name} gives no example");
             for (n, example) in examples.iter().enumerate() {
                 let act = Act::from_event(name, example.clone());
-                match event {
-                    "ElaborationProposed" | "ElaborationAnswered" => assert_eq!(
-                        act,
-                        Err(Unreadable::NoAct(name.to_string())),
-                        "{name}'s example {n}"
-                    ),
+                match (event, &act) {
+                    ("ElaborationProposed", Ok(Act::ProposeElaboration(_)))
+                    | ("ElaborationAnswered", Ok(Act::AnswerElaboration(_))) => {}
+                    ("ElaborationProposed" | "ElaborationAnswered", _) => {
+                        panic!("{name}'s example {n} is no elaboration's act: {act:?}")
+                    }
                     _ => assert!(act.is_ok(), "{name}'s example {n}: {act:?}"),
                 }
             }

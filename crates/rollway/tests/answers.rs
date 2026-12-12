@@ -1,0 +1,96 @@
+//! The answers' table of cases: each case of `answers/` is a brief, a
+//! standing, the walk's questions, the answers and the settled answers or
+//! none, `{ "brief", "standing", "questions", "answers", "settled" }`, and
+//! its snapshot under `snapshots/` holds the acts that the run composes,
+//! with ids from a counter, a fixed moment and the questions' point as the
+//! store's count, each as the store's log holds its event, or the clashes
+//! (wrong-input-is-one-table-of-cases-for-each-input). Answers that are a
+//! string are read as they are, so that a case can hold text that is no
+//! JSON; answers or settled answers that are null or absent are not there.
+//! A case with no standing is read against an empty plan.
+
+use rollway::planning::acts::{self, Against, Failed};
+use rollway::planning::answers::{self, Clash};
+use rollway::planning::brief;
+use rollway::planning::walk::Questions;
+use rollway_rules::Standing;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// The moment that each case's acts are made at.
+const AT: &str = "2026-12-11T09:00:00Z";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    brief: Value,
+    #[serde(default)]
+    standing: Standing,
+    questions: Questions,
+    #[serde(default)]
+    answers: Value,
+    #[serde(default)]
+    settled: Value,
+}
+
+/// The text of a file that `value` gives, or none for null.
+fn text(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => None,
+        Value::String(text) => Some(text.clone()),
+        value => Some(value.to_string()),
+    }
+}
+
+/// The clashes, as their snapshot holds them.
+fn clashed(clashes: &[Clash]) -> String {
+    format!(
+        "clashes: {}",
+        serde_json::to_string_pretty(&json!(clashes)).unwrap()
+    )
+}
+
+/// What a case gives: the acts, pretty, or the clashes.
+fn answer(case: &Case) -> String {
+    let brief = brief::read(&case.brief.to_string()).expect("each case's brief reads");
+    let checked = match answers::checked(
+        &brief,
+        &case.questions,
+        text(&case.answers).as_deref(),
+        text(&case.settled).as_deref(),
+        &case.standing,
+    ) {
+        Ok(checked) => checked,
+        Err(clashes) => return clashed(&clashes),
+    };
+    let mut counter = 0u32;
+    let mut ids = || {
+        counter += 1;
+        Ok(format!("{counter:032x}"))
+    };
+    let against = Against {
+        standing: &case.standing,
+        count: case.questions.point,
+        at: AT,
+        ids: &mut ids,
+    };
+    match acts::composed(&brief, &case.questions, &checked, against) {
+        Ok(composed) => {
+            let events: Vec<Value> = composed
+                .iter()
+                .map(|act| json!({"name": act.event.name(), "args": act.event.args()}))
+                .collect();
+            serde_json::to_string_pretty(&events).unwrap()
+        }
+        Err(Failed::Clashes(clashes)) => clashed(&clashes),
+        Err(Failed::Words(words)) => format!("failed: {words}"),
+    }
+}
+
+#[test]
+fn each_case_answers_as_its_snapshot() {
+    insta::glob!("answers/*.json", |path| {
+        let case: Case = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        insta::assert_snapshot!(answer(&case));
+    });
+}

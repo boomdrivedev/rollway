@@ -1,0 +1,39 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# Rollway's Boomdrive plugin, the package of the kind rollway/plan read
+# through weir's kinds crate. Each check is one task, in the fast layer
+# (each-part-is-a-moon-project; one-task-per-check). No task reads a
+# Markdown file: a prompt is found by its path alone
+# (no-task-reads-markdown).
+language: 'rust'
+layer: 'library'
+
+tasks:
+  format:
+    command: 'cargo fmt --check -p rollway-boomdrive'
+    inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p rollway-boomdrive --all-targets -- -D warnings'
+    inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  typecheck:
+    command: 'cargo check -p rollway-boomdrive --all-targets'
+    inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # A script, so it takes no argument after `--` and always runs the whole
+  # suite.
+  test:
+    script: 'cargo test -p rollway-boomdrive'
+    inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # No layer, never cached and never run in CI: it runs the tests named
+  # after `--`, as `moon run plugin:test-files -- --test kind`, for a place
+  # at work, and is no check.
+  test-files:
+    command: 'cargo test -p rollway-boomdrive'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
