@@ -76,7 +76,7 @@ once, after every task is done.
 
 ## 4. The words of the tree
 
-- [ ] 4.1 The README's "Installing" section says that a version of
+- [x] 4.1 The README's "Installing" section says that a version of
   Rollway is the name that git-cliff gives a landing of main in timber's
   publish, which tags the landed commit; that no file of the tree
   carries a version; that `rollway --version` names the revision and the
