@@ -22,7 +22,7 @@ both to every host.
   member's act, signed by the member's security key.
 - `flake.nix` gives `rollway-claude-plugin` for each of the family's
   three systems: `plugins/claude-code` of the flake's own tree, copied
-  whole, at the revision that the flake gives `rollway`'s build.
+  whole, at the revision that `rollway` carries.
 - The plugin is a moon project of its own, `claude-code`: its JSON
   formatted and linted by Biome, the plugin validated strictly by the
   pinned Claude Code over a copy whose manifest names a version, and
@@ -54,8 +54,9 @@ None.
 - A host module, `services.rollway`. The set's marketplace installs a
   tool's plugin, and only boom's plugin comes by a module of its own.
 - The flake's `rollway` package with no version, and its revision as
-  `passthru.revision`. That is the sibling change of this bolt that
-  makes the flake read no version from the tree.
+  `passthru.revision`. That is the bolt's sibling change
+  `rollway-is-versioned-by-timbers-publish`, which makes the flake read
+  no version from the tree.
 - A stage of the kind `rollway/plan` that loads `rollway:using-rollway`.
   Its model stages write answers to files, and run no `rollway` command.
 
@@ -64,8 +65,8 @@ None.
 - New: `plugins/claude-code/` (manifest, skill, `moon.yml`, test),
   `plugins/claude.sh`, `plugins/validate.sh` and
   `nix/packages/claude-plugin.nix`.
-- `flake.nix`: the package `rollway-claude-plugin`, and one revision
-  for both packages.
+- `flake.nix`: the package `rollway-claude-plugin`, at `rollway`'s
+  revision.
 - `nix/tests/lib.nix` and `nix/tests/packages.nix`: the plugin among
   the packages each system gives, and its cases.
 - `.moon/workspace.yml`: the project `claude-code`.

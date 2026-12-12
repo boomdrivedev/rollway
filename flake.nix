@@ -21,8 +21,7 @@
 # nix/packages/git-crates.nix holds, and nothing is fetched while Nix
 # evaluates (a-tools-flake-takes-each-git-dependency-from-its-lock). The
 # plugin is the tree's plugins/claude-code copied whole, carrying the
-# revision that rollway's build is handed, one binding for both. boom's
-# flake.nix as boom's change
+# revision that rollway carries. boom's flake.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
 # Rollway's package and its plugin: no module and no WebAssembly.
 {
@@ -83,7 +82,7 @@
           inherit rollway;
           default = rollway;
           rollway-claude-plugin = pkgs.callPackage ./nix/packages/claude-plugin.nix {
-            inherit revision;
+            inherit rollway;
             src = ./plugins/claude-code;
           };
         }

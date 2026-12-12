@@ -22,17 +22,22 @@ The flake SHALL give `rollway-claude-plugin` for `aarch64-darwin`, `aarch64-linu
 
 ### Requirement: The plugin is at rollway's revision
 
-Each system's `rollway-claude-plugin` SHALL give, as its `revision`, the revision that the flake hands `rollway`'s build as `ROLLWAY_REVISION`: the commit that the flake is evaluated at, the dirty revision of a tree with changes, or `unknown` for a tree that git does not hold.
+Each system's `rollway-claude-plugin` SHALL give, as its `revision`, the `revision` that its system's `rollway` gives: the commit that the flake is evaluated at, the dirty revision of a tree with changes, or `unknown` for a tree that git does not hold.
 
 #### Scenario: A commit
 
 - **WHEN** `nix:test` evaluates the flake with a source whose `rev` is a commit
-- **THEN** each system's `rollway-claude-plugin` gives that commit as its `revision`, and `rollway`'s build is handed that commit as `ROLLWAY_REVISION`
+- **THEN** each system's `rollway-claude-plugin` gives that commit as its `revision`, the commit that `rollway` gives
 
 #### Scenario: A tree with changes
 
 - **WHEN** `nix:test` evaluates the flake with a source whose `dirtyRev` is a commit with `-dirty` after it
-- **THEN** each system's `rollway-claude-plugin` gives that dirty revision as its `revision`, and `rollway`'s build is handed the same
+- **THEN** each system's `rollway-claude-plugin` gives that dirty revision as its `revision`, the dirty revision that `rollway` gives
+
+#### Scenario: A tree that git does not hold
+
+- **WHEN** `nix:test` evaluates the flake with a source that carries neither `rev` nor `dirtyRev`
+- **THEN** each system's `rollway-claude-plugin` gives `unknown` as its `revision`, as `rollway` does
 
 ### Requirement: The manifest names no version and passes strict validation
 

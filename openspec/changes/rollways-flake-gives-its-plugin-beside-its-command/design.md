@@ -5,17 +5,22 @@
 See proposal.md for why. Today:
 
 - `flake.nix` gives `rollway` and `default` for three systems. It reads
-  `version` from `Cargo.toml`'s `[workspace.package]` and hands the
-  build `ROLLWAY_REVISION = self.rev or self.dirtyRev or "unknown"`
-  inline. Its opening comment says that it gives "no plugin, no module
-  and no WebAssembly".
+  no version. It binds `revision = self.rev or self.dirtyRev or
+  "unknown"` once and hands it to `rollway`, which carries it as
+  `passthru.revision` and hands its build `ROLLWAY_REVISION`. Its
+  opening comment says that it gives "no plugin, no module and no
+  WebAssembly".
 - `plugins/boomdrive` is Rollway's Boomdrive plugin: a cargo crate and
   the moon project `plugin`, which holds the package of the kind
   `rollway/plan` that flume reads. Rollway has no Claude Code plugin.
 - `nix/tests/lib.nix` lists the packages that `nix:typecheck` evaluates,
-  `rollway` and `default`, and calls the flake's outputs with a `self`
-  that is the tree by its path, with no `rev`. `nix/tests/packages.nix`
-  holds `rollway`'s version and the three systems.
+  `rollway` and `default`. It gives `outputs`, the flake's outputs with
+  a `self` that is the tree by its path, with no `rev`, and `outputsAt`,
+  the same with a `self` that also carries the attributes it is given,
+  such as `rev` or `dirtyRev`. `nix/tests/packages.nix` holds that no
+  package names a version, `rollway`'s revision of a commit, of a tree
+  with changes and of a tree that git does not hold, and the three
+  systems.
 - `devenv.nix` gives no Claude Code. Biome lays out the JSON that
   `biome.json` and `treefmt.nix` include, and treefmt excludes `*.md`.
 
@@ -24,10 +29,10 @@ The family's form, which this change takes:
 - boom: `plugins/claude-code` and its moon project `claude-code`;
   `plugins/claude.sh`, the pinned Claude Code with a scratch home;
   `nix/packages/claude-plugin.nix`, the folder copied whole
-  (boomdrivedev/boom main `aeab020f`). boom's open change
+  (boomdrivedev/boom main `aeab020f`). boom's change
   `booms-flake-gives-boom-and-its-plugin-at-one-revision` gives the
-  plugin `name` with no `version`, and `passthru.revision` (boom
-  `61a172c2`).
+  plugin `name` with no `version`, and boom's `revision` as its
+  `passthru.revision` (boom `61a172c2`, landed at `48c111ca`).
 - flume: `plugins/validate.sh`, the strict validation of a copy whose
   manifest names a version (boomdrivedev/flume `450ee442`).
 
@@ -77,10 +82,9 @@ The decision that this design makes is proposed to Boom as
 **Non-Goals:**
 
 - The flake's `rollway` with no `version` and its `passthru.revision`.
-  The sibling change of the bolt `rollway-is-released-by-timbers-publish`
-  makes the flake read no version from the tree. This change leaves
-  `rollway`'s attributes and the case "The package's version is the
-  tree's" as they are.
+  The bolt's sibling change `rollway-is-versioned-by-timbers-publish`
+  gives them. This change leaves `rollway`'s call and its cases as that
+  change leaves them.
 - A check that the manifest names no version. No gate task checks a
   pattern (`a-pattern-lives-in-code-that-agents-call`).
 - The set's marketplace entry for Rollway's plugin. Its manifest names
@@ -154,30 +158,30 @@ Each command, flag and field in the skill is one that
 
 ### 3. The flake gives `rollway-claude-plugin` at `rollway`'s revision
 
-`flake.nix` binds `revision = self.rev or self.dirtyRev or "unknown"`
-once, and hands it to `rollway`, as it does now, and to
+`flake.nix` hands `rollway`, which carries the flake's revision, to
 `rollway-claude-plugin`:
 
 ```nix
 rollway-claude-plugin = pkgs.callPackage ./nix/packages/claude-plugin.nix {
-  inherit revision;
+  inherit rollway;
   src = ./plugins/claude-code;
 };
 ```
 
-`nix/packages/claude-plugin.nix`, boom's at `61a172c2`, copies the
-folder whole into `$out`, and gives `name = "rollway-claude-plugin"`, no
-`version`, `passthru.revision` and `meta.license` MIT and Apache-2.0.
-The flake's opening comment says that it gives the plugin beside
-`rollway`, from one revision.
+`nix/packages/claude-plugin.nix`, boom's as boom's change leaves it at
+`48c111ca`, copies the folder whole into `$out`, and gives
+`name = "rollway-claude-plugin"`, no `version`,
+`passthru.revision = rollway.revision` and `meta.license` MIT and
+Apache-2.0. The flake's opening comment says that it gives the plugin
+beside `rollway`, from one revision.
 
 - Not taken: `inherit (rollway) version`, boom's earlier form. A
   version in the plugin's package would be the tree's `0.0.0`, which no
   release names (`no-file-of-a-tree-carries-a-version`).
-- Not taken: `inherit (rollway) revision`, boom's form at `61a172c2`.
-  `rollway` gives no `passthru.revision` until the bolt's sibling
-  change lands. One binding handed to both gives one revision either
-  way.
+- Not taken: the flake's `revision` handed to the plugin beside
+  `rollway`. It gives the same revision, but the plugin would read it
+  from the flake and not from the package it rides beside, and boom's
+  plugin takes boom's.
 
 ### 4. Claude Code validates the plugin strictly
 
@@ -219,18 +223,18 @@ The flake's opening comment says that it gives the plugin beside
 ### 6. The flake's cases
 
 - `nix/tests/lib.nix` lists `rollway-claude-plugin` among the packages
-  each system gives, so `nix:typecheck` evaluates it. It gives
-  `outputsAt`, the flake's outputs with a `self` that also carries the
-  attributes it is given, such as `rev` or `dirtyRev`, as boom's
-  `lib.nix` at `61a172c2` does.
-- `nix/tests/packages.nix` adds two cases:
+  each system gives, so `nix:typecheck` evaluates it.
+- `nix/tests/packages.nix` adds two cases, with the bolt's `rev`,
+  `dirtyRev` and `outputsAt`:
   - "The plugin is the tree's": each system's plugin takes its `src`
-    from the tree's `plugins/claude-code`, and gives no `version`.
-  - "The plugin is at rollway's revision": with
-    `outputsAt { rev = <40 hex digits>; }`, and with
-    `outputsAt { dirtyRev = "<40 hex digits>-dirty"; }`, each system's
-    plugin gives that revision as `revision`, and `rollway` gives the
-    same as `ROLLWAY_REVISION`.
+    from the tree's `plugins/claude-code`. The bolt's case "No package
+    names a version" holds it to no `version`.
+  - "The plugin is at rollway's revision": with `outputsAt { inherit
+    rev; }`, with `outputsAt { inherit dirtyRev; }`, and with
+    `outputs`, a tree that git does not hold, each system's plugin
+    gives that revision, or `unknown`, as `revision`. The bolt's case
+    "The package carries the flake's revision" holds `rollway`'s
+    `revision` and `ROLLWAY_REVISION` to the same.
 
 ### 7. The words in place
 
@@ -245,11 +249,10 @@ The flake's opening comment says that it gives the plugin beside
 
 ## Risks / Trade-offs
 
-- [The bolt's sibling change edits `flake.nix`'s `rollway` and
-  `nix/tests/*.nix` too] → This change adds a binding, a package and
-  cases, and edits no line of `rollway`'s call but its `revision`. Each
-  change validates alone. A merge of the two keeps both, and the second
-  to land takes the first's `rollway` call.
+- [The bolt's sibling change edits `flake.nix` and `nix/tests/*.nix`
+  too] → This change takes the bolt in with that change, and adds a
+  package and two cases, with no line of `rollway`'s call and no case
+  of `rollway`'s.
 - [The skill's words drift from the command line] → No task reads them
   (`no-task-reads-markdown`). The skill names each claim it rests on,
   and a change of a command changes the skill in the same branch.
