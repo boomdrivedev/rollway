@@ -77,6 +77,59 @@ let
     }
   );
 
+  # Claude Code, run by the plugin's check (claude-code:typecheck) through
+  # plugins/validate.sh and plugins/claude.sh: the release the hosts run,
+  # so the plugin is checked against the engine its users run, every host
+  # against one engine, and never the user's own `claude`, which may be a
+  # wrapper adding options of its own (tools-at-their-pinned-versions).
+  # boom's devenv.nix at boomdrivedev/boom aeab020f pins it so, at this
+  # release; it moves as boom's moves. Bump the version and the four
+  # checksums from the release's manifest.zst.json.
+  claudeVersion = "2.1.327";
+  claudeAssets = {
+    aarch64-darwin = {
+      platform = "darwin-arm64";
+      sha256 = "bba95782cd2be6baa993d93fe35719eb7a168ce8cfb12b9967e84f2f31341abb";
+    };
+    x86_64-darwin = {
+      platform = "darwin-x64";
+      sha256 = "61e0618f147caa94eebfc4b3a5011c95f8ed355fc387fc7597ca58958d942567";
+    };
+    aarch64-linux = {
+      platform = "linux-arm64";
+      sha256 = "2f2201df61973fc0637e5e50c0c81c75884bec3ca7eed856e3242ab4cfb22e17";
+    };
+    x86_64-linux = {
+      platform = "linux-x64";
+      sha256 = "a7ba3640f5c656d697b743c20bcfa4470e8b4e88aa352be82dafe3041d5f8961";
+    };
+  };
+  claudeAsset = claudeAssets.${pkgs.stdenv.hostPlatform.system};
+  claude = pkgs.stdenvNoCC.mkDerivation {
+    pname = "claude-code";
+    version = claudeVersion;
+    src = pkgs.fetchurl {
+      url = "https://downloads.claude.ai/claude-code-releases/${claudeVersion}/${claudeAsset.platform}/claude.zst";
+      inherit (claudeAsset) sha256;
+    };
+    dontUnpack = true;
+    # The binary carries its program after the runtime; stripping drops it.
+    dontStrip = true;
+    nativeBuildInputs = [
+      pkgs.zstd
+      pkgs.makeBinaryWrapper
+    ]
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isElf [ pkgs.autoPatchelfHook ];
+    installPhase = ''
+      mkdir -p $out/bin
+      unzstd -q $src -o $out/bin/.claude
+      chmod 755 $out/bin/.claude
+      makeWrapper $out/bin/.claude $out/bin/claude \
+        --set DISABLE_AUTOUPDATER 1 \
+        --set DISABLE_INSTALLATION_CHECKS 1
+    '';
+  };
+
   # The flake's checks' tools (nix/moon.yml): the nix that nix:typecheck
   # and nix:test evaluate with, and the statix that nix:lint runs, as
   # boom's are pinned (boomdrivedev/boom 1cff1b1d). nixpkgs' builds, pinned
@@ -124,6 +177,10 @@ in
     pkgs.rustPlatform.bindgenHook
     # The flake's lint (nix/moon.yml).
     statix
+    # The plugin's check: Claude Code validates the plugin
+    # (claude-code:typecheck), and jq, above, writes a version into the
+    # copy it validates (plugins/validate.sh).
+    claude
   ];
 
   # The flake's checks (nix/check.sh): the pinned nix by its path, and the
