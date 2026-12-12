@@ -1,7 +1,9 @@
 //! `rollway approve`, `rollway send-back` and `rollway drop`: a member's
 //! answer to a waiting proposal, signed on the host by their security key
+//! through weir's signing crate
 //! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
-//! a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom).
+//! a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom;
+//! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 //!
 //! The answer reads the store and shuts it, names the proposal, and judges
 //! the act against the standing before any key is asked. It then finds the
@@ -25,7 +27,7 @@ use super::{moment, named, Answer, Host, Outcome, Refused};
 use crate::events::Event;
 use crate::settings;
 use crate::sheet;
-use crate::sign::{self, Key};
+use crate::sign::{self, Key, NAMESPACE};
 use crate::store::drive_store::WriteError;
 
 /// A member's answer, as its command names it.
@@ -111,8 +113,12 @@ pub async fn answer(
                 ))
             })?,
     };
-    let signer = host.keys.signer(&key).map_err(Refused::Words)?;
-    sign::check_key_type(signer.public_key()).map_err(Refused::Words)?;
+    let signer = host
+        .keys
+        .signer(&key)
+        .map_err(|error| Refused::Words(error.to_string()))?;
+    sign::check_key_type(signer.public_key())
+        .map_err(|refusal| Refused::Words(refusal.to_string()))?;
 
     let (word, does, done) = answering.words();
     let notes = notes.unwrap_or_default();
@@ -133,7 +139,9 @@ pub async fn answer(
         "{sheet}\nThis {does} proposal {id}, reading its changes up to {changes}, and makes or changes {} units. The key {fingerprint} signs it now.\n",
         units.len()
     ));
-    let signature = signer.sign(&signed).map_err(Refused::Words)?;
+    let signature = signer
+        .sign(NAMESPACE, &signed)
+        .map_err(|error| Refused::Words(error.to_string()))?;
     sign::verify(signer.public_key(), &signed, &signature)
         .map_err(|why| Refused::Words(format!("the answer is not written: {why}")))?;
     args["signature"] = json!(signature);
@@ -168,7 +176,6 @@ mod tests {
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::Vars;
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
-    use crate::sign::SshKeygen;
 
     /// The host of a test with keys made in software, and the path of a
     /// security key among them.
@@ -375,8 +382,9 @@ mod tests {
     /// No `--key`, with Rollway's settings naming the key
     /// `~/.ssh/id_ecdsa_sk` and the passphrase program `/bin/askpass`, and
     /// `HOME` set to `/h`: the signer is asked for `/h/.ssh/id_ecdsa_sk` with
-    /// `/bin/askpass`, which `ssh-keygen` gets as `SSH_ASKPASS`, with
-    /// `SSH_ASKPASS_REQUIRE` set to `force`.
+    /// `/bin/askpass`, which weir-sign's `ssh-keygen` gets as `SSH_ASKPASS`,
+    /// with `SSH_ASKPASS_REQUIRE` set to `force`, as weir-sign's own tests
+    /// show.
     #[test]
     fn the_key_and_its_passphrase_program_from_the_settings() {
         kit::run(Setup::default(), |kit| async move {
@@ -399,24 +407,12 @@ mod tests {
             answer(&mut host, Answering::Approve, &proposal, None, None)
                 .await
                 .unwrap();
-            let asked = keys.asked();
             assert_eq!(
-                asked,
+                keys.asked(),
                 [Key {
                     path: PathBuf::from("/h/.ssh/id_ecdsa_sk"),
                     askpass: Some(PathBuf::from("/bin/askpass")),
                 }]
-            );
-            let command = SshKeygen::default().command(&asked[0]);
-            let arguments: Vec<&std::ffi::OsStr> = command.get_args().collect();
-            assert_eq!(arguments.last().unwrap(), &"/h/.ssh/id_ecdsa_sk");
-            let variables: Vec<_> = command.get_envs().collect();
-            assert_eq!(
-                variables,
-                [
-                    ("SSH_ASKPASS".as_ref(), Some("/bin/askpass".as_ref())),
-                    ("SSH_ASKPASS_REQUIRE".as_ref(), Some("force".as_ref())),
-                ]
             );
         });
     }
@@ -470,7 +466,7 @@ mod tests {
     }
 
     /// The key signs with its user-presence flag unset: refused saying that
-    /// the signature does not show the member present, and nothing is
+    /// the signature does not show its person present, and nothing is
     /// written.
     #[test]
     fn a_signature_with_no_user_presence_flag() {
@@ -485,7 +481,7 @@ mod tests {
                 panic!("{refused:?}");
             };
             assert!(
-                words.contains("does not show its member present"),
+                words.contains("does not show its person present"),
                 "{words}"
             );
             assert_eq!(keys.signatures(), 1);
