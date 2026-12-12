@@ -2,7 +2,7 @@
 
 ## 1. The package carries the flake's revision
 
-- [ ] 1.1 `nix/tests/lib.nix` gives `outputsAt`: the flake's outputs called with a `self` that also carries the attributes it is given, such as `rev` or `dirtyRev`, while its `outputs` stay as they are, with neither; its opening comment says so (design 4). `devenv shell -- moon run nix:test` passes
+- [x] 1.1 `nix/tests/lib.nix` gives `outputsAt`: the flake's outputs called with a `self` that also carries the attributes it is given, such as `rev` or `dirtyRev`, while its `outputs` stay as they are, with neither; its opening comment says so (design 4). `devenv shell -- moon run nix:test` passes
 - [ ] 1.2 `flake.nix` computes `revision = self.rev or self.dirtyRev or "unknown"` once in its `let`, beside `systems`, and hands it to `nix/packages/rollway.nix` (design 1), whose package gives it as `passthru.revision` and keeps handing it to its build as `env.ROLLWAY_REVISION` (design 2). In `nix/tests/packages.nix`, "The package carries the flake's revision" holds each system's `rollway` to give a `rev` of 40 hex digits as its `revision` and as its `ROLLWAY_REVISION` attribute, through `outputsAt { rev = ...; }`, and then a `dirtyRev` of 40 hex digits and `-dirty` through `outputsAt { dirtyRev = ...; }`; and "A tree that git does not hold" holds each system's `rollway` to give `unknown` as both, through `outputs` (design 4). `devenv shell -- moon run nix:test` passes
 
 ## 2. The flake names no version
