@@ -56,7 +56,10 @@ platform.buildRustPackage {
   meta = {
     description = "The Boomdrive family's planning tool";
     homepage = "https://github.com/boomdrivedev/rollway";
-    license = lib.licenses.mit;
+    license = with lib.licenses; [
+      asl20
+      mit
+    ];
     mainProgram = "rollway";
   };
 }

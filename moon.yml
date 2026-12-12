@@ -27,6 +27,21 @@ tasks:
       - '/devenv.lock'
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The license of each crate that the workspace's build resolves, for
+  # every target and every feature, dev-dependencies among them, by
+  # cargo-deny against the list deny.toml holds: a crate with no license,
+  # or with one that would bind Rollway's, fails it
+  # (a-tools-dependencies-leave-its-license-free). A task of its own, so
+  # each crate's lint stays clippy alone (one-task-per-check), and the
+  # workspace's lock is the root's. It takes the crates Cargo.lock names,
+  # by their checksums there, fetching any the host's Cargo cache lacks,
+  # as cargo check does. Its key names the manifests, the lock and the
+  # list, and no source file, which names no license.
+  licenses:
+    command: 'cargo deny --locked --workspace check licenses'
+    inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/plugins/*/Cargo.toml', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
   # fails a warning as an error, by the openspec devenv.nix pins
   # (the-gate-validates-specs-strictly; tools-at-their-pinned-versions).
