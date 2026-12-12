@@ -1,12 +1,14 @@
 # rollway's binary, built by cargo from the flake's own tree with the Rust
-# .prototools pins (rollway-is-released-as-millpond-is). Its version is
-# the one the flake reads from Cargo.toml's [workspace.package] and
-# nothing else, so a build of a release's tag is the release's version and
-# a build of main is 0.0.0 (a-build-takes-its-version-from-its-tree;
-# main-names-version-0-0-0). The binary names `revision`, the flake's own
-# source's, since a nix build has no `.git` for its build script to read
-# (crates/rollway/build.rs). boom's nix/packages/boom.nix at
-# boomdrivedev/boom 1cff1b1d, for rollway, which links no AWS-LC.
+# .prototools pins (rollway-is-released-as-millpond-is). It carries the
+# flake's revision as `revision` and no version: the flake reads none
+# (no-file-of-a-tree-carries-a-version), and a consumer takes a version as
+# the tag it pins. Its build takes nothing from outside its tree but that
+# revision, as ROLLWAY_REVISION, since a nix build has no `.git` for its
+# build script to read (crates/rollway/build.rs;
+# a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# boom's nix/packages/boom.nix as boom's change
+# booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
+# rollway, which links no AWS-LC.
 {
   lib,
   stdenv,
@@ -14,7 +16,6 @@
   rust,
   src,
   lockFile,
-  version,
   revision,
 }:
 let
@@ -24,9 +25,15 @@ let
   };
 in
 platform.buildRustPackage {
-  pname = "rollway";
-  inherit version src;
+  # A name and no version: mkDerivation asks for a version beside a pname.
+  name = "rollway";
+  inherit src;
+  # The flake's revision, given to a consumer as `revision` and to the
+  # build as ROLLWAY_REVISION, which crates/rollway/build.rs reads.
   env.ROLLWAY_REVISION = revision;
+  passthru = {
+    inherit revision;
+  };
   # Each git package of Cargo.lock at the revision the lock names, by the
   # hash git-crates.nix holds beside that revision
   # (a-tools-flake-takes-each-git-dependency-from-its-lock).
