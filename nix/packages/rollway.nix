@@ -26,7 +26,12 @@ in
 platform.buildRustPackage {
   pname = "rollway";
   inherit version src;
+  # The flake's revision, given to a consumer as `revision` and to the
+  # build as ROLLWAY_REVISION, which crates/rollway/build.rs reads.
   env.ROLLWAY_REVISION = revision;
+  passthru = {
+    inherit revision;
+  };
   # Each git package of Cargo.lock at the revision the lock names, by the
   # hash git-crates.nix holds beside that revision
   # (a-tools-flake-takes-each-git-dependency-from-its-lock).

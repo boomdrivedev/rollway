@@ -44,6 +44,10 @@
         "aarch64-linux"
         "x86_64-linux"
       ];
+      # The commit the flake is evaluated at, its dirty revision for a tree
+      # with changes, or `unknown` for a tree that git does not hold: one
+      # revision for every package the flake gives.
+      revision = self.rev or self.dirtyRev or "unknown";
       forAll =
         f:
         nixpkgs.lib.genAttrs systems (
@@ -63,11 +67,10 @@
         pkgs:
         let
           rollway = pkgs.callPackage ./nix/packages/rollway.nix {
-            inherit version;
+            inherit version revision;
             rust = pkgs.rust-bin.stable.${rustVersion}.minimal;
             src = self;
             lockFile = ./Cargo.lock;
-            revision = self.rev or self.dirtyRev or "unknown";
           };
         in
         {
