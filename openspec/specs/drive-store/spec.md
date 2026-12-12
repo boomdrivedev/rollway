@@ -45,7 +45,7 @@ The store's events SHALL be version 1 of Rollway's schema as boomdrive-cloud def
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of `schema/v1/` is read by Rollway's rules
-- **THEN** each example of the eleven events of the plan reads as an act, and each example of `v1.ElaborationProposed` and `v1.ElaborationAnswered` reads as no act
+- **THEN** each example of each of the thirteen events reads as an act: the eleven of the plan, `v1.ElaborationProposed` and `v1.ElaborationAnswered`
 
 ### Requirement: The store speaks version 1 alone, and a bolt's hold and release name their maker
 
@@ -97,15 +97,6 @@ Where Rollway's rules refuse an event's act against what the events before it in
 
 - **WHEN** the store's order holds two `v1.ProposalMade` for `boomdrivedev/rollway`, each made at the same head on its own host
 - **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`
-
-### Requirement: An intent's next elaboration stays in the store's log
-
-The store SHALL keep `v1.ElaborationProposed` and `v1.ElaborationAnswered` in its log, and neither SHALL change a table of the plan, its proposals, or `passed_over`.
-
-#### Scenario: An elaboration proposed
-
-- **WHEN** `v1.ElaborationProposed` is committed to a store that holds a waiting proposal
-- **THEN** the store's log holds the event, and its tables are as they were before it
 
 ### Requirement: A command holds the store only while it reads or writes it
 
