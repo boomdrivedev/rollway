@@ -72,10 +72,10 @@ in
 
   # Biome lays out biome.json, the rules' table of cases and the test of
   # their WebAssembly module, and the command line's tables of cases of a
-  # draft and of the settings, by the settings biome.json holds, the ones
-  # rules:format, rules:lint and rollway:format check by, so the two never
-  # differ. Biome is
-  # the package devenv.nix puts in the shell.
+  # planning run's answers and brief, of a draft and of the settings, by
+  # the settings biome.json holds, the ones rules:format, rules:lint and
+  # rollway:format check by, so the two never differ. Biome is the package
+  # devenv.nix puts in the shell.
   settings.formatter.biome = {
     command = "${pkgs.biome}/bin/biome";
     options = [
@@ -87,6 +87,8 @@ in
       "biome.json"
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/wasm/*.mjs"
+      "crates/rollway/tests/answers/*.json"
+      "crates/rollway/tests/briefs/*.json"
       "crates/rollway/tests/drafts/*.json"
       "crates/rollway/tests/settings/*.json"
     ];

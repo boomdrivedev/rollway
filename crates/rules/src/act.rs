@@ -1,6 +1,6 @@
-//! The acts on a drive's plan or on a waiting proposal: the eleven events
-//! of version 1 of Rollway's store that change one, each read with the
-//! arguments that the rules judge, the rest ignored.
+//! The acts on a drive's plan, on a waiting proposal or on an intent's
+//! next elaboration: the thirteen events of version 1 of Rollway's store,
+//! each read with the arguments that the rules judge, the rest ignored.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::plan::{present, NewUnit};
 use crate::proposal::{Change, ProposedBolt, ProposedUnit};
 
-/// One act on a drive's plan or on a waiting proposal.
+/// One act on a drive's plan, on a waiting proposal or on an intent's next
+/// elaboration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     /// `v1.ProposalMade`.
@@ -33,6 +34,11 @@ pub enum Act {
     MergeUnit(OnUnit),
     /// `v1.UnitDropped`.
     DropUnit(OnUnit),
+    /// `v1.ElaborationProposed`: an intent's next elaboration proposed
+    /// (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
+    ProposeElaboration(ProposeElaboration),
+    /// `v1.ElaborationAnswered`.
+    AnswerElaboration(AnswerElaboration),
 }
 
 /// The arguments of `v1.ProposalMade` that the rules read.
@@ -106,6 +112,23 @@ pub struct OnUnit {
     pub unit: String,
 }
 
+/// The arguments of `v1.ElaborationProposed` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposeElaboration {
+    pub elaboration: String,
+    /// The intent, by its version, as Boom cites it.
+    pub intent: String,
+    /// The kind that runs it.
+    pub kind: String,
+}
+
+/// The arguments of `v1.ElaborationAnswered` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerElaboration {
+    pub elaboration: String,
+    pub answer: Answer,
+}
+
 /// Why an event is no act that the rules can read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
@@ -131,6 +154,8 @@ impl Act {
             "v1.UnitStarted" => Act::StartUnit(read(name, args)?),
             "v1.UnitMerged" => Act::MergeUnit(read(name, args)?),
             "v1.UnitDropped" => Act::DropUnit(read(name, args)?),
+            "v1.ElaborationProposed" => Act::ProposeElaboration(read(name, args)?),
+            "v1.ElaborationAnswered" => Act::AnswerElaboration(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

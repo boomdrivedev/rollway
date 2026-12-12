@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-kind-of-another-form.json
+---
+refused: the brief's kinds[1] "change@1" is not a kind: 1 to 200 characters with no `@`

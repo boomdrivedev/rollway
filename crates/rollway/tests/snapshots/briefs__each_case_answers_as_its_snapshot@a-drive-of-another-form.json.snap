@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-drive-of-another-form.json
+---
+refused: the brief's drive: the drive `a/b` is not a drive's id: letters, digits, `-` and `_`, and not empty

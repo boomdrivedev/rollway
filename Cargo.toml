@@ -1,10 +1,11 @@
 # Rollway's crates: the command line, and its rules, which build for the
 # machine and for the browser
-# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci). Each is a moon
-# project of its own (each-part-is-a-moon-project).
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), and its
+# Boomdrive plugin, which holds the package of the kind rollway/plan. Each
+# is a moon project of its own (each-part-is-a-moon-project).
 [workspace]
 resolver = "2"
-members = ["crates/rollway", "crates/rules"]
+members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
 
 # main gives 0.0.0, the version no release has. A release's tag names the
 # release commit that writes the release's version here and in Cargo.lock
@@ -42,6 +43,9 @@ weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b
 # writes from `schema/`, with no weir binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
 weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# The kind format, read and checked as flume reads a kind's package: the
+# plugin's test reads the package of rollway/plan through it.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that

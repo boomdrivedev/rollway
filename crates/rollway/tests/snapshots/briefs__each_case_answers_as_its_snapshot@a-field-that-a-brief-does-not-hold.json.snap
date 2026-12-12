@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-field-that-a-brief-does-not-hold.json
+---
+refused: the brief does not read: unknown field `plan`, expected one of `drive`, `place`, `kinds`, `repositories`, `intents` at line 1 column 544

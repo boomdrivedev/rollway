@@ -18,6 +18,7 @@ $schema: 'https://moonrepo.dev/schemas/workspace.json'
 projects:
   rollway: 'crates/rollway'
   rules: 'crates/rules'
+  plugin: 'plugins/boomdrive'
   nix: 'nix'
   root: '.'
 

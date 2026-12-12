@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-question-answered-twice.json
+---
+clashes: [
+  {
+    "clash": "answered-twice",
+    "questions": [
+      1
+    ],
+    "words": "question 1 has 2 answers"
+  }
+]

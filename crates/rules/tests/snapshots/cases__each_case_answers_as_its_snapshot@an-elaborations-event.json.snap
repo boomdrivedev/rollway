@@ -1,6 +1,0 @@
----
-source: crates/rules/tests/cases.rs
-expression: answer
-input_file: crates/rules/tests/cases/an-elaborations-event.json
----
-error: the event v1.ElaborationProposed is no act on the plan or a proposal

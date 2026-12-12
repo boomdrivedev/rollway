@@ -259,27 +259,23 @@ impl DriveStore {
     /// at the head of the host's copy, and judges the event's act. Where
     /// the rules refuse it, it commits nothing and gives the refusal; where
     /// they take it, it commits the event, waits for its push where the
-    /// store has a backend, and shuts the store. An event that is no act on
-    /// the plan, an intent's next elaboration, is committed with no judge.
+    /// store has a backend, and shuts the store.
     pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
         let input = event.input().map_err(|refused| {
             WriteError::Failed(format!("{} is refused: {refused}", event.name()))
         })?;
-        let act = match Act::from_event(event.name(), event.args()) {
-            Ok(act) => Some(act),
-            Err(Unreadable::NoAct(_)) => None,
-            Err(Unreadable::Args(name, why)) => {
-                return Err(WriteError::Failed(format!("{name} does not read: {why}")));
-            }
-        };
+        let act = Act::from_event(event.name(), event.args()).map_err(|unreadable| {
+            WriteError::Failed(match unreadable {
+                Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
+                Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
+            })
+        })?;
         let holding = self.opened().await.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
-            if let Some(act) = act {
-                let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
-                    .map_err(WriteError::Failed)?;
-                judge(&mut standing, &act).map_err(WriteError::Refused)?;
-            }
+            let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
+                .map_err(WriteError::Failed)?;
+            judge(&mut standing, &act).map_err(WriteError::Refused)?;
             store
                 .commit(vec![input])
                 .await
