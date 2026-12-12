@@ -13,7 +13,7 @@ members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
 # version from the tree alone (main-names-version-0-0-0;
 # a-build-takes-its-version-from-its-tree).
 [workspace.package]
-version = "0.0.0"
+version = "0.2.0"
 edition = "2021"
 
 # Each crate takes a dependency by name from here, at one version for the
