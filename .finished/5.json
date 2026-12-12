@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 5,
+  "branch": "main",
+  "head": "905786e9a02d9d0e90e9687f194a54249ad198ee",
+  "from": {
+    "agent": "bolt/rollway-has-a-tagged-release",
+    "worktree": "pull/2",
+    "head": "bolt/rollway-has-a-tagged-release"
+  },
+  "submitted": "2026-12-11T21:45:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ff6a15eef5f05dd5c723122346c05146eacb321b",
+    "on": "1f6bbec0d913c0656ccfedf3d24b56d4be4f6923",
+    "submissions": [
+      5
+    ]
+  },
+  "result": "passed",
+  "landed_as": "153872a2295f061d3e8326f2ec141b75fe841d4b",
+  "subject": "bolt/rollway-has-a-tagged-release",
+  "under_test_ms": 37000,
+  "span": "00-28d005998fe73db844777ecd3f89c2d8-cab4a7b14abd9868-01"
+}
