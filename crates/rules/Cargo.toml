@@ -2,6 +2,7 @@
 name = "rollway-rules"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Rollway's rules: the one library that checks each change to a proposal and draws what a proposal changes, for the command line and, built as WebAssembly, for the page and the cloud."
 publish = false
 
