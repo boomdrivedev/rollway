@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "bolt/a-planning-run-proposes-in-rollway",
+  "head": "782c624e0690e0469a403459a02148b4abaa3e0a",
+  "from": {
+    "agent": "change/a-planning-run-proposes-from-the-claims-that-do-not-hold",
+    "worktree": "change/a-planning-run-proposes-from-the-claims-that-do-not-hold",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--a-planning-run-proposes-from-the-claims-that-do-not-hold",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:03:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "56456c74801468f52f20ccfc4b1c1dde79744aa9",
+    "on": "1f6bbec0d913c0656ccfedf3d24b56d4be4f6923",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8a89d5d421b5c9dc8f62a1ea6347ea72aa7fa3fe",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 71000,
+  "span": "00-4ea254dce9e4c09fa30ff5254aab5d00-3b5106d1b421171a-01"
+}

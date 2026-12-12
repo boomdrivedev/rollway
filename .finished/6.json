@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 6,
+  "branch": "bolt/a-planning-run-proposes-in-rollway",
+  "head": "66421e325c22712ce9e8acbd157ced3005cb2f50",
+  "from": {
+    "agent": "fix/a-planning-run-proposes-in-rollway-1",
+    "worktree": "fix/a-planning-run-proposes-in-rollway-1",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/fix--a-planning-run-proposes-in-rollway-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:30:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0c53bb804ee68deabac4a61ab7b16d1c498c0074",
+    "on": "8a89d5d421b5c9dc8f62a1ea6347ea72aa7fa3fe",
+    "submissions": [
+      6
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c3636b3916b37a525592e4ccee967053d22ed258",
+  "drive": "local",
+  "under_test_ms": 66000,
+  "span": "00-4190a4afb11a506201f21c8bd8196e60-d01b42d8a3c5fc97-01"
+}
