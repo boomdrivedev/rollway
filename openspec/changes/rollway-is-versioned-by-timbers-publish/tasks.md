@@ -87,7 +87,7 @@ once, after every task is done.
   `git grep -nE 'set-version|check-versions|check-release|release commit|release\.yml|0\.0\.0|v0\.1\.0' -- README.md`
   prints nothing and `git grep -n 'rollway/v0.2.2' -- README.md` prints
   the example's line.
-- [ ] 4.2 `CLAUDE.md`'s "Releases" section says, in place of its
+- [x] 4.2 `CLAUDE.md`'s "Releases" section says, in place of its
   sentences on `release.yml`, `set-version.sh` and `0.0.0`, that each
   landing that changes Rollway is a version that git-cliff names in
   timber's publish, which tags the commit that main landed, that no file
