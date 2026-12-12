@@ -44,9 +44,10 @@ tokio.workspace = true
 tokio-util.workspace = true
 # The command line's arguments.
 clap.workspace = true
-# A member's signature of an answer, its key and its check, and the RFC
-# 8785 JSON that it is made over.
-ssh-key.workspace = true
+# A member's signature of an answer, made by their security key and
+# checked in the namespace `rollway`, through weir's signing crate, and the
+# RFC 8785 JSON that it is made over.
+weir-sign.workspace = true
 serde_json_canonicalizer.workspace = true
 # Rollway's settings.
 toml.workspace = true
@@ -80,8 +81,9 @@ proptest.workspace = true
 # (wrong-input-is-one-table-of-cases-for-each-input).
 insta.workspace = true
 # The signer in software of the unit tests, a security key made at random
-# when a test runs, and the keys of other types that are refused, at the
-# versions that ssh-key takes so that one build holds one copy
-# (no-credential-in-the-repository).
+# when a test runs, and the keys of other types that are refused, written
+# as SSH signatures by ssh-key, at the versions that weir-sign takes so that
+# one build holds one copy (no-credential-in-the-repository).
+ssh-key.workspace = true
 ed25519-dalek = "2"
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
