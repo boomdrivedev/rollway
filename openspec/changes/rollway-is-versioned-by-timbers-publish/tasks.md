@@ -10,7 +10,7 @@ once, after every task is done.
 
 ## 1. The tree makes no version and no tag
 
-- [ ] 1.1 `.github/workflows/release.yml`, `set-version.sh`,
+- [x] 1.1 `.github/workflows/release.yml`, `set-version.sh`,
   `check-versions.sh` and `check-release.sh` are removed with `git rm`.
   `moon.yml` loses the tasks `versions` and `release` and their
   comments, and `.moon/workspace.yml`'s comment on `check-fast` names
