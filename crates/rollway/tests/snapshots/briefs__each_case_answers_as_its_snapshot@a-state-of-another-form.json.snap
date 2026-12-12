@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-state-of-another-form.json
+---
+refused: the brief's intents[0].state "finished" is none of proposed, in-progress, done and canceled

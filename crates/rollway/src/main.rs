@@ -9,6 +9,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use rollway::commands::answer::Answering as Given;
+use rollway::commands::planning::Planning;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::sign::SshKeygen;
@@ -60,6 +61,26 @@ enum Command {
     SendBack(Answering),
     /// Drop a waiting proposal, signed by your security key
     Drop(Answering),
+    /// A planning run's steps, each on the brief that its launch gives,
+    /// which names its drive
+    #[command(subcommand)]
+    Planning(Step),
+}
+
+/// A planning run's command stages.
+#[derive(Subcommand)]
+enum Step {
+    /// Walk the brief and the plan, and commit one question for each thing
+    /// touched
+    Walk {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Propose from the answers, or commit the answers that clash
+    Propose {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
 }
 
 /// The arguments of a member's answer.
@@ -87,8 +108,13 @@ fn main() -> ExitCode {
 
 /// Runs `command` on the store of the drive that `drive`, else
 /// `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
-/// where the drive is of no drive's form.
+/// where the drive is of no drive's form. A planning run's step takes its
+/// drive from its brief alone.
 fn run(drive: Option<&str>, command: Command) -> Outcome {
+    let command = match command {
+        Command::Planning(step) => return planning(step),
+        command => command,
+    };
     let variable = std::env::var(ROLLWAY_DRIVE).ok();
     let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
     let mut host = Host {
@@ -109,6 +135,30 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
     runtime.block_on(dispatch(&mut host, command))
 }
 
+/// Runs a planning run's `step` in the current folder, the place's tree,
+/// on the store of the drive that its brief names.
+fn planning(step: Step) -> Outcome {
+    let folder = std::env::current_dir()
+        .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
+    let mut planning = Planning {
+        folder,
+        stores: Box::new(DriveStore::of_host),
+        clock: Box::new(commands::now),
+        ids: Box::new(commands::random_id),
+        git: PathBuf::from("git"),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
+    runtime.block_on(async {
+        match step {
+            Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
+            Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
+        }
+    })
+}
+
 /// Runs `command` with `host`.
 async fn dispatch(host: &mut Host, command: Command) -> Outcome {
     match command {
@@ -121,6 +171,9 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         Command::Approve(answering) => answer(host, Given::Approve, answering).await,
         Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
         Command::Drop(answering) => answer(host, Given::Drop, answering).await,
+        Command::Planning(_) => Err(Refused::Words(
+            "a planning run's step takes its drive from its brief".to_owned(),
+        )),
     }
 }
 

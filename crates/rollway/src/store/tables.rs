@@ -1,10 +1,11 @@
-//! The tables of Rollway's store: the plan and its proposals as the rules
-//! leave them in the store's order, with what each event adds, and the
-//! events passed over
-//! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
+//! The tables of Rollway's store: the plan, its proposals and the intents'
+//! next elaborations as the rules leave them in the store's order, with
+//! what each event adds, and the events passed over
+//! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order;
+//! planning-objects-are-fixed-in-code).
 //!
-//! A table's columns are of two sorts. The standing's columns hold the plan
-//! and its proposals as the rules give them, and one reader reads the
+//! A table's columns are of two sorts. The standing's columns hold the
+//! plan, its proposals and the next elaborations as the rules give them, and one reader reads the
 //! standing back from them. The event's columns hold what an event adds
 //! that the rules do not read, such as where a unit started, and only the
 //! event that names a row sets them.
@@ -14,14 +15,14 @@ use std::fmt::Display;
 
 use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::{
-    Bolt, BoltState, Change, Does, NumberedChange, Plan, Proposal, ProposalState, ProposedBolt,
-    ProposedUnit, Standing, Unit, UnitState,
+    Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Plan, Proposal,
+    ProposalState, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// The store's twelve tables, in the order in which a materializer gives
+/// The store's thirteen tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -105,6 +106,20 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
+        // An intent's next elaboration: its intent, kind and state as the
+        // rules leave them, its place and when it was proposed, and once it
+        // is answered the member's notes, signature and when they answered
+        // (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
+        Table::new("next_elaborations")
+            .column(Column::text("elaboration").primary_key())
+            .column(Column::text("intent"))
+            .column(Column::text("kind"))
+            .column(Column::text("place").nullable())
+            .column(Column::text("state"))
+            .column(Column::text("at").nullable())
+            .column(Column::text("notes").nullable())
+            .column(Column::text("signature").nullable())
+            .column(Column::text("answered").nullable()),
         Table::new("passed_over")
             .column(Column::integer("number").primary_key())
             .column(Column::text("event"))
@@ -136,7 +151,7 @@ struct Shape {
 }
 
 /// The tables that hold the standing, in the order of [`tables`].
-const SHAPES: [Shape; 10] = [
+const SHAPES: [Shape; 11] = [
     Shape {
         table: "bolts",
         keys: &["bolt"],
@@ -202,6 +217,11 @@ const SHAPES: [Shape; 10] = [
         table: "proposal_changes",
         keys: &["proposal", "number"],
         columns: &["change"],
+    },
+    Shape {
+        table: "next_elaborations",
+        keys: &["elaboration"],
+        columns: &["intent", "kind", "state"],
     },
 ];
 
@@ -271,8 +291,8 @@ fn claim(cited: &str) -> [SqlValue; 2] {
 }
 
 /// The rows of each table of [`SHAPES`] that `standing` gives.
-fn rows(standing: &Standing) -> [Rows; 10] {
-    let mut tables: [Rows; 10] = Default::default();
+fn rows(standing: &Standing) -> [Rows; 11] {
+    let mut tables: [Rows; 11] = Default::default();
     let plan = &standing.plan;
     let mut lines = BTreeMap::new();
     for line in plan.lines.values() {
@@ -363,6 +383,16 @@ fn rows(standing: &Standing) -> [Rows; 10] {
                 vec![json(&change.change)],
             );
         }
+    }
+    for elaboration in &standing.elaborations {
+        tables[10].insert(
+            vec![key(&elaboration.elaboration)],
+            vec![
+                text(&elaboration.intent),
+                text(&elaboration.kind),
+                word(&elaboration.state),
+            ],
+        );
     }
     tables
 }
@@ -528,9 +558,9 @@ fn read<E: Display>(
         .collect()
 }
 
-/// The standing that the tables hold, read through `query`, which gives
-/// the rows of an SQL query with its values: each list in the order of its
-/// ids, each waits list sorted, each line by its place and each proposal's
+/// The standing that the tables hold, the plan, its proposals and the next
+/// elaborations, read through `query`, which gives the rows of an SQL query
+/// with its values: each list in the order of its ids, each waits list sorted, each line by its place and each proposal's
 /// changes by number, as the rules leave a standing.
 pub fn standing<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
@@ -716,7 +746,26 @@ pub fn standing<E: Display>(
         });
     }
 
-    let mut standing = Standing { plan, proposals };
+    let mut elaborations = Vec::new();
+    let table = "next_elaborations";
+    for row in read(
+        &query,
+        table,
+        "SELECT elaboration, intent, kind, state FROM next_elaborations ORDER BY elaboration",
+    )? {
+        elaborations.push(Elaboration {
+            elaboration: text_of(table, &row, "elaboration")?,
+            intent: text_of(table, &row, "intent")?,
+            kind: text_of(table, &row, "kind")?,
+            state: word_of::<ElaborationState>(table, &row, "state")?,
+        });
+    }
+
+    let mut standing = Standing {
+        plan,
+        proposals,
+        elaborations,
+    };
     standing.normalize();
     Ok(standing)
 }
@@ -1150,10 +1199,25 @@ pub(crate) mod tests {
         });
     }
 
-    /// An intent's next elaboration proposed to a store that holds a waiting
-    /// proposal: the log holds the event, and the tables are as they were.
+    /// The arguments of `v1.ElaborationProposed` of `elaboration` for
+    /// `intent`, of the kind `research`, from the place `PLACE`.
+    fn elaboration_proposed(elaboration: &str, intent: &str) -> Value {
+        json!({
+            "elaboration": elaboration,
+            "intent": intent,
+            "kind": "research",
+            "place": PLACE,
+            "at": AT,
+        })
+    }
+
+    /// An intent's next elaboration proposed beside a waiting proposal, and
+    /// a member's yes to it with notes: the table holds one row, the
+    /// elaboration approved with its intent, its kind, its place, when it
+    /// was proposed, the notes, the signature and when it was answered, and
+    /// the rows of the plan and the proposals are as the proposal left them.
     #[test]
-    fn an_elaboration_proposed() {
+    fn an_elaboration_read_back_as_written() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let made = proposal_made(
@@ -1161,27 +1225,115 @@ pub(crate) mod tests {
                 &id(0xb1),
                 &[unit(&id(0xc1), &id(0xb1), "one", &[])],
             );
-            committed(&store, "v1.ProposalMade", made).await;
-            let before = every_row(&store);
-            assert!(held(&store).proposals[0].waits());
+            committed(&store, "v1.ProposalMade", made.clone()).await;
+            let before: Vec<(String, Vec<Value>)> = every_row(&store)
+                .into_iter()
+                .filter(|(table, _)| table != "next_elaborations")
+                .collect();
 
+            let (elaboration, intent) = (id(0xe1), "members-sign-every-act@5e6f7a8b9c0d");
+            let answered = "2026-12-10T10:05:00Z";
+            let events = [
+                ("v1.ProposalMade", made),
+                (
+                    "v1.ElaborationProposed",
+                    elaboration_proposed(&elaboration, intent),
+                ),
+                (
+                    "v1.ElaborationAnswered",
+                    json!({
+                        "elaboration": elaboration,
+                        "answer": "approved",
+                        "notes": "Run it as research.",
+                        "signature": SIGNATURE,
+                        "at": answered,
+                    }),
+                ),
+            ];
+            for (name, args) in &events[1..] {
+                committed(&store, name, args.clone()).await;
+            }
+
+            assert_eq!(
+                rows(&store, "next_elaborations"),
+                [json!({
+                    "elaboration": elaboration,
+                    "intent": intent,
+                    "kind": "research",
+                    "place": PLACE,
+                    "state": "approved",
+                    "at": AT,
+                    "notes": "Run it as research.",
+                    "signature": SIGNATURE,
+                    "answered": answered,
+                })]
+            );
+            let after: Vec<(String, Vec<Value>)> = every_row(&store)
+                .into_iter()
+                .filter(|(table, _)| table != "next_elaborations")
+                .collect();
+            assert_eq!(after, before);
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(passed(&store), Vec::new());
+            assert_eq!(
+                logged(&store),
+                [
+                    "v1.ProposalMade",
+                    "v1.ElaborationProposed",
+                    "v1.ElaborationAnswered"
+                ]
+            );
+        });
+    }
+
+    /// Two next elaborations of one intent in the store's order, the second
+    /// at another version and committed under another client id, as a
+    /// second host's copy gives it: the table holds the first, waiting, and
+    /// no row of the second, which `passed_over` holds under `intent-waits`.
+    #[test]
+    fn two_hosts_propose_for_one_intent() {
+        kit::run(Setup::default(), |kit| async move {
+            let (first, second) = (id(0xe1), id(0xe2));
+            let store = opened(&kit).await;
             committed(
                 &store,
                 "v1.ElaborationProposed",
-                json!({
-                    "elaboration": id(0xe1),
-                    "intent": "members-sign-every-act@5e6f7a8b9c0d",
-                    "kind": "elaboration",
-                    "place": PLACE,
-                    "at": AT,
-                }),
+                elaboration_proposed(&first, "members-sign-every-act@5e6f7a8b9c0d"),
             )
             .await;
+            let (folder, client) = (store.folder().to_path_buf(), store.client_id().to_owned());
+            store.shut().await.unwrap();
+            std::fs::write(
+                folder.join(weir_resident::store::CLIENT_ID),
+                "0123456789abcdef0123456789abcdef\n",
+            )
+            .unwrap();
+
+            let store = opened(&kit).await;
+            assert_ne!(store.client_id(), client);
+            committed(
+                &store,
+                "v1.ElaborationProposed",
+                elaboration_proposed(&second, "members-sign-every-act@0a1b2c3d4e5f"),
+            )
+            .await;
+
+            let held_rows = rows(&store, "next_elaborations");
+            assert_eq!(held_rows.len(), 1, "{held_rows:?}");
+            assert_eq!(held_rows[0]["elaboration"], json!(first));
+            assert_eq!(held_rows[0]["state"], "waiting");
+            let over = passed(&store);
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0].number, 2);
+            assert_eq!(over[0].event, "v1.ElaborationProposed");
+            assert_eq!(over[0].rule, "intent-waits");
+            assert!(over[0].words.contains(&first), "{}", over[0].words);
             assert_eq!(
                 logged(&store),
-                ["v1.ProposalMade", "v1.ElaborationProposed"]
+                ["v1.ElaborationProposed", "v1.ElaborationProposed"]
             );
-            assert_eq!(every_row(&store), before);
         });
     }
 }

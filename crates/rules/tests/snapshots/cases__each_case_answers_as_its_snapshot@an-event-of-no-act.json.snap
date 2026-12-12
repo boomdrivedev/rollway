@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-event-of-no-act.json
+---
+error: the event v1.UnitRenamed is no act on the plan or a proposal

@@ -1,0 +1,51 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-settled-answer-in-place-of-a-clashing-one.json
+---
+[
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "goal": "A member signs each answer.",
+          "name": "a-member-signs",
+          "new": false,
+          "repository": "boomdrivedev/rollway"
+        }
+      ],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 41,
+      "proposal": "00000000000000000000000000000002",
+      "reasons": [
+        {
+          "link": "members-sign-every-act@0c1d2e3f4a5b",
+          "why": "not-holding"
+        }
+      ],
+      "repositories": [
+        "boomdrivedev/rollway"
+      ],
+      "units": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b",
+            "a-store-keeps-each-claim@2b3c4d5e6f70"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000001",
+          "kind": "change",
+          "name": "sign-each-act",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Make sign-each-act hold."
+        }
+      ]
+    }
+  }
+]

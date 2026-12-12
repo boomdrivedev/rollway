@@ -1,17 +1,23 @@
 //! The rules' properties, each over every standing that a sequence of
 //! acts makes from an empty plan (a-rule-over-every-input-is-one-property-test):
 //! a refused act names a rule and changes nothing, the plan keeps its shape
-//! after each taken act, and a refused move's or drop's offer, made in
-//! order, is taken with the refused change after it. The crate's generator
+//! after each taken act, a refused move's or drop's offer, made in order,
+//! is taken with the refused change after it, and the next elaborations
+//! keep their shape apart from the plan. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
 //! example test beside each property shows a reader what it holds.
 
 use proptest::prelude::*;
-use rollway_rules::act::{Answer, AnswerProposal, ChangeProposal, OnBolt, OnUnit, Propose};
-use rollway_rules::generate::{self, Event, Fresh, Seed, REPOSITORIES};
-use rollway_rules::{judge, Act, Change, ProposedBolt, Refusal, Rule, Standing, UnitState};
+use rollway_rules::act::{
+    Answer, AnswerElaboration, AnswerProposal, ChangeProposal, OnBolt, OnUnit, Propose,
+    ProposeElaboration,
+};
+use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, REPOSITORIES};
+use rollway_rules::{
+    judge, Act, Change, ElaborationState, ProposedBolt, Refusal, Rule, Standing, UnitState,
+};
 
 /// The act of `event`, which every generated event is.
 fn read(event: &Event) -> Act {
@@ -116,6 +122,40 @@ fn reaches(standing: &Standing, from: &str, target: &str, seen: &mut Vec<String>
     false
 }
 
+/// Why the next elaborations of `after`, which `act` left from `before`,
+/// are out of shape, if they are: an intent with two waiting, an answered
+/// one whose state changed or that is gone, an elaboration's act that
+/// changed the plan or the proposals, or an act on the plan or a proposal
+/// that changed an elaboration.
+fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> Option<String> {
+    for intent in INTENTS {
+        let waiting = after
+            .elaborations
+            .iter()
+            .filter(|elaboration| elaboration.waits() && elaboration.intent_name() == intent)
+            .count();
+        if waiting > 1 {
+            return Some(format!("{intent} has {waiting} next elaborations waiting"));
+        }
+    }
+    for answered in before.elaborations.iter().filter(|each| !each.waits()) {
+        if after.elaboration(&answered.elaboration) != Some(answered) {
+            return Some(format!(
+                "elaboration {} left the state that an answer gave it",
+                answered.elaboration
+            ));
+        }
+    }
+    let on_elaboration = matches!(act, Act::ProposeElaboration(_) | Act::AnswerElaboration(_));
+    if on_elaboration && (after.plan != before.plan || after.proposals != before.proposals) {
+        return Some("an elaboration's act changed the plan or the proposals".to_owned());
+    }
+    if !on_elaboration && after.elaborations != before.elaborations {
+        return Some("an act on the plan or a proposal changed a next elaboration".to_owned());
+    }
+    None
+}
+
 /// What the judge gave for one act.
 type Judged = Result<(), Refusal>;
 
@@ -182,6 +222,20 @@ proptest! {
             if judged.is_ok() {
                 if let Some(why) = out_of_shape(after) {
                     panic!("{act:?} leaves the plan out of shape: {why}");
+                }
+            }
+        });
+    }
+
+    /// After each act that the rules take, each intent has at most one next
+    /// elaboration waiting, no answered one leaves its state, and an
+    /// elaboration's act leaves the plan and the proposals as they stood.
+    #[test]
+    fn the_next_elaborations_keep_their_shape(events in generate::sequences()) {
+        drive(&events, |before, act, judged, after| {
+            if judged.is_ok() {
+                if let Some(why) = elaborations_out_of_shape(before, act, after) {
+                    panic!("{act:?} leaves the next elaborations out of shape: {why}");
                 }
             }
         });
@@ -308,4 +362,51 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
         }]
     );
     assert_eq!(offer_is_taken(&standing, &moved, &refusal), Ok(()));
+}
+
+/// A next elaboration approved frees its intent: a second of the same
+/// intent at a newer version is taken and waits, and the drop of the
+/// approved one is refused, each leaving the next elaborations in shape.
+#[test]
+fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
+    let (mut standing, _) = two_units_in_a_bolt();
+    let mut fresh = Fresh::default();
+    let first = fresh.elaboration();
+    let second = fresh.elaboration();
+    let acts = [
+        Act::ProposeElaboration(ProposeElaboration {
+            elaboration: first.clone(),
+            intent: format!("{}@5e6f7a8b9c0d", INTENTS[0]),
+            kind: "research".to_owned(),
+        }),
+        Act::AnswerElaboration(AnswerElaboration {
+            elaboration: first.clone(),
+            answer: Answer::Approved,
+        }),
+        Act::ProposeElaboration(ProposeElaboration {
+            elaboration: second.clone(),
+            intent: format!("{}@0a1b2c3d4e5f", INTENTS[0]),
+            kind: "elaboration".to_owned(),
+        }),
+    ];
+    for act in &acts {
+        let before = standing.clone();
+        judge(&mut standing, act).unwrap();
+        assert_eq!(elaborations_out_of_shape(&before, act, &standing), None);
+    }
+    let drop = Act::AnswerElaboration(AnswerElaboration {
+        elaboration: first.clone(),
+        answer: Answer::Dropped,
+    });
+    let refusal = judge(&mut standing, &drop).unwrap_err();
+    assert_eq!(refusal.rule, Rule::ElaborationNotWaiting);
+    let states: Vec<ElaborationState> = standing
+        .elaborations
+        .iter()
+        .map(|elaboration| elaboration.state)
+        .collect();
+    assert_eq!(
+        states,
+        [ElaborationState::Approved, ElaborationState::Waiting]
+    );
 }

@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/an-answers-file-that-is-not-json.json
+---
+clashes: [
+  {
+    "clash": "unreadable",
+    "questions": [
+      1
+    ],
+    "words": ".rollway-planning/answers.json does not read: EOF while parsing a list at line 1 column 13"
+  }
+]

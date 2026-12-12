@@ -6,7 +6,8 @@
 //! as JSON with `--json`, with exit 0; or it is [`Refused`], writes
 //! nothing, and prints why on standard error, or as
 //! `{"refused": {"rule", "words", "offer"}}` on standard output with
-//! `--json`, with exit 1.
+//! `--json`, with exit 1. A planning run whose answers clash commits the
+//! clashes and exits 3, so that the run reaches its larger model.
 
 use std::path::PathBuf;
 
@@ -20,6 +21,7 @@ use crate::store::DriveStore;
 
 pub mod answer;
 pub mod plan;
+pub mod planning;
 pub mod proposals;
 pub mod propose;
 pub mod show;
@@ -82,6 +84,9 @@ pub enum Refused {
     Rules(Refusal),
     /// The command could not do what it was asked, in words.
     Words(String),
+    /// A planning run's answers clash: it committed the clashes, which
+    /// this answer names, for the larger model.
+    Clashes(Answer),
 }
 
 impl From<Refusal> for Refused {
@@ -116,6 +121,19 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
             stderr: String::new(),
             exit: 0,
         },
+        Err(Refused::Clashes(answer)) => Printed {
+            stdout: if json {
+                pretty(&answer.json)
+            } else {
+                String::new()
+            },
+            stderr: if json {
+                String::new()
+            } else {
+                answer.text.clone()
+            },
+            exit: 3,
+        },
         Err(refused) => {
             let (rule, words, offer) = match refused {
                 Refused::Rules(refusal) => (
@@ -124,6 +142,7 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
                     serde_json::to_value(&refusal.offer).unwrap_or_else(|_| json!([])),
                 ),
                 Refused::Words(words) => (Value::Null, words.clone(), json!([])),
+                Refused::Clashes(answer) => (Value::Null, answer.text.clone(), json!([])),
             };
             if json {
                 Printed {

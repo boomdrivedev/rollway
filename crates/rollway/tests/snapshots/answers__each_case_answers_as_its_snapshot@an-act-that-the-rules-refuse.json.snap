@@ -1,0 +1,16 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/an-act-that-the-rules-refuse.json
+---
+clashes: [
+  {
+    "clash": "refused",
+    "questions": [
+      1
+    ],
+    "act": "v1.ProposalMade",
+    "rule": "name-taken",
+    "words": "unit 00000000000000000000000000000001 (approve-signs) takes the name of unit 000000000000000000000000000000c1 (approve-signs) of boomdrivedev/rollway"
+  }
+]

@@ -1,0 +1,70 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-proposed-beside-a-waiting-proposal.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": [
+          "b0000000000000000000000000000001"
+        ]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": [
+          "boomdrivedev/rollway"
+        ],
+        "bolts": [
+          {
+            "bolt": "b0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "name": "the-page-draws-a-proposal",
+            "goal": "The the page draws a proposal lands.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000009",
+            "name": "draw-the-sheet",
+            "kind": "change",
+            "words": "Make draw the sheet hold.",
+            "points": 3,
+            "claims": [
+              "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+            ],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "waiting"
+      }
+    ],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "intent": "members-sign-every-act@5e6f7a8b9c0d",
+        "kind": "elaboration",
+        "state": "waiting"
+      }
+    ]
+  }
+}
