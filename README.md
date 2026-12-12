@@ -38,6 +38,20 @@ devenv shell -- moon run :#check-static   # what the gate requires
 devenv shell -- moon run :#check-fast     # the fast layer, tests among them
 ```
 
+The gate requires `check-static` alone, and `root:licenses` is among
+it: it reads the license of each crate that the workspace's build
+resolves with cargo-deny against `deny.toml`, and fails a crate with
+none or with one off the list.
+
 ## License
 
-MIT, see `LICENSE`.
+Rollway is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Copyright (c) 2026 MadSwan LLC.
+
+A contribution comes in under the same two licenses, with a Developer
+Certificate of Origin sign-off on each of its commits
+([CONTRIBUTING.md](CONTRIBUTING.md)).

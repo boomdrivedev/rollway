@@ -26,8 +26,12 @@ in
     "*.md"
     # Written by cargo and devenv in their own layouts.
     "*.lock"
-    # The license's text, as the license gives it.
-    "LICENSE"
+    # Rollway's two licenses, each license's text as its steward gives it,
+    # with MadSwan LLC's copyright line in LICENSE-MIT
+    # (each-tool-is-licensed-mit-or-apache-2-0;
+    # each-tools-copyright-line-names-madswan-llc).
+    "LICENSE-MIT"
+    "LICENSE-APACHE"
     # Lists in gitignore syntax.
     ".gitignore"
     # Empty markers that keep OpenSpec's empty directories in the tree.

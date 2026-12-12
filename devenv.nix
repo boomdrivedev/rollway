@@ -91,6 +91,16 @@ let
   statix =
     assert pkgs.statix.version == "0.5.8-unstable-2026-07-17";
     pkgs.statix;
+
+  # cargo-deny, which root:licenses runs over the license of each crate
+  # that the workspace's build resolves, by deny.toml
+  # (a-tools-dependencies-leave-its-license-free;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks): nixpkgs' build, pinned
+  # by devenv.lock and asserted to be this version, boom's
+  # (tools-at-their-pinned-versions).
+  cargoDeny =
+    assert pkgs.cargo-deny.version == "0.20.2";
+    pkgs.cargo-deny;
 in
 {
   # The system tools are this file's, pinned by devenv.lock; moon and Rust
@@ -124,6 +134,9 @@ in
     pkgs.rustPlatform.bindgenHook
     # The flake's lint (nix/moon.yml).
     statix
+    # The license of each crate that the workspace's build resolves
+    # (root:licenses; deny.toml).
+    cargoDeny
   ];
 
   # The flake's checks (nix/check.sh): the pinned nix by its path, and the

@@ -70,8 +70,8 @@ agents and people to run by hand:
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the flake's lint, type check and test; the root's format (treefmt), specs and open changes, each validated as it would archive, the files that carry the version and the release workflow | no gate |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt and cargo-deny's read of each crate's license | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the flake's lint, type check and test; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive, the files that carry the version and the release workflow | no gate |
 
 Run checks through sluice, so the agents on this host take turns under
 its bound. Run the tasks of each project that you changed, the tests
@@ -90,6 +90,22 @@ Stage by pathspec and commit the paths you wrote: `git add <paths>`, then
 `git commit -m "<subject>" -- <paths>`. Never `-a`, never `add .`.
 Conventional Commits subjects, scope the part of the tree touched; the
 commit-msg hook refuses any other.
+
+## License
+
+Rollway is licensed MIT OR Apache-2.0, of which each user takes one,
+`LICENSE-MIT` and `LICENSE-APACHE`, and its copyright line names MadSwan
+LLC; a contribution comes in under the same licenses with a Developer
+Certificate of Origin sign-off on each commit, as `CONTRIBUTING.md`
+says (`each-tool-is-licensed-mit-or-apache-2-0`,
+`each-tools-copyright-line-names-madswan-llc`,
+`a-contribution-comes-in-with-a-dco-sign-off`). `root:licenses` reads
+the license of each crate the workspace's build resolves with cargo-deny
+against `deny.toml`, and fails a crate with none or with one off its
+list (`a-tools-dependencies-leave-its-license-free`). It reads every
+target's crates, so a host's Cargo cache that lacks one fails it in the
+gate's sandbox, which reaches no network: run it once by hand,
+`devenv shell -- moon run root:licenses`, which fetches them.
 
 ## Releases
 
