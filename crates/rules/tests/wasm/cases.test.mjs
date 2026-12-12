@@ -83,11 +83,24 @@ test("the module takes the hold of an open bolt, and gives the bolt held", () =>
   expect(bolt.held).toBe(true);
 });
 
-test("the module throws an Error for an elaboration's event", () => {
-  const { standing, act } = read("an-elaborations-event.json");
+test("the module throws an Error for an event of no act", () => {
+  const { standing, act } = read("an-event-of-no-act.json");
+  expect(act.name).toBe("v1.UnitRenamed");
   const error = thrown(() => rules.judge(JSON.stringify(standing), JSON.stringify(act)));
   expect(error).toBeInstanceOf(Error);
-  expect(error.message).toBe(
-    "the event v1.ElaborationProposed is no act on the plan or a proposal",
-  );
+  expect(error.message).toBe("the event v1.UnitRenamed is no act on the plan or a proposal");
+});
+
+test("the module takes an elaboration's event, and gives the elaboration waiting", () => {
+  const { act } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const standing = { plan: { bolts: [], units: [], lines: {} }, proposals: [] };
+  const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
+  expect(verdict.taken.elaborations).toEqual([
+    {
+      elaboration: act.args.elaboration,
+      intent: act.args.intent,
+      kind: act.args.kind,
+      state: "waiting",
+    },
+  ]);
 });

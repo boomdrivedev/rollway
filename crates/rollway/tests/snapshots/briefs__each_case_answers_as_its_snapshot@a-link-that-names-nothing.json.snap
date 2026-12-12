@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-link-that-names-nothing.json
+---
+refused: the brief's repositories[0].reasons[0].link holds 0 characters: it names what made the repository due in 1 to 2000, or is null

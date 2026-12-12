@@ -1,0 +1,108 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/each-answer-about-a-queued-unit.json
+---
+[
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "goal": "A member signs each answer.",
+          "name": "a-member-signs",
+          "new": false,
+          "repository": "boomdrivedev/rollway"
+        }
+      ],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 41,
+      "proposal": "00000000000000000000000000000003",
+      "reasons": [
+        {
+          "link": "members-sign-every-act@0c1d2e3f4a5b",
+          "why": "not-holding"
+        }
+      ],
+      "repositories": [
+        "boomdrivedev/rollway"
+      ],
+      "units": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000001",
+          "kind": "change",
+          "name": "sign-a-change",
+          "points": 2,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Each change is signed."
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000002",
+          "kind": "change",
+          "name": "sign-an-answer",
+          "points": 2,
+          "repository": "boomdrivedev/rollway",
+          "waits": [
+            "00000000000000000000000000000001"
+          ],
+          "words": "Each answer is signed."
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "change",
+          "id": "000000000000000000000000000000c2",
+          "kind": "change",
+          "name": "amend-this",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Each act is signed, as the claim's new version says."
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0a0a0a0a0a0a"
+          ],
+          "does": "drop",
+          "id": "000000000000000000000000000000c3",
+          "kind": "change",
+          "name": "split-this",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of split-this."
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0a0a0a0a0a0a"
+          ],
+          "does": "drop",
+          "id": "000000000000000000000000000000c4",
+          "kind": "change",
+          "name": "cancel-this",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of cancel-this."
+        }
+      ]
+    }
+  }
+]

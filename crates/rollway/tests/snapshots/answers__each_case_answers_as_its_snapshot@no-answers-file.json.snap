@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/no-answers-file.json
+---
+clashes: [
+  {
+    "clash": "unreadable",
+    "questions": [
+      1
+    ],
+    "words": ".rollway-planning/answers.json is not there: it holds an answer to each question"
+  }
+]

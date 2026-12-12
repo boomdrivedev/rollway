@@ -10,9 +10,10 @@ layer: 'application'
 dependsOn: ['rules']
 
 tasks:
-  # The Rust by rustfmt, then the tables of cases of a draft and of the
-  # settings by Biome, with the settings /biome.json holds, which treefmt
-  # formats them by too (each-tracked-file-has-a-formatter).
+  # The Rust by rustfmt, then the tables of cases of a planning run's brief
+  # and answers, of a draft and of the settings by Biome, with the settings
+  # /biome.json holds, which treefmt formats them by too
+  # (each-tracked-file-has-a-formatter).
   format:
     script: 'cargo fmt --check -p rollway && biome format crates/rollway/tests'
     inputs: ['/crates/rollway/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']

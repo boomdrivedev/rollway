@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-kind-that-the-brief-does-not-name.json
+---
+clashes: [
+  {
+    "clash": "kind-unknown",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 gives the unit sign-each-act of boomdrivedev/rollway the kind \"spike\", which the brief does not name: it names change, chore"
+  }
+]

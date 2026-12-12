@@ -1,16 +1,16 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its thirteen events. Each event of the plan is judged again by
-//! Rollway's rules in the store's order, against the standing that the
-//! events before it left, and its rows are what the rules leave
+//! of its thirteen events. Each event, of the plan, of a proposal or of an
+//! intent's next elaboration, is judged again by Rollway's rules in the
+//! store's order, against the standing that the events before it left,
+//! and its rows are what the rules leave
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 //!
-//! A materializer of the plan never fails on a refusal: a refused event is
-//! a fact of the store's order that every copy must agree on, so it is a
-//! row of `passed_over` and the plan's tables stay as they were. Its
+//! A materializer never fails on a refusal: a refused event is a fact of
+//! the store's order that every copy must agree on, so it is a row of
+//! `passed_over` and the standing's tables stay as they were. Its
 //! statements come in a fixed order, the standing's rows by table and by
 //! key and then the event's columns, so that the leader and the session
-//! give the same ones. The materializers of an intent's next elaboration
-//! give no statement: their events stay in the store's log alone.
+//! give the same ones.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -41,12 +41,12 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v1::UnitStarted, _>(|_, context| judged(context))
         .materialize::<v1::UnitMerged, _>(|_, context| judged(context))
         .materialize::<v1::UnitDropped, _>(|_, context| judged(context))
-        .materialize::<v1::ElaborationProposed, _>(|_, _| Ok(()))
-        .materialize::<v1::ElaborationAnswered, _>(|_, _| Ok(()))
+        .materialize::<v1::ElaborationProposed, _>(|_, context| judged(context))
+        .materialize::<v1::ElaborationAnswered, _>(|_, context| judged(context))
         .build()
 }
 
-/// The statements of an event of the plan: it reads the standing through
+/// The statements of an event: it reads the standing through
 /// the context's query, reads the event's act by its name and its
 /// arguments as the log holds them, and judges it. Where the rules take
 /// it, the statements bring the standing's rows to what it leaves, then
@@ -126,8 +126,9 @@ fn made<'a>(
 /// event `name`, with `args`, names: a proposal's place, point and
 /// reasons; a change's place, signature and time; an answer's last change
 /// read, notes and signature, and the proposal on each bolt and unit that
-/// its yes makes; a start's place and branch; a merge's revision; and a
-/// close's branch and revision.
+/// its yes makes; a start's place and branch; a merge's revision; a
+/// close's branch and revision; a next elaboration's place and time; and
+/// its answer's notes, signature and time.
 fn event_columns(
     name: &str,
     args: &Value,
@@ -225,6 +226,22 @@ fn event_columns(
             "bolt = ?",
             &["branch", "revision"],
             &["bolt"],
+        )],
+        "v1.ElaborationProposed" => vec![at(
+            "place = ?, at = ?",
+            "next_elaborations",
+            "elaboration = ?",
+            &["place", "at"],
+            &["elaboration"],
+        )],
+        "v1.ElaborationAnswered" => vec![SqlStatement::new(
+            "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ? WHERE elaboration = ?",
+            [
+                argument(args, "notes"),
+                argument(args, "signature"),
+                argument(args, "at"),
+                argument(args, "elaboration"),
+            ],
         )],
         _ => Vec::new(),
     }

@@ -1,11 +1,14 @@
 //! The judge: it takes the standing and one act, and takes the act whole
 //! or refuses it with its rule and changes nothing
 //! (rollways-rules-judge-each-act-against-the-plan-as-it-stands). This
-//! file holds the acts on the plan alone; `proposing` holds the acts on a
-//! proposal.
+//! file holds the acts on the plan and on an intent's next elaboration;
+//! `proposing` holds the acts on a proposal.
 
-use crate::act::{Act, MoveBolt};
-use crate::plan::{on_scale, Bolt, BoltState, NewUnit, Plan, Standing, Unit, UnitState};
+use crate::act::{Act, Answer, AnswerElaboration, MoveBolt, ProposeElaboration};
+use crate::plan::{
+    on_scale, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Plan, Standing, Unit,
+    UnitState,
+};
 use crate::proposing;
 use crate::verdict::{Refusal, Rule, Verdict};
 
@@ -45,6 +48,100 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::StartUnit(on) => start_unit(&mut standing.plan, &on.unit),
         Act::MergeUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Merged),
         Act::DropUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Dropped),
+        Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
+        Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
+    }
+}
+
+/// An intent's next elaboration proposed, which then waits for a member's
+/// yes, where its id is new and no next elaboration of its intent, matched
+/// by the intent's name at any version, waits. It touches neither the plan
+/// nor the proposals (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
+/// an-intent-has-at-most-one-next-elaboration-waiting;
+/// planning-objects-are-fixed-in-code).
+fn propose_elaboration(
+    standing: &mut Standing,
+    propose: &ProposeElaboration,
+) -> Result<(), Refusal> {
+    let named = format!("elaboration {} of {}", propose.elaboration, propose.intent);
+    if let Some(existing) = standing.elaboration(&propose.elaboration) {
+        return Err(Refusal::new(
+            Rule::ElaborationExists,
+            format!(
+                "{named} takes the id of {}, which is {}",
+                elaboration_words(existing),
+                elaboration_state_words(existing.state)
+            ),
+        ));
+    }
+    if let Some(waiting) = standing.elaboration_waiting(&propose.intent) {
+        return Err(Refusal::new(
+            Rule::IntentWaits,
+            format!(
+                "{named} comes while {} waits for a member's answer",
+                elaboration_words(waiting)
+            ),
+        ));
+    }
+    standing.elaborations.push(Elaboration {
+        elaboration: propose.elaboration.clone(),
+        intent: propose.intent.clone(),
+        kind: propose.kind.clone(),
+        state: ElaborationState::Waiting,
+    });
+    Ok(())
+}
+
+/// A member's answer to a waiting next elaboration, which leaves it
+/// approved, sent back or dropped, and its intent free for a new one. It
+/// touches neither the plan nor the proposals.
+fn answer_elaboration(standing: &mut Standing, answer: &AnswerElaboration) -> Result<(), Refusal> {
+    let Some(elaboration) = standing
+        .elaborations
+        .iter_mut()
+        .find(|elaboration| elaboration.elaboration == answer.elaboration)
+    else {
+        return Err(Refusal::new(
+            Rule::ElaborationUnknown,
+            format!(
+                "elaboration {} is no next elaboration that Rollway proposed",
+                answer.elaboration
+            ),
+        ));
+    };
+    if !elaboration.waits() {
+        return Err(Refusal::new(
+            Rule::ElaborationNotWaiting,
+            format!(
+                "{} is {}, not waiting",
+                elaboration_words(elaboration),
+                elaboration_state_words(elaboration.state)
+            ),
+        ));
+    }
+    elaboration.state = match answer.answer {
+        Answer::Approved => ElaborationState::Approved,
+        Answer::SentBack => ElaborationState::SentBack,
+        Answer::Dropped => ElaborationState::Dropped,
+    };
+    Ok(())
+}
+
+/// A next elaboration by its id and its intent.
+fn elaboration_words(elaboration: &Elaboration) -> String {
+    format!(
+        "elaboration {} of {}",
+        elaboration.elaboration, elaboration.intent
+    )
+}
+
+/// Where a next elaboration stands, in words.
+fn elaboration_state_words(state: ElaborationState) -> &'static str {
+    match state {
+        ElaborationState::Waiting => "waiting",
+        ElaborationState::Approved => "approved",
+        ElaborationState::SentBack => "sent back",
+        ElaborationState::Dropped => "dropped",
     }
 }
 

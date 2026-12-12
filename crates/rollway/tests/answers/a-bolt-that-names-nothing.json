@@ -1,0 +1,104 @@
+{
+  "brief": {
+    "drive": "local",
+    "place": "0af7651916cd43dd8448eb211c80319c",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "members-sign-every-act@0c1d2e3f4a5b"
+          }
+        ],
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      }
+    ],
+    "intents": []
+  },
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "a-member-signs",
+          "goal": "A member signs each answer.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "000000000000000000000000000000c1",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "approve-signs",
+          "kind": "change",
+          "words": "The words of approve-signs.",
+          "points": 3,
+          "claims": ["members-sign-an-answer@1a2b3c4d5e6f"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": []
+  },
+  "questions": {
+    "drive": "local",
+    "point": 41,
+    "questions": [
+      {
+        "question": 1,
+        "repository": "boomdrivedev/rollway",
+        "ask": "place",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [
+          {
+            "name": "approve-signs",
+            "bolt": "a-member-signs",
+            "kind": "change",
+            "claims": ["members-sign-an-answer@1a2b3c4d5e6f"]
+          }
+        ],
+        "kinds": ["change", "chore"]
+      }
+    ],
+    "elaborations": [],
+    "unplanned": [],
+    "in_flight": []
+  },
+  "answers": {
+    "answers": [
+      {
+        "question": 1,
+        "unit": "sign-each-act",
+        "bolt": "the-drive-page",
+        "goal": null,
+        "kind": "change",
+        "words": "Make sign-each-act hold.",
+        "points": 3,
+        "waits": []
+      }
+    ]
+  }
+}
