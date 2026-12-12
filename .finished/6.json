@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 6,
+  "branch": "bolt/rollway-is-licensed",
+  "head": "11812a3f569d5e125a1a364f22f88c441ea13e37",
+  "from": {
+    "agent": "chore/rollway-is-licensed-mit-or-apache-2-0",
+    "worktree": "chore/rollway-is-licensed-mit-or-apache-2-0",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-is-licensed-mit-or-apache-2-0",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T19:21:48Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "aafa91d0e329aea36ccdf3ad8241a58a5a395f21",
+    "on": "bfd12530096d9ce994f656518972a2fa367f5ac7",
+    "submissions": [
+      6
+    ]
+  },
+  "result": "passed",
+  "landed_as": "44e99bcb1bfd4562e8f738406551f7551551d381",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 73000,
+  "span": "00-30ac1e35f788a3da331dd97970b4c528-7d68e343ed9d1296-01"
+}
