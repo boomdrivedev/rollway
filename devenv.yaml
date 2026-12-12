@@ -11,3 +11,10 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # sluice's tree at a release, read for its check of a lock's git crates
+  # alone, nix/git-trees.nix and nix/tests/git-crates.nix: sluice owns the
+  # one check that holds each git crate's hash to its tree
+  # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+  sluice:
+    url: github:boomdrivedev/sluice/v0.125.0
+    flake: false

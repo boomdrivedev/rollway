@@ -15,10 +15,20 @@ use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::sign::SshKeygen;
 use rollway::store::DriveStore;
 
+/// What `--version` says: the revision the binary was built from and the
+/// build that made it, never its version
+/// (rollway-is-released-as-millpond-is; build.rs).
+const VERSION: &str = concat!(
+    "revision ",
+    env!("ROLLWAY_REVISION"),
+    ", built by ",
+    env!("ROLLWAY_BUILD")
+);
+
 /// Rollway, the family's planning tool: a drive's plan, and the proposals
 /// that change it.
 #[derive(Parser)]
-#[command(name = "rollway")]
+#[command(name = "rollway", version = VERSION)]
 struct Cli {
     /// The drive, else ROLLWAY_DRIVE, else `local`
     #[arg(long, global = true)]
