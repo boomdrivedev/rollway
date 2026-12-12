@@ -28,7 +28,7 @@ once, after every task is done.
 
 ## 2. cliff.toml gives the notes and no release commit
 
-- [ ] 2.1 `cliff.toml` keeps its `[changelog]` and `[git]` tables, drops
+- [x] 2.1 `cliff.toml` keeps its `[changelog]` and `[git]` tables, drops
   its `[bump]` table and its `tag_pattern`, and names no `output`
   (design decision 5). Its opening comment says that timber's publish
   renders Rollway's notes under it, that timber's version rule gives the
