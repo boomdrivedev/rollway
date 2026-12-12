@@ -4,12 +4,13 @@
 # with a `self` that carries neither `rev` nor `dirtyRev`, as a tree that
 # git does not hold, and `outputsAt` with a `self` that also carries the
 # attributes it is given, as a commit's `rev` or a tree with changes'
-# `dirtyRev`; and
-# Cargo.lock's git crates, the trees of their sources where the devenv
-# shell fetched them, and sluice's check of their hashes against those
-# trees (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
-# nix/tests/lib.nix at boomdrivedev/boom 1cff1b1d, for Rollway's flake,
-# which gives no module, so it builds no system.
+# `dirtyRev`; and Cargo.lock's git crates, the trees of their sources
+# where the devenv shell fetched them, and sluice's check of their hashes
+# against those trees
+# (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
+# nix/tests/lib.nix as boom's change
+# booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
+# Rollway's flake, which gives no module, so it builds no system.
 {
   paths,
   trees,
