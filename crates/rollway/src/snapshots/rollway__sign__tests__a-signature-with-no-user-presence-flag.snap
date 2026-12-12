@@ -2,4 +2,4 @@
 source: crates/rollway/src/sign.rs
 expression: answer
 ---
-refused: the signature does not show its member present: its user-presence flag is unset
+refused: the signature does not show its person present: its user-presence flag is unset

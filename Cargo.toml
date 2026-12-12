@@ -23,29 +23,33 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
-# weir's crates at one revision of weir's main, 8bbaccff, the landing of
-# `bolt/a-stable-store-format-never-changes`. weir-resident opens Rollway's
+# weir's crates at one revision of weir's main, 86909aa4, the landing of
+# `bolt/weir-signs-and-checks-a-persons-act`. weir-resident opens Rollway's
 # store for each drive, as every tool of the family opens its store
 # (a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key that the sync's tokens
 # are asked with (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+# A member's answer signed on the host by their security key through
+# ssh-keygen, and the check of that signature, in the namespace `rollway`
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # The one check of each event against its version, which the generated
 # events call.
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # The check that the store's committed Rust is what weir's generator
 # writes from `schema/`, with no weir binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # The kind format, read and checked as flume reads a kind's package: the
 # plugin's test reads the package of rollway/plan through it.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -63,8 +67,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tempfile = "3"
 # The command line's arguments, at Boom's version.
 clap = { version = "4.6.8", features = ["derive"] }
-# A member's SSH signature, its key and its check, at Boom's version, with
-# the two curves of a security key.
+# The SSH signatures that the unit tests' keys made in software write, at
+# the version weir-sign takes, with the two curves of a security key.
 ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
 # The RFC 8785 JSON of an answer's arguments, which its signature is made
 # over, at Boom's version.

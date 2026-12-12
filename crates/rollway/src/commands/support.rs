@@ -12,7 +12,7 @@ use weir_resident::kit::Kit;
 
 use super::{Host, Vars};
 use crate::events::Event;
-use crate::sign::{Key, Keys, Signer};
+use crate::sign::{Key, Keys, SignError, Signer};
 use crate::store::open::{self, local};
 use crate::store::DriveStore;
 
@@ -25,7 +25,7 @@ pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
 pub(crate) struct NoKeys;
 
 impl Keys for NoKeys {
-    fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, String> {
+    fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
         panic!("a key was asked: {}", key.path.display())
     }
 }
