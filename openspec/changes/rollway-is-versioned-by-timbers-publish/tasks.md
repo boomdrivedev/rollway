@@ -48,7 +48,7 @@ once, after every task is done.
 
 ## 3. No manifest names a version
 
-- [ ] 3.1 This branch holds the flake of the change
+- [x] 3.1 This branch holds the flake of the change
   `boom-gives-rollway-at-its-tags-version`, which reads no version from
   `Cargo.toml` (design decision 2). After `git fetch origin`, where
   `git grep -n workspace.package origin/bolt/rollway-is-released-by-timbers-publish -- flake.nix nix`
