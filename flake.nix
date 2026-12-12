@@ -1,6 +1,8 @@
-# rollway as a nix package, for `nix profile install github:boomdrivedev/rollway/v<x.y.z>`
-# and for Boomdrive's set and a host's configuration to take from one tag
-# (rollway-is-released-as-millpond-is). The development shell is devenv's
+# rollway as a nix package, for `nix profile install github:boomdrivedev/rollway/v<x.y.z>`,
+# and Rollway's Claude Code plugin, rollway-claude-plugin, from the same
+# tree at the same revision, for Boomdrive's set and a host's
+# configuration to take from one tag (rollway-is-released-as-millpond-is;
+# plugins-come-from-the-tools-flake). The development shell is devenv's
 # (devenv.nix); everything else of the flake's is under nix/, the moon
 # project `nix`. Rust is the version .prototools names, so the package is
 # built by the compiler the checks ran with. The release's binaries are
@@ -15,9 +17,12 @@
 # made it. Each git crate of Cargo.lock is fetched at the revision the lock
 # names, by the hash nix/packages/git-crates.nix holds, and nothing is
 # fetched while Nix evaluates
-# (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's flake.nix
-# at boomdrivedev/boom 1cff1b1d, for Rollway's one package: no plugin, no
-# module and no WebAssembly.
+# (a-tools-flake-takes-each-git-dependency-from-its-lock). The plugin is
+# the tree's plugins/claude-code copied whole, carrying the revision that
+# rollway's build is handed, one binding for both
+# (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# boom's flake.nix at boomdrivedev/boom 1cff1b1d and 61a172c2, for
+# Rollway's package and its plugin: no module and no WebAssembly.
 {
   description = "rollway: the Boomdrive family's planning tool";
 
@@ -57,6 +62,10 @@
         );
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
       inherit ((builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package) version;
+      # The commit the flake is evaluated at, the dirty revision of a tree
+      # with changes, or `unknown` for a tree that git does not hold, as
+      # boom's flake computes its own.
+      revision = self.rev or self.dirtyRev or "unknown";
     in
     {
       packages = forAll (
@@ -67,12 +76,16 @@
             rust = pkgs.rust-bin.stable.${rustVersion}.minimal;
             src = self;
             lockFile = ./Cargo.lock;
-            revision = self.rev or self.dirtyRev or "unknown";
+            inherit revision;
           };
         in
         {
           inherit rollway;
           default = rollway;
+          rollway-claude-plugin = pkgs.callPackage ./nix/packages/claude-plugin.nix {
+            inherit revision;
+            src = ./plugins/claude-code;
+          };
         }
       );
     };

@@ -16,7 +16,7 @@ comment names that revision and what differs for Rollway.
 
 ## 2. The flake
 
-- [ ] 2.1 Add `nix/packages/claude-plugin.nix`, boom's at `61a172c2`, giving `name = "rollway-claude-plugin"`, no version, `passthru.revision` and the folder copied whole; in `flake.nix`, bind `revision` once, hand it to `rollway` and to `rollway-claude-plugin` for each system, and say so in the opening comment; list `rollway-claude-plugin` in `nix/tests/lib.nix`'s packages; and say in `README.md`'s Installing section that the flake gives the plugin beside `rollway` from one revision (design 3, 6, 7). Check: `devenv shell -- moon run nix:lint nix:typecheck`.
+- [x] 2.1 Add `nix/packages/claude-plugin.nix`, boom's at `61a172c2`, giving `name = "rollway-claude-plugin"`, no version, `passthru.revision` and the folder copied whole; in `flake.nix`, bind `revision` once, hand it to `rollway` and to `rollway-claude-plugin` for each system, and say so in the opening comment; list `rollway-claude-plugin` in `nix/tests/lib.nix`'s packages; and say in `README.md`'s Installing section that the flake gives the plugin beside `rollway` from one revision (design 3, 6, 7). Check: `devenv shell -- moon run nix:lint nix:typecheck`.
 - [ ] 2.2 Give `outputsAt` in `nix/tests/lib.nix`, boom's at `61a172c2`, and add to `nix/tests/packages.nix` the cases "The plugin is the tree's" and "The plugin is at rollway's revision", the second with a `rev` and with a `dirtyRev`, holding the plugin's `revision` and `rollway`'s `ROLLWAY_REVISION` to each (design 6). Check: `devenv shell -- moon run nix:test`.
 
 ## Workflow follow-up

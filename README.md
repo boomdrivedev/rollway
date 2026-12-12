@@ -28,8 +28,12 @@ rollway --version   # rollway revision <commit>, built by <rustc> for <target>
 ```
 
 The binary names the revision that it was built from, never its
-version. The Boomdrive set takes Rollway from its flake at a release
-tag.
+version. The flake gives `rollway-claude-plugin` beside `rollway`, from
+one revision: Rollway's Claude Code plugin, whose skill
+`rollway:using-rollway` teaches an agent to read a drive's plan, to
+propose, and to leave each answer to a member. The Boomdrive set takes
+both from Rollway's flake at a release tag, and carries both to each
+host.
 
 ## Working here
 

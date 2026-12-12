@@ -53,6 +53,7 @@ in
   packages = [
     "rollway"
     "default"
+    "rollway-claude-plugin"
   ];
 
   # A failure where `holds` is false, as a list of what fails.
