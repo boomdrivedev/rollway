@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 8,
+  "branch": "bolt/rollway-signs-through-weir",
+  "head": "a6c7111825514328e50d5d351a11c11dc29a1afb",
+  "from": {
+    "agent": "fix/rollway-signs-through-weir-1",
+    "worktree": "fix/rollway-signs-through-weir-1",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/fix--rollway-signs-through-weir-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T14:49:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1278fadef83ccff6ca76ac01b717366690dfc970",
+    "on": "67162ab16e52039732cea1a8bf5fef9d379e0f87",
+    "submissions": [
+      8
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ddf338c72c8e9cb44ee8a7c5fb56093421d6c870",
+  "drive": "local",
+  "under_test_ms": 71000,
+  "span": "00-c7b3c8c0922c7ef8c1d088f47968efd6-8464d541e221e21a-01"
+}

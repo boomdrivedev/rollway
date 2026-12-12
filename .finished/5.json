@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 5,
+  "branch": "bolt/rollway-signs-through-weir",
+  "head": "00407827290b72e52a8cbb422188a63eddb71948",
+  "from": {
+    "agent": "chore/rollway-signs-through-weirs-signing-crate",
+    "worktree": "chore/rollway-signs-through-weirs-signing-crate",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-signs-through-weirs-signing-crate",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T14:32:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "91aaf0fbe48ad59071881796276349e106e14125",
+    "on": "153872a2295f061d3e8326f2ec141b75fe841d4b",
+    "submissions": [
+      5
+    ]
+  },
+  "result": "passed",
+  "landed_as": "67162ab16e52039732cea1a8bf5fef9d379e0f87",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 64000,
+  "span": "00-5616d875ae82381b585844748a663b2d-9e7e9a91c88dfec5-01"
+}

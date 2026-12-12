@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-signs-through-weir",
+  "log": "sluice/log@1",
+  "base": "ddf338c72c8e9cb44ee8a7c5fb56093421d6c870",
+  "verified": true,
+  "covered_by": {
+    "at": "ddf338c72c8e9cb44ee8a7c5fb56093421d6c870",
+    "result": "passed",
+    "ran": 12,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ddf338c72c8e9cb44ee8a7c5fb56093421d6c870",
+  "kept": "2026-12-12T14:51:02Z"
+}
