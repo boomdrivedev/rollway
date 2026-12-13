@@ -1,6 +1,7 @@
 [package]
 name = "rollway"
 edition.workspace = true
+license.workspace = true
 description = "Rollway, the family's planning tool: the command line on each host, with its own store for each drive."
 publish = false
 # The revision the binary was built from and its build, which `--version`
