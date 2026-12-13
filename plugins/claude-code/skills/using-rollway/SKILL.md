@@ -1,0 +1,193 @@
+---
+name: using-rollway
+description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, or when it proposes bolts, units or chores.
+---
+
+# Using Rollway
+
+Rollway is the Boomdrive family's planning tool. It keeps each drive's
+plan, and the proposals that change the plan. An agent reads the plan
+and proposes. A member answers each proposal. This skill tells you how
+to do your part, and which part is the member's.
+
+## What Rollway keeps
+
+A drive's plan is each repository's line of open bolts, with their
+units, and the repository's chores. A bolt is a branch of work with a
+goal. A unit is one piece of work in a bolt. A chore is a unit in no
+bolt. A proposal changes the plan: it adds bolts and units, and it
+waits on a member until the member answers it.
+
+Each drive has its own store on the host. Each command takes its drive
+from `--drive`, else from the variable `ROLLWAY_DRIVE`, else it takes
+the drive `local`. Rollway refuses a drive name of the wrong form
+before it opens a store.
+
+Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
+`each-tool-keeps-its-own-store-for-each-drive`,
+`rollway-takes-its-drive-from-drive-rollway-drive-or-local`.
+
+## How to read
+
+| To read | Run |
+|---|---|
+| Each repository's line of open bolts, with their units, and its chores | `rollway plan` |
+| The proposals that wait on a member | `rollway proposals` |
+| Every proposal, each answered one with its answer | `rollway proposals --all` |
+| The sheet of one proposal | `rollway show <id or prefix>` |
+
+Add `--json` to any command for one JSON object that a program reads.
+Add `--drive <drive>` to read a drive that is not your session's.
+
+Read the plan only through these commands. Never read the store's
+files, and never read the forge in a loop to see how work stands.
+
+Claims: `agents-read-work-through-the-tools`.
+
+## How to propose
+
+Write a draft, then give it to `rollway propose`. A draft is a JSON
+object that names each bolt, unit and wait by its name. It never names
+an id. Rollway gives each new bolt and unit its id. It finds each open
+bolt and each wait in the plan by its name.
+
+The draft's fields:
+
+- `reasons`: a list, which you can leave out. Each reason is
+  `{"why": <words>, "link": <words or null>}`. Give `link` always,
+  `null` where there is none.
+- `bolts`: the new bolts. Each is
+  `{"repository": <owner/name>, "name": <name>, "goal": <words>}`.
+- `units`: the new units and chores. Each is `{"repository",
+  "bolt", "name", "kind", "words", "points"}`, with `claims` and
+  `waits` too where they hold.
+  - `bolt` is the name of a bolt of the draft in the same repository,
+    else the name of an open bolt of the plan there. `null` makes the
+    unit a chore. Give `bolt` always.
+  - `kind` is the unit's kind, such as `change` or `chore`.
+  - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
+  - `claims` is a list of the claims, as `<name>@<version>`, that the
+    unit makes hold.
+  - `waits` is a list of the names of the units that this unit waits
+    for: a unit of the draft in the same repository, else a queued or
+    started unit of the plan there. The draft's name comes first.
+
+Each name is in kebab case, such as `signed-answers`. No two bolts and
+no two units of one repository in a draft have one name. A new name
+must not be the name of an open bolt, or of a queued or started unit,
+of its repository.
+
+An example draft across two repositories. It adds a new bolt with two
+units to `boomdrivedev/rollway`, the second waiting for the first, and
+a chore to `boomdrivedev/flume`:
+
+```json
+{
+  "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
+  "bolts": [
+    {
+      "repository": "boomdrivedev/rollway",
+      "name": "a-drive-plans-in-rollway",
+      "goal": "A drive plans with Rollway's commands."
+    }
+  ],
+  "units": [
+    {
+      "repository": "boomdrivedev/rollway",
+      "bolt": "a-drive-plans-in-rollway",
+      "name": "rollways-commands",
+      "kind": "change",
+      "words": "An agent proposes, and a member answers.",
+      "points": 5,
+      "claims": ["a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"]
+    },
+    {
+      "repository": "boomdrivedev/rollway",
+      "bolt": "a-drive-plans-in-rollway",
+      "name": "signed-answers",
+      "kind": "change",
+      "words": "A member's key signs the answer.",
+      "points": 3,
+      "waits": ["rollways-commands"]
+    },
+    {
+      "repository": "boomdrivedev/flume",
+      "bolt": null,
+      "name": "move-to-the-next-parser",
+      "kind": "chore",
+      "words": "",
+      "points": 1
+    }
+  ]
+}
+```
+
+Give the draft from a file, or on standard input:
+
+```sh
+rollway propose draft.json
+rollway propose < draft.json
+rollway propose --place <place id> draft.json
+```
+
+`--place` names the place that proposes, by its id of 32 lowercase
+hexadecimal digits. Rollway answers the new proposal's id and its
+sheet.
+
+A repository is in at most one proposal that waits on a member. Rollway
+refuses a draft that names a repository of a waiting proposal, under
+the rule `repository-waits`. A planning run joins new work for that
+repository to the waiting proposal, marked as added, and the member's
+changes to it stay. Wait for the member's answer, or leave the work to
+the next planning run.
+
+Claims:
+`an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name`,
+`a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one`,
+`an-open-bolt-and-a-unit-in-work-have-their-own-name-in-their-repository`,
+`a-units-points-are-a-fibonacci-number-from-1-to-89`,
+`a-repository-is-in-at-most-one-waiting-proposal`.
+
+## What a refusal says
+
+Rollway's rules judge each act against the plan and its proposals as
+they stand. They take the act whole, or they refuse it. A refused
+command writes nothing and exits 1.
+
+Without `--json`, the refusal is on standard error: the rule, its
+words, and each change that it offers, in order. With `--json`, it is
+on standard output:
+
+```json
+{"refused": {"rule": "wait-across-bolts", "words": "...", "offer": [{"act": "move", "unit": "...", "bolt": "..."}]}}
+```
+
+A refusal for a draft that does not read, or for a name that the plan
+does not hold, has no rule (`null`) and offers nothing. Read the words
+and the offer, change your draft, and propose again.
+
+Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`.
+
+## The acts that are a member's
+
+`rollway approve`, `rollway send-back` and `rollway drop` answer a
+waiting proposal. Each takes the proposal by its id or a prefix of it,
+`--notes` for the answer's notes, and `--key` for the member's security
+key file. The member's security key signs each answer, with a touch.
+
+An agent never runs these commands. When a proposal waits, tell the
+member its id, and that `rollway show <id>` gives its sheet.
+
+Claims:
+`a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key`,
+`a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom`.
+
+## What a kind runs
+
+`rollway planning walk <brief>` and `rollway planning propose <brief>`
+are the stages of the flume kind `rollway/plan`. Each takes its drive
+from its brief. A planning run's launch runs them. An agent never runs
+them by hand.
+
+Claims: `a-planning-run-is-one-kind-whose-stages-climb-the-ladder`,
+`a-planning-run-takes-booms-part-of-its-brief-from-its-launch`.

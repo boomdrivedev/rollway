@@ -17,7 +17,8 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Every system's rollway evaluates to a derivation, and each git crate's
+  # Every system's rollway and its plugin evaluate to a derivation, the
+  # plugin from plugins/claude-code, and each git crate's
   # hash in nix/packages/git-crates.nix is its tree's at the revision
   # Cargo.lock names, as the devenv shell fetched it (ROLLWAY_GIT_TREES),
   # by sluice's check, against no store (nix/check.sh;
@@ -26,15 +27,18 @@ tasks:
   # here.
   typecheck:
     command: 'sh nix/check.sh typecheck'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/plugins/claude-code/**/*']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The evaluated cases under nix/tests, against no store (nix/check.sh):
-  # a system's cases read Cargo.toml's version. It is a script, so it takes
-  # no argument after `--` and always runs the whole suite; nix/check.sh
-  # runs no single case, so no test-files stands beside it.
+  # its cases read the flake, its lock and Cargo.lock, and no version, so
+  # Cargo.toml is none of its inputs
+  # (a-test-tasks-key-changes-only-with-what-its-tests-read). It is a
+  # script, so it takes no argument after `--` and always runs the whole
+  # suite; nix/check.sh runs no single case, so no test-files stands beside
+  # it.
   test:
     script: 'sh nix/check.sh test'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.lock', '/.prototools']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

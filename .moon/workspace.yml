@@ -1,5 +1,6 @@
-# moon runs Rollway's checks: one project per crate, one for the flake,
-# and the root, holding what spans the tree (each-part-is-a-moon-project).
+# moon runs Rollway's checks: one project per crate, one for the Claude
+# Code plugin, one for the flake, and the root, holding what spans the
+# tree (each-part-is-a-moon-project).
 # A branch's policy requires checks by tag (.config/sluice.toml):
 #   check-static  each project's format, lint and typecheck tasks, which
 #                 run no test, and the root's read of each crate's
@@ -9,8 +10,7 @@
 # hand and no gate requires:
 #   check-fast    the crates' format, lint, type check and tests; the
 #                 flake's lint, type check and test; the root's format,
-#                 crates' licenses, specs, open changes, versions and
-#                 release workflow
+#                 crates' licenses, specs and open changes
 # No task reads a Markdown file for its words (no-task-reads-markdown).
 # A task whose inputs are identical to a run that passed on this host, in
 # any worktree, replays from .moon/cache/outputs (a link into the git common
@@ -21,6 +21,7 @@ projects:
   rollway: 'crates/rollway'
   rules: 'crates/rules'
   plugin: 'plugins/boomdrive'
+  claude-code: 'plugins/claude-code'
   nix: 'nix'
   root: '.'
 

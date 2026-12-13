@@ -7,13 +7,11 @@
 resolver = "2"
 members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
 
-# main gives 0.0.0, the version no release has. A release's tag names the
-# release commit that writes the release's version here and in Cargo.lock
-# (set-version.sh, .github/workflows/release.yml), so a build takes its
-# version from the tree alone (main-names-version-0-0-0;
-# a-build-takes-its-version-from-its-tree).
+# No manifest names Rollway's version: git-cliff names it in timber's
+# publish, and timber tags the landed commit. Cargo records 0.0.0 in
+# Cargo.lock for a crate whose manifest names none, and nothing reads it
+# as Rollway's version (no-file-of-a-tree-carries-a-version).
 [workspace.package]
-version = "0.0.0"
 edition = "2021"
 # Each user takes Rollway under one of the two licenses, LICENSE-MIT or
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
