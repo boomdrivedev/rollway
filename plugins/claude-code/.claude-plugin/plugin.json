@@ -1,0 +1,8 @@
+{
+  "name": "rollway",
+  "description": "Teach an agent to use Rollway, the Boomdrive family's planning tool, with one skill: using-rollway, to read a drive's plan and its proposals, to propose bolts, units and chores from a draft that names each by its name, and to leave approving, sending back and dropping a proposal to a member, whose security key signs each answer.",
+  "author": { "name": "agentplot" },
+  "homepage": "https://github.com/boomdrivedev/rollway",
+  "repository": "https://github.com/boomdrivedev/rollway",
+  "license": "MIT OR Apache-2.0"
+}

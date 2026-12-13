@@ -1,10 +1,11 @@
 # nix:typecheck: everything the flake gives evaluates, each system's
-# rollway to a derivation (rollway-is-released-as-millpond-is); and each
-# git crate the package fetches is fetched at the revision Cargo.lock
-# names by its tree's hash, by sluice's check
+# rollway and its plugin to a derivation
+# (rollway-is-released-as-millpond-is; plugins-come-from-the-tools-flake);
+# and each git crate the package fetches is fetched at the revision
+# Cargo.lock names by its tree's hash, by sluice's check
 # (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
-# nix/tests/typecheck.nix at boomdrivedev/boom 1cff1b1d, for Rollway's one
-# package and no module.
+# nix/tests/typecheck.nix at boomdrivedev/boom 1cff1b1d, for Rollway's
+# package and its plugin, and no module.
 t:
 let
   inherit (t) lib outputs systems;

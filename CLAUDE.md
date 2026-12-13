@@ -70,8 +70,8 @@ agents and people to run by hand:
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the flake's lint, type check and test; the root's format (treefmt), specs and open changes, each validated as it would archive | no gate |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test; the root's format (treefmt), specs and open changes, each validated as it would archive | no gate |
 
 Run checks through sluice, so the agents on this host take turns under
 its bound. Run the tasks of each project that you changed, the tests
@@ -79,7 +79,10 @@ among them, since no gate runs a test:
 `sluice exec main -- moon run <project>:<task>`. Then submit. The
 projects are those `.moon/workspace.yml` lists: `rollway`
 (`crates/rollway`), `rules` (`crates/rules`, which `rollway` depends
-on), `nix` (the flake) and `root`. A quick, narrow call, `cargo check`
+on), `plugin` (`plugins/boomdrive`, Rollway's Boomdrive plugin, the
+package of the kind `rollway/plan`), `claude-code`
+(`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the
+flake) and `root`. A quick, narrow call, `cargo check`
 or one unit test, is fine to run directly. `devenv shell -- moon run :#check-static` runs
 what the gate requires, and `devenv shell -- moon run :#check-fast` the
 fast layer.

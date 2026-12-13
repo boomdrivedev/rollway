@@ -17,7 +17,8 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Every system's rollway evaluates to a derivation, and each git crate's
+  # Every system's rollway and its plugin evaluate to a derivation, the
+  # plugin from plugins/claude-code, and each git crate's
   # hash in nix/packages/git-crates.nix is its tree's at the revision
   # Cargo.lock names, as the devenv shell fetched it (ROLLWAY_GIT_TREES),
   # by sluice's check, against no store (nix/check.sh;
@@ -26,7 +27,7 @@ tasks:
   # here.
   typecheck:
     command: 'sh nix/check.sh typecheck'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/plugins/claude-code/**/*']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The evaluated cases under nix/tests, against no store (nix/check.sh):

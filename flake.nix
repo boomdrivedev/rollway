@@ -1,6 +1,8 @@
-# rollway as a nix package, for `nix profile install github:boomdrivedev/rollway/v<x.y.z>`
-# and for Boomdrive's set and a host's configuration to take from one tag
-# (rollway-is-released-as-millpond-is). The development shell is devenv's
+# rollway as a nix package, for `nix profile install github:boomdrivedev/rollway/v<x.y.z>`,
+# and Rollway's Claude Code plugin, rollway-claude-plugin, from the same
+# tree at the same revision, for Boomdrive's set and a host's
+# configuration to take from one tag (rollway-is-released-as-millpond-is;
+# plugins-come-from-the-tools-flake). The development shell is devenv's
 # (devenv.nix); everything else of the flake's is under nix/, the moon
 # project `nix`. Rust is the version .prototools names, so the package is
 # built by the compiler the checks ran with. A release's binaries are
@@ -17,10 +19,11 @@
 # and its `revision` is that commit. Each git crate of Cargo.lock is
 # fetched at the revision the lock names, by the hash
 # nix/packages/git-crates.nix holds, and nothing is fetched while Nix
-# evaluates (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
-# flake.nix as boom's change
+# evaluates (a-tools-flake-takes-each-git-dependency-from-its-lock). The
+# plugin is the tree's plugins/claude-code copied whole, carrying the
+# revision that rollway carries. boom's flake.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
-# Rollway's one package: no plugin, no module and no WebAssembly.
+# Rollway's package and its plugin: no module and no WebAssembly.
 {
   description = "rollway: the Boomdrive family's planning tool";
 
@@ -78,6 +81,10 @@
         {
           inherit rollway;
           default = rollway;
+          rollway-claude-plugin = pkgs.callPackage ./nix/packages/claude-plugin.nix {
+            inherit rollway;
+            src = ./plugins/claude-code;
+          };
         }
       );
     };
