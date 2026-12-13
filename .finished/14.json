@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 14,
+  "branch": "bolt/rollway-is-released-by-timbers-publish",
+  "head": "0b837fcc235d74bc1ea38dd4c00f3629e823679b",
+  "from": {
+    "agent": "change/rollways-flake-gives-its-plugin-beside-its-command",
+    "worktree": "change/rollways-flake-gives-its-plugin-beside-its-command",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollways-flake-gives-its-plugin-beside-its-command",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T00:06:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "74370bc8671cdd7e95be14e31c7a0db316c5895f",
+    "on": "8eccd53b806dd6617b3e611f7c2ce89f6442af61",
+    "submissions": [
+      14
+    ]
+  },
+  "result": "passed",
+  "landed_as": "53854455e57973b65b84b7e4a3bebce964bdf39b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 20000,
+  "span": "00-39e89eb11018f8ef0aa5fba02638ac26-4a7b18793b45dc0a-01"
+}

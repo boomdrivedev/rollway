@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 11,
+  "branch": "bolt/rollway-is-released-by-timbers-publish",
+  "head": "9263d662190b4faa36a01c81d251181b66a504ff",
+  "from": {
+    "agent": "change/boom-gives-rollway-at-its-tags-version",
+    "worktree": "change/boom-gives-rollway-at-its-tags-version",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--boom-gives-rollway-at-its-tags-version",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T23:35:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b756b497fc4e2b882226bfb5d7b8f7db7ae258c1",
+    "on": "d34263efc1b76667daa64bc1eaf4ce21a935c93f",
+    "submissions": [
+      11
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ca70acf4098db09f0d86b02d750bdf2b13215f40",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 19000,
+  "span": "00-f6dec40bfd9ca86e5ce9fcfdabd0a866-85fcdaeda409a94e-01"
+}

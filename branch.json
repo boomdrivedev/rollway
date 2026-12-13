@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-is-released-by-timbers-publish",
+  "log": "sluice/log@1",
+  "base": "ee4f2fdcd79fb45bad26f0a99af17b1ae0a18382",
+  "verified": true,
+  "covered_by": {
+    "at": "ee4f2fdcd79fb45bad26f0a99af17b1ae0a18382",
+    "result": "passed",
+    "ran": 16,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ee4f2fdcd79fb45bad26f0a99af17b1ae0a18382",
+  "kept": "2026-12-13T00:14:08Z"
+}

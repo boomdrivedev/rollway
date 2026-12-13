@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 15,
+  "branch": "bolt/rollway-is-released-by-timbers-publish",
+  "head": "90795f8de8a552646c5f8e2c421bcb542d235cd4",
+  "from": {
+    "agent": "fix/rollway-is-released-by-timbers-publish-1",
+    "worktree": "fix/rollway-is-released-by-timbers-publish-1",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/fix--rollway-is-released-by-timbers-publish-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T00:12:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f686d1c17f04b887fc63a8ec0a004414db9a836b",
+    "on": "53854455e57973b65b84b7e4a3bebce964bdf39b",
+    "submissions": [
+      15
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ee4f2fdcd79fb45bad26f0a99af17b1ae0a18382",
+  "drive": "local",
+  "under_test_ms": 60000,
+  "span": "00-264a4b2a12e041e5bfd4a9e2c892bcc4-313863aa2fcfb7dd-01"
+}
