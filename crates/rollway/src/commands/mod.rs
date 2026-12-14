@@ -27,6 +27,7 @@ pub mod policy;
 pub mod proposals;
 pub mod propose;
 pub mod show;
+pub mod signing;
 #[cfg(test)]
 pub(crate) mod support;
 
