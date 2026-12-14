@@ -318,8 +318,9 @@ specs ask a moon task to prove each scenario.
 ### 8. The claim
 
 Decisions 1 to 6 are proposed to Boom as one decision that binds
-Rollway, with this design as its origin. It waits for the person's
-accept.
+Rollway,
+`rollway-is-one-timber-component-over-what-its-flake-builds-from@3009ca045614`,
+with this design as its origin. It waits for the person's accept.
 
 ## Risks / Trade-offs
 
