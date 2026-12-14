@@ -25,7 +25,7 @@ that the check runs.
 ## 4. The member, read from the key
 
 - [x] 4.1 Add `crates/rollway/src/ledger.rs` with `host`, the host's reader of its copy of the account's ledger: given a key's public half, it answers the member id that the copy holds the key for, none where it holds it for no member, and fails with "this host holds no copy of its account's ledger", since no tool keeps a host's copy yet (design 7). Give `Host` in `commands/mod.rs` the field `ledger`, which `main.rs` binds to `ledger::host`, and which `host` in `commands/support.rs` binds to a table of the test's keys and their members, empty unless a test gives one. Check: `devenv shell -- moon run rollway:lint`.
-- [ ] 4.2 Add the case `a-member-beside-the-key` to `crates/rollway/tests/settings/`: the key's table and `member = "member-7f3a"`, refused naming the settings file and `member` as a setting that the file does not hold, with its snapshot; `settings.rs` does not change. Check: `devenv shell -- moon run rollway:test-files -- --test settings`.
+- [x] 4.2 Add the case `a-member-beside-the-key` to `crates/rollway/tests/settings/`: the key's table and `member = "member-7f3a"`, refused naming the settings file and `member` as a setting that the file does not hold, with its snapshot; `settings.rs` does not change. Check: `devenv shell -- moon run rollway:test-files -- --test settings`.
 
 ## 5. The commands
 
