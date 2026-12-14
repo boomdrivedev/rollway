@@ -102,7 +102,7 @@ rests on, by the names design.md gives.
   machine installs it from the flake at its tag (design decision 7).
   True when `git grep -nF '.config/timber.toml' -- README.md` prints a
   line of the Installing section.
-- [ ] 3.4 `CLAUDE.md`'s Releases section says that `.config/timber.toml`
+- [x] 3.4 `CLAUDE.md`'s Releases section says that `.config/timber.toml`
   declares Rollway to timber as one component of no output, with the
   paths that version it, the prefix `v` and its bump, naming
   `a-version-belongs-to-a-declared-component`. Its `check-fast` row says
