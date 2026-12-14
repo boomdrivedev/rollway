@@ -50,7 +50,7 @@ rests on, by the names design.md gives.
   acceptance and the installations come with main's job, and that until
   it lands nothing publishes Rollway. True when
   `devenv shell -- treefmt --ci .config/timber.toml` passes.
-- [ ] 2.2 A new `nix/tests/policy.nix` holds the spec `versioning`'s
+- [x] 2.2 A new `nix/tests/policy.nix` holds the spec `versioning`'s
   requirements "timber's policy declares Rollway as one component of no
   output", "The component's paths are what a host takes of Rollway at
   its tag" and "timber's policy gives Rollway's bump", as design
