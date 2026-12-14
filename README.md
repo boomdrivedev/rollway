@@ -25,10 +25,15 @@ file of the tree carries a version: the manifests name none, and
 names the revision the binary was built from and the build that made
 it, never a version.
 
+A landing makes a version of Rollway where it changes what Rollway's
+flake builds, or the plugins that a host takes at the tag, as
+`.config/timber.toml` declares to timber; a landing of the specs, the
+store's schema, the docs or the shell's tools alone makes none.
+
 timber's publish does not run for Rollway yet, so `v0.2.2` stays the
 newest release. Its GitHub release holds its binaries for x86_64 and
-aarch64 Linux and aarch64 macOS, and a machine installs it from the
-flake at its tag:
+aarch64 Linux and aarch64 macOS. A version after `v0.2.2` carries no
+binary. A machine installs each version from the flake at its tag:
 
 ```sh
 nix profile install github:boomdrivedev/rollway/v0.2.2

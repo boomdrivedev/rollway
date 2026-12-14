@@ -95,7 +95,7 @@ rests on, by the names design.md gives.
   keeps the rest of what it says (design decision 7). True when
   `devenv shell -- treefmt --ci flake.nix` passes and
   `git grep -nF 'v0.2.2' -- flake.nix` prints a line.
-- [ ] 3.3 The README's Installing section says that a landing makes a
+- [x] 3.3 The README's Installing section says that a landing makes a
   version of Rollway where it changes what Rollway's flake builds, or
   the plugins that a host takes at the tag, as `.config/timber.toml`
   declares, and that a version after `v0.2.2` carries no binary and a
