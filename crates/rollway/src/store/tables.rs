@@ -904,6 +904,48 @@ pub fn proposal_columns<E: Display>(
     .collect()
 }
 
+/// An approval of one head of a bolt, as a row of `bolt_approvals` holds
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApprovalColumns {
+    pub bolt: String,
+    /// The approval's number in the store's order.
+    pub number: i64,
+    /// The head that it lets through, a full commit id.
+    pub artifact: String,
+    /// The approver, by their member id.
+    pub approver: String,
+    /// When it was approved.
+    pub at: Option<String>,
+    /// Its signature.
+    pub signature: Option<String>,
+}
+
+/// Each approval of each bolt, by bolt and in the store's order, read
+/// through `query`.
+pub fn approvals<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<ApprovalColumns>, String> {
+    let table = "bolt_approvals";
+    read(
+        &query,
+        table,
+        "SELECT bolt, number, artifact, approver, at, signature FROM bolt_approvals ORDER BY bolt, number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(ApprovalColumns {
+            bolt: text_of(table, &row, "bolt")?,
+            number: number_of(table, &row, "number")?,
+            artifact: text_of(table, &row, "artifact")?,
+            approver: text_of(table, &row, "approver")?,
+            at: optional_of(table, &row, "at")?,
+            signature: optional_of(table, &row, "signature")?,
+        })
+    })
+    .collect()
+}
+
 /// The events passed over, in the store's order, read through `query`.
 pub fn passed_over<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
