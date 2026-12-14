@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 18,
+  "branch": "bolt/rollway-records-landing-policies",
+  "head": "cefc01c894e85228a2c40475e27bb1145dd9a64b",
+  "from": {
+    "agent": "change/rollway-records-a-bolts-landing-policy-and-its-signed-approval",
+    "worktree": "change/rollway-records-a-bolts-landing-policy-and-its-signed-approval",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-records-a-bolts-landing-policy-and-its-signed-approval",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T05:44:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "69de82bafa161900c816274cf4340587a349a49f",
+    "on": "b5503d5aded2e0ea0de19a89fd05b9578dad8fee",
+    "submissions": [
+      18
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ee6581672bb2f5649919f48ba65efb058ed549f4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 48000,
+  "span": "00-0fc2e03da76a861c315be38165727915-6b093d27901f7584-01"
+}

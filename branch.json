@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-records-landing-policies",
+  "log": "sluice/log@1",
+  "base": "ee6581672bb2f5649919f48ba65efb058ed549f4",
+  "verified": true,
+  "covered_by": {
+    "at": "ee6581672bb2f5649919f48ba65efb058ed549f4",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ee6581672bb2f5649919f48ba65efb058ed549f4",
+  "kept": "2026-12-14T05:45:38Z"
+}
