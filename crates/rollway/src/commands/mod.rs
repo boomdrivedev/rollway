@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::ledger::Ledger;
 use crate::sign::Keys;
 use crate::store::DriveStore;
 
@@ -42,6 +43,9 @@ pub struct Host {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
     pub keys: Box<dyn Keys>,
+    /// The reader of the host's copy of its account's ledger: the member
+    /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
+    pub ledger: Ledger,
 }
 
 /// The variables that a command reads, each none where it is unset or

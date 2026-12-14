@@ -12,6 +12,7 @@ use rollway::commands::answer::Answering as Given;
 use rollway::commands::planning::Planning;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
+use rollway::ledger;
 use rollway::sign::SshKeygen;
 use rollway::store::DriveStore;
 
@@ -137,6 +138,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         clock: Box::new(commands::now),
         ids: Box::new(commands::random_id),
         keys: Box::new(SshKeygen::default()),
+        ledger: Box::new(ledger::host),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
