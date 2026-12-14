@@ -8,27 +8,27 @@ How a bolt's promotion policy and its approvals are set with Rollway's commands:
 
 ### Requirement: A member or an agent sets a bolt's promotion policy
 
-`rollway bolt policy <bolt> <policy>` SHALL write one `v2.BoltPolicySet` of the bolt that it names, with the policy `auto` or `manual` and no signature, judged by Rollway's rules at the head of the host's copy. Its `by` SHALL be the place that `--place` gives, 32 lowercase hexadecimal digits, else the member's id that Rollway's settings give.
+`rollway bolt policy <bolt> <policy>` SHALL write one `v2.BoltPolicySet` of the bolt that it names, with the policy `auto` or `manual` and no signature, judged by Rollway's rules at the head of the host's copy of the store. Its `by` SHALL be the place that `--place` gives, 32 lowercase hexadecimal digits, else the member whom the host's copy of the account's ledger holds the key of Rollway's settings for. It SHALL take no `--key`.
 
 #### Scenario: A member sets a bolt manual
 
-- **WHEN** Rollway's settings give the member `member-7f3a`, and `rollway bolt policy the-bolt manual` is run on an open bolt with no policy
-- **THEN** the store holds one `v2.BoltPolicySet` of the bolt, `manual`, by `member-7f3a`, and the plan holds the bolt manual
+- **WHEN** Rollway's settings name a key that the host's copy of the ledger holds for `member-7f3a`, and `rollway bolt policy the-bolt manual` is run on an open bolt with no policy
+- **THEN** the store holds one `v2.BoltPolicySet` of the bolt, `manual`, by `member-7f3a`, the plan holds the bolt manual, and no key was asked to sign
 
 #### Scenario: An agent sets a bolt's policy with its place
 
-- **WHEN** `rollway bolt policy the-bolt manual --place 0af7651916cd43dd8448eb211c80319c` is run, with no member in Rollway's settings
-- **THEN** the store holds one `v2.BoltPolicySet` of the bolt by `0af7651916cd43dd8448eb211c80319c`
+- **WHEN** `rollway bolt policy the-bolt manual --place 0af7651916cd43dd8448eb211c80319c` is run, with no key in Rollway's settings
+- **THEN** the store holds one `v2.BoltPolicySet` of the bolt by `0af7651916cd43dd8448eb211c80319c`, and the ledger was not read
 
 #### Scenario: A manual bolt set back to auto
 
 - **WHEN** `rollway bolt policy the-bolt auto` is run on a bolt whose policy is manual
 - **THEN** the command is refused under `bolt-manual`, and the store holds the events that it held before
 
-#### Scenario: No place and no member
+#### Scenario: No place and no key
 
-- **WHEN** `rollway bolt policy the-bolt manual` is run with no `--place`, and Rollway's settings give no member
-- **THEN** the command is refused naming `--place`, the member's setting and the settings file, and nothing is written
+- **WHEN** `rollway bolt policy the-bolt manual` is run with no `--place`, and Rollway's settings name no key
+- **THEN** the command is refused naming `--place`, the settings' `key` and the settings file, and nothing is written
 
 #### Scenario: A place of no place's form
 
@@ -56,11 +56,11 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 
 ### Requirement: An approver approves one head of a bolt
 
-`rollway approve --bolt <bolt>` SHALL write one signed `v2.BoltApproved` of the bolt, with the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, as its `artifact`, and the member's id that Rollway's settings give as its `approver`. Rollway's rules SHALL judge it at the head of the host's copy before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
+`rollway approve --bolt <bolt>` SHALL write one signed `v2.BoltApproved` of the bolt, with the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, as its `artifact`, and the member whom the host's copy of the account's ledger holds the signing key for as its `approver`. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
 
 #### Scenario: A manual bolt approved at a head
 
-- **WHEN** Rollway's settings give the member `member-7f3a`, and an approver approves a manual bolt with `--artifact` of a full commit id
+- **WHEN** the host's copy of the ledger holds the approver's key for `member-7f3a`, and the approver approves a manual bolt with `--artifact` of a full commit id
 - **THEN** the store holds one `v2.BoltApproved` of the bolt with that artifact and the approver `member-7f3a`, and the plan gives the bolt approved at that artifact by `member-7f3a`
 
 #### Scenario: The head where the newest unit landed
@@ -83,19 +83,15 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 - **WHEN** an approver approves a bolt whose policy is auto
 - **THEN** the command is refused under `bolt-auto`, no key is asked to sign, and the store holds the events that it held before
 
-#### Scenario: No member
-
-- **WHEN** an approver approves a bolt, and Rollway's settings give no member
-- **THEN** the command is refused naming the member's setting and the settings file, no key is asked to sign, and nothing is written
 
 ### Requirement: The approver's key signs and Rollway checks the approval as it does an answer
 
-The approval's `signature` SHALL be made and checked as a member's answer's is: by the security key of `--key`, else of Rollway's settings, in the namespace `rollway`, over the RFC 8785 canonical JSON of the event's arguments without `signature`, with no store held while the key waits for its touch. Rollway SHALL tell the key's holder the bolt, its repository and the artifact before the key signs, and SHALL write the approval only where weir-sign's check takes it.
+The approval's `signature` SHALL be made and checked as a member's answer's is: by the security key of `--key`, else of Rollway's settings, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, with no store held while the key waits. Before the key signs, Rollway SHALL tell its holder the bolt, its repository, the artifact and the member. Rollway SHALL write the approval only where weir-sign's check takes it.
 
 #### Scenario: The bytes that are signed
 
 - **WHEN** an approver approves a bolt with a security key made in software
-- **THEN** the event's signature verifies by that key, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, and the key's holder was told the bolt's name, its repository and the artifact
+- **THEN** the event's signature verifies by that key, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, and the key's holder was told the bolt's name, its repository, the artifact and the member
 
 #### Scenario: A key that is no security key
 
@@ -107,16 +103,26 @@ The approval's `signature` SHALL be made and checked as a member's answer's is: 
 - **WHEN** the key signs an approval with its user-presence flag unset
 - **THEN** the command is refused saying that the signature does not show its person present, and nothing is written
 
-### Requirement: Rollway's settings give the member's id
+### Requirement: Rollway reads the member from the key through the host's copy of the ledger
 
-Rollway's settings SHALL give the member's id, a string of 1 to 200 characters, beside the member's key. A command that names the member SHALL take the id from there. Rollway SHALL refuse settings whose member's id is empty, longer than 200 characters or not a string, naming the settings file and the setting.
+Where a command names a member, Rollway SHALL name the member whom the host's copy of the account's ledger holds the command's key for, and SHALL read no member from its settings or from an option. Where the copy holds the key for no member, the command SHALL be refused naming the key's fingerprint. Where the host holds no copy of its account's ledger, the command SHALL be refused saying so. Each refusal SHALL come before any key is asked to sign, with nothing written.
 
-#### Scenario: The member from the settings
+#### Scenario: A key that the ledger holds for no member
 
-- **WHEN** Rollway's settings file holds the member's id `member-7f3a` and the member's key, and the settings are read
-- **THEN** they give the member `member-7f3a` and the key
+- **WHEN** an approver approves a manual bolt with a key that the host's copy of the ledger holds for no member
+- **THEN** the command is refused naming the key's fingerprint, no key is asked to sign, and nothing is written
 
-#### Scenario: Each kind of refusal of the member's id
+#### Scenario: A policy set with a key that the ledger holds for no member
 
-- **WHEN** each case of the settings' table of cases that gives a member's id, empty, of 201 characters, or a number, is read
-- **THEN** each answer, the member and key that it gives or the refusal's words, equals its snapshot
+- **WHEN** `rollway bolt policy the-bolt manual` is run with no `--place`, and the host's copy of the ledger holds the key of Rollway's settings for no member
+- **THEN** the command is refused naming the key's fingerprint, and nothing is written
+
+#### Scenario: A host with no copy of the ledger
+
+- **WHEN** an approver approves a manual bolt on a host whose reader of the ledger is the host's own, and the host holds no copy of its account's ledger
+- **THEN** the command is refused saying that the host holds no copy of its account's ledger, no key is asked to sign, and nothing is written
+
+#### Scenario: Settings that name a member
+
+- **WHEN** Rollway's settings file holds `member = "member-7f3a"` beside the key, and the settings are read
+- **THEN** the read is refused naming the settings file and `member`, as a setting that the settings do not hold

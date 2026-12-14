@@ -6,7 +6,7 @@ A bolt's landing has a promotion policy, `auto` or `manual`, and a
 manual bolt lands only at the head that an approver's signed approval
 names (`a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed@0d07577fe5e1`).
 Rollway keeps both, as `BoltPolicySet` and `BoltApproved` in the gate's
-words (`a-stores-gate-records-use-the-gates-words@af2c8eac28d3`).
+words (`a-stores-gate-records-use-the-gates-words@20787b37e249`).
 boomdrive-cloud defines the two events in version 2 of Rollway's schema,
 and `boomdrivedev/schemas` publishes version 2 as stable. Rollway's store
 speaks version 1 alone, and no command of Rollway sets a policy or
@@ -38,8 +38,12 @@ approves a head, so sluice's gate has no approval to read
   newest merged unit landed.
 - A command names a bolt by its id, or by an open bolt's name, with
   `--repository` where open bolts of several repositories share it.
-- Rollway's settings name the member's id, which names the approver of
-  each approval and the setter of a policy that no place sets.
+- Rollway reads the member from the key: the member whom the host's
+  copy of the account's ledger holds the key for names the approver of
+  each approval and the setter of a policy that no place sets
+  (`rollway-keeps-the-members-key-in-its-own-settings@4396454e2f57`).
+  No tool keeps a host's copy yet, so Rollway's reader of it refuses,
+  saying so, and a host signs no approval until it holds one.
 - `rollway plan` gives each bolt's policy and the artifact of its newest
   approval, with each approver of that artifact.
 - The skill `using-rollway` teaches an agent to set a policy with its
@@ -52,7 +56,8 @@ approves a head, so sluice's gate has no approval to read
 - `landing-policies`: a bolt's promotion policy and its approvals as
   Rollway's commands set them: `rollway bolt policy`, `rollway approve
   --bolt`, how a command names a bolt, how an approval is signed and
-  checked, and the member's id that Rollway's settings give.
+  checked, and how Rollway reads the member from the key through the
+  host's copy of the ledger.
 
 ### Modified Capabilities
 
@@ -74,7 +79,9 @@ approves a head, so sluice's gate has no approval to read
 - An approval signed by a passkey on the drive's page, in OpenSSH's
   `webauthn-sk` form, and the page that sets a policy or shows an
   approval. Each comes with the page's change.
-- A check of a key against the host's copy of the ledger, and a passkey's
+- The host's copy of the account's ledger. No tool keeps one yet, and
+  the change that gives a host its copy changes Rollway's reader of it.
+- A check of an answer's key against the ledger, and a passkey's
   signature read back. A member's answer takes neither yet, and the
   approval takes what the answer takes, through the same code.
 - Retiring `v1.BoltHeld` and `v1.BoltReleased`. Version 1 is stable and
@@ -85,13 +92,14 @@ approves a head, so sluice's gate has no approval to read
 
 ## Impact
 
-- New: `schema/v2/` (six files), `crates/rollway/src/events/v2.rs`, the
-  commands `bolt policy` and `approve --bolt`, and their unit tests.
+- New: `schema/v2/` (six files), `crates/rollway/src/events/v2.rs`,
+  `crates/rollway/src/ledger.rs`, the commands `bolt policy` and
+  `approve --bolt`, and their unit tests.
 - `crates/rollway/src/events/mod.rs`, written again by weir.
 - `crates/rules`: the acts, the plan's bolt, the judge, the three rules,
   the generator of act sequences, and the table of cases.
 - `crates/rollway/src/store/`: the versions spoken, the materializers
   and the tables.
-- `crates/rollway/src/settings.rs` and its table of cases.
-- `crates/rollway/src/main.rs`, `commands/plan.rs`, `commands/answer.rs`.
+- `crates/rollway/src/main.rs`, `commands/mod.rs`, `commands/support.rs`,
+  `commands/plan.rs`, `commands/answer.rs`.
 - `plugins/claude-code/skills/using-rollway/SKILL.md`.
