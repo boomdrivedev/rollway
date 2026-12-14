@@ -7,7 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use rollway::commands::answer::Answering as Given;
 use rollway::commands::planning::Planning;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
@@ -15,6 +15,7 @@ use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
 use rollway::sign::SshKeygen;
 use rollway::store::DriveStore;
+use rollway_rules::Policy;
 
 /// What `--version` says: the revision the binary was built from and the
 /// build that made it, never its version
@@ -72,10 +73,51 @@ enum Command {
     SendBack(Answering),
     /// Drop a waiting proposal, signed by your security key
     Drop(Answering),
+    /// Act on a bolt
+    #[command(subcommand)]
+    Bolt(OnBolt),
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
     #[command(subcommand)]
     Planning(Step),
+}
+
+/// The acts on a bolt.
+#[derive(Subcommand)]
+enum OnBolt {
+    /// Set a bolt's promotion policy, as a member, or as an agent with its
+    /// place
+    Policy {
+        /// The bolt, by its id or an open bolt's name
+        bolt: String,
+        /// The policy: auto lands it once its checks pass, manual also
+        /// waits for an approval of its head
+        policy: Promotion,
+        /// The place that sets it, by its id, else the member whom the
+        /// ledger holds the key of Rollway's settings for
+        #[arg(long)]
+        place: Option<String>,
+        /// The repository of the open bolt that the name names, as
+        /// owner/name
+        #[arg(long)]
+        repository: Option<String>,
+    },
+}
+
+/// A bolt's promotion policy, as the command line names it.
+#[derive(Clone, Copy, ValueEnum)]
+enum Promotion {
+    Auto,
+    Manual,
+}
+
+impl From<Promotion> for Policy {
+    fn from(promotion: Promotion) -> Policy {
+        match promotion {
+            Promotion::Auto => Policy::Auto,
+            Promotion::Manual => Policy::Manual,
+        }
+    }
 }
 
 /// A planning run's command stages.
@@ -183,6 +225,21 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         Command::Approve(answering) => answer(host, Given::Approve, answering).await,
         Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
         Command::Drop(answering) => answer(host, Given::Drop, answering).await,
+        Command::Bolt(OnBolt::Policy {
+            bolt,
+            policy,
+            place,
+            repository,
+        }) => {
+            commands::policy::policy(
+                host,
+                &bolt,
+                policy.into(),
+                place.as_deref(),
+                repository.as_deref(),
+            )
+            .await
+        }
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),

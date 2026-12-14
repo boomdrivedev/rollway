@@ -27,6 +27,23 @@ pub fn host(_key: &PublicKey) -> Result<Option<String>, String> {
     Err(NO_COPY.to_owned())
 }
 
+/// The member whom `ledger` holds `key` for, or why none is read: the
+/// copy cannot be read, or it holds the key for no member. Each refusal
+/// names the key's fingerprint, and ends with `then`, what the person does
+/// instead.
+pub fn member(ledger: &Ledger, key: &PublicKey, then: &str) -> Result<String, String> {
+    let fingerprint = crate::sign::fingerprint(key);
+    match ledger(key) {
+        Ok(Some(member)) => Ok(member),
+        Ok(None) => Err(format!(
+            "the host's copy of its account's ledger holds the key {fingerprint} for no member; {then}"
+        )),
+        Err(why) => Err(format!(
+            "{why}, so it reads no member for the key {fingerprint}; {then}"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
