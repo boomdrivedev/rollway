@@ -82,7 +82,7 @@ rests on, by the names design.md gives.
 
 ## 3. The words of the tree
 
-- [ ] 3.1 `cliff.toml`'s opening comment says that timber's policy,
+- [x] 3.1 `cliff.toml`'s opening comment says that timber's policy,
   `.config/timber.toml`, gives the bump and the prefix of the tag, so
   this file names neither, and keeps the rest of what it says (design
   decision 7). True when `devenv shell -- treefmt --ci cliff.toml`
