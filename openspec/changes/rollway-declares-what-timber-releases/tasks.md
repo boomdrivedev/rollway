@@ -26,7 +26,7 @@ rests on, by the names design.md gives.
 
 ## 2. timber's policy for Rollway and its case
 
-- [ ] 2.1 `.config/timber.toml` declares what design decisions 1 to 4
+- [x] 2.1 `.config/timber.toml` declares what design decisions 1 to 4
   give: one `[[component]]`, `name = "rollway"`, `outputs = []`, the
   eight paths of decision 2 in that order and `prefix = "v"`, with no
   `projections`, no `[build.outputs]` and no top-level `outputs`; and
