@@ -7,7 +7,7 @@ rests on, by the names design.md gives.
 
 ## 1. The history
 
-- [ ] 1.1 Before any other file of this change is written, with the
+- [x] 1.1 Before any other file of this change is written, with the
   worktree clean, the branch reaches `v0.2.2` by the merge of design
   decision 5, `git merge --no-ff -s ours "v0.2.2^{commit}"`, with the
   subject `chore(merge): main reaches v0.2.2, its newest release tag`
