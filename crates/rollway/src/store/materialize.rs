@@ -1,5 +1,5 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its thirteen events. Each event, of the plan, of a proposal or of an
+//! of its eighteen events, of versions 1 and 2. Each event, of the plan, of a proposal or of an
 //! intent's next elaboration, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave
@@ -20,7 +20,7 @@ use rollway_rules::{judge, Act, Standing, Unreadable};
 use serde_json::Value;
 
 use super::tables;
-use crate::events::v1;
+use crate::events::{v1, v2};
 
 /// The store's LiveStore schema: the tables of [`tables::tables`], and the
 /// materializer of each event.
@@ -43,6 +43,11 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v1::UnitDropped, _>(|_, context| judged(context))
         .materialize::<v1::ElaborationProposed, _>(|_, context| judged(context))
         .materialize::<v1::ElaborationAnswered, _>(|_, context| judged(context))
+        .materialize::<v2::BoltPolicySet, _>(|_, context| judged(context))
+        .materialize::<v2::BoltApproved, _>(|_, context| judged(context))
+        .materialize::<v2::UnitStarted, _>(|_, context| judged(context))
+        .materialize::<v2::UnitMerged, _>(|_, context| judged(context))
+        .materialize::<v2::UnitDropped, _>(|_, context| judged(context))
         .build()
 }
 

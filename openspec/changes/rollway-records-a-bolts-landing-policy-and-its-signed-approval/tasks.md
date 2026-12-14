@@ -18,7 +18,7 @@ that the check runs.
 
 ## 3. The store
 
-- [ ] 3.1 Set `SPOKEN` to `[1, 2]` and give each of version 2's five events a materializer that judges it as the others do (design 1). Change the existing `a_commit_of_another_version` to give `v1.BoltHeld` and `v3.BoltHeld`, refused naming `v3.BoltHeld` and version 3, and `the_makers_of_the_stores_events` to hold that no event of version 2 names a maker, and add `a_policy_and_an_approval_in_one_commit`, each in `store/tables.rs`. Check: `devenv shell -- moon run rollway:test-files -- store::tables`.
+- [x] 3.1 Set `SPOKEN` to `[1, 2]` and give each of version 2's five events a materializer that judges it as the others do (design 1). Change the existing `a_commit_of_another_version` to give `v1.BoltHeld` and `v3.BoltHeld`, refused naming `v3.BoltHeld` and version 3, and `the_makers_of_the_stores_events` to hold that no event of version 2 names a maker, and add `a_policy_and_an_approval_in_one_commit`, each in `store/tables.rs`. Check: `devenv shell -- moon run rollway:test-files -- store::tables`.
 - [ ] 3.2 Give `bolts` the columns `policy`, `policy_by` and `policy_at`, and add the table `bolt_approvals`, with each approval's bolt, its number in the store's order, `artifact`, `approver`, `at` and `signature`; the standing that the tables give holds each bolt's policy and approvals (design 3). Add `a_policy_and_two_approvals_read_back` and `a_unit_run_of_version_2` to `store/tables.rs`. Check: `devenv shell -- moon run rollway:test-files -- store::tables`.
 - [ ] 3.3 Hold the existing `the_tables_hold_what_the_rules_leave` of `crates/rollway/tests/properties.rs` over the sequences that now make policies and approvals. Check: `devenv shell -- moon run rollway:test-files -- --test properties`.
 

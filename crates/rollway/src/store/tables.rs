@@ -1021,7 +1021,7 @@ pub(crate) mod tests {
         standing
     }
 
-    /// A commit that holds an event of version 2 is refused whole, naming
+    /// A commit that holds an event of version 3 is refused whole, naming
     /// the store, the event and its version, and the store holds neither
     /// event.
     #[test]
@@ -1032,11 +1032,11 @@ pub(crate) mod tests {
             let answer = store
                 .commit(vec![
                     input("v1.BoltHeld", hold.clone()),
-                    EventInput::raw("v2.BoltHeld", hold),
+                    EventInput::raw("v3.BoltHeld", hold),
                 ])
                 .await;
             let words = answer.expect_err("the commit was taken").to_string();
-            for named in ["rollway_local", "v2.BoltHeld", "version 2"] {
+            for named in ["rollway_local", "v3.BoltHeld", "version 3"] {
                 assert!(words.contains(named), "{named}: {words}");
             }
             assert_eq!(logged(&store), Vec::<String>::new());
@@ -1045,14 +1045,14 @@ pub(crate) mod tests {
         });
     }
 
-    /// The store speaks version 1 alone, and a bolt's hold and its release
+    /// The store speaks versions 1 and 2, and a bolt's hold and its release
     /// each name their maker by `by`, as the cloud names them; no other
-    /// event names a maker.
+    /// event names a maker, no event of version 2 among them.
     #[test]
     fn the_makers_of_the_stores_events() {
         let spoken = spoken();
         assert_eq!(spoken.versions, SPOKEN);
-        assert_eq!(SPOKEN, [1]);
+        assert_eq!(SPOKEN, [1, 2]);
         assert_eq!(
             spoken.makers,
             [("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")]
@@ -1068,6 +1068,47 @@ pub(crate) mod tests {
         for spoken in SPOKEN {
             assert!(events::VERSIONS.contains(spoken), "{spoken}");
         }
+        let second: Vec<&str> = events::NAMES
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with("v2."))
+            .collect();
+        assert_eq!(second.len(), 5, "{second:?}");
+        for name in second {
+            assert!(
+                spoken.makers.iter().all(|(event, _)| *event != name),
+                "{name}"
+            );
+        }
+    }
+
+    /// The first example of the published file of the event `name`, as
+    /// `schema/` holds it.
+    fn example(name: &str) -> Value {
+        let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+        let path = crate::check::schema()
+            .join(version)
+            .join(format!("{event}.schema.json"));
+        let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["examples"][0].clone()
+    }
+
+    /// The first example of `v2.BoltPolicySet` and the first of
+    /// `v2.BoltApproved` in one commit: the store takes the commit, and its
+    /// log holds both events in that order.
+    #[test]
+    fn a_policy_and_an_approval_in_one_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            store
+                .commit(vec![
+                    input("v2.BoltPolicySet", example("v2.BoltPolicySet")),
+                    input("v2.BoltApproved", example("v2.BoltApproved")),
+                ])
+                .await
+                .unwrap_or_else(|error| panic!("the commit was refused: {error}"));
+            assert_eq!(logged(&store), ["v2.BoltPolicySet", "v2.BoltApproved"]);
+        });
     }
 
     /// A proposal that makes a bolt with two units, approved, and one unit
