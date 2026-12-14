@@ -88,7 +88,7 @@ rests on, by the names design.md gives.
   decision 7). True when `devenv shell -- treefmt --ci cliff.toml`
   passes and `git grep -nF '.config/timber.toml' -- cliff.toml` prints a
   line.
-- [ ] 3.2 `flake.nix`'s opening comment says that the binaries of
+- [x] 3.2 `flake.nix`'s opening comment says that the binaries of
   `v0.1.0` to `v0.2.2` were cargo's, on their GitHub releases, and that
   a version after `v0.2.2` carries no binary, so a host takes `rollway`
   from the flake at the tag, as `.config/timber.toml` declares, and
