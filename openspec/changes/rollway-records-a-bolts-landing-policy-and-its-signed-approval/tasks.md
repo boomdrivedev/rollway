@@ -37,7 +37,7 @@ that the check runs.
 ## 6. The plan and the skill
 
 - [x] 6.1 Have `rollway plan` give each open bolt's policy, `auto`, `manual` or its branch's, and its newest approval's artifact with each approver of it, as text and as JSON (design 8). Change the existing `the_plan_as_json` to hold `policy` and `approved` null for a bolt with neither, and add `a_manual_bolt_approved_at_its_head`, both in `commands/plan.rs`. Check: `devenv shell -- moon run rollway:test-files -- commands::plan`.
-- [ ] 6.2 Write in `plugins/claude-code/skills/using-rollway/SKILL.md` how an agent sets a bolt's policy with `rollway bolt policy <bolt> <policy> --place <place id>`, and, among the acts that are a member's, `rollway approve --bolt`, signed by the member's key, which an agent never runs, each naming the claims it rests on (design 9). Check: `devenv shell -- moon run claude-code:typecheck`.
+- [x] 6.2 Write in `plugins/claude-code/skills/using-rollway/SKILL.md` how an agent sets a bolt's policy with `rollway bolt policy <bolt> <policy> --place <place id>`, and, among the acts that are a member's, `rollway approve --bolt`, signed by the member's key, which an agent never runs, each naming the claims it rests on (design 9). Check: `devenv shell -- moon run claude-code:typecheck`.
 
 ## Workflow follow-up
 
