@@ -1,6 +1,6 @@
 ---
 name: using-rollway
-description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, or when it proposes bolts, units or chores.
+description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, set a bolt's promotion policy with your place, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts, units or chores, or when it sets a bolt's policy.
 ---
 
 # Using Rollway
@@ -31,7 +31,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, with their units, and its chores | `rollway plan` |
+| Each repository's line of open bolts, each with its policy, its approved head and its units, and its chores | `rollway plan` |
 | The proposals that wait on a member | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal | `rollway show <id or prefix>` |
@@ -148,6 +148,39 @@ Claims:
 `a-units-points-are-a-fibonacci-number-from-1-to-89`,
 `a-repository-is-in-at-most-one-waiting-proposal`.
 
+## How to set a bolt's policy
+
+A bolt's promotion policy is `auto` or `manual`. sluice lands an `auto`
+bolt once its required checks pass. It lands a `manual` bolt only at a
+head that a member's signed approval names. A bolt that no one set
+takes its branch's policy.
+
+Set a bolt's policy with your place:
+
+```sh
+rollway bolt policy <bolt> manual --place <place id>
+```
+
+- `<bolt>` is the bolt's id, or the name of an open bolt. Where open
+  bolts of two repositories have that name, add
+  `--repository <owner/name>`.
+- `--place` names your place, by its id of 32 lowercase hexadecimal
+  digits. Always give it. Without it, Rollway reads a member from the
+  key of Rollway's settings, and you are not that member.
+- `manual` only adds a wait for a member's approval. No key signs it.
+- A manual bolt keeps its policy. Rollway refuses any policy for it
+  under the rule `bolt-manual`. Rollway refuses `auto` for an auto
+  bolt under `policy-unchanged`, and a policy for a closed bolt under
+  `bolt-not-open`.
+
+`rollway plan` gives each open bolt's policy: `auto`, `manual`, or
+`the branch's policy`.
+
+Claims:
+`a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed`,
+`who-signed-is-read-from-the-key`,
+`an-open-bolt-and-a-unit-in-work-have-their-own-name-in-their-repository`.
+
 ## What a refusal says
 
 Rollway's rules judge each act against the plan and its proposals as
@@ -175,12 +208,24 @@ waiting proposal. Each takes the proposal by its id or a prefix of it,
 `--notes` for the answer's notes, and `--key` for the member's security
 key file. The member's security key signs each answer, with a touch.
 
+`rollway approve --bolt <bolt>` approves one head of a bolt whose
+policy is not `auto`. `--artifact <commit>` names the head by its full
+commit id. Without it, the head is the commit where the bolt's newest
+merged unit landed. The approval lets that commit through, and no
+other. The member's security key signs it, with a touch, and Rollway
+reads the member from that key.
+
 An agent never runs these commands. When a proposal waits, tell the
-member its id, and that `rollway show <id>` gives its sheet.
+member its id, and that `rollway show <id>` gives its sheet. When a
+manual bolt waits for an approval, tell the member the bolt's name and
+its head, and that `rollway plan` gives the head that is approved.
 
 Claims:
 `a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key`,
-`a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom`.
+`a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom`,
+`a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed`,
+`every-approval-is-signed-with-its-approvers-passkey`,
+`an-approval-lets-through-only-the-artifact-it-names`.
 
 ## What a kind runs
 

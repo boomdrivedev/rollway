@@ -1,0 +1,469 @@
+//! `rollway approve --bolt`: an approver's approval of one head of a bolt,
+//! signed on the host by their security key as a member's answer is, and
+//! written as one `v2.BoltApproved`
+//! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
+//! an-approval-lets-through-only-the-artifact-it-names;
+//! rollway-approves-the-head-its-approver-gives-or-where-the-bolts-newest-unit-landed).
+//!
+//! In order, the approval reads the store and shuts it, names the bolt,
+//! and finds the artifact: `--artifact`, a full commit id, else the
+//! revision at which the bolt's newest merged unit landed. It judges the
+//! approval at the head that it read before any key is asked. It then
+//! finds the key and checks its type, reads the member whom the host's
+//! copy of the account's ledger holds the key for, the approval's
+//! `approver`, and through the answer's own second step tells the key's
+//! holder the bolt, its repository, the artifact and the member, has the
+//! key sign, and checks the signature, with no store open meanwhile
+//! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
+//! rollway-keeps-the-members-key-in-its-own-settings). It writes
+//! `v2.BoltApproved`, which the rules judge again at the head.
+
+use std::path::Path;
+
+use rollway_rules::act::Approve;
+use rollway_rules::{judge, Act};
+use serde_json::json;
+
+use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
+use crate::events::Event;
+use crate::ledger;
+use crate::sign;
+use crate::store::drive_store::WriteError;
+
+/// Approves one head of the bolt that `given` names, of `repository` where
+/// one is given: the commit `artifact`, else the revision at which the
+/// bolt's newest merged unit landed, signed by the key `key`, else by the
+/// key of Rollway's settings.
+pub async fn approve(
+    host: &mut Host,
+    given: &str,
+    artifact: Option<&str>,
+    repository: Option<&str>,
+    key: Option<&Path>,
+) -> Outcome {
+    let read = host
+        .store
+        .reading(|reading| {
+            let standing = reading.standing()?;
+            let bolt = match bolt_named(&standing, given, repository) {
+                Ok(bolt) => bolt,
+                Err(refused) => return Ok(Err(refused)),
+            };
+            let units: Vec<&str> = standing
+                .plan
+                .units
+                .iter()
+                .filter(|unit| unit.bolt.as_deref() == Some(bolt.bolt.as_str()))
+                .map(|unit| unit.id.as_str())
+                .collect();
+            let landed = reading.landed(&units)?;
+            Ok(Ok((standing, bolt, landed)))
+        })
+        .await
+        .map_err(Refused::Words)?;
+    let (standing, bolt, landed) = read?;
+    let (artifact, from) = match (artifact, landed) {
+        (Some(artifact), _) if is_commit(artifact) => (
+            artifact.to_owned(),
+            "the head that --artifact gives".to_owned(),
+        ),
+        (Some(artifact), _) => {
+            return Err(Refused::Words(format!(
+                "the artifact {artifact:?} is no full commit id: 40 or 64 lowercase hexadecimal digits"
+            )));
+        }
+        (None, Some((unit, revision))) => {
+            let name = standing
+                .plan
+                .unit(&unit)
+                .map_or(unit.as_str(), |unit| unit.name.as_str());
+            (revision, format!("where unit {name} landed"))
+        }
+        (None, None) => {
+            return Err(Refused::Words(format!(
+                "no unit of bolt {} ({}) has merged, so no head is known: give --artifact <commit>",
+                bolt.bolt, bolt.name
+            )));
+        }
+    };
+    judge(
+        &mut standing.clone(),
+        &Act::Approve(Approve {
+            bolt: bolt.bolt.clone(),
+            artifact: artifact.clone(),
+            approver: String::new(),
+        }),
+    )?;
+
+    let signer = signing::signer(host, key, "the approval")?;
+    let approver = ledger::member(&host.ledger, signer.public_key(), "no approval is signed")
+        .map_err(Refused::Words)?;
+    let mut args = json!({
+        "bolt": bolt.bolt,
+        "artifact": artifact,
+        "approver": approver,
+        "at": moment((host.clock)()),
+    });
+    let fingerprint = sign::fingerprint(signer.public_key());
+    let words = format!(
+        "This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
+        bolt.name, bolt.bolt, bolt.repository
+    );
+    let signature = signing::signed(signer.as_ref(), &args, &words, "the approval")?;
+    args["signature"] = json!(signature);
+    let event = Event::read("v2.BoltApproved", args.clone())
+        .map_err(|refused| Refused::Words(format!("the approval is refused: {refused}")))?;
+    host.store
+        .write(&event)
+        .await
+        .map_err(|error| match error {
+            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Failed(words) => Refused::Words(words),
+        })?;
+    args["key"] = json!(fingerprint);
+    Ok(Answer {
+        text: format!(
+            "bolt {} approved at {}, by {approver}, signed by {fingerprint}\n",
+            bolt.name,
+            &artifact[..7]
+        ),
+        json: args,
+    })
+}
+
+/// Whether `text` is a full commit id: 40 or 64 lowercase hexadecimal
+/// digits, as sluice names a commit.
+fn is_commit(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rollway_rules::{Approval, Rule};
+    use serde_json::{json, Value};
+    use ssh_key::{PublicKey, SshSig};
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::*;
+    use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+    use crate::sign::fingerprint;
+    use crate::sign::soft::{Made, SoftKeys, ABSENT};
+
+    /// A head of the bolt, a full commit id.
+    const HEAD: &str = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+
+    /// The host of a test with a security key made in software, which the
+    /// host's copy of the ledger holds for `member-7f3a`, the keys, the
+    /// key's path and its public half.
+    fn host_with_key(kit: &Kit) -> (Host, SoftKeys, PathBuf, PublicKey) {
+        let mut host = support::host(kit, "");
+        let keys = SoftKeys::default();
+        let path = kit.state().join("id_ed25519_sk");
+        let key = keys.make(&path, Made::SecurityKey);
+        host.keys = Box::new(keys.clone());
+        host.ledger = support::ledger(&[(key.clone(), "member-7f3a")]);
+        (host, keys, path, key)
+    }
+
+    /// Makes and approves a proposal that makes the open bolt `0xb1` of
+    /// `ROLLWAY`, `the-bolt`, with the units `0xc1` and `0xc2`, and sets it
+    /// `policy` where one is given.
+    async fn the_bolt(host: &Host, policy: Option<&str>) -> String {
+        let bolt = id(0xb1);
+        support::approved(
+            host,
+            id(0xa1),
+            &[made_bolt(&bolt, "the-bolt")],
+            &[
+                unit(&id(0xc1), Some(&bolt), "first", &[]),
+                unit(&id(0xc2), Some(&bolt), "second", &[]),
+            ],
+        )
+        .await;
+        if let Some(policy) = policy {
+            support::write(
+                host,
+                "v2.BoltPolicySet",
+                json!({"bolt": bolt, "policy": policy, "by": PLACE, "at": AT}),
+            )
+            .await;
+        }
+        bolt
+    }
+
+    /// Starts the unit `unit` and merges it at `revision`, the merge of
+    /// version `version`.
+    async fn landed(host: &Host, unit: &str, revision: &str, version: u8) {
+        let mut started = json!({"unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT});
+        let mut merged =
+            json!({"unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT});
+        if version == 2 {
+            started["seq"] = json!(20);
+            merged["seq"] = json!(21);
+        }
+        support::write(host, &format!("v{version}.UnitStarted"), started).await;
+        support::write(host, &format!("v{version}.UnitMerged"), merged).await;
+    }
+
+    /// The arguments of the last `v2.BoltApproved` of `bolt` that the
+    /// store's log holds.
+    async fn approved(host: &Host, bolt: &str) -> Option<Value> {
+        host.store
+            .reading(|reading| reading.event("v2.BoltApproved", "bolt", bolt))
+            .await
+            .unwrap()
+    }
+
+    /// The words of a refusal in words.
+    fn words(refused: Refused) -> String {
+        let Refused::Words(words) = refused else {
+            panic!("{refused:?}");
+        };
+        words
+    }
+
+    /// The host's copy of the ledger holds the approver's key for
+    /// `member-7f3a`, and a manual bolt is approved with `--artifact` of a
+    /// full commit id: the store holds one `v2.BoltApproved` of the bolt
+    /// with that artifact and the approver `member-7f3a`, and the plan
+    /// holds the bolt approved at that artifact by `member-7f3a`.
+    #[test]
+    fn a_manual_bolt_approved_at_a_head() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, key) = host_with_key(&kit);
+            let bolt = the_bolt(&host, Some("manual")).await;
+            let answer = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                .await
+                .unwrap();
+            assert_eq!(
+                answer.text,
+                format!(
+                    "bolt the-bolt approved at 4e1f0a2, by member-7f3a, signed by {}\n",
+                    fingerprint(&key)
+                )
+            );
+            let args = approved(&host, &bolt).await.unwrap();
+            assert_eq!(args["artifact"], HEAD);
+            assert_eq!(args["approver"], "member-7f3a");
+            assert_eq!(args["at"], support::NOW);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(
+                standing.plan.bolt(&bolt).unwrap().approvals,
+                [Approval {
+                    artifact: HEAD.to_owned(),
+                    approver: "member-7f3a".to_owned(),
+                }]
+            );
+            assert_eq!(keys.signatures(), 1);
+        });
+    }
+
+    /// No `--artifact`, and two units of the bolt merged one after the
+    /// other, the second by version 2's merge: the approval's artifact is
+    /// the revision at which the second landed, and the key's holder is
+    /// told so.
+    #[test]
+    fn the_head_where_the_newest_unit_landed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            let bolt = the_bolt(&host, Some("manual")).await;
+            let (first, second) = ("a".repeat(40), "b".repeat(40));
+            landed(&host, &id(0xc1), &first, 1).await;
+            landed(&host, &id(0xc2), &second, 2).await;
+            approve(&mut host, "the-bolt", None, None, Some(&path))
+                .await
+                .unwrap();
+            let args = approved(&host, &bolt).await.unwrap();
+            assert_eq!(args["artifact"], json!(second));
+            assert!(
+                keys.told().contains("where unit second landed"),
+                "{}",
+                keys.told()
+            );
+        });
+    }
+
+    /// No `--artifact`, and none of the bolt's units has merged: refused
+    /// naming `--artifact`, no key is asked, and nothing is written.
+    #[test]
+    fn no_head_known() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", None, None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(words.contains("--artifact"), "{words}");
+            assert_eq!(keys.asked(), []);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// `--artifact 4e1f0a2`: refused naming `4e1f0a2` and the form of a
+    /// full commit id, no key is asked, and nothing is written.
+    #[test]
+    fn a_short_commit_id() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", Some("4e1f0a2"), None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(words.contains("\"4e1f0a2\""), "{words}");
+            assert!(
+                words.contains("40 or 64 lowercase hexadecimal digits"),
+                "{words}"
+            );
+            assert_eq!(keys.asked(), []);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// An approval of a bolt whose policy is auto: refused under
+    /// `bolt-auto`, no key is asked, and the store holds the events that it
+    /// held.
+    #[test]
+    fn an_approval_of_an_auto_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("auto")).await;
+            let before = support::logged(&kit).await;
+            let refused = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&refused, Refused::Rules(refusal) if refusal.rule == Rule::BoltAuto),
+                "{refused:?}"
+            );
+            assert_eq!(keys.asked(), []);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// An approval signed by a security key made in software: the event's
+    /// signature verifies by that key, in the namespace `rollway`, over the
+    /// RFC 8785 JSON of the event's arguments without `signature`, and the
+    /// key's holder was told the bolt's name, its repository, the artifact
+    /// and the member.
+    #[test]
+    fn the_bytes_that_are_signed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, key) = host_with_key(&kit);
+            let bolt = the_bolt(&host, None).await;
+            approve(&mut host, &bolt, Some(HEAD), None, Some(&path))
+                .await
+                .unwrap();
+            let args = approved(&host, &bolt).await.unwrap();
+            let mut unsigned = args.clone();
+            unsigned.as_object_mut().unwrap().remove("signature");
+            let bytes = serde_json_canonicalizer::to_vec(&unsigned).unwrap();
+            let signature = SshSig::from_pem(args["signature"].as_str().unwrap()).unwrap();
+            assert_eq!(signature.namespace(), "rollway");
+            key.verify("rollway", &bytes, &signature).unwrap();
+            let told = keys.told();
+            for named in ["the-bolt", ROLLWAY, HEAD, "member-7f3a"] {
+                assert!(told.contains(named), "{named}: {told}");
+            }
+        });
+    }
+
+    /// `--key` naming a key whose public half is of the type `ssh-ed25519`:
+    /// refused naming `ssh-ed25519`, no signature is made, and nothing is
+    /// written.
+    #[test]
+    fn a_key_that_is_no_security_key() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, _, _) = host_with_key(&kit);
+            let path = kit.state().join("id_ed25519");
+            keys.make(&path, Made::Plain);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(words.contains("ssh-ed25519 signs"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// The key signs with its user-presence flag unset: refused saying that
+    /// the signature does not show its person present, and nothing is
+    /// written.
+    #[test]
+    fn a_signature_with_no_user_presence_flag() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            keys.set_flags(&path, ABSENT);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(
+                words.contains("does not show its person present"),
+                "{words}"
+            );
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// A manual bolt approved with a key that the host's copy of the ledger
+    /// holds for no member: refused naming the key's fingerprint, no key is
+    /// asked to sign, and nothing is written.
+    #[test]
+    fn a_key_the_ledger_holds_for_no_member() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, key) = host_with_key(&kit);
+            host.ledger = support::ledger(&[]);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(words.contains(&fingerprint(&key)), "{words}");
+            assert!(words.contains("for no member"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// A manual bolt approved on a host whose reader of the ledger is the
+    /// host's own, which holds no copy of its account's ledger: refused
+    /// saying so, no key is asked to sign, and nothing is written.
+    #[test]
+    fn a_host_with_no_copy_of_the_ledger() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            host.ledger = Box::new(ledger::host);
+            the_bolt(&host, Some("manual")).await;
+            let before = support::logged(&kit).await;
+            let words = words(
+                approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
+                    .await
+                    .unwrap_err(),
+            );
+            assert!(
+                words.contains("this host holds no copy of its account's ledger"),
+                "{words}"
+            );
+            assert!(words.contains("no approval is signed"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+}

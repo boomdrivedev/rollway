@@ -7,12 +7,13 @@
 //!
 //! The answer reads the store and shuts it, names the proposal, and judges
 //! the act against the standing before any key is asked. It then finds the
-//! key, checks its type, tells the member what the answer takes, and has
-//! the key sign the RFC 8785 JSON of the event's arguments without
-//! `signature`, with no store open while the key waits for its touch
-//! (a-rollway-command-opens-its-store-only-to-read-or-write-it). It checks
-//! the signature, and writes `v1.ProposalAnswered`, which the rules judge
-//! again at the head. The answer reads the changes up to the last that the
+//! key and checks its type, and tells the member what the answer takes,
+//! has the key sign the RFC 8785 JSON of the event's arguments without
+//! `signature` and checks the signature, through the two steps of
+//! [`signing`] that an approval of a bolt shares, with no store open while
+//! the key waits for its touch
+//! (a-rollway-command-opens-its-store-only-to-read-or-write-it). It writes
+//! `v1.ProposalAnswered`, which the rules judge again at the head. The answer reads the changes up to the last that the
 //! member was told, so a change that arrives after the read is no part of
 //! a yes.
 
@@ -23,11 +24,11 @@ use rollway_rules::{judge, Act};
 use serde_json::json;
 
 use super::proposals::own;
+use super::signing;
 use super::{moment, named, Answer, Host, Outcome, Refused};
 use crate::events::Event;
-use crate::settings;
 use crate::sheet;
-use crate::sign::{self, Key, NAMESPACE};
+use crate::sign;
 use crate::store::drive_store::WriteError;
 
 /// A member's answer, as its command names it.
@@ -96,29 +97,7 @@ pub async fn answer(
     });
     judge(&mut standing.clone(), &act)?;
 
-    let key = match key {
-        Some(path) => Key {
-            path: path.to_path_buf(),
-            askpass: None,
-        },
-        None => settings::key(&host.vars)
-            .map_err(Refused::Words)?
-            .ok_or_else(|| {
-                let file = settings::path(&host.vars).map_or_else(
-                    || "$XDG_CONFIG_HOME/rollway/config.toml".to_owned(),
-                    |file| file.display().to_string(),
-                );
-                Refused::Words(format!(
-                    "no key signs the answer: give --key <key>, or name key.path in Rollway's settings {file}"
-                ))
-            })?,
-    };
-    let signer = host
-        .keys
-        .signer(&key)
-        .map_err(|error| Refused::Words(error.to_string()))?;
-    sign::check_key_type(signer.public_key())
-        .map_err(|refusal| Refused::Words(refusal.to_string()))?;
+    let signer = signing::signer(host, key, "the answer")?;
 
     let (word, does, done) = answering.words();
     let notes = notes.unwrap_or_default();
@@ -130,20 +109,15 @@ pub async fn answer(
         "notes": notes,
         "at": moment((host.clock)()),
     });
-    let signed = sign::signed_bytes(&args).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let sheet = sheet::drawn(&standing, &id, &columns, None)
         .map(|sheet| sheet.text)
         .unwrap_or_default();
-    signer.tell(&format!(
+    let words = format!(
         "{sheet}\nThis {does} proposal {id}, reading its changes up to {changes}, and makes or changes {} units. The key {fingerprint} signs it now.\n",
         units.len()
-    ));
-    let signature = signer
-        .sign(NAMESPACE, &signed)
-        .map_err(|error| Refused::Words(error.to_string()))?;
-    sign::verify(signer.public_key(), &signed, &signature)
-        .map_err(|why| Refused::Words(format!("the answer is not written: {why}")))?;
+    );
+    let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
     let event = Event::read("v1.ProposalAnswered", args.clone())
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
@@ -176,6 +150,7 @@ mod tests {
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::Vars;
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
+    use crate::sign::Key;
 
     /// The host of a test with keys made in software, and the path of a
     /// security key among them.

@@ -11,6 +11,7 @@ pub mod events;
 pub mod commands;
 pub mod draft;
 pub mod drive;
+pub mod ledger;
 pub mod planning;
 pub mod settings;
 pub mod sheet;
@@ -41,7 +42,7 @@ mod tests {
         assert_eq!(differences(&generated), Vec::<String>::new());
 
         let copy = tempfile::TempDir::new().unwrap();
-        for name in ["mod.rs", "v1.rs"] {
+        for name in ["mod.rs", "v1.rs", "v2.rs"] {
             std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
         }
         let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
@@ -56,37 +57,52 @@ mod tests {
         );
     }
 
-    /// Each example of each event file of `schema/v1/` reads as Rollway's
-    /// rules read it: each example of each of the thirteen events as an
-    /// act, the eleven of the plan, `v1.ElaborationProposed` and
-    /// `v1.ElaborationAnswered`. So the copy that Rollway builds from is the
-    /// one that its rules read.
+    /// Each example of each event file of `schema/v1/` and `schema/v2/`
+    /// reads as Rollway's rules read it: each example of each of the
+    /// eighteen events as an act, the eleven of version 1's plan,
+    /// `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three
+    /// unit runs as version 1's acts, `v2.BoltPolicySet` and
+    /// `v2.BoltApproved`. So the copy that Rollway builds from is the one
+    /// that its rules read.
     #[test]
     fn each_example_reads_as_the_rules_read_it() {
         use rollway_rules::Act;
         use serde_json::Value;
 
-        let folder = check::schema().join("v1");
+        let schema = check::schema();
         let mut read = Vec::new();
         for name in events::NAMES {
-            let event = name.strip_prefix("v1.").expect("a version 1 event");
-            let path = folder.join(format!("{event}.schema.json"));
+            let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+            let path = schema.join(version).join(format!("{event}.schema.json"));
             let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             let examples = file["examples"].as_array().expect("its examples");
             assert!(!examples.is_empty(), "{name} gives no example");
             for (n, example) in examples.iter().enumerate() {
                 let act = Act::from_event(name, example.clone());
-                match (event, &act) {
-                    ("ElaborationProposed", Ok(Act::ProposeElaboration(_)))
-                    | ("ElaborationAnswered", Ok(Act::AnswerElaboration(_))) => {}
-                    ("ElaborationProposed" | "ElaborationAnswered", _) => {
-                        panic!("{name}'s example {n} is no elaboration's act: {act:?}")
+                match (*name, &act) {
+                    ("v1.ElaborationProposed", Ok(Act::ProposeElaboration(_)))
+                    | ("v1.ElaborationAnswered", Ok(Act::AnswerElaboration(_)))
+                    | ("v2.BoltPolicySet", Ok(Act::SetPolicy(_)))
+                    | ("v2.BoltApproved", Ok(Act::Approve(_))) => {}
+                    ("v2.UnitStarted" | "v2.UnitMerged" | "v2.UnitDropped", Ok(_)) => {
+                        let first = Act::from_event(&format!("v1.{event}"), example.clone());
+                        assert_eq!(act, first, "{name}'s example {n} is not version 1's act");
                     }
+                    (
+                        "v1.ElaborationProposed"
+                        | "v1.ElaborationAnswered"
+                        | "v2.BoltPolicySet"
+                        | "v2.BoltApproved"
+                        | "v2.UnitStarted"
+                        | "v2.UnitMerged"
+                        | "v2.UnitDropped",
+                        _,
+                    ) => panic!("{name}'s example {n} is not its act: {act:?}"),
                     _ => assert!(act.is_ok(), "{name}'s example {n}: {act:?}"),
                 }
             }
-            read.push(event);
+            read.push(*name);
         }
-        assert_eq!(read.len(), 13, "{read:?}");
+        assert_eq!(read.len(), 18, "{read:?}");
     }
 }

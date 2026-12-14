@@ -6,11 +6,11 @@
 //! the refused events
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
-//! rules' own generator's, elaborations' acts among them. Each commit
-//! passes weir's check of the schema,
-//! so a generated event that version 1 does not take fails the test. Each
-//! case opens a store, so the property runs 32 cases. An example test
-//! beside it shows a reader the property.
+//! rules' own generator's, elaborations' acts, bolts' policies and
+//! approvals, and unit runs of either version among them. Each commit
+//! passes weir's check of the schema, so a generated event that its version
+//! does not take fails the test. Each case opens a store, so the property
+//! runs 32 cases. Example tests beside it show a reader the property.
 
 use proptest::prelude::*;
 use rollway::events::Event;
@@ -72,7 +72,7 @@ fn held_in_a_store(events: Vec<generate::Event>) {
             let input = Event::read(&event.name, event.args.clone())
                 .and_then(|read| read.input())
                 .unwrap_or_else(|refused| {
-                    panic!("version 1 does not take {}: {refused}", event.name)
+                    panic!("its version does not take {}: {refused}", event.name)
                 });
             store
                 .commit(vec![input])
@@ -100,9 +100,9 @@ fn held_in_a_store(events: Vec<generate::Event>) {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
-    /// After each event of any sequence, the tables give the plan, the
-    /// proposals, the next elaborations and the passed-over events that the
-    /// rules alone give.
+    /// After each event of any sequence, the tables give the plan with each
+    /// bolt's policy and approvals, the proposals, the next elaborations and
+    /// the passed-over events that the rules alone give.
     #[test]
     fn the_tables_hold_what_the_rules_leave(events in generate::sequences()) {
         held_in_a_store(events);
@@ -219,5 +219,59 @@ fn an_elaboration_answered_and_one_refused() {
     assert_eq!(judged.refused[0].number, 2);
     assert_eq!(judged.refused[0].rule, "intent-waits");
     assert_eq!(judged.standing.elaborations.len(), 2);
+    held_in_a_store(events);
+}
+
+/// A proposal and its yes, the bolt set manual, approved at one head, and
+/// then set auto, refused under `bolt-manual`: the tables hold the bolt's
+/// policy and its approval that the rules leave after each, and the refused
+/// policy is passed over.
+#[test]
+fn a_bolt_set_manual_approved_and_kept_manual() {
+    let on_the_bolt = |kind, b| Seed {
+        kind,
+        b,
+        c: 1,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 0,
+            c: 1,
+            ..Seed::default()
+        },
+        Seed {
+            kind: 4,
+            b: 1,
+            c: 1,
+            d: 1,
+            ..Seed::default()
+        },
+        on_the_bolt(14, 1),
+        on_the_bolt(15, 0),
+        on_the_bolt(14, 0),
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ProposalMade",
+            "v1.ProposalAnswered",
+            "v2.BoltPolicySet",
+            "v2.BoltApproved",
+            "v2.BoltPolicySet",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 5);
+    assert_eq!(judged.refused[0].rule, "bolt-manual");
+    let bolt = &judged.standing.plan.bolts[0];
+    assert_eq!(bolt.policy, Some(rollway_rules::Policy::Manual));
+    assert_eq!(bolt.approvals.len(), 1, "{bolt:?}");
     held_in_a_store(events);
 }
