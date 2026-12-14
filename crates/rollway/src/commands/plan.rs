@@ -1,27 +1,35 @@
 //! `rollway plan`: each repository's line of open bolts, with their units,
-//! and its chores, as the host's copy holds them.
+//! and its chores, as the host's copy holds them. Each bolt has its
+//! promotion policy, `auto`, `manual` or its branch's, and the artifact of
+//! its newest approval with each approver of that artifact: the head that
+//! an approval names is the one that lands
+//! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
+//! an-approval-lets-through-only-the-artifact-it-names).
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Plan, Unit, UnitState};
+use rollway_rules::{Bolt, Plan, Policy, Unit, UnitState};
 use serde_json::{json, Value};
 
 use super::{Answer, Host, Outcome, Refused};
+use crate::store::tables::ApprovalColumns;
 
 /// The plan of the host's store: each repository with an open bolt or a
 /// chore in work, by its name; its open bolts in the order of its line,
-/// each with its units; and its queued and started chores.
+/// each with its policy, its approved artifact and its units; and its
+/// queued and started chores.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let standing = host
+    let (standing, approvals) = host
         .store
-        .reading(|reading| reading.standing())
+        .reading(|reading| Ok((reading.standing()?, reading.approvals()?)))
         .await
         .map_err(Refused::Words)?;
-    Ok(drawn(&standing.plan))
+    Ok(drawn(&standing.plan, &approvals))
 }
 
-/// The answer that draws `plan`.
-pub fn drawn(plan: &Plan) -> Answer {
+/// The answer that draws `plan`, with each bolt's approvals of
+/// `approvals`.
+pub fn drawn(plan: &Plan, approvals: &[ApprovalColumns]) -> Answer {
     let mut repositories: BTreeSet<&str> = plan
         .lines
         .iter()
@@ -41,7 +49,23 @@ pub fn drawn(plan: &Plan) -> Answer {
         for bolt in line(plan, repository) {
             let units = units_of(plan, &bolt.bolt);
             let held = if bolt.held { "   held" } else { "" };
-            text.push_str(&format!("  bolt {}   open{held}\n", bolt.name));
+            let policy = policy_words(bolt);
+            let approved = approved(approvals, &bolt.bolt);
+            let approved_words = approved
+                .as_ref()
+                .map_or_else(String::new, |(artifact, of)| {
+                    let approvers: Vec<&str> =
+                        of.iter().map(|each| each.approver.as_str()).collect();
+                    format!(
+                        "   approved at {} by {}",
+                        &artifact[..artifact.len().min(7)],
+                        approvers.join(", ")
+                    )
+                });
+            text.push_str(&format!(
+                "  bolt {}   open{held}   {policy}{approved_words}\n",
+                bolt.name
+            ));
             text.push_str(&format!("    goal: {}\n", bolt.goal));
             let rows: Vec<Vec<String>> = units.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
@@ -50,6 +74,14 @@ pub fn drawn(plan: &Plan) -> Answer {
                 "name": bolt.name,
                 "goal": bolt.goal,
                 "held": bolt.held,
+                "policy": bolt.policy,
+                "approved": approved.map(|(artifact, of)| json!({
+                    "artifact": artifact,
+                    "approvers": of
+                        .iter()
+                        .map(|each| json!({"approver": each.approver, "at": each.at}))
+                        .collect::<Vec<_>>(),
+                })),
                 "units": units.iter().map(|unit| unit_json(plan, unit)).collect::<Vec<_>>(),
             }));
         }
@@ -72,6 +104,33 @@ pub fn drawn(plan: &Plan) -> Answer {
         text,
         json: json!({ "repositories": listed }),
     }
+}
+
+/// A bolt's promotion policy, in words: `auto`, `manual`, or its branch's
+/// where no act set one.
+fn policy_words(bolt: &Bolt) -> &'static str {
+    match bolt.policy {
+        Some(Policy::Auto) => "auto",
+        Some(Policy::Manual) => "manual",
+        None => "the branch's policy",
+    }
+}
+
+/// The artifact of the newest approval of `bolt`, with each approval of
+/// that artifact in the store's order; none where no approval names the
+/// bolt.
+fn approved<'a>(
+    approvals: &'a [ApprovalColumns],
+    bolt: &str,
+) -> Option<(String, Vec<&'a ApprovalColumns>)> {
+    let of: Vec<&ApprovalColumns> = approvals.iter().filter(|each| each.bolt == bolt).collect();
+    let newest = of.iter().max_by_key(|each| each.number)?.artifact.clone();
+    let mut named: Vec<&ApprovalColumns> = of
+        .into_iter()
+        .filter(|each| each.artifact == newest)
+        .collect();
+    named.sort_by_key(|each| each.number);
+    Some((newest, named))
 }
 
 /// The open bolts of `repository`, in the order of its line.
@@ -222,8 +281,9 @@ mod tests {
 
     /// The repository's line holds the open bolts A and B in that order, B
     /// held, though B's id comes first, and a chore of the repository is
-    /// queued: the plan gives A, then B marked held, each with its units,
-    /// and the chore under the repository's chores.
+    /// queued: the plan gives A, then B marked held, each under its
+    /// branch's policy and with its units, and the chore under the
+    /// repository's chores.
     #[test]
     fn two_open_bolts_and_a_chore() {
         kit::run(Setup::default(), |kit| async move {
@@ -258,11 +318,11 @@ mod tests {
                 answer.text,
                 format!(
                     "{ROLLWAY}\n\
-                     \x20 bolt bolt-a   open\n\
+                     \x20 bolt bolt-a   open   the branch's policy\n\
                      \x20   goal: The goal of bolt-a.\n\
                      \x20   first    change   3 pts   queued\n\
                      \x20   second   change   3 pts   queued   waits for first\n\
-                     \x20 bolt bolt-b   open   held\n\
+                     \x20 bolt bolt-b   open   held   the branch's policy\n\
                      \x20   goal: The goal of bolt-b.\n\
                      \x20   third   change   3 pts   queued\n\
                      \x20 chores\n\
@@ -277,8 +337,9 @@ mod tests {
         });
     }
 
-    /// `rollway --json plan` of a plan with one open bolt exits 0, and
-    /// standard output holds one JSON value that names the bolt.
+    /// `rollway --json plan` of a plan with one open bolt, with no policy
+    /// and no approval, exits 0, and standard output holds one JSON value
+    /// that names the bolt, its `policy` and `approved` null.
     #[test]
     fn the_plan_as_json() {
         kit::run(Setup::default(), |kit| async move {
@@ -304,6 +365,8 @@ mod tests {
                         "name": "the-bolt",
                         "goal": "The goal of the-bolt.",
                         "held": false,
+                        "policy": null,
+                        "approved": null,
                         "units": [{
                             "id": first,
                             "name": "first",
@@ -318,6 +381,82 @@ mod tests {
                     "chores": [],
                 }]})
             );
+        });
+    }
+
+    /// The open bolt A is manual and approved at one head by `member-7f3a`,
+    /// then at the same head by `member-91c2`, and the open bolt B has no
+    /// policy: the text gives A manual, approved at the head's short id by
+    /// both, and B under its branch's policy; the JSON gives A's `policy`
+    /// `manual` and `approved` with the full artifact and both approvers,
+    /// and B's `policy` and `approved` null.
+    #[test]
+    fn a_manual_bolt_approved_at_its_head() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (a, b) = (id(0xb1), id(0xb2));
+            let head = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&a, "bolt-a"), made_bolt(&b, "bolt-b")],
+                &[
+                    unit(&id(0xc1), Some(&a), "first", &[]),
+                    unit(&id(0xc2), Some(&b), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(
+                &host,
+                "v2.BoltPolicySet",
+                json!({"bolt": a, "policy": "manual", "by": "member-7f3a", "at": AT}),
+            )
+            .await;
+            let times = ["2026-12-12T09:30:00Z", "2026-12-12T09:40:00Z"];
+            for (approver, at) in ["member-7f3a", "member-91c2"].into_iter().zip(times) {
+                support::write(
+                    &host,
+                    "v2.BoltApproved",
+                    json!({
+                        "bolt": a,
+                        "artifact": head,
+                        "approver": approver,
+                        "at": at,
+                        "signature": support::SIGNATURE,
+                    }),
+                )
+                .await;
+            }
+
+            let answer = plan(&mut host).await.unwrap();
+            let lines: Vec<&str> = answer
+                .text
+                .lines()
+                .filter(|line| line.starts_with("  bolt "))
+                .collect();
+            assert_eq!(
+                lines,
+                [
+                    "  bolt bolt-a   open   manual   approved at 4e1f0a2 by member-7f3a, member-91c2",
+                    "  bolt bolt-b   open   the branch's policy",
+                ]
+            );
+            let printed = printed(&plan(&mut host).await, true);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let bolts = &value["repositories"][0]["bolts"];
+            assert_eq!(bolts[0]["policy"], "manual");
+            assert_eq!(
+                bolts[0]["approved"],
+                json!({
+                    "artifact": head,
+                    "approvers": [
+                        {"approver": "member-7f3a", "at": times[0]},
+                        {"approver": "member-91c2", "at": times[1]},
+                    ],
+                })
+            );
+            assert_eq!(bolts[1]["policy"], Value::Null);
+            assert_eq!(bolts[1]["approved"], Value::Null);
         });
     }
 

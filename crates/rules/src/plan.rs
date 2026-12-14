@@ -55,7 +55,7 @@ pub struct Plan {
 }
 
 /// A bolt of one repository: open or closed, and held or not while it is
-/// open.
+/// open, with its promotion policy and each approval of one of its heads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bolt {
     pub bolt: String,
@@ -64,6 +64,39 @@ pub struct Bolt {
     pub goal: String,
     pub state: BoltState,
     pub held: bool,
+    /// Its promotion policy, or none where no act set one, so that it
+    /// takes its branch's
+    /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+    /// Absent from a standing written before the rules held policies, and
+    /// left out of the text where none, so that such a standing reads and
+    /// writes as it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<Policy>,
+    /// Each approval of one of its heads, in the order taken. Absent from
+    /// a standing written before the rules held approvals, and left out of
+    /// the text where empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvals: Vec<Approval>,
+}
+
+/// A bolt's promotion policy: `auto` lands it once its required checks
+/// pass, and `manual` also waits for an approval of its head
+/// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Policy {
+    Auto,
+    Manual,
+}
+
+/// An approval of one head of a bolt: the artifact that it lets through,
+/// a full commit id, and its approver, by their member id. The rules read
+/// neither its signature nor its time
+/// (an-approval-lets-through-only-the-artifact-it-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approval {
+    pub artifact: String,
+    pub approver: String,
 }
 
 /// Where a bolt stands: open until it closes.

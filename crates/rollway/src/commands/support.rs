@@ -1,7 +1,8 @@
 //! The host of the commands' unit tests: the drive `local`'s store in the
 //! kit's state folder, standard input that a test gives, a fixed clock,
-//! ids from a counter, and keys made in software; and the events that set
-//! a test's plan up.
+//! ids from a counter, keys made in software, and a copy of the ledger
+//! that holds the keys that a test gives for their members; and the events
+//! that set a test's plan up.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,7 +13,8 @@ use weir_resident::kit::Kit;
 
 use super::{Host, Vars};
 use crate::events::Event;
-use crate::sign::{Key, Keys, SignError, Signer};
+use crate::ledger::Ledger;
+use crate::sign::{Key, Keys, PublicKey, SignError, Signer};
 use crate::store::open::{self, local};
 use crate::store::DriveStore;
 
@@ -35,8 +37,24 @@ pub(crate) fn store(kit: &Kit) -> DriveStore {
     DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
 }
 
+/// A copy of the ledger that holds each key of `members` for its member,
+/// and no other key, as a test gives it.
+pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
+    let members: Vec<(PublicKey, String)> = members
+        .iter()
+        .map(|(key, member)| (key.clone(), (*member).to_owned()))
+        .collect();
+    Box::new(move |key: &PublicKey| {
+        Ok(members
+            .iter()
+            .find(|(held, _)| held.key_data() == key.key_data())
+            .map(|(_, member)| member.clone()))
+    })
+}
+
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
-/// id from a counter from `0xe0`, and no key.
+/// id from a counter from `0xe0`, no key, and a copy of the ledger that
+/// holds no key.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
@@ -53,6 +71,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
             Ok(format!("{n:032x}"))
         }),
         keys: Box::new(NoKeys),
+        ledger: ledger(&[]),
     }
 }
 

@@ -49,7 +49,7 @@ The plugin's manifest SHALL name the plugin `rollway`, its license `MIT OR Apach
 
 ### Requirement: One skill teaches an agent to read, propose and answer with Rollway
 
-The plugin SHALL hold one skill, `using-rollway`. It SHALL teach an agent to read a drive's plan and its proposals, to propose from a draft that names each bolt and unit by its name, and that approving, sending back and dropping a proposal are a member's acts, signed by the member's security key, which an agent never runs.
+The plugin SHALL hold one skill, `using-rollway`. It SHALL teach an agent to read a drive's plan and its proposals, to propose from a draft that names each bolt and unit by its name, and to set a bolt's policy with its place. It SHALL teach that approving, sending back and dropping a proposal, and approving a bolt, are a member's acts, signed by the member's security key, which an agent never runs.
 
 #### Scenario: The skill at its path
 

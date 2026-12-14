@@ -27,7 +27,8 @@ pub use act::{Act, Unreadable};
 pub use json::judge_json;
 pub use judge::{judge, verdict};
 pub use plan::{
-    Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Plan, Standing, Unit, UnitState,
+    Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Plan, Policy, Standing,
+    Unit, UnitState,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,

@@ -166,6 +166,8 @@ impl View {
                         goal: proposed.goal.clone(),
                         state: BoltState::Open,
                         held: false,
+                        policy: None,
+                        approvals: Vec::new(),
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -1049,6 +1051,8 @@ mod tests {
             goal: "The plan is kept.".to_owned(),
             state: BoltState::Open,
             held: false,
+            policy: None,
+            approvals: Vec::new(),
         });
         standing
             .plan
