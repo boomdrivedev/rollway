@@ -8,7 +8,7 @@ that the check runs.
 
 ## 1. Version 2 of the schema
 
-- [ ] 1.1 Copy the six files of `stores/rollway/v2/` at `boomdrivedev/schemas` `746f342eb6280787a40bde870ea908bf1342b129` into `schema/v2/` byte for byte, so that `git rev-parse HEAD:schema/v2` gives `49c6f806ce702ca447c84268eb0cb6e6df178349` once committed, and write `crates/rollway/src/events/` again with weir's generator at the revision that `Cargo.toml` takes weir at, `weir schema gen schema --rust crates/rollway/src/events`, so that it holds `v2.rs` and the crate's library builds (design 1). Check: `devenv shell -- moon run rollway:schema-generated`.
+- [x] 1.1 Copy the six files of `stores/rollway/v2/` at `boomdrivedev/schemas` `746f342eb6280787a40bde870ea908bf1342b129` into `schema/v2/` byte for byte, so that `git rev-parse HEAD:schema/v2` gives `49c6f806ce702ca447c84268eb0cb6e6df178349` once committed, and write `crates/rollway/src/events/` again with weir's generator at the revision that `Cargo.toml` takes weir at, `weir schema gen schema --rust crates/rollway/src/events`, so that it holds `v2.rs` and the crate's library builds (design 1). Check: `devenv shell -- moon run rollway:schema-generated`.
 
 ## 2. The rules
 

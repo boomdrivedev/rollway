@@ -1,8 +1,9 @@
-// Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1 and 2 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
+pub mod v2;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1];
+pub const VERSIONS: &[u32] = &[1, 2];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -19,9 +20,14 @@ pub const NAMES: &[&str] = &[
     "v1.UnitDropped",
     "v1.UnitMerged",
     "v1.UnitStarted",
+    "v2.BoltApproved",
+    "v2.BoltPolicySet",
+    "v2.UnitDropped",
+    "v2.UnitMerged",
+    "v2.UnitStarted",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA, v2::SCHEMA];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -48,6 +54,11 @@ pub enum Event {
     UnitDropped(v1::UnitDropped),
     UnitMerged(v1::UnitMerged),
     UnitStarted(v1::UnitStarted),
+    BoltApproved(v2::BoltApproved),
+    BoltPolicySet(v2::BoltPolicySet),
+    V2UnitDropped(v2::UnitDropped),
+    V2UnitMerged(v2::UnitMerged),
+    V2UnitStarted(v2::UnitStarted),
 }
 impl ::std::convert::From<v1::BoltClosed> for Event {
     fn from(event: v1::BoltClosed) -> Self {
@@ -114,6 +125,31 @@ impl ::std::convert::From<v1::UnitStarted> for Event {
         Event::UnitStarted(event)
     }
 }
+impl ::std::convert::From<v2::BoltApproved> for Event {
+    fn from(event: v2::BoltApproved) -> Self {
+        Event::BoltApproved(event)
+    }
+}
+impl ::std::convert::From<v2::BoltPolicySet> for Event {
+    fn from(event: v2::BoltPolicySet) -> Self {
+        Event::BoltPolicySet(event)
+    }
+}
+impl ::std::convert::From<v2::UnitDropped> for Event {
+    fn from(event: v2::UnitDropped) -> Self {
+        Event::V2UnitDropped(event)
+    }
+}
+impl ::std::convert::From<v2::UnitMerged> for Event {
+    fn from(event: v2::UnitMerged) -> Self {
+        Event::V2UnitMerged(event)
+    }
+}
+impl ::std::convert::From<v2::UnitStarted> for Event {
+    fn from(event: v2::UnitStarted) -> Self {
+        Event::V2UnitStarted(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -134,6 +170,11 @@ impl Event {
             Event::UnitDropped(_) => "v1.UnitDropped",
             Event::UnitMerged(_) => "v1.UnitMerged",
             Event::UnitStarted(_) => "v1.UnitStarted",
+            Event::BoltApproved(_) => "v2.BoltApproved",
+            Event::BoltPolicySet(_) => "v2.BoltPolicySet",
+            Event::V2UnitDropped(_) => "v2.UnitDropped",
+            Event::V2UnitMerged(_) => "v2.UnitMerged",
+            Event::V2UnitStarted(_) => "v2.UnitStarted",
         }
     }
     /// The number of the event's version.
@@ -152,6 +193,11 @@ impl Event {
             Event::UnitDropped(_) => 1,
             Event::UnitMerged(_) => 1,
             Event::UnitStarted(_) => 1,
+            Event::BoltApproved(_) => 2,
+            Event::BoltPolicySet(_) => 2,
+            Event::V2UnitDropped(_) => 2,
+            Event::V2UnitMerged(_) => 2,
+            Event::V2UnitStarted(_) => 2,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -171,6 +217,11 @@ impl Event {
             Event::UnitDropped(event) => ::serde_json::to_value(event),
             Event::UnitMerged(event) => ::serde_json::to_value(event),
             Event::UnitStarted(event) => ::serde_json::to_value(event),
+            Event::BoltApproved(event) => ::serde_json::to_value(event),
+            Event::BoltPolicySet(event) => ::serde_json::to_value(event),
+            Event::V2UnitDropped(event) => ::serde_json::to_value(event),
+            Event::V2UnitMerged(event) => ::serde_json::to_value(event),
+            Event::V2UnitStarted(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -253,6 +304,31 @@ impl Event {
                     .map(Event::UnitStarted)
                     .map_err(|_| unread())
             }
+            "v2.BoltApproved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltApproved)
+                    .map_err(|_| unread())
+            }
+            "v2.BoltPolicySet" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltPolicySet)
+                    .map_err(|_| unread())
+            }
+            "v2.UnitDropped" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V2UnitDropped)
+                    .map_err(|_| unread())
+            }
+            "v2.UnitMerged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V2UnitMerged)
+                    .map_err(|_| unread())
+            }
+            "v2.UnitStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V2UnitStarted)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -307,6 +383,21 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::UnitStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltApproved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltPolicySet(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V2UnitDropped(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V2UnitMerged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V2UnitStarted(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },
