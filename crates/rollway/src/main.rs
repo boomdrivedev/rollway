@@ -146,7 +146,7 @@ struct Approving {
     /// The proposal, by its id or a prefix of it
     proposal: Option<String>,
     /// The answer's notes
-    #[arg(long, requires = "proposal")]
+    #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
     /// The bolt, by its id or an open bolt's name, one head of which the
     /// approval lets through
@@ -154,10 +154,10 @@ struct Approving {
     bolt: Option<String>,
     /// The head that the approval lets through, by its full commit id,
     /// else the revision at which the bolt's newest merged unit landed
-    #[arg(long, requires = "bolt")]
+    #[arg(long, conflicts_with = "proposal")]
     artifact: Option<String>,
     /// The repository of the open bolt that the name names, as owner/name
-    #[arg(long, requires = "bolt")]
+    #[arg(long, conflicts_with = "proposal")]
     repository: Option<String>,
     /// Your security key's private key file, else the key of Rollway's
     /// settings
@@ -313,4 +313,49 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome 
         answering.key.as_deref(),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether `args`, after `rollway`, parse as a command line.
+    fn parses(args: &[&str]) -> bool {
+        Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied())).is_ok()
+    }
+
+    /// `approve` takes a proposal, with `--notes`, or `--bolt`, with
+    /// `--artifact`; `bolt policy` takes `--place`. `approve` refuses a
+    /// proposal and `--bolt` together, `--artifact` or `--repository` with
+    /// no `--bolt`, and `--notes` with `--bolt`, and `bolt policy` refuses
+    /// `--key`.
+    #[test]
+    fn approve_takes_a_proposal_or_a_bolt() {
+        let commit = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+        let place = "0af7651916cd43dd8448eb211c80319c";
+        for args in [
+            &["approve", "0a1b", "--notes", "Yes."][..],
+            &["approve", "--bolt", "the-bolt", "--artifact", commit],
+            &["bolt", "policy", "the-bolt", "manual", "--place", place],
+        ] {
+            assert!(parses(args), "{args:?} does not parse");
+        }
+        for args in [
+            &["approve", "0a1b", "--bolt", "the-bolt"][..],
+            &["approve", "--artifact", commit],
+            &["approve", "0a1b", "--artifact", commit],
+            &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
+            &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &[
+                "bolt",
+                "policy",
+                "the-bolt",
+                "manual",
+                "--key",
+                "/h/.ssh/id_ed25519_sk",
+            ],
+        ] {
+            assert!(!parses(args), "{args:?} parses");
+        }
+    }
 }
