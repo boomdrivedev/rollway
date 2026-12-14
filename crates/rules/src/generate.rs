@@ -647,6 +647,16 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
+        Act::SetPolicy(set) => (
+            "v2.BoltPolicySet",
+            read_args(set),
+            json!({"by": if by_member { MEMBER } else { PLACE }, "at": at}),
+        ),
+        Act::Approve(approve) => (
+            "v2.BoltApproved",
+            read_args(approve),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);

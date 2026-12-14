@@ -580,6 +580,8 @@ pub fn standing<E: Display>(
             goal: text_of(table, &row, "goal")?,
             state: word_of::<BoltState>(table, &row, "state")?,
             held: boolean_of(table, &row, "held")?,
+            policy: None,
+            approvals: Vec::new(),
         };
         if let Some(line) = row.get("line").and_then(Value::as_i64) {
             lines
