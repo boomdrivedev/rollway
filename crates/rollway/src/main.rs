@@ -7,7 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use rollway::commands::answer::Answering as Given;
 use rollway::commands::planning::Planning;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
@@ -67,8 +67,9 @@ enum Command {
     /// Each repository's line of open bolts, with their units, and its
     /// chores
     Plan,
-    /// Approve a waiting proposal, signed by your security key
-    Approve(Answering),
+    /// Approve a waiting proposal, or with --bolt one head of a bolt,
+    /// signed by your security key
+    Approve(Approving),
     /// Send a waiting proposal back, signed by your security key
     SendBack(Answering),
     /// Drop a waiting proposal, signed by your security key
@@ -134,6 +135,34 @@ enum Step {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
+}
+
+/// The arguments of an approval: of a waiting proposal, or with `--bolt`
+/// of one head of a bolt. `--notes` goes with a proposal alone, and
+/// `--artifact` and `--repository` with `--bolt` alone.
+#[derive(Args)]
+#[command(group(ArgGroup::new("approved").required(true).args(["proposal", "bolt"])))]
+struct Approving {
+    /// The proposal, by its id or a prefix of it
+    proposal: Option<String>,
+    /// The answer's notes
+    #[arg(long, requires = "proposal")]
+    notes: Option<String>,
+    /// The bolt, by its id or an open bolt's name, one head of which the
+    /// approval lets through
+    #[arg(long)]
+    bolt: Option<String>,
+    /// The head that the approval lets through, by its full commit id,
+    /// else the revision at which the bolt's newest merged unit landed
+    #[arg(long, requires = "bolt")]
+    artifact: Option<String>,
+    /// The repository of the open bolt that the name names, as owner/name
+    #[arg(long, requires = "bolt")]
+    repository: Option<String>,
+    /// Your security key's private key file, else the key of Rollway's
+    /// settings
+    #[arg(long)]
+    key: Option<PathBuf>,
 }
 
 /// The arguments of a member's answer.
@@ -222,7 +251,35 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
         Command::Show { proposal } => commands::show::show(host, &proposal).await,
         Command::Plan => commands::plan::plan(host).await,
-        Command::Approve(answering) => answer(host, Given::Approve, answering).await,
+        Command::Approve(Approving {
+            bolt: Some(bolt),
+            artifact,
+            repository,
+            key,
+            ..
+        }) => {
+            commands::approval::approve(
+                host,
+                &bolt,
+                artifact.as_deref(),
+                repository.as_deref(),
+                key.as_deref(),
+            )
+            .await
+        }
+        Command::Approve(Approving {
+            proposal,
+            notes,
+            key,
+            ..
+        }) => {
+            let answering = Answering {
+                proposal: proposal.unwrap_or_default(),
+                notes,
+                key,
+            };
+            answer(host, Given::Approve, answering).await
+        }
         Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
         Command::Drop(answering) => answer(host, Given::Drop, answering).await,
         Command::Bolt(OnBolt::Policy {

@@ -145,6 +145,52 @@ impl Reading<'_> {
         Ok(found)
     }
 
+    /// The unit of `units` that landed last and the revision at which it
+    /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
+    /// `v2.UnitMerged` of one of `units` in the store's order that the rules
+    /// took, passing over each that they refused; none where none of them
+    /// merged.
+    pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
+        let refused: Vec<i64> = tables::passed_over(|sql, binds| query(self.store, sql, binds))?
+            .into_iter()
+            .map(|passed| passed.number)
+            .collect();
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let mut statement = db
+            .eventlog_conn()
+            .prepare(
+                "SELECT seqNumGlobal, argsJson FROM eventlog WHERE name IN ('v1.UnitMerged', 'v2.UnitMerged') ORDER BY seqNumGlobal, seqNumClient",
+            )
+            .map_err(|error| self.unread(error))?;
+        let written = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .and_then(Iterator::collect::<Result<Vec<(i64, String)>, _>>)
+            .map_err(|error| self.unread(error))?;
+        let mut found = None;
+        for (number, text) in written {
+            if refused.contains(&number) {
+                continue;
+            }
+            let args: Value = serde_json::from_str(&text).map_err(|error| {
+                format!(
+                    "a unit's merge of {}'s log does not read: {error}",
+                    self.store.id()
+                )
+            })?;
+            let unit = args.get("unit").and_then(Value::as_str);
+            let revision = args.get("revision").and_then(Value::as_str);
+            if let (Some(unit), Some(revision)) = (unit, revision) {
+                if units.contains(&unit) {
+                    found = Some((unit.to_owned(), revision.to_owned()));
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Why the store's log is not read: the store is shut.
     fn shut(&self) -> String {
         format!("{} is shut", self.store.id())

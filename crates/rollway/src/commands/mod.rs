@@ -21,6 +21,7 @@ use crate::sign::Keys;
 use crate::store::DriveStore;
 
 pub mod answer;
+pub mod approval;
 pub mod plan;
 pub mod planning;
 pub mod policy;
