@@ -3,9 +3,11 @@
 Rollway is the Boomdrive family's planning tool. It turns the claims
 that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive: a planning run puts each
-proposed change to the plan to a member, the member approves it, sends
-it back or drops it, and Rollway records the yes, signed by the
-member's key, linking each unit to the claims that it makes hold. It
+proposed change to the plan to the members, in one part for each owner
+of the intents that its work comes from, a member approves each part,
+sends it back or drops it, and Rollway records each yes, signed by the
+member's key, linking each unit to the claims that it makes hold, and
+changes the plan once every part has a yes. It
 runs on each host as a command line, and in the cloud as its store's
 copy and the page's rules, with one library of rules for both, and
 never in a repository's CI. Boom's narrative
@@ -23,9 +25,9 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 |---|---|
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
-| `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer |
-| `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and its answer, whose signature it checks |
-| `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to a waiting proposal, signed on the host by their security key |
+| `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
+| `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
+| `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to one part of a waiting proposal, named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
@@ -40,7 +42,8 @@ The command line runs it for the machine, and it builds for
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
-through weir-resident with the events of `schema/`, versions 1, 2 and 4.
+through weir-resident with the events of `schema/`, versions 1, 2, 4
+and 5.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive, and the drive `local` never
 syncs. A command opens the store only to read it or to write it, and
