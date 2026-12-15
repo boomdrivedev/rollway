@@ -1027,6 +1027,167 @@ mod tests {
         });
     }
 
+    /// A waiting proposal of `ROLLWAY` whose one part, `ADA`'s, adds a
+    /// unit that makes hold `SIGNS` in a new bolt and is sent back with
+    /// notes, beside an open bolt of the plan: the walk asks where the
+    /// claim's unit goes, giving `ADA`, the unit's name and the notes, and
+    /// on answers that place it in the open bolt, the run writes the drop of
+    /// the sent-back unit, the new unit added in the open bolt and the
+    /// proposal's parts set in one write, and `ADA`'s part then waits on a
+    /// member.
+    #[test]
+    fn a_sent_back_part_placed_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let ada = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+            let notes = "Make it a unit of the parser's bolt.";
+            let (open, kept) = (support::id(0xa0), support::id(0xc1));
+            let (proposal, bolt, sent) = (support::id(0xa1), support::id(0xb9), support::id(0xc9));
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &open,
+                    &[support::made_bolt(&support::id(0xb1), "a-member-signs")],
+                    &[support::unit(
+                        &kept,
+                        Some(&support::id(0xb1)),
+                        "keep-each-act",
+                        &[],
+                    )],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v1.ProposalAnswered",
+                json!({
+                    "proposal": open,
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": kept, "claims": [support::CLAIM]}],
+                    "notes": "",
+                    "signature": support::SIGNATURE,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let mut added = support::unit(&sent, Some(&bolt), "sign-each-act", &[]);
+            added["claims"] = json!([SIGNS]);
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &proposal,
+                    &[support::made_bolt(&bolt, "acts-are-signed")],
+                    &[added],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v5.ProposalPartsSet",
+                json!({
+                    "proposal": proposal,
+                    "change": 0,
+                    "parts": [{"owner": ada, "intents": [TRUSTS], "bolts": [bolt], "units": [sent]}],
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v5.PartAnswered",
+                json!({
+                    "proposal": proposal,
+                    "owner": ada,
+                    "answer": "sent-back",
+                    "changes": 0,
+                    "units": [],
+                    "notes": notes,
+                    "signature": support::SIGNATURE,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let repository = json!({
+                "repository": ROLLWAY,
+                "owner": null,
+                "reasons": [{"why": "proposal-back", "link": null}],
+                "claims": [{
+                    "claim": SIGNS,
+                    "statement": "Each act of a member is signed by their key.",
+                    "held": false,
+                    "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": ada}],
+                }],
+            });
+            let file = params(&kit, &brief_of(vec![repository], vec![]));
+            walk(&mut host, &file).await.unwrap();
+            let questions = run_file(&folder, "questions.json");
+            assert_eq!(questions["questions"][0]["ask"], "place");
+            assert_eq!(
+                questions["questions"][0]["back"],
+                json!([{"owner": ada, "units": ["sign-each-act"], "notes": notes}])
+            );
+            answered(
+                &folder,
+                vec![json!({
+                    "question": 1,
+                    "unit": "sign-each-act",
+                    "bolt": "a-member-signs",
+                    "goal": null,
+                    "kind": "change",
+                    "words": "Make sign-each-act hold in the bolt of the signing.",
+                    "points": 3,
+                    "waits": [],
+                })],
+            );
+            let composition = compose(&mut host, &file).await.unwrap();
+            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+                .iter()
+                .map(|acts| acts.iter().map(|act| act.event.name()).collect())
+                .collect();
+            assert_eq!(
+                grouped,
+                [vec![
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v5.ProposalPartsSet",
+                ]]
+            );
+            let outcome = write(&mut host, composition).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            let (standing, passed) = support::store(&kit).read().await.unwrap();
+            assert_eq!(passed, []);
+            let held = standing.proposal(&proposal).unwrap();
+            assert!(held.waits());
+            let changes: Vec<&rollway_rules::Change> =
+                held.changes.iter().map(|change| &change.change).collect();
+            assert_eq!(changes.len(), 2, "{changes:?}");
+            assert_eq!(
+                changes[0],
+                &rollway_rules::Change::Drop { unit: sent.clone() }
+            );
+            let rollway_rules::Change::Add { unit: placed } = changes[1] else {
+                panic!("change 2 adds no unit: {changes:?}");
+            };
+            assert_eq!(placed.bolt.as_deref(), Some(support::id(0xb1).as_str()));
+            let parts = standing.part_standings(&proposal, 2).unwrap();
+            assert_eq!(parts.len(), 1, "{parts:?}");
+            assert_eq!(parts[0].part.owner.as_deref(), Some(ada));
+            assert_eq!(parts[0].state, rollway_rules::PartState::Waiting);
+            let units: Vec<&str> = parts[0]
+                .part
+                .units
+                .iter()
+                .map(|unit| unit.id.as_str())
+                .collect();
+            assert_eq!(units, [placed.id.as_str()]);
+        });
+    }
+
     /// A run whose acts are a proposal for `BOOM` and a change joined to
     /// the proposal of `ROLLWAY` that waits, where, between the run's read
     /// of the store and its writes, a member sends that proposal back and

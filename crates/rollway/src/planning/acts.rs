@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
 use super::brief::{Brief, ClaimIntent};
-use super::walk::Questions;
+use super::walk::{self, Questions};
 use crate::events::Event;
 
 /// What the acts are composed against: the standing that the run read,
@@ -505,10 +505,11 @@ pub fn composed(
     }
 
     // The new work of each due repository that a proposal waits on, joined
-    // to it: each new bolt with its owner, then each unit, numbered from one
-    // past its last change, and then the proposal's parts set. A walk asks
-    // nothing of a queued unit of such a repository, so its answers hold no
-    // amend, split or cancel.
+    // to it: the drop of each unit of a sent-back part that a claim placed
+    // again names, then each new bolt with its owner, then each unit,
+    // numbered from one past its last change, and then the proposal's parts
+    // set. A walk asks nothing of a queued unit of such a repository, so its
+    // answers hold no amend, split or cancel.
     let mut joined: Vec<(&Proposal, Vec<&Work>)> = Vec::new();
     for work in &checked.work {
         let Some(proposal) = waiting(standing, &work.repository) else {
@@ -528,6 +529,21 @@ pub fn composed(
     for (proposal, works) in joined {
         let mut number = proposal.last_change() + 1;
         let mut questions = Vec::new();
+        for (unit, asked) in placed_again(standing, proposal, &works) {
+            made.push(Made::Event(
+                "v1.ProposalChanged",
+                json!({
+                    "proposal": proposal.proposal,
+                    "number": number,
+                    "change": {"act": "drop", "unit": unit},
+                    "place": place,
+                    "signature": null,
+                    "at": at,
+                }),
+                asked,
+            ));
+            number += 1;
+        }
         for work in works {
             joined_work(
                 &mut made,
@@ -604,6 +620,61 @@ pub fn composed(
     } else {
         Err(Failed::Clashes(clashes))
     }
+}
+
+/// Each unit that `proposal` adds in a part whose send back stands and
+/// that names a claim that the units of `works` place again, by its id,
+/// with the questions of the units that place its claims, each unit that
+/// waits on another of them before it, so that each drop is taken
+/// (a-planning-run-places-a-sent-back-parts-new-units-again).
+fn placed_again(
+    standing: &Standing,
+    proposal: &Proposal,
+    works: &[&Work],
+) -> Vec<(String, Vec<u32>)> {
+    let placing: Vec<(&String, &[u32])> = works
+        .iter()
+        .flat_map(|work| work.units.iter())
+        .flat_map(|unit| {
+            unit.claims
+                .iter()
+                .map(|claim| (claim, unit.questions.as_slice()))
+        })
+        .collect();
+    let mut dropped: Vec<(ProposedUnit, Vec<u32>)> = Vec::new();
+    for part in walk::sent_back(standing, &proposal.proposal, &[]) {
+        for unit in part.units {
+            if dropped.iter().any(|(held, _)| held.id == unit.id) {
+                continue;
+            }
+            let mut asked: Vec<u32> = placing
+                .iter()
+                .filter(|(claim, _)| unit.claims.contains(claim))
+                .flat_map(|(_, questions)| questions.iter().copied())
+                .collect();
+            if asked.is_empty() {
+                continue;
+            }
+            asked.sort_unstable();
+            asked.dedup();
+            dropped.push((unit, asked));
+        }
+    }
+    dropped.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+    let mut ordered = Vec::new();
+    while !dropped.is_empty() {
+        let free = dropped
+            .iter()
+            .position(|(unit, _)| {
+                !dropped
+                    .iter()
+                    .any(|(other, _)| other.waits.contains(&unit.id))
+            })
+            .unwrap_or(0);
+        let (unit, asked) = dropped.remove(free);
+        ordered.push((unit.id, asked));
+    }
+    ordered
 }
 
 /// The changes that join `work`, new work of a repository that `proposal`
