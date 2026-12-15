@@ -192,6 +192,7 @@ mod tests {
                      \x20   + move-to-the-next-parser   chore   1 pt\n\
                      {ROLLWAY}\n\
                      \x20 bolt a-drive-plans-in-rollway   new\n\
+                     \x20   owner: not recorded\n\
                      \x20   + rollways-commands   change   5 pts   a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1\n\
                      \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
                      \n\

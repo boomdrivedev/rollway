@@ -50,12 +50,14 @@ mod tests {
     };
 
     const FLUME: &str = "boomdrivedev/flume";
+    /// A member, by their id.
+    const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
     /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
-    /// section for each repository, the bolt marked new with both units
-    /// under it, the waiting unit naming the other, and the chore under its
-    /// repository's chores.
+    /// section for each repository, the bolt marked new with no owner
+    /// recorded and both units under it, the waiting unit naming the other,
+    /// and the chore under its repository's chores.
     #[test]
     fn the_sheet_of_a_proposal_across_two_repositories() {
         kit::run(Setup::default(), |kit| async move {
@@ -88,6 +90,7 @@ mod tests {
                      \x20   + move-to-the-next-parser   chore   1 pt\n\
                      {ROLLWAY}\n\
                      \x20 bolt a-drive-plans-in-rollway   new\n\
+                     \x20   owner: not recorded\n\
                      \x20   + rollways-commands   change   3 pts   {claim}\n\
                      \x20   + signed-answers      change   3 pts   {claim}   waits for rollways-commands\n\
                      \n\
@@ -100,6 +103,7 @@ mod tests {
             assert_eq!(sections[0]["chores"][0]["id"], json!(task));
             assert_eq!(sections[1]["bolts"][0]["bolt"], json!(bolt));
             assert_eq!(sections[1]["bolts"][0]["new"], true);
+            assert_eq!(sections[1]["bolts"][0]["owner"], Value::Null);
             assert_eq!(
                 sections[1]["bolts"][0]["units"][1]["waits"],
                 json!([{"id": first, "name": "rollways-commands"}])
@@ -108,8 +112,9 @@ mod tests {
     }
 
     /// A waiting proposal whose changes, committed with no judge, make the
-    /// bolt B and move a queued unit of the open bolt A to it: the unit
-    /// stands under B, marked moved, naming A as the bolt that it came from.
+    /// bolt B, with no owner recorded, and move a queued unit of the open
+    /// bolt A to it: the unit stands under B, marked moved, naming A as the
+    /// bolt that it came from.
     #[test]
     fn a_unit_moved_by_a_change() {
         kit::run(Setup::default(), |kit| async move {
@@ -151,6 +156,7 @@ mod tests {
             let rollway = format!(
                 "{ROLLWAY}\n\
                  \x20 bolt bolt-b   new\n\
+                 \x20   owner: not recorded\n\
                  \x20   > the-moved-unit   change   3 pts   {}   moved from: bolt-a\n",
                 support::CLAIM
             );
@@ -159,6 +165,70 @@ mod tests {
             let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
             assert_eq!(unit["does"], "move");
             assert_eq!(unit["moved_from"], json!({"bolt": a, "name": "bolt-a"}));
+            assert_eq!(sheet.json["sections"][0]["bolts"][0]["owner"], Value::Null);
+        });
+    }
+
+    /// A proposal that makes a bolt, owned by a member as the drive's
+    /// member for its repository, and that adds a unit to an open bolt
+    /// whose owner Rollway did not record: the sheet gives the new bolt
+    /// with the member as its owner, from the drive's member for its
+    /// repository, and the open bolt with no owner recorded.
+    #[test]
+    fn a_new_bolt_and_an_open_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (open, made_id) = (id(0xb1), id(0xb2));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&open, "the-open-bolt")],
+                &[unit(&id(0xc1), Some(&open), "first", &[])],
+            )
+            .await;
+            let waiting = id(0xa2);
+            support::made(
+                &host,
+                &waiting,
+                &[made_bolt(&made_id, "the-new-bolt")],
+                &[
+                    unit(&id(0xc2), Some(&made_id), "second", &[]),
+                    unit(&id(0xc3), Some(&open), "third", &[]),
+                ],
+            )
+            .await;
+            let owned = json!({
+                "bolt": made_id,
+                "repository": ROLLWAY,
+                "branch": "bolt/the-new-bolt",
+                "owner": ADA,
+                "from": "drive",
+                "intent": null,
+                "at": AT,
+            });
+            support::write(&host, "v4.BoltOwned", owned).await;
+
+            let sheet = show(&mut host, &waiting).await.unwrap();
+            let rollway = format!(
+                "{ROLLWAY}\n\
+                 \x20 bolt the-new-bolt   new\n\
+                 \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
+                 \x20   + second   change   3 pts   {claim}\n\
+                 \x20 bolt the-open-bolt   open\n\
+                 \x20   owner: not recorded\n\
+                 \x20   + third   change   3 pts   {claim}\n",
+                claim = support::CLAIM
+            );
+            assert!(sheet.text.contains(&rollway), "{}", sheet.text);
+            let bolts = &sheet.json["sections"][0]["bolts"];
+            assert_eq!(bolts[0]["bolt"], json!(made_id));
+            assert_eq!(
+                bolts[0]["owner"],
+                json!({"member": ADA, "from": "drive", "intent": null})
+            );
+            assert_eq!(bolts[1]["bolt"], json!(open));
+            assert_eq!(bolts[1]["new"], false);
+            assert_eq!(bolts[1]["owner"], Value::Null);
         });
     }
 

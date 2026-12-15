@@ -1,9 +1,10 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan: its id, its state, why it is due, its place
 //! and its point, then a section for each repository with its bolts, new
-//! or open, their units and its chores, each unit marked with what the
-//! proposal does to it, then its changes in order
-//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+//! or open, each with its owner, their units and its chores, each unit
+//! marked with what the proposal does to it, then its changes in order
+//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
+//! work-takes-the-owner-of-the-intent-it-comes-from).
 //!
 //! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
 //! one that it moves, naming the bolt that the plan holds it in, and `-`
@@ -15,7 +16,7 @@ use std::collections::BTreeSet;
 use rollway_rules::{Does, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing};
 use serde_json::{json, Value};
 
-use crate::commands::plan::{columns, points_words, waits_words};
+use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
 use crate::commands::Answer;
 use crate::sign;
 use crate::store::tables::{ProposalColumns, Reason};
@@ -100,12 +101,17 @@ pub fn drawn(
                 .collect();
             let made = if shown.new { "new" } else { "open" };
             text.push_str(&format!("  bolt {}   {made}\n", shown.name));
+            text.push_str(&format!(
+                "    {}\n",
+                owner_words(standing, &shown.id, repository)
+            ));
             text.push_str(&rows(&proposed, plan, &units));
             bolts.push(json!({
                 "bolt": shown.id,
                 "name": shown.name,
                 "goal": shown.goal,
                 "new": shown.new,
+                "owner": owner_json(standing, &shown.id),
                 "units": units_json(&proposed, plan, &units),
             }));
         }
