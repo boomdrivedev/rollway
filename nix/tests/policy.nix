@@ -3,10 +3,13 @@
 # paths and its bump: one component, rollway, of no output, with the
 # prefix v, whose paths hold each file that a version of Rollway is made
 # from and no file that no host takes, and the bump that cliff.toml's
-# [bump] gave (`a-version-belongs-to-a-declared-component`). One
-# function, `findings`, gives a line for each break, each naming its table
-# or its key and, for a path, the file; the cases run it on the tree's
-# policy and on copies that each case breaks. timber reads the policy only
+# [bump] gave (`a-version-belongs-to-a-declared-component`), and its
+# signer main, the workflow release on main, which the tree holds, with
+# the acceptance of a version on main's provenance
+# (`timber-signs-in-a-ci-job-by-its-workflow-identity`). Two functions,
+# `findings` and `signing`, give a line for each break, each naming its
+# table or its key and, for a path, the file; the cases run them on the
+# tree's policy and on copies that each case breaks. timber reads the policy only
 # at a landed revision (`the-policy-is-read-from-a-landed-revision`); this
 # case reads the worktree's file and is no publish. It reads no Markdown:
 # a name such as SKILL.md is a string that it matches, never a file that
@@ -159,6 +162,59 @@ let
           json (version.breaking_always_bump_major or null)
         }, not false: a breaking change makes Rollway 1.0.0";
 
+  # The names of the files of .github/workflows that the tree holds.
+  workflowsDir = ../../.github/workflows;
+  treeWorkflows =
+    if builtins.pathExists workflowsDir then
+      builtins.attrNames (builtins.readDir workflowsDir)
+    else
+      [ ];
+
+  # The signer main's listing: the workflow release on main.
+  listing = "https://github.com/boomdrivedev/rollway/.github/workflows/release.yml@refs/heads/main";
+
+  # A line for each break of the versioning requirement "timber's policy
+  # lists the workflow release as its signer main" in `policy`, where the
+  # tree holds the workflows named `workflows`
+  # (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
+  signing =
+    policy: workflows:
+    let
+      main = policy.signers.main or null;
+      listed = main.workflow or null;
+      kinds = main.kinds or [ ];
+      json = builtins.toJSON;
+      # The file of .github/workflows that the listing names.
+      file =
+        if builtins.isString listed then
+          builtins.match "https://github\\.com/[^/]+/[^/]+/\\.github/workflows/([^@/]+)@.*" listed
+        else
+          null;
+    in
+    t.expect (main != null) "[signers.main] is not declared: no signer lists the workflow release"
+    ++ lib.optionals (main != null) (
+      t.expect (listed == listing) "[signers.main] workflow is ${json listed}, not ${json listing}"
+      ++
+        lib.concatMap
+          (
+            kind:
+            t.expect (lib.elem kind kinds) "[signers.main] kinds are ${json kinds}, which leave out ${kind}"
+          )
+          [
+            "provenance"
+            "promotion"
+          ]
+      ++ lib.optionals (file != null) (
+        t.expect (lib.elem (builtins.head file) workflows) "[signers.main] lists .github/workflows/${builtins.head file}, which the tree does not hold"
+      )
+    )
+    ++
+      t.expect
+        (lib.any (
+          require: (require.kind or null) == "provenance" && lib.elem "main" (require.signers or [ ])
+        ) (policy.acceptance.require or [ ]))
+        "[acceptance] requires no provenance signed by main: ${json (policy.acceptance or null)}";
+
   # A copy of the tree's policy with `changed` laid over its component
   # rollway.
   copyRollway =
@@ -195,7 +251,7 @@ let
     lib.concatMap (file: named [ "[[component]]" "paths" file ] found what) files;
 in
 {
-  "The policy has no finding" = findings policy;
+  "The policy has no finding" = findings policy ++ signing policy treeWorkflows;
 
   "No component" = named [ "[[component]]" "rollway" ] (findings (
     removeAttrs policy [ "component" ]
@@ -283,4 +339,29 @@ in
       version.features_always_bump_minor = false;
     })
   ) "where features_always_bump_minor is false";
+
+  "No signer" = named [ "[signers.main]" ] (signing (removeAttrs policy [
+    "signers"
+  ]) treeWorkflows) "where the policy declares no [signers.main]";
+
+  "A signer that lists ci.yml" = named [ "[signers.main]" "workflow" ] (signing (copy {
+    signers.main.workflow = lib.replaceStrings [ "release.yml" ] [ "ci.yml" ] listing;
+  }) treeWorkflows) "where [signers.main] lists ci.yml";
+
+  "A signer on the branch release" = named [ "[signers.main]" "workflow" ] (signing (copy {
+    signers.main.workflow = lib.replaceStrings [ "refs/heads/main" ] [ "refs/heads/release" ] listing;
+  }) treeWorkflows) "where [signers.main] lists the workflow on refs/heads/release";
+
+  "A signer that makes no move" = named [ "[signers.main]" "kinds" "promotion" ] (signing (copy {
+    signers.main.kinds = [ "provenance" ];
+  }) treeWorkflows) "where [signers.main] kinds leave out promotion";
+
+  "No acceptance" = named [ "[acceptance]" ] (signing (removeAttrs policy [
+    "acceptance"
+  ]) treeWorkflows) "where the policy declares no [acceptance]";
+
+  "No workflow at the signer's listing" =
+    named [ "[signers.main]" ".github/workflows/release.yml" ]
+      (signing policy (lib.remove "release.yml" treeWorkflows))
+      "where the tree holds no .github/workflows/release.yml";
 }
