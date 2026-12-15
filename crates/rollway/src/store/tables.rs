@@ -1099,6 +1099,53 @@ pub fn approvals<E: Display>(
     .collect()
 }
 
+/// An answer of a part of a proposal, as a row of `part_answers` holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartAnswerColumns {
+    pub proposal: String,
+    /// The answer's number in the store's order.
+    pub number: i64,
+    /// The owner that names the part, or none for the part of no owner.
+    pub owner: Option<String>,
+    /// What it answered, as one kebab-case word.
+    pub answer: String,
+    /// The last change that it read.
+    pub changes: i64,
+    /// Its notes.
+    pub notes: Option<String>,
+    /// Its signature.
+    pub signature: Option<String>,
+    /// When it was answered.
+    pub at: Option<String>,
+}
+
+/// Each answer of each part, by proposal and in the store's order, read
+/// through `query`.
+pub fn part_answers<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<PartAnswerColumns>, String> {
+    let table = "part_answers";
+    read(
+        &query,
+        table,
+        "SELECT proposal, number, owner, answer, changes, notes, signature, at FROM part_answers ORDER BY proposal, number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(PartAnswerColumns {
+            proposal: text_of(table, &row, "proposal")?,
+            number: number_of(table, &row, "number")?,
+            owner: optional_of(table, &row, "owner")?,
+            answer: text_of(table, &row, "answer")?,
+            changes: number_of(table, &row, "changes")?,
+            notes: optional_of(table, &row, "notes")?,
+            signature: optional_of(table, &row, "signature")?,
+            at: optional_of(table, &row, "at")?,
+        })
+    })
+    .collect()
+}
+
 /// The events passed over, in the store's order, read through `query`.
 pub fn passed_over<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,

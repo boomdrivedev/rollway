@@ -59,11 +59,17 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 /// unplanned and the units in flight to `.rollway-planning/questions.json`.
 pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
-    let (standing, count) = store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+    let (standing, count, answers) = store
+        .reading(|reading| {
+            Ok((
+                reading.standing()?,
+                reading.count()?,
+                reading.part_answers()?,
+            ))
+        })
         .await
         .map_err(Refused::Words)?;
-    let walked = walk::walk(&brief, &standing, count);
+    let walked = walk::walk(&brief, &standing, count, &answers);
     let asked = counted(walked.questions.len(), "question", "questions");
     let committed = commit::committed(
         &planning.git,

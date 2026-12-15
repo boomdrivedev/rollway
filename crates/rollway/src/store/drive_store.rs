@@ -28,7 +28,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::open::{self, Accounts};
 use super::query;
-use super::tables::{self, ApprovalColumns, PassedOver, ProposalColumns};
+use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use crate::events::Event;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -110,6 +110,11 @@ impl Reading<'_> {
     /// Each approval of each bolt, by bolt and in the store's order.
     pub fn approvals(&self) -> Result<Vec<ApprovalColumns>, String> {
         tables::approvals(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// Each answer of each part, by proposal and in the store's order.
+    pub fn part_answers(&self) -> Result<Vec<PartAnswerColumns>, String> {
+        tables::part_answers(|sql, binds| query(self.store, sql, binds))
     }
 
     /// How many events the store's log holds.
