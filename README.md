@@ -21,7 +21,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 
 | Command | What it does |
 |---|---|
-| `rollway plan` | Each repository's line of open bolts, each with its policy, its approved head and its units, and the repository's chores |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer |
 | `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and its answer, whose signature it checks |
@@ -31,7 +31,8 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
-proposals and each intent's next elaboration as they stand. It takes
+proposals, each intent's next elaboration and each bolt's owner as they
+stand. It takes
 the act whole, or it refuses it with the rule, its words and the
 changes that it offers, and the command writes nothing and exits 1.
 The command line runs it for the machine, and it builds for
@@ -39,7 +40,7 @@ The command line runs it for the machine, and it builds for
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
-through weir-resident with the events of `schema/`, versions 1 and 2.
+through weir-resident with the events of `schema/`, versions 1, 2 and 4.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive, and the drive `local` never
 syncs. A command opens the store only to read it or to write it, and
