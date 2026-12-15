@@ -1,11 +1,12 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: the thirteen events of version 1 of Rollway's store,
-//! each read with the arguments that the rules judge, the rest ignored.
+//! next elaboration: the thirteen events of version 1 of Rollway's store
+//! and the one of version 4, each read with the arguments that the rules
+//! judge, the rest ignored.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{present, NewUnit};
+use crate::plan::{present, NewUnit, OwnerSource};
 use crate::proposal::{Change, ProposedBolt, ProposedUnit};
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
@@ -39,6 +40,9 @@ pub enum Act {
     ProposeElaboration(ProposeElaboration),
     /// `v1.ElaborationAnswered`.
     AnswerElaboration(AnswerElaboration),
+    /// `v4.BoltOwned`: a bolt's owner set, a member or none
+    /// (work-takes-the-owner-of-the-intent-it-comes-from).
+    OwnBolt(OwnBolt),
 }
 
 /// The arguments of `v1.ProposalMade` that the rules read.
@@ -129,6 +133,21 @@ pub struct AnswerElaboration {
     pub answer: Answer,
 }
 
+/// The arguments of `v4.BoltOwned` that the rules read. Its branch and its
+/// time are the event's alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnBolt {
+    pub bolt: String,
+    pub repository: String,
+    /// The member who owns the bolt, by their id, or none.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub from: OwnerSource,
+    /// The intent whose owner the bolt took, or none.
+    #[serde(deserialize_with = "present")]
+    pub intent: Option<String>,
+}
+
 /// Why an event is no act that the rules can read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
@@ -156,6 +175,7 @@ impl Act {
             "v1.UnitDropped" => Act::DropUnit(read(name, args)?),
             "v1.ElaborationProposed" => Act::ProposeElaboration(read(name, args)?),
             "v1.ElaborationAnswered" => Act::AnswerElaboration(read(name, args)?),
+            "v4.BoltOwned" => Act::OwnBolt(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

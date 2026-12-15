@@ -2,8 +2,9 @@
 //! acts makes from an empty plan (a-rule-over-every-input-is-one-property-test):
 //! a refused act names a rule and changes nothing, the plan keeps its shape
 //! after each taken act, a refused move's or drop's offer, made in order,
-//! is taken with the refused change after it, and the next elaborations
-//! keep their shape apart from the plan. The crate's generator
+//! is taken with the refused change after it, the next elaborations keep
+//! their shape apart from the plan, and each owner names a bolt. The
+//! crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -11,12 +12,13 @@
 
 use proptest::prelude::*;
 use rollway_rules::act::{
-    Answer, AnswerElaboration, AnswerProposal, ChangeProposal, OnBolt, OnUnit, Propose,
+    Answer, AnswerElaboration, AnswerProposal, ChangeProposal, OnBolt, OnUnit, OwnBolt, Propose,
     ProposeElaboration,
 };
-use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, REPOSITORIES};
+use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, Act, Change, ElaborationState, ProposedBolt, Refusal, Rule, Standing, UnitState,
+    judge, Act, Change, ElaborationState, OwnerSource, ProposedBolt, Refusal, Rule, Standing,
+    UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -156,6 +158,27 @@ fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> 
     None
 }
 
+/// The first owner of `standing` that names neither a bolt of the plan
+/// nor a bolt that a proposal makes, as made or by a change, if one does.
+fn owner_of_no_bolt(standing: &Standing) -> Option<String> {
+    let made = |id: &str| {
+        standing.proposals.iter().any(|proposal| {
+            proposal
+                .bolts
+                .iter()
+                .any(|bolt| bolt.new && bolt.bolt == id)
+                || proposal.changes.iter().any(|numbered| {
+                    matches!(&numbered.change, Change::NewBolt { bolt, .. } if bolt == id)
+                })
+        })
+    };
+    standing
+        .owners
+        .iter()
+        .find(|owner| standing.plan.bolt(&owner.bolt).is_none() && !made(&owner.bolt))
+        .map(|owner| owner.bolt.clone())
+}
+
 /// What the judge gave for one act.
 type Judged = Result<(), Refusal>;
 
@@ -236,6 +259,19 @@ proptest! {
             if judged.is_ok() {
                 if let Some(why) = elaborations_out_of_shape(before, act, after) {
                     panic!("{act:?} leaves the next elaborations out of shape: {why}");
+                }
+            }
+        });
+    }
+
+    /// After each act that the rules take, each owner that the standing
+    /// holds names a bolt of the plan or a bolt that a proposal makes.
+    #[test]
+    fn each_owner_names_a_bolt(events in generate::sequences()) {
+        drive(&events, |_, act, judged, after| {
+            if judged.is_ok() {
+                if let Some(bolt) = owner_of_no_bolt(after) {
+                    panic!("{act:?} leaves an owner of bolt {bolt}, which is no bolt");
                 }
             }
         });
@@ -409,4 +445,48 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
         states,
         [ElaborationState::Approved, ElaborationState::Waiting]
     );
+}
+
+/// The owner of a bolt that a waiting proposal makes names it while the
+/// proposal waits and once the yes makes the bolt; the owner of a bolt
+/// that no proposal makes is refused, and leaves the owners as they were.
+#[test]
+fn an_owner_names_its_bolt_before_and_after_the_yes() {
+    let mut fresh = Fresh::default();
+    let seed = Seed {
+        kind: 0,
+        a: 0,
+        b: 0,
+        c: 0,
+        d: 0,
+    };
+    let mut standing = Standing::default();
+    let propose = read(&generate::event(&standing, &seed, &mut fresh));
+    judge(&mut standing, &propose).unwrap();
+    let proposal = standing.proposals[0].clone();
+    let bolt = proposal.bolts[0].bolt.clone();
+    let own = |bolt: &str| {
+        Act::OwnBolt(OwnBolt {
+            bolt: bolt.to_owned(),
+            repository: REPOSITORIES[0].to_owned(),
+            owner: Some(OWNERS[0].to_owned()),
+            from: OwnerSource::Intent,
+            intent: Some(format!("{}@5e6f7a8b9c0d", INTENTS[0])),
+        })
+    };
+    judge(&mut standing, &own(&bolt)).unwrap();
+    assert_eq!(owner_of_no_bolt(&standing), None);
+    let yes = Act::Answer(AnswerProposal {
+        proposal: proposal.proposal.clone(),
+        answer: Answer::Approved,
+        changes: 0,
+        units: standing.yes_units(&proposal.proposal, 0).unwrap(),
+    });
+    judge(&mut standing, &yes).unwrap();
+    assert!(standing.plan.bolt(&bolt).is_some());
+    assert_eq!(owner_of_no_bolt(&standing), None);
+    let before = standing.clone();
+    let refusal = judge(&mut standing, &own(&"b".repeat(32))).unwrap_err();
+    assert_eq!(refusal.rule, Rule::BoltNotOpen);
+    assert_eq!(standing, before);
 }

@@ -72,5 +72,29 @@ input_file: crates/rollway/tests/answers/two-repositories-one-claim-each.json
         }
       ]
     }
+  },
+  {
+    "name": "v4.BoltOwned",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolt": "00000000000000000000000000000001",
+      "branch": "bolt/acts-are-signed",
+      "from": "intent",
+      "intent": null,
+      "owner": null,
+      "repository": "boomdrivedev/rollway"
+    }
+  },
+  {
+    "name": "v4.BoltOwned",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolt": "00000000000000000000000000000003",
+      "branch": "bolt/claims-are-kept",
+      "from": "intent",
+      "intent": null,
+      "owner": null,
+      "repository": "boomdrivedev/boom"
+    }
   }
 ]

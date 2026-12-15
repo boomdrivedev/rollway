@@ -27,15 +27,16 @@ use crate::events;
 pub const STORE: &str = "rollway";
 
 /// The versions of Rollway's store that the cloud speaks, each one of
-/// [`events::VERSIONS`]. Version 1 is written here by hand until Rollway
-/// pins the cloud's published copy, whose marks then give it
+/// [`events::VERSIONS`]: version 1, and version 4, which carries a bolt's
+/// owner. They are written here by hand until Rollway pins the cloud's
+/// published copy, whose marks then give them
 /// (each-tool-offers-only-schema-versions-the-cloud-speaks).
-pub const SPOKEN: &[u32] = &[1];
+pub const SPOKEN: &[u32] = &[1, 4];
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it, as the cloud names them for Rollway's store: a bolt's hold and
-/// its release, each by `by`
-/// (an-event-that-names-its-maker-is-pushed-by-its-maker).
+/// its release, each by `by`. A bolt's owner, which Rollway sets, names no
+/// maker (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")];
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each

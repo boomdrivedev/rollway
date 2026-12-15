@@ -121,15 +121,28 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
 }
 
 /// What a run proposed or wrote: the proposal, each change joined to a
-/// waiting proposal, and each next elaboration.
+/// waiting proposal, each new bolt's owner, and each next elaboration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposed {
     /// The proposal made, by its id, or none.
     pub proposal: Option<String>,
     /// Each change joined to a waiting proposal.
     pub changes: Vec<Joined>,
+    /// Each new bolt's owner set.
+    #[serde(default)]
+    pub owners: Vec<ProposedOwner>,
     /// Each next elaboration proposed.
     pub elaborations: Vec<ProposedElaboration>,
+}
+
+/// A new bolt's owner set: the bolt, the member or none, where it came
+/// from, and its intent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedOwner {
+    pub bolt: String,
+    pub owner: Option<String>,
+    pub from: String,
+    pub intent: Option<String>,
 }
 
 /// A change joined to a waiting proposal, by the proposal and its number.
@@ -158,6 +171,12 @@ impl Proposed {
                 proposal: text("proposal"),
                 number: args["number"].as_u64().unwrap_or_default(),
             }),
+            "v4.BoltOwned" => self.owners.push(ProposedOwner {
+                bolt: text("bolt"),
+                owner: args["owner"].as_str().map(str::to_owned),
+                from: text("from"),
+                intent: args["intent"].as_str().map(str::to_owned),
+            }),
             "v1.ElaborationProposed" => self.elaborations.push(ProposedElaboration {
                 elaboration: text("elaboration"),
                 intent: text("intent"),
@@ -179,6 +198,9 @@ impl Proposed {
                 "joined change",
                 "joined changes",
             ));
+        }
+        if !self.owners.is_empty() {
+            parts.push(counted(self.owners.len(), "bolt's owner", "bolts' owners"));
         }
         if !self.elaborations.is_empty() {
             parts.push(counted(
@@ -272,20 +294,47 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     Ok(Composition { store, composed })
 }
 
-/// Writes each act of `composition` through the drive's store, judged
-/// again at the head, and commits `proposed.json`; or, where the answers
-/// clash or the store refuses an act, commits `clashes.json`, naming what
-/// it wrote before, and exits 3.
+/// The writes of `composed`, in order: each act with the owners of the
+/// bolts that it proposes, which follow it, so that a proposal or a
+/// `new-bolt` change and its bolts' owners are one write, and each other
+/// act a write of its own
+/// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it).
+fn writes(composed: &[Composed]) -> Vec<&[Composed]> {
+    let mut writes: Vec<&[Composed]> = Vec::new();
+    let mut start = 0;
+    for (at, act) in composed.iter().enumerate() {
+        if at > start && act.event.name() != "v4.BoltOwned" {
+            writes.push(&composed[start..at]);
+            start = at;
+        }
+    }
+    if start < composed.len() {
+        writes.push(&composed[start..]);
+    }
+    writes
+}
+
+/// Writes the acts of `composition` through the drive's store, each write
+/// judged again at the head and committed whole, and commits
+/// `proposed.json`; or, where the answers clash or the store refuses an
+/// act, commits `clashes.json`, naming the refused act and what the run
+/// wrote before it, and exits 3.
 pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome {
     let mut written = Proposed::default();
     let clashes = match composition.composed {
         Err(clashes) => clashes,
         Ok(composed) => {
             let mut refused = Vec::new();
-            for act in &composed {
-                match composition.store.write(&act.event).await {
-                    Ok(()) => written.take(&act.event),
-                    Err(WriteError::Refused(refusal)) => {
+            for acts in writes(&composed) {
+                let events: Vec<Event> = acts.iter().map(|act| act.event.clone()).collect();
+                match composition.store.write_all(&events).await {
+                    Ok(()) => {
+                        for event in &events {
+                            written.take(event);
+                        }
+                    }
+                    Err(WriteError::Refused { event, refusal }) => {
+                        let act = &acts[event];
                         refused.push(Clash {
                             clash: Kind::Refused,
                             questions: act.questions.clone(),
@@ -298,7 +347,7 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
                     Err(WriteError::Failed(words)) => {
                         return Err(Refused::Words(format!(
                             "{} is not written: {words}; the run wrote {} before it",
-                            act.event.name(),
+                            events[0].name(),
                             written.words()
                         )));
                     }
@@ -325,6 +374,18 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
                 "change {} of proposal {} is made\n",
                 joined.number, joined.proposal
             ));
+        }
+        for owner in &written.owners {
+            match &owner.owner {
+                Some(member) => text.push_str(&format!(
+                    "bolt {} is owned by {member}, from {}\n",
+                    owner.bolt, owner.from
+                )),
+                None => text.push_str(&format!(
+                    "bolt {} has no owner, from {}\n",
+                    owner.bolt, owner.from
+                )),
+            }
         }
         for elaboration in &written.elaborations {
             text.push_str(&format!(
@@ -401,6 +462,8 @@ mod tests {
     const ROLLWAY: &str = "boomdrivedev/rollway";
     const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";
     const TRUSTS: &str = "a-drive-trusts-its-acts@5e6f7a8b9c0d";
+    /// The member who owns `TRUSTS`.
+    const SAM: &str = "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a";
 
     /// Runs `git` with `args` in `folder`, and gives what it printed.
     fn git(folder: &Path, args: &[&str]) -> String {
@@ -479,7 +542,9 @@ mod tests {
     }
 
     /// A brief of the drive `local` with one due repository, `ROLLWAY`,
-    /// with one claim that no unit names, and one intent due.
+    /// whose new bolts the drive gives to no member, with one claim that no
+    /// unit names, which serves `TRUSTS`, that `SAM` owns, and one intent
+    /// due.
     fn brief() -> Value {
         json!({
             "drive": "local",
@@ -487,12 +552,13 @@ mod tests {
             "kinds": ["change", "chore"],
             "repositories": [{
                 "repository": ROLLWAY,
+                "owner": null,
                 "reasons": [{"why": "not-holding", "link": SIGNS}],
                 "claims": [{
                     "claim": SIGNS,
                     "statement": "Each act of a member is signed by their key.",
                     "held": false,
-                    "intents": [{"intent": TRUSTS, "state": "in-progress"}],
+                    "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": SAM}],
                 }],
             }],
             "intents": [{"intent": TRUSTS, "state": "in-progress", "kind": "research"}],
@@ -598,6 +664,7 @@ mod tests {
             .collect();
         json!({
             "repository": repository,
+            "owner": null,
             "reasons": [{"why": "asked", "link": null}],
             "claims": claims,
         })
@@ -681,7 +748,9 @@ mod tests {
 
     /// `rollway planning propose` on answers that clash nowhere: one new
     /// commit, of `.rollway-planning/proposed.json` alone, naming the
-    /// proposal that the store holds and the next elaboration; exit 0.
+    /// proposal that the store holds, its new bolt's owner, `SAM` from
+    /// `TRUSTS`, written with it in one write on the bolt's branch, and the
+    /// next elaboration; exit 0.
     #[test]
     fn a_run_that_proposes() {
         kit::run(Setup::default(), |kit| async move {
@@ -706,15 +775,40 @@ mod tests {
             assert_eq!(last_files(&folder), [".rollway-planning/proposed.json"]);
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v1.ElaborationProposed"]
+                ["v1.ProposalMade", "v4.BoltOwned", "v1.ElaborationProposed"]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();
             let proposal = &standing.proposals[0];
             assert!(proposal.waits());
             assert_eq!(proposal.repositories, [ROLLWAY]);
             assert_eq!(proposal.units[0].claims, [SIGNS]);
+            let bolt = proposal.bolts[0].bolt.clone();
+            let owned = support::store(&kit)
+                .reading(|reading| reading.event("v4.BoltOwned", "bolt", &bolt))
+                .await
+                .unwrap()
+                .expect("the bolt's owner is logged");
+            assert_eq!(owned["repository"], ROLLWAY);
+            assert_eq!(owned["branch"], "bolt/acts-are-signed");
+            assert_eq!(owned["owner"], SAM);
+            assert_eq!(owned["from"], "intent");
+            assert_eq!(owned["intent"], TRUSTS);
+            assert_eq!(owned["at"], NOW);
+            assert_eq!(
+                standing.owners,
+                [rollway_rules::Owner {
+                    bolt: bolt.clone(),
+                    owner: Some(SAM.to_owned()),
+                    from: rollway_rules::OwnerSource::Intent,
+                    intent: Some(TRUSTS.to_owned()),
+                }]
+            );
             let proposed = run_file(&folder, "proposed.json");
             assert_eq!(proposed["proposal"], json!(proposal.proposal));
+            assert_eq!(
+                proposed["owners"],
+                json!([{"bolt": bolt, "owner": SAM, "from": "intent", "intent": TRUSTS}])
+            );
             assert_eq!(
                 proposed["elaborations"][0]["elaboration"],
                 json!(standing.elaborations[0].elaboration)
@@ -723,6 +817,7 @@ mod tests {
                 shown.stdout,
                 format!(
                     "proposal {} is made\n\
+                     bolt {bolt} is owned by {SAM}, from intent\n\
                      next elaboration {} of {TRUSTS} waits, to run as research\n\
                      committed .rollway-planning/proposed.json\n",
                     proposal.proposal, standing.elaborations[0].elaboration
@@ -731,7 +826,97 @@ mod tests {
             let subject = git(&folder, &["log", "-1", "--format=%s"]);
             assert_eq!(
                 subject.trim(),
-                "chore(planning): propose 1 proposal and 1 next elaboration"
+                "chore(planning): propose 1 proposal, 1 bolt's owner and 1 next elaboration"
+            );
+        });
+    }
+
+    /// A waiting proposal of `ROLLWAY` that holds one change, and answers
+    /// that put a claim of `ROLLWAY` in a new bolt: the store holds the
+    /// change numbered 2, which makes the new bolt, then the bolt's owner,
+    /// written with it in one write, and then the change numbered 3, which
+    /// adds the unit in it; `proposed.json` names each; exit 0.
+    #[test]
+    fn a_new_bolt_that_joins_a_waiting_proposal() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let (first, bolt, unit) = (support::id(0xa1), support::id(0xb1), support::id(0xc1));
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &first,
+                    &[support::made_bolt(&bolt, "the-bolt")],
+                    &[support::unit(&unit, Some(&bolt), "first", &[])],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v1.ProposalChanged",
+                json!({
+                    "proposal": first,
+                    "number": 1,
+                    "change": {"act": "points", "unit": unit, "points": 5},
+                    "place": support::PLACE,
+                    "signature": null,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let file = params(&kit, &brief_of(vec![due(ROLLWAY, &[SIGNS])], vec![]));
+            walk(&mut host, &file).await.unwrap();
+            answered(
+                &folder,
+                vec![placed(
+                    1,
+                    "sign-each-act",
+                    "acts-are-signed",
+                    "Each act is signed.",
+                )],
+            );
+            let outcome = propose(&mut host, &file).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            assert_eq!(
+                support::logged(&kit).await,
+                [
+                    "v1.ProposalMade",
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v4.BoltOwned",
+                    "v1.ProposalChanged",
+                ]
+            );
+            let (standing, _) = support::store(&kit).read().await.unwrap();
+            let changes = &standing.proposal(&first).unwrap().changes;
+            let numbers: Vec<u64> = changes.iter().map(|change| change.number).collect();
+            assert_eq!(numbers, [1, 2, 3]);
+            let rollway_rules::Change::NewBolt { bolt: made, .. } = &changes[1].change else {
+                panic!("change 2 makes no bolt: {changes:?}");
+            };
+            let rollway_rules::Change::Add { unit: added } = &changes[2].change else {
+                panic!("change 3 adds no unit: {changes:?}");
+            };
+            assert_eq!(added.bolt.as_ref(), Some(made));
+            let owned = support::store(&kit)
+                .reading(|reading| reading.event("v4.BoltOwned", "bolt", made))
+                .await
+                .unwrap()
+                .expect("the bolt's owner is logged");
+            assert_eq!(owned["branch"], "bolt/acts-are-signed");
+            assert_eq!(owned["owner"], Value::Null);
+            assert_eq!(owned["from"], "intent");
+            let proposed = run_file(&folder, "proposed.json");
+            assert_eq!(proposed["proposal"], Value::Null);
+            assert_eq!(
+                proposed["changes"],
+                json!([{"proposal": first, "number": 2}, {"proposal": first, "number": 3}])
+            );
+            assert_eq!(
+                proposed["owners"],
+                json!([{"bolt": made, "owner": null, "from": "intent", "intent": null}])
             );
         });
     }
@@ -828,6 +1013,7 @@ mod tests {
                     "v1.ProposalAnswered",
                     "v1.ProposalMade",
                     "v1.ProposalMade",
+                    "v4.BoltOwned",
                 ]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();

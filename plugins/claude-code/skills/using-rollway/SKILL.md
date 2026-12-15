@@ -31,7 +31,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, with their units, and its chores | `rollway plan` |
+| Each repository's line of open bolts, each with its owner and its units, and its chores | `rollway plan` |
 | The proposals that wait on a member | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal | `rollway show <id or prefix>` |

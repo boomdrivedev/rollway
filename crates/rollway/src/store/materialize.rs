@@ -1,6 +1,7 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its thirteen events. Each event, of the plan, of a proposal or of an
-//! intent's next elaboration, is judged again by Rollway's rules in the
+//! of its fourteen events. Each event, of the plan, of a proposal, of an
+//! intent's next elaboration or of a bolt's owner, is judged again by
+//! Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
@@ -20,7 +21,7 @@ use rollway_rules::{judge, Act, Standing, Unreadable};
 use serde_json::Value;
 
 use super::tables;
-use crate::events::v1;
+use crate::events::{v1, v4};
 
 /// The store's LiveStore schema: the tables of [`tables::tables`], and the
 /// materializer of each event.
@@ -43,6 +44,7 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v1::UnitDropped, _>(|_, context| judged(context))
         .materialize::<v1::ElaborationProposed, _>(|_, context| judged(context))
         .materialize::<v1::ElaborationAnswered, _>(|_, context| judged(context))
+        .materialize::<v4::BoltOwned, _>(|_, context| judged(context))
         .build()
 }
 
@@ -127,8 +129,8 @@ fn made<'a>(
 /// reasons; a change's place, signature and time; an answer's last change
 /// read, notes and signature, and the proposal on each bolt and unit that
 /// its yes makes; a start's place and branch; a merge's revision; a
-/// close's branch and revision; a next elaboration's place and time; and
-/// its answer's notes, signature and time.
+/// close's branch and revision; a next elaboration's place and time; its
+/// answer's notes, signature and time; and a bolt owner's branch and time.
 fn event_columns(
     name: &str,
     args: &Value,
@@ -242,6 +244,13 @@ fn event_columns(
                 argument(args, "at"),
                 argument(args, "elaboration"),
             ],
+        )],
+        "v4.BoltOwned" => vec![at(
+            "branch = ?, at = ?",
+            "bolt_owners",
+            "bolt = ?",
+            &["branch", "at"],
+            &["bolt"],
         )],
         _ => Vec::new(),
     }

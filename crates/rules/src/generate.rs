@@ -4,12 +4,13 @@
 //!
 //! A strategy draws numbers, and each number picks an act against the
 //! standing that the events before it leave, over two repositories and a
-//! few bolts and units, and two intents at two versions each, so that most
-//! acts are taken. Each act is given as
-//! the store's log holds its event, `{ name, args }`, with every argument
-//! that version 1 of Rollway's store requires: a time, a place or a
-//! signature of a fixed armored form, a proposal's point and reasons, and
-//! a start's and a landing's branch and revision.
+//! few bolts and units, two intents at two versions each, and two members
+//! who own bolts, so that most acts are taken. Each act is given as the
+//! store's log holds its event, `{ name, args }`, with every argument that
+//! versions 1 and 4 of Rollway's store require: a time, a place or a
+//! signature of a fixed armored form, a proposal's point and reasons, a
+//! start's and a landing's branch and revision, and a bolt owner's
+//! branch.
 
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -17,11 +18,12 @@ use serde_json::{json, Value};
 
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit,
-    Propose, ProposeElaboration,
+    OwnBolt, Propose, ProposeElaboration,
 };
+use crate::proposing::View;
 use crate::{
-    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, Proposal, ProposedBolt, ProposedUnit,
-    Standing, Unit, UnitState,
+    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Proposal, ProposedBolt,
+    ProposedUnit, Standing, Unit, UnitState,
 };
 
 /// The repositories that the acts are of.
@@ -45,6 +47,8 @@ pub const MEMBER: &str = "member-7f3a";
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
 /// The versions that each intent is cited at.
 const VERSIONS: [&str; 2] = ["5e6f7a8b9c0d", "0a1b2c3d4e5f"];
+/// The members who own bolts, by their ids.
+pub const OWNERS: [&str; 2] = ["mbr-ada", "mbr-sam"];
 /// The kinds that a next elaboration runs as.
 const ELABORATION_KINDS: [&str; 2] = ["elaboration", "research"];
 
@@ -189,7 +193,8 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    let kind = match seed.kind % 14 {
+    let kind = match seed.kind % 15 {
+        14 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         13 if standing.elaborations.is_empty() => 12,
         2..=4 if !waiting => 0,
         5..=8 if open.is_empty() && waiting => 4,
@@ -228,8 +233,73 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
             unit: unit_id(UnitState::Started, seed.a),
         }),
         12 => propose_elaboration(standing, seed, fresh),
-        _ => answer_elaboration(standing, seed),
+        13 => answer_elaboration(standing, seed),
+        _ => own_bolt(standing, seed),
     }
+}
+
+/// A bolt's owner set: mostly on an open bolt of the plan or a bolt that a
+/// waiting proposal makes, of its repository, and now and then on a closed
+/// bolt, on a bolt of a proposal that waits no more, or under the other
+/// repository. The owner is a member or none, from each source, naming an
+/// intent where it came from one.
+fn own_bolt(standing: &Standing, seed: &Seed) -> Act {
+    let mut takers: Vec<(String, String)> = open_bolts(standing)
+        .into_iter()
+        .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
+        .collect();
+    let mut others: Vec<(String, String)> = standing
+        .plan
+        .bolts
+        .iter()
+        .filter(|bolt| !bolt.is_open())
+        .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
+        .collect();
+    for proposal in &standing.proposals {
+        let made = View::of(proposal, &standing.plan, proposal.last_change())
+            .bolts
+            .into_iter()
+            .filter(|bolt| bolt.new)
+            .map(|bolt| (bolt.bolt, bolt.repository));
+        if proposal.waits() {
+            takers.extend(made);
+        } else {
+            others.extend(made);
+        }
+    }
+    let picked = if seed.c.is_multiple_of(5) || takers.is_empty() {
+        pick(&others, seed.a).or_else(|| pick(&takers, seed.a))
+    } else {
+        pick(&takers, seed.a)
+    };
+    let (bolt, mut repository) = picked
+        .cloned()
+        .unwrap_or_else(|| ("b".repeat(32), REPOSITORIES[0].to_owned()));
+    if seed.d.is_multiple_of(8) {
+        repository = REPOSITORIES[usize::from(seed.d / 8) % 2].to_owned();
+    }
+    let owner = pick(&OWNERS, seed.b)
+        .filter(|_| !seed.b.is_multiple_of(3))
+        .map(|member| (*member).to_owned());
+    let from = match seed.c % 3 {
+        0 => OwnerSource::Drive,
+        1 => OwnerSource::Intent,
+        _ => OwnerSource::Plan,
+    };
+    let intent = (from == OwnerSource::Intent && owner.is_some()).then(|| {
+        format!(
+            "{}@{}",
+            INTENTS[usize::from(seed.d) % INTENTS.len()],
+            VERSIONS[usize::from(seed.a) % VERSIONS.len()]
+        )
+    });
+    Act::OwnBolt(OwnBolt {
+        bolt,
+        repository,
+        owner,
+        from,
+        intent,
+    })
 }
 
 /// An intent's next elaboration proposed, of one of two intents at one of
@@ -544,6 +614,25 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     })
 }
 
+/// The name of the bolt whose id is `id`, of the plan or of a proposal, as
+/// its changes leave it, or `no-bolt`.
+fn bolt_name(standing: &Standing, id: &str) -> String {
+    if let Some(bolt) = standing.plan.bolt(id) {
+        return bolt.name.clone();
+    }
+    standing
+        .proposals
+        .iter()
+        .find_map(|proposal| {
+            View::of(proposal, &standing.plan, proposal.last_change())
+                .bolts
+                .into_iter()
+                .find(|bolt| bolt.bolt == id)
+                .map(|bolt| bolt.name)
+        })
+        .unwrap_or_else(|| "no-bolt".to_owned())
+}
+
 /// The arguments that `act` reads, as JSON.
 fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
@@ -646,6 +735,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             "v1.ElaborationAnswered",
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::OwnBolt(own) => (
+            "v4.BoltOwned",
+            read_args(own),
+            json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
         ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {

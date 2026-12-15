@@ -374,6 +374,7 @@ mod tests {
                 .map(|(at, state)| ClaimIntent {
                     intent: format!("intent-{at}@5e6f7a8b9c0d"),
                     state: *state,
+                    owner: None,
                 })
                 .collect(),
         }
@@ -387,6 +388,7 @@ mod tests {
             kinds: vec!["change".to_owned(), "chore".to_owned()],
             repositories: vec![Repository {
                 repository: ROLLWAY.to_owned(),
+                owner: None,
                 reasons: Vec::new(),
                 claims,
             }],

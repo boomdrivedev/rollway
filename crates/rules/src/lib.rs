@@ -1,8 +1,9 @@
 //! Rollway's rules: the one library that judges each act on a drive's
-//! plan, on a waiting proposal or on an intent's next elaboration against
-//! the plan, its proposals and the next elaborations as they stand. The
-//! command line runs it, and the page and the cloud run its build for the
-//! browser (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci;
+//! plan, on a waiting proposal, on an intent's next elaboration or on a
+//! bolt's owner against the plan, its proposals, the next elaborations and
+//! the owners as they stand. The command line runs it, and the page and
+//! the cloud run its build for the browser
+//! (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci;
 //! rollways-rules-judge-each-act-against-the-plan-as-it-stands).
 //!
 //! The planning objects, a bolt, a unit, a proposal and an intent's next
@@ -27,7 +28,8 @@ pub use act::{Act, Unreadable};
 pub use json::judge_json;
 pub use judge::{judge, verdict};
 pub use plan::{
-    Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Plan, Standing, Unit, UnitState,
+    Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan, Standing,
+    Unit, UnitState,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,

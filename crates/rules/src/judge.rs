@@ -1,15 +1,15 @@
 //! The judge: it takes the standing and one act, and takes the act whole
 //! or refuses it with its rule and changes nothing
 //! (rollways-rules-judge-each-act-against-the-plan-as-it-stands). This
-//! file holds the acts on the plan and on an intent's next elaboration;
-//! `proposing` holds the acts on a proposal.
+//! file holds the acts on the plan, on an intent's next elaboration and on
+//! a bolt's owner; `proposing` holds the acts on a proposal.
 
-use crate::act::{Act, Answer, AnswerElaboration, MoveBolt, ProposeElaboration};
+use crate::act::{Act, Answer, AnswerElaboration, MoveBolt, OwnBolt, ProposeElaboration};
 use crate::plan::{
-    on_scale, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Plan, Standing, Unit,
+    on_scale, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, Plan, Standing, Unit,
     UnitState,
 };
-use crate::proposing;
+use crate::proposing::{self, View};
 use crate::verdict::{Refusal, Rule, Verdict};
 
 /// Judges `act` against `standing`. A taken act leaves `standing` as the
@@ -50,7 +50,76 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::DropUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Dropped),
         Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
         Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
+        Act::OwnBolt(own) => own_bolt(standing, own),
     }
+}
+
+/// A bolt's owner set, a member or none, in place of any owner before,
+/// where the bolt is an open bolt of the plan or a bolt that a waiting
+/// proposal makes, and is of the act's repository. The rules check no
+/// member, and the owner stays the bolt's once a yes makes it
+/// (work-takes-the-owner-of-the-intent-it-comes-from;
+/// an-item-has-one-owner-or-none).
+fn own_bolt(standing: &mut Standing, own: &OwnBolt) -> Result<(), Refusal> {
+    let (words, repository) = match standing.plan.bolt(&own.bolt) {
+        Some(bolt) => {
+            let bolt = bolt_open(&standing.plan, &bolt.bolt)?;
+            (bolt_words(bolt), bolt.repository.clone())
+        }
+        None => {
+            let Some(made) = made_by_waiting(standing, &own.bolt) else {
+                return Err(Refusal::new(
+                    Rule::BoltNotOpen,
+                    format!(
+                        "bolt {} is no bolt of the plan, and no waiting proposal makes it",
+                        own.bolt
+                    ),
+                ));
+            };
+            made
+        }
+    };
+    if repository != own.repository {
+        return Err(Refusal::new(
+            Rule::BoltOfAnotherRepository,
+            format!(
+                "the owner of {words} is set under {}, and the bolt is of {repository}",
+                own.repository
+            ),
+        ));
+    }
+    standing.owners.retain(|owner| owner.bolt != own.bolt);
+    standing.owners.push(Owner {
+        bolt: own.bolt.clone(),
+        owner: own.owner.clone(),
+        from: own.from,
+        intent: own.intent.clone(),
+    });
+    Ok(())
+}
+
+/// The bolt whose id is `id` that a waiting proposal makes, as made or by
+/// a change, in words and with its repository.
+fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
+    standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.waits())
+        .find_map(|proposal| {
+            let view = View::of(proposal, &standing.plan, proposal.last_change());
+            view.bolts
+                .into_iter()
+                .find(|bolt| bolt.new && bolt.bolt == id)
+                .map(|bolt| {
+                    (
+                        format!(
+                            "bolt {} ({}), which proposal {} makes",
+                            bolt.bolt, bolt.name, proposal.proposal
+                        ),
+                        bolt.repository,
+                    )
+                })
+        })
 }
 
 /// An intent's next elaboration proposed, which then waits for a member's
