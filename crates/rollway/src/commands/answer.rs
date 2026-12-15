@@ -151,7 +151,7 @@ pub async fn answer(
         .write(&event)
         .await
         .map_err(|error| match error {
-            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     args["key"] = json!(fingerprint);

@@ -285,7 +285,7 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
             for act in &composed {
                 match composition.store.write(&act.event).await {
                     Ok(()) => written.take(&act.event),
-                    Err(WriteError::Refused(refusal)) => {
+                    Err(WriteError::Refused { refusal, .. }) => {
                         refused.push(Clash {
                             clash: Kind::Refused,
                             questions: act.questions.clone(),

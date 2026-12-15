@@ -48,7 +48,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
         .write(&event)
         .await
         .map_err(|error| match error {
-            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
 
