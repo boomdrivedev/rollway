@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-work-has-one-owner",
+  "log": "sluice/log@1",
+  "base": "31462cf43a6d914586d81dcf06b972060e95d815",
+  "verified": true,
+  "covered_by": {
+    "at": "31462cf43a6d914586d81dcf06b972060e95d815",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 8
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "31462cf43a6d914586d81dcf06b972060e95d815",
+  "kept": "2026-12-15T07:33:15Z"
+}

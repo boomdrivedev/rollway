@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 22,
+  "branch": "bolt/rollways-work-has-one-owner",
+  "head": "28a55c9923cb2062c42af8b4904c9812e32fc105",
+  "from": {
+    "agent": "change/rollways-work-takes-the-owner-of-its-intent",
+    "worktree": "change/rollways-work-takes-the-owner-of-its-intent",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollways-work-takes-the-owner-of-its-intent",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T04:52:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "91492748797850709480f382637a68b0ad786813",
+    "on": "b5503d5aded2e0ea0de19a89fd05b9578dad8fee",
+    "submissions": [
+      22
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5008c05f39156d2ea0b3ea00a3b044742fb3fedf",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 28000,
+  "span": "00-88cf7c6c208a5c571cb8d37f232cd2d9-f88b72dbf1558440-01"
+}
