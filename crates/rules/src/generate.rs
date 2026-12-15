@@ -205,9 +205,11 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    let kind = match seed.kind % 20 {
+    // Twenty-one kinds, so that some kinds of each of the top nibbles 0xe
+    // and 0xf, which a proposal reads, are a proposal.
+    let kind = match seed.kind % 21 {
         16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
-        17 | 18 if !waiting => 0,
+        17 | 18 | 20 if !waiting => 0,
         13 if standing.elaborations.is_empty() => 12,
         2..=4 if !waiting => 0,
         5..=8 | 14 | 15 if open.is_empty() && waiting => 4,
@@ -262,7 +264,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         }),
         16 => own_bolt(standing, seed),
         17 => set_parts(standing, seed),
-        18 => answer_part(standing, seed),
+        18 | 20 => answer_part(standing, seed),
         _ => unown_bolt(standing, seed),
     }
 }
