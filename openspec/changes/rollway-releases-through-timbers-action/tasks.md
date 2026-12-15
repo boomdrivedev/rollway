@@ -8,7 +8,7 @@ the names design.md gives.
 
 ## 1. The workflow
 
-- [ ] 1.1 `.github/workflows/release.yml` is the workflow of design
+- [x] 1.1 `.github/workflows/release.yml` is the workflow of design
   decisions 1 to 4: named `release`, on a push to `main` alone, its own
   `permissions` `contents: read`, one job `publish` on `ubuntu-latest`
   granted `contents: write`, `id-token: write` and `packages: write`, in
@@ -20,7 +20,7 @@ the names design.md gives.
   and why each permission, naming the claims by name. `treefmt.nix`
   enables actionlint, as design decision 7 says, with a comment that
   says what it reads. True when `moon run root:format` passes.
-- [ ] 1.2 A new `nix/tests/release.nix` holds the spec `versioning`'s
+- [x] 1.2 A new `nix/tests/release.nix` holds the spec `versioning`'s
   requirements "The tree makes no version and no tag" and "The workflow
   release publishes each landing through timber's action", as design
   decision 6 says: its function `findings` takes the files of
@@ -39,11 +39,11 @@ the names design.md gives.
 
 ## 2. The policy's signer
 
-- [ ] 2.1 `.config/timber.toml` gains the `[signers.main]` and
+- [x] 2.1 `.config/timber.toml` gains the `[signers.main]` and
   `[acceptance]` of design decision 5, and its comments say who signs
   and what accepts a version, in place of the comment that nothing
   publishes Rollway. True when `moon run root:format` passes.
-- [ ] 2.2 `nix/tests/policy.nix` gains the function `signing` of design
+- [x] 2.2 `nix/tests/policy.nix` gains the function `signing` of design
   decision 6, which holds the policy to the requirement "timber's policy
   lists the workflow release as its signer main": the case "The policy
   has no finding" runs it on the tree's policy and the tree's
@@ -54,7 +54,7 @@ the names design.md gives.
 
 ## 3. The words of the tree
 
-- [ ] 3.1 The README's Installing section says that the workflow
+- [x] 3.1 The README's Installing section says that the workflow
   `release` runs timber's publish through timber's action at each push
   to `main`, in place of the sentence that timber's publish does not run
   for Rollway yet; `CLAUDE.md`'s Releases section says that the workflow
@@ -65,6 +65,6 @@ the names design.md gives.
 
 ## 4. The change
 
-- [ ] 4.1 The change validates and archives into the spec `versioning`.
+- [x] 4.1 The change validates and archives into the spec `versioning`.
   True when `moon run root:changes root:specs` passes before and after
   `openspec archive`.
