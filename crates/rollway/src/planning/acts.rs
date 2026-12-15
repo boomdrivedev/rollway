@@ -35,11 +35,15 @@ pub struct Against<'a> {
     pub ids: &'a mut dyn FnMut() -> Result<String, String>,
 }
 
-/// An act composed, with the questions whose answers it rests on.
+/// An act composed, with the questions whose answers it rests on and the
+/// write that it is in: the acts that make a proposal, or that join work
+/// to one, with their bolts' owners and the proposal's parts set, are one
+/// write, and each next elaboration a write of its own.
 #[derive(Clone, Debug)]
 pub struct Composed {
     pub event: Event,
     pub questions: Vec<u32>,
+    pub write: usize,
 }
 
 /// Why no acts were composed.
@@ -259,6 +263,25 @@ enum Made<'a> {
     Parts(String, Vec<u32>),
 }
 
+/// The acts to compose, each with the number of its write.
+#[derive(Default)]
+struct Making<'a> {
+    made: Vec<(usize, Made<'a>)>,
+    write: usize,
+}
+
+impl<'a> Making<'a> {
+    /// Takes `made` into the write that is open.
+    fn push(&mut self, made: Made<'a>) {
+        self.made.push((self.write, made));
+    }
+
+    /// Ends the write that is open, so that the next act begins another.
+    fn end(&mut self) {
+        self.write += 1;
+    }
+}
+
 /// The waiting proposal that covers `repository`.
 fn waiting<'a>(standing: &'a Standing, repository: &str) -> Option<&'a Proposal> {
     standing
@@ -366,7 +389,7 @@ pub fn composed(
         ids,
     } = against;
     let place = brief.place.as_deref();
-    let mut made: Vec<Made<'_>> = Vec::new();
+    let mut made = Making::default();
 
     // One proposal for the due repositories that no proposal waits on and
     // that the answers give work.
@@ -478,6 +501,7 @@ pub fn composed(
             }
         }
         made.push(Made::Parts(proposal, questions));
+        made.end();
     }
 
     // The new work of each due repository that a proposal waits on, joined
@@ -517,6 +541,7 @@ pub fn composed(
             questions.extend(questions_of(work));
         }
         made.push(Made::Parts(proposal.proposal.clone(), questions));
+        made.end();
     }
 
     // Each due intent's next elaboration.
@@ -532,12 +557,13 @@ pub fn composed(
             }),
             Vec::new(),
         ));
+        made.end();
     }
 
     let mut clashes = Vec::new();
     let mut composed = Vec::new();
     let mut trial = standing.clone();
-    for made in made {
+    for (write, made) in made.made {
         let (name, args, questions) = match made {
             Made::Event(name, args, questions) => (name, args, questions),
             Made::Parts(proposal, questions) => match parts_set(brief, &trial, &proposal, at) {
@@ -565,7 +591,11 @@ pub fn composed(
             }
             Ok(act) => match judge(&mut trial, &act) {
                 Err(refusal) => clashes.push(refused(Some(rule_word(&refusal)), refusal.words)),
-                Ok(()) => composed.push(Composed { event, questions }),
+                Ok(()) => composed.push(Composed {
+                    event,
+                    questions,
+                    write,
+                }),
             },
         }
     }
@@ -581,7 +611,7 @@ pub fn composed(
 /// owner from `brief`, then each unit. `here` is the run's place and the
 /// moment.
 fn joined_work<'a>(
-    made: &mut Vec<Made<'a>>,
+    made: &mut Making<'a>,
     brief: &Brief,
     proposal: &Proposal,
     work: &'a Work,
