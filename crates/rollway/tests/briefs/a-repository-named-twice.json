@@ -6,6 +6,7 @@
     "repositories": [
       {
         "repository": "boomdrivedev/rollway",
+        "owner": null,
         "reasons": [
           {
             "why": "not-holding",
@@ -20,7 +21,8 @@
             "intents": [
               {
                 "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
-                "state": "in-progress"
+                "state": "in-progress",
+                "owner": null
               }
             ]
           }
@@ -28,6 +30,7 @@
       },
       {
         "repository": "boomdrivedev/boom",
+        "owner": null,
         "reasons": [
           {
             "why": "asked",
@@ -38,6 +41,7 @@
       },
       {
         "repository": "boomdrivedev/rollway",
+        "owner": null,
         "reasons": [
           {
             "why": "not-holding",

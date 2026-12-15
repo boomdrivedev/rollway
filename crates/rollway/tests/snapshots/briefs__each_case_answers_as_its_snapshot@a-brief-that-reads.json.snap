@@ -13,6 +13,7 @@ input_file: crates/rollway/tests/briefs/a-brief-that-reads.json
   "repositories": [
     {
       "repository": "boomdrivedev/rollway",
+      "owner": null,
       "reasons": [
         {
           "why": "not-holding",
@@ -27,7 +28,8 @@ input_file: crates/rollway/tests/briefs/a-brief-that-reads.json
           "intents": [
             {
               "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
-              "state": "in-progress"
+              "state": "in-progress",
+              "owner": null
             }
           ]
         }

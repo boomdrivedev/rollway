@@ -487,12 +487,13 @@ mod tests {
             "kinds": ["change", "chore"],
             "repositories": [{
                 "repository": ROLLWAY,
+                "owner": null,
                 "reasons": [{"why": "not-holding", "link": SIGNS}],
                 "claims": [{
                     "claim": SIGNS,
                     "statement": "Each act of a member is signed by their key.",
                     "held": false,
-                    "intents": [{"intent": TRUSTS, "state": "in-progress"}],
+                    "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": null}],
                 }],
             }],
             "intents": [{"intent": TRUSTS, "state": "in-progress", "kind": "research"}],
@@ -598,6 +599,7 @@ mod tests {
             .collect();
         json!({
             "repository": repository,
+            "owner": null,
             "reasons": [{"why": "asked", "link": null}],
             "claims": claims,
         })

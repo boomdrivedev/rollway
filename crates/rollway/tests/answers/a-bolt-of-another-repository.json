@@ -6,6 +6,7 @@
     "repositories": [
       {
         "repository": "boomdrivedev/rollway",
+        "owner": null,
         "reasons": [
           {
             "why": "not-holding",
@@ -23,6 +24,7 @@
       },
       {
         "repository": "boomdrivedev/boom",
+        "owner": null,
         "reasons": [
           {
             "why": "asked",
