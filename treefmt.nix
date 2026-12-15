@@ -110,4 +110,8 @@ in
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # actionlint reads the keys and the expressions of each workflow of
+  # .github/workflows, which yamlfmt only lays out: a key, a permission or
+  # an expression that GitHub cannot read fails the format.
+  programs.actionlint.enable = true;
 }
