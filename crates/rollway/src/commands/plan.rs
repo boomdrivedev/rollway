@@ -61,6 +61,7 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         }
         (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
         (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
+        (_, OwnerSource::Left) => "owner: none, as its owner left the account".to_owned(),
     }
 }
 

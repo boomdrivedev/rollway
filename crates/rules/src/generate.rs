@@ -57,6 +57,8 @@ pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-ac
 const VERSIONS: [&str; 2] = ["5e6f7a8b9c0d", "0a1b2c3d4e5f"];
 /// The members who own bolts, by their ids.
 pub const OWNERS: [&str; 2] = ["mbr-ada", "mbr-sam"];
+/// The entry of the account's ledger that removed a member who left.
+pub const ENTRY: &str = "sha256:4d1f8a2c6b9e0d3f7a5c1e8b2d6f0a4c9e3b7d1f5a8c2e6b0d4f9a3c7e1b5d82";
 /// The kinds that a next elaboration runs as.
 const ELABORATION_KINDS: [&str; 2] = ["elaboration", "research"];
 
@@ -798,6 +800,22 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             "v4.BoltOwned",
             read_args(own),
             json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
+        ),
+        Act::SetParts(set) => ("v5.ProposalPartsSet", read_args(set), json!({"at": at})),
+        Act::AnswerPart(answer) => (
+            "v5.PartAnswered",
+            read_args(answer),
+            json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::UnownBolt(unown) => (
+            "v5.BoltUnowned",
+            read_args(unown),
+            json!({
+                "branch": format!("bolt/{}", bolt_name(standing, &unown.bolt)),
+                "entry": ENTRY,
+                "units": [],
+                "at": at,
+            }),
         ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {

@@ -837,6 +837,8 @@ pub fn standing<E: Display>(
             changes: changes.remove(&id).unwrap_or_default(),
             state: word_of::<ProposalState>(table, &row, "state")?,
             proposal: id,
+            parts: Vec::new(),
+            answers: Vec::new(),
         });
     }
 

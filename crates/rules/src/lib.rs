@@ -17,6 +17,7 @@ pub mod act;
 pub mod generate;
 mod json;
 mod judge;
+mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
@@ -32,6 +33,7 @@ pub use plan::{
     Policy, Standing, Unit, UnitState,
 };
 pub use proposal::{
-    Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
+    Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
+    ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use verdict::{Refusal, Rule, Verdict};

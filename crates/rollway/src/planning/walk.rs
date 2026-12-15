@@ -509,6 +509,8 @@ mod tests {
             }],
             changes: Vec::new(),
             state: ProposalState::Waiting,
+            parts: Vec::new(),
+            answers: Vec::new(),
         });
         assert_eq!(walk(&brief(claims, Vec::new()), &waiting, 1).questions, []);
     }

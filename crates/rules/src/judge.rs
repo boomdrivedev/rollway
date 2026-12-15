@@ -2,14 +2,17 @@
 //! or refuses it with its rule and changes nothing
 //! (rollways-rules-judge-each-act-against-the-plan-as-it-stands). This
 //! file holds the acts on the plan, on an intent's next elaboration and on
-//! a bolt's owner; `proposing` holds the acts on a proposal.
+//! a bolt's owner; `proposing` holds the acts on a proposal, and `parts`
+//! the acts on a proposal's parts.
 
 use crate::act::{
     Act, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration, SetPolicy,
+    UnownBolt,
 };
+use crate::parts;
 use crate::plan::{
-    on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, Plan,
-    Policy, Standing, Unit, UnitState,
+    on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner,
+    OwnerSource, Plan, Policy, Standing, Unit, UnitState,
 };
 use crate::proposing::{self, View};
 use crate::verdict::{Refusal, Rule, Verdict};
@@ -55,7 +58,27 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
+        Act::SetParts(set) => parts::set_parts(standing, set),
+        Act::AnswerPart(answer) => parts::answer_part(standing, answer),
+        Act::UnownBolt(unown) => unown_bolt(standing, unown),
     }
+}
+
+/// A bolt left with no owner because its owner left the Account, judged
+/// as its owner set to none from `left` with no intent. The rules check no
+/// member (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card;
+/// an-item-has-one-owner-or-none).
+fn unown_bolt(standing: &mut Standing, unown: &UnownBolt) -> Result<(), Refusal> {
+    own_bolt(
+        standing,
+        &OwnBolt {
+            bolt: unown.bolt.clone(),
+            repository: unown.repository.clone(),
+            owner: None,
+            from: OwnerSource::Left,
+            intent: None,
+        },
+    )
 }
 
 /// An open bolt's promotion policy set, where the bolt is not manual and
