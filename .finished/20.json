@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 20,
+  "branch": "bolt/rollways-readme-says-what-it-does",
+  "head": "5cbafd82e552f197b7f627230f9c7d62e2337d52",
+  "from": {
+    "agent": "chore/rollways-readme-says-what-is-built",
+    "worktree": "chore/rollways-readme-says-what-is-built",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollways-readme-says-what-is-built",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T01:25:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3e6b7eb1d069c9ac3e7bf54f47200542711acf9d",
+    "on": "39f6cb6dc5a33f6e7757668f2ec0f87ad4c9087c",
+    "submissions": [
+      20
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5f80254e63cfd0b04cd6149b3c61beb02eb521a9",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 22000,
+  "span": "00-4e3b525c7c27eee7f3fedeea708593f5-be642fd1390b453d-01"
+}

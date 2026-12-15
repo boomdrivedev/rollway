@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-readme-says-what-it-does",
+  "log": "sluice/log@1",
+  "base": "5f80254e63cfd0b04cd6149b3c61beb02eb521a9",
+  "verified": true,
+  "covered_by": {
+    "at": "5f80254e63cfd0b04cd6149b3c61beb02eb521a9",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 16
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "5f80254e63cfd0b04cd6149b3c61beb02eb521a9",
+  "kept": "2026-12-15T01:25:35Z"
+}
