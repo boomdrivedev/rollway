@@ -120,11 +120,19 @@ pub enum Rule {
     PolicyUnchanged,
     /// An approval of a bolt whose policy is auto.
     BoltAuto,
+    /// A parts set that does not hold the proposal's work at its last
+    /// change (a-unit-is-in-the-part-of-each-owner-of-its-intents).
+    PartsDiffer,
+    /// A part's answer to a part that the proposal does not have.
+    PartUnknown,
+    /// A whole answer to a proposal that holds a parts set or a part's
+    /// answer (a-proposal-takes-a-yes-for-each-owners-part).
+    ProposalHasParts,
 }
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 35] = [
+    pub const ALL: [Rule; 38] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -160,5 +168,8 @@ impl Rule {
         Rule::BoltManual,
         Rule::PolicyUnchanged,
         Rule::BoltAuto,
+        Rule::PartsDiffer,
+        Rule::PartUnknown,
+        Rule::ProposalHasParts,
     ];
 }

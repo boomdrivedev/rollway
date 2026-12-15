@@ -28,7 +28,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::open::{self, Accounts};
 use super::query;
-use super::tables::{self, ApprovalColumns, PassedOver, ProposalColumns};
+use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use crate::events::Event;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -112,6 +112,11 @@ impl Reading<'_> {
         tables::approvals(|sql, binds| query(self.store, sql, binds))
     }
 
+    /// Each answer of each part, by proposal and in the store's order.
+    pub fn part_answers(&self) -> Result<Vec<PartAnswerColumns>, String> {
+        tables::part_answers(|sql, binds| query(self.store, sql, binds))
+    }
+
     /// How many events the store's log holds.
     pub fn count(&self) -> Result<u64, String> {
         let leader = self.store.leader().ok_or_else(|| self.shut())?;
@@ -129,6 +134,12 @@ impl Reading<'_> {
     /// whose field `field` is the text `value`, as the log holds them; none
     /// where no event is.
     pub fn event(&self, name: &str, field: &str, value: &str) -> Result<Option<Value>, String> {
+        Ok(self.events(name, field, value)?.pop())
+    }
+
+    /// The arguments of each event of the store's log named `name` whose
+    /// field `field` is the text `value`, in the store's order.
+    pub fn events(&self, name: &str, field: &str, value: &str) -> Result<Vec<Value>, String> {
         let leader = self.store.leader().ok_or_else(|| self.shut())?;
         let db = leader.db().lock().map_err(|_| self.poisoned())?;
         let mut statement = db
@@ -141,7 +152,7 @@ impl Reading<'_> {
             .query_map([name], |row| row.get::<_, String>(0))
             .and_then(Iterator::collect::<Result<Vec<String>, _>>)
             .map_err(|error| self.unread(error))?;
-        let mut found = None;
+        let mut found = Vec::new();
         for text in written {
             let args: Value = serde_json::from_str(&text).map_err(|error| {
                 format!(
@@ -150,7 +161,7 @@ impl Reading<'_> {
                 )
             })?;
             if args.get(field).and_then(Value::as_str) == Some(value) {
-                found = Some(args);
+                found.push(args);
             }
         }
         Ok(found)

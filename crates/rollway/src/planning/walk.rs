@@ -10,14 +10,19 @@
 //! unit that names it at another version asks what becomes of the unit,
 //! and a started one is listed in flight
 //! (a-changed-claim-reaches-work-in-flight-as-an-amendment); any other
-//! asks which unit makes it hold, and in which bolt.
+//! asks which unit makes it hold, and in which bolt. A unit that a waiting
+//! proposal adds in a part whose send back stands covers no claim, and the
+//! question of a claim that only such units covered gives each such part's
+//! owner, the units and the send back's notes
+//! (a-planning-run-places-a-sent-back-parts-new-units-again).
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Does, Standing, Unit, UnitState};
+use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
 use super::brief::{Brief, Claim, IntentState};
+use crate::store::tables::PartAnswerColumns;
 
 /// What the walk gives, which `questions.json` holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +66,22 @@ pub struct Question {
     pub units: Vec<UnitLine>,
     /// The kinds that a unit may name.
     pub kinds: Vec<String>,
+    /// For a `place` question of a claim that only units of sent-back
+    /// parts named, each such part with those units and its notes; absent
+    /// where none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub back: Vec<Back>,
+}
+
+/// A part of a waiting proposal whose send back stands: its owner, the
+/// names of its units that the proposal adds and that name the question's
+/// claim, and the send back's notes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Back {
+    pub owner: Option<String>,
+    pub units: Vec<String>,
+    pub notes: String,
 }
 
 /// What a question asks.
@@ -142,9 +163,60 @@ pub fn record_name(cited: &str) -> &str {
     cited.rsplit_once('@').map_or(cited, |(name, _)| name)
 }
 
+/// A part of a waiting proposal whose send back stands: its owner, the
+/// units of it that the proposal adds, and the send back's notes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentBack {
+    pub owner: Option<String>,
+    pub units: Vec<ProposedUnit>,
+    pub notes: String,
+}
+
+/// Each part of the proposal `proposal` of `standing`, as its last change
+/// leaves it, whose send back stands, with its notes as `answers`, the
+/// store's rows of the parts' answers, hold them.
+pub fn sent_back(
+    standing: &Standing,
+    proposal: &str,
+    answers: &[PartAnswerColumns],
+) -> Vec<SentBack> {
+    let Some(held) = standing.proposal(proposal) else {
+        return Vec::new();
+    };
+    standing
+        .part_standings(proposal, held.last_change())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|part| part.state == PartState::SentBack)
+        .map(|part| {
+            let notes = answers
+                .iter()
+                .rfind(|row| row.proposal == proposal && row.owner == part.part.owner)
+                .and_then(|row| row.notes.clone())
+                .unwrap_or_default();
+            let units = part
+                .part
+                .units
+                .into_iter()
+                .filter(|unit| unit.does == Does::Add)
+                .collect();
+            SentBack {
+                owner: part.part.owner,
+                units,
+                notes,
+            }
+        })
+        .collect()
+}
+
 /// Walks `brief` over `standing`, the plan that the store held after
-/// `point` events.
-pub fn walk(brief: &Brief, standing: &Standing, point: u64) -> Questions {
+/// `point` events, with `answers`, the rows of the store's parts' answers.
+pub fn walk(
+    brief: &Brief,
+    standing: &Standing,
+    point: u64,
+    answers: &[PartAnswerColumns],
+) -> Questions {
     let mut walked = Questions {
         drive: brief.drive.clone(),
         point,
@@ -198,8 +270,17 @@ pub fn walk(brief: &Brief, standing: &Standing, point: u64) -> Questions {
                 claims: unit.claims.clone(),
             })
             .collect();
-        // The claims that a waiting proposal's units add or change, as its
-        // changes leave it.
+        // The units that a waiting proposal adds in a part whose send back
+        // stands, which cover no claim.
+        let backs = waits.map_or_else(Vec::new, |proposal| {
+            sent_back(standing, &proposal.proposal, answers)
+        });
+        let back_ids: BTreeSet<&str> = backs
+            .iter()
+            .flat_map(|part| part.units.iter().map(|unit| unit.id.as_str()))
+            .collect();
+        // The claims that a waiting proposal's other units add or change, as
+        // its changes leave it.
         let proposed: BTreeSet<String> = waits
             .and_then(|proposal| standing.proposed(&proposal.proposal, proposal.last_change()))
             .map(|proposed| {
@@ -207,6 +288,7 @@ pub fn walk(brief: &Brief, standing: &Standing, point: u64) -> Questions {
                     .units
                     .into_iter()
                     .filter(|unit| matches!(unit.does, Does::Add | Does::Change))
+                    .filter(|unit| !back_ids.contains(unit.id.as_str()))
                     .flat_map(|unit| unit.claims)
                     .collect()
             })
@@ -279,12 +361,29 @@ pub fn walk(brief: &Brief, standing: &Standing, point: u64) -> Questions {
                         bolts: bolts.clone(),
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
+                        back: Vec::new(),
                     });
                 }
             }
             if elsewhere {
                 continue;
             }
+            let back = backs
+                .iter()
+                .filter_map(|part| {
+                    let named: Vec<String> = part
+                        .units
+                        .iter()
+                        .filter(|unit| unit.claims.contains(&claim.claim))
+                        .map(|unit| unit.name.clone())
+                        .collect();
+                    (!named.is_empty()).then(|| Back {
+                        owner: part.owner.clone(),
+                        units: named,
+                        notes: part.notes.clone(),
+                    })
+                })
+                .collect();
             let number = next(&walked);
             walked.questions.push(Question {
                 question: number,
@@ -297,6 +396,7 @@ pub fn walk(brief: &Brief, standing: &Standing, point: u64) -> Questions {
                 bolts: bolts.clone(),
                 units: units.clone(),
                 kinds: brief.kinds.clone(),
+                back,
             });
         }
     }
@@ -346,8 +446,10 @@ fn unplanned(claim: &Claim) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::Answer;
     use rollway_rules::{
-        Bolt, BoltState, Elaboration, ElaborationState, Plan, Proposal, ProposalState, ProposedUnit,
+        Bolt, BoltState, Elaboration, ElaborationState, Part, PartAnswer, PartsSet, Plan, Proposal,
+        ProposalState, ProposedBolt,
     };
 
     use super::*;
@@ -453,7 +555,7 @@ mod tests {
             claim("an-intentless-claim@000000000003", false, &[]),
             claim("a-claim-of-two@000000000004", false, &[Done, InProgress]),
         ];
-        let walked = walk(&brief(claims, Vec::new()), &Standing::default(), 0);
+        let walked = walk(&brief(claims, Vec::new()), &Standing::default(), 0, &[]);
         assert_eq!(
             asked(&walked),
             [
@@ -485,7 +587,7 @@ mod tests {
             &[SIGNS],
             UnitState::Queued,
         )]);
-        let walked = walk(&brief(claims.clone(), Vec::new()), &standing, 4);
+        let walked = walk(&brief(claims.clone(), Vec::new()), &standing, 4, &[]);
         assert_eq!(walked.questions, []);
         assert_eq!(walked.point, 4);
 
@@ -509,8 +611,13 @@ mod tests {
             }],
             changes: Vec::new(),
             state: ProposalState::Waiting,
+            parts: Vec::new(),
+            answers: Vec::new(),
         });
-        assert_eq!(walk(&brief(claims, Vec::new()), &waiting, 1).questions, []);
+        assert_eq!(
+            walk(&brief(claims, Vec::new()), &waiting, 1, &[]).questions,
+            []
+        );
     }
 
     /// A planned claim that no unit names, in a repository of one open bolt
@@ -529,6 +636,7 @@ mod tests {
             &brief(vec![claim(SIGNS, false, &[])], Vec::new()),
             &standing,
             0,
+            &[],
         );
         assert_eq!(
             walked.questions,
@@ -551,6 +659,7 @@ mod tests {
                     claims: vec![other.to_owned()],
                 }],
                 kinds: vec!["change".to_owned(), "chore".to_owned()],
+                back: Vec::new(),
             }]
         );
     }
@@ -569,6 +678,7 @@ mod tests {
             &brief(vec![claim(SIGNS, false, &[])], Vec::new()),
             &standing,
             0,
+            &[],
         );
         assert_eq!(asked(&walked), [(SIGNS, Ask::Version)]);
         let question = &walked.questions[0];
@@ -596,6 +706,83 @@ mod tests {
         );
     }
 
+    /// A waiting proposal whose member A part, whose one unit adds a unit
+    /// that makes hold a claim of the brief, is sent back with notes: the
+    /// walk asks where the claim's unit goes, giving A, the unit's name and
+    /// the notes as the store's rows of the parts' answers hold them.
+    #[test]
+    fn the_walk_asks_again_with_the_notes() {
+        let ada = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+        let notes = "Make it a unit of the parser's bolt.";
+        let (proposal, bolt) = (id(0xa1), id(0xb9));
+        let added = unit(0xc9, "sign-each-act", &[SIGNS], UnitState::Queued);
+        let mut standing = plan(Vec::new());
+        standing.proposals.push(Proposal {
+            proposal: proposal.clone(),
+            repositories: vec![ROLLWAY.to_owned()],
+            bolts: vec![ProposedBolt {
+                bolt: bolt.clone(),
+                repository: ROLLWAY.to_owned(),
+                name: "acts-are-signed".to_owned(),
+                goal: "Each act is signed.".to_owned(),
+                new: true,
+            }],
+            units: vec![ProposedUnit {
+                does: Does::Add,
+                id: added.id.clone(),
+                repository: added.repository,
+                bolt: Some(bolt.clone()),
+                name: added.name,
+                kind: added.kind,
+                words: added.words,
+                points: added.points,
+                claims: added.claims,
+                waits: Vec::new(),
+            }],
+            changes: Vec::new(),
+            state: ProposalState::Waiting,
+            parts: vec![PartsSet {
+                change: 0,
+                parts: vec![Part {
+                    owner: Some(ada.to_owned()),
+                    intents: Vec::new(),
+                    bolts: vec![bolt],
+                    units: vec![added.id],
+                }],
+            }],
+            answers: vec![PartAnswer {
+                owner: Some(ada.to_owned()),
+                answer: Answer::SentBack,
+                changes: 0,
+            }],
+        });
+        let answers = [PartAnswerColumns {
+            proposal,
+            number: 3,
+            owner: Some(ada.to_owned()),
+            answer: "sent-back".to_owned(),
+            changes: 0,
+            notes: Some(notes.to_owned()),
+            signature: None,
+            at: None,
+        }];
+        let claims = vec![claim(SIGNS, false, &[])];
+        let walked = walk(&brief(claims.clone(), Vec::new()), &standing, 5, &answers);
+        assert_eq!(asked(&walked), [(SIGNS, Ask::Place)]);
+        assert_eq!(
+            walked.questions[0].back,
+            [Back {
+                owner: Some(ada.to_owned()),
+                units: vec!["sign-each-act".to_owned()],
+                notes: notes.to_owned(),
+            }]
+        );
+
+        standing.proposals[0].answers[0].answer = Answer::Approved;
+        let walked = walk(&brief(claims, Vec::new()), &standing, 5, &answers);
+        assert_eq!(walked.questions, []);
+    }
+
     /// Two intents in progress, the second with a next elaboration waiting
     /// at an older version: the walk gives a next elaboration for the first
     /// alone, with its kind.
@@ -620,7 +807,7 @@ mod tests {
             kind: "elaboration".to_owned(),
             state: ElaborationState::Waiting,
         });
-        let walked = walk(&brief(Vec::new(), intents), &standing, 0);
+        let walked = walk(&brief(Vec::new(), intents), &standing, 0, &[]);
         assert_eq!(
             walked.elaborations,
             [DueElaboration {

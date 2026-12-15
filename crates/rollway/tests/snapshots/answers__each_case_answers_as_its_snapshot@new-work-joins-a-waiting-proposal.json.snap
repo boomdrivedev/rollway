@@ -58,5 +58,27 @@ input_file: crates/rollway/tests/answers/new-work-joins-a-waiting-proposal.json
       "proposal": "e0000000000000000000000000000001",
       "signature": null
     }
+  },
+  {
+    "name": "v5.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 3,
+      "parts": [
+        {
+          "bolts": [
+            "00000000000000000000000000000001",
+            "b0000000000000000000000000000001"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000002",
+            "000000000000000000000000000000c1"
+          ]
+        }
+      ],
+      "proposal": "e0000000000000000000000000000001"
+    }
   }
 ]

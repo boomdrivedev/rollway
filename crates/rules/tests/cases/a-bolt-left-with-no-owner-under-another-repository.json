@@ -1,0 +1,54 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "judge-each-act",
+          "kind": "change",
+          "words": "Make judge each act hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [],
+    "owners": [
+      {
+        "bolt": "b0000000000000000000000000000001",
+        "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "from": "intent",
+        "intent": "every-act-is-signed-with-a-passkey@4b6d8f0a2c1e"
+      }
+    ]
+  },
+  "act": {
+    "name": "v5.BoltUnowned",
+    "args": {
+      "bolt": "b0000000000000000000000000000001",
+      "repository": "boomdrivedev/boom",
+      "branch": "bolt/the-rules-judge",
+      "member": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+      "entry": "sha256:4d1f8a2c6b9e0d3f7a5c1e8b2d6f0a4c9e3b7d1f5a8c2e6b0d4f9a3c7e1b5d82",
+      "units": [],
+      "at": "2026-12-15T11:00:00Z"
+    }
+  }
+}

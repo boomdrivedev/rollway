@@ -67,12 +67,13 @@ enum Command {
     /// Each repository's line of open bolts, with their units, and its
     /// chores
     Plan,
-    /// Approve a waiting proposal, or with --bolt one head of a bolt,
-    /// signed by your security key
+    /// Approve one part of a waiting proposal, or with --bolt one head of a
+    /// bolt, signed by your security key
     Approve(Approving),
-    /// Send a waiting proposal back, signed by your security key
+    /// Send one part of a waiting proposal back, signed by your security
+    /// key
     SendBack(Answering),
-    /// Drop a waiting proposal, signed by your security key
+    /// Drop one part of a waiting proposal, signed by your security key
     Drop(Answering),
     /// Act on a bolt
     #[command(subcommand)]
@@ -137,14 +138,18 @@ enum Step {
     },
 }
 
-/// The arguments of an approval: of a waiting proposal, or with `--bolt`
-/// of one head of a bolt. `--notes` goes with a proposal alone, and
-/// `--artifact` and `--repository` with `--bolt` alone.
+/// The arguments of an approval: of one part of a waiting proposal, or
+/// with `--bolt` of one head of a bolt. `--part` and `--notes` go with a
+/// proposal alone, and `--artifact` and `--repository` with `--bolt` alone.
 #[derive(Args)]
 #[command(group(ArgGroup::new("approved").required(true).args(["proposal", "bolt"])))]
 struct Approving {
     /// The proposal, by its id or a prefix of it
     proposal: Option<String>,
+    /// The part, by its owner's member id, or `none` for the part of no
+    /// owner; the proposal's one part where it has one
+    #[arg(long, conflicts_with = "bolt")]
+    part: Option<String>,
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
@@ -165,11 +170,15 @@ struct Approving {
     key: Option<PathBuf>,
 }
 
-/// The arguments of a member's answer.
+/// The arguments of a member's answer of one part of a proposal.
 #[derive(Args)]
 struct Answering {
     /// The proposal, by its id or a prefix of it
     proposal: String,
+    /// The part, by its owner's member id, or `none` for the part of no
+    /// owner; the proposal's one part where it has one
+    #[arg(long)]
+    part: Option<String>,
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
@@ -269,12 +278,14 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
         }
         Command::Approve(Approving {
             proposal,
+            part,
             notes,
             key,
             ..
         }) => {
             let answering = Answering {
                 proposal: proposal.unwrap_or_default(),
+                part,
                 notes,
                 key,
             };
@@ -309,6 +320,7 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome 
         host,
         given,
         &answering.proposal,
+        answering.part.as_deref(),
         answering.notes.as_deref(),
         answering.key.as_deref(),
     )
@@ -324,10 +336,11 @@ mod tests {
         Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied())).is_ok()
     }
 
-    /// `approve` takes a proposal, with `--notes`, or `--bolt`, with
-    /// `--artifact`; `bolt policy` takes `--place`. `approve` refuses a
-    /// proposal and `--bolt` together, `--artifact` or `--repository` with
-    /// no `--bolt`, and `--notes` with `--bolt`, and `bolt policy` refuses
+    /// `approve` takes a proposal, with `--notes` and `--part`, or
+    /// `--bolt`, with `--artifact`; `send-back` and `drop` take `--part`;
+    /// `bolt policy` takes `--place`. `approve` refuses a proposal and
+    /// `--bolt` together, `--artifact` or `--repository` with no `--bolt`,
+    /// and `--notes` or `--part` with `--bolt`, and `bolt policy` refuses
     /// `--key`.
     #[test]
     fn approve_takes_a_proposal_or_a_bolt() {
@@ -335,6 +348,10 @@ mod tests {
         let place = "0af7651916cd43dd8448eb211c80319c";
         for args in [
             &["approve", "0a1b", "--notes", "Yes."][..],
+            &["approve", "0a1b", "--part", "mbr-ada", "--notes", "Yes."],
+            &["approve", "0a1b", "--part", "none"],
+            &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
+            &["drop", "0a1b", "--part", "none"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
             &["bolt", "policy", "the-bolt", "manual", "--place", place],
         ] {
@@ -346,6 +363,7 @@ mod tests {
             &["approve", "0a1b", "--artifact", commit],
             &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
             &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
             &[
                 "bolt",
                 "policy",

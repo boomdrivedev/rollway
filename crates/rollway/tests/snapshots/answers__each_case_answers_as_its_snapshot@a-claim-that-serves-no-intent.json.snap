@@ -58,5 +58,25 @@ input_file: crates/rollway/tests/answers/a-claim-that-serves-no-intent.json
       "owner": null,
       "repository": "boomdrivedev/rollway"
     }
+  },
+  {
+    "name": "v5.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": [
+            "00000000000000000000000000000001"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000002"
+          ]
+        }
+      ],
+      "proposal": "00000000000000000000000000000003"
+    }
   }
 ]

@@ -47,13 +47,16 @@ pub struct Owner {
 
 /// Where a bolt's owner came from: the member whom the drive names for new
 /// bolts in the bolt's repository, the owner of an intent that the bolt
-/// comes from, or the member that a proposal named or its answerer chose.
+/// comes from, the member that a proposal named or its answerer chose, or
+/// none because its owner left the Account
+/// (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OwnerSource {
     Drive,
     Intent,
     Plan,
+    Left,
 }
 
 /// An intent's next elaboration, which Rollway proposes and holds for a

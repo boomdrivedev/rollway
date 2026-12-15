@@ -61,6 +61,7 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         }
         (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
         (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
+        (_, OwnerSource::Left) => "owner: none, as its owner left the account".to_owned(),
     }
 }
 
@@ -628,6 +629,54 @@ mod tests {
                 json!({"member": null, "from": "drive", "intent": null})
             );
             assert_eq!(bolts[1]["owner"], Value::Null);
+        });
+    }
+
+    /// `rollway plan`, then `rollway --json plan`, where an open bolt's
+    /// owner, a member from `intent`, left the account, so that a
+    /// `v5.BoltUnowned` left it with no owner: the text gives the bolt no
+    /// owner, as its owner left the account, and the JSON gives its owner's
+    /// `member` null and `from` `left`.
+    #[test]
+    fn a_bolt_whose_owner_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
+            support::write(&host, "v4.BoltOwned", owned).await;
+            let unowned = json!({
+                "bolt": bolt,
+                "repository": ROLLWAY,
+                "branch": "bolt/the-bolt",
+                "member": ADA,
+                "entry": format!("sha256:{}", "4d".repeat(32)),
+                "units": [{"unit": id(0xc1), "name": "first"}],
+                "at": support::AT,
+            });
+            support::write(&host, "v5.BoltUnowned", unowned).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            assert!(
+                answer
+                    .text
+                    .contains("    owner: none, as its owner left the account\n"),
+                "{}",
+                answer.text
+            );
+            let printed = printed(&plan(&mut host).await, true);
+            assert_eq!(printed.exit, 0, "{printed:?}");
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let owner = json!({"member": null, "from": "left", "intent": null});
+            let drawn = &value["repositories"][0]["bolts"][0];
+            assert_eq!(drawn["owner"], owner);
+            assert_eq!(drawn["units"][0]["owner"], owner);
         });
     }
 
