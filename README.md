@@ -10,11 +10,57 @@ runs on each host as a command line, and in the cloud as its store's
 copy and the page's rules, with one library of rules for both, and
 never in a repository's CI. Boom's narrative
 `rollway-the-familys-planning-tool` explains the design, with the
-claims that it includes.
+claims that it includes, and the code follows those claims.
 
-**Status: designed, not built.** This repository holds the scaffold:
-the command line's crate and the rules' crate, with no behaviour yet.
-The code follows Rollway's claims in Boom.
+## What Rollway does
+
+`rollway` reads a drive's plan and its proposals, takes an agent's
+proposal, and records each member's signed answer. Each command takes
+its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
+`--json` it answers with one JSON object.
+
+| Command | What it does |
+|---|---|
+| `rollway plan` | Each repository's line of open bolts, each with its policy, its approved head and its units, and the repository's chores |
+| `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
+| `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer |
+| `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and its answer, whose signature it checks |
+| `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to a waiting proposal, signed on the host by their security key |
+| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
+| `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
+| `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
+
+**The rules.** `rollway-rules` judges each act against the plan, its
+proposals and each intent's next elaboration as they stand. It takes
+the act whole, or it refuses it with the rule, its words and the
+changes that it offers, and the command writes nothing and exits 1.
+The command line runs it for the machine, and it builds for
+`wasm32-unknown-unknown`, for the page and the cloud to run.
+
+**The store.** Each drive's plan is the store `rollway_<drive>`, in
+`$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
+through weir-resident with the events of `schema/`, versions 1 and 2.
+It syncs with its object in the cloud while an account's `host.toml`
+in flume's accounts names the drive, and the drive `local` never
+syncs. A command opens the store only to read it or to write it, and
+never while a key waits for its touch.
+
+**The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
+`~/.config/rollway/config.toml`, names the member's security key and
+the program that gives its passphrase, and `--key` names another key.
+An approval of a bolt, and a policy that a member sets, name the member
+whom the host's copy of its account's ledger holds that key for. No
+tool of the family keeps that copy yet, so on a host today
+`rollway approve --bolt`, and `rollway bolt policy` with no
+`--place`, are refused before any key signs.
+
+## Not built yet
+
+- On a drive with no cloud, Rollway does not yet ask flume to run each
+  unit whose turn has come, nor write each unit's start, merge and
+  drop from the ends that it reads back
+  (`rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`).
+- Rollway does not yet launch a planning run on a drive with no cloud.
 
 ## Installing
 
