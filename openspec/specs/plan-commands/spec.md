@@ -64,3 +64,8 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 - **WHEN** `rollway plan` is run, and one open bolt has no owner from `drive` while the standing holds no owner of another
 - **THEN** the first bolt gives no owner, from the drive's member for its repository, and the second gives that Rollway recorded no owner for it
+
+#### Scenario: A bolt whose owner left
+
+- **WHEN** `rollway plan` is run, then `rollway --json plan`, and an open bolt has no owner from `left`
+- **THEN** the text gives the bolt no owner, as its owner left the account, and the JSON gives its owner's `member` null and `from` `left`
