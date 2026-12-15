@@ -4,26 +4,30 @@
 //!
 //! A strategy draws numbers, and each number picks an act against the
 //! standing that the events before it leave, over two repositories and a
-//! few bolts and units, two intents at two versions each, and bolts' policies
-//! and approvals of a few heads by two approvers, so that most acts are
-//! taken. Each act is given as the store's log holds its event,
-//! `{ name, args }`, with every argument that versions 1 and 2 of Rollway's
-//! store require: a time, a place or a signature of a fixed armored form, a
-//! proposal's point and reasons, a start's and a landing's branch and
-//! revision, a policy's setter and a unit run's `seq`. A unit's run is now of
-//! version 1 and now of version 2.
+//! few bolts and units, two intents at two versions each, bolts' policies
+//! and approvals of a few heads by two approvers, two members who own
+//! bolts and who leave, and a proposal's parts of those members and of no
+//! owner with each part's answers, so that most acts are taken. Each act is
+//! given as the store's log holds its event, `{ name, args }`, with every
+//! argument that versions 1, 2, 4 and 5 of Rollway's store require: a
+//! time, a place or a signature of a fixed armored form, a proposal's point
+//! and reasons, a start's and a landing's branch and revision, a policy's
+//! setter, a unit run's `seq`, a bolt owner's branch, an answer's notes, and
+//! a leaver's ledger entry and units. A unit's run is now of version 1 and
+//! now of version 2.
 
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerElaboration, AnswerProposal, Approve, ChangeProposal, MoveBolt, OnBolt,
-    OnUnit, Propose, ProposeElaboration, SetPolicy,
+    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
+    MoveBolt, OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, SetParts, SetPolicy, UnownBolt,
 };
+use crate::proposing::View;
 use crate::{
-    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, Policy, Proposal, ProposedBolt,
-    ProposedUnit, Standing, Unit, UnitState,
+    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy, Proposal,
+    ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
 
 /// The repositories that the acts are of.
@@ -53,6 +57,10 @@ const HEADS: u8 = 3;
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
 /// The versions that each intent is cited at.
 const VERSIONS: [&str; 2] = ["5e6f7a8b9c0d", "0a1b2c3d4e5f"];
+/// The members who own bolts, by their ids.
+pub const OWNERS: [&str; 2] = ["mbr-ada", "mbr-sam"];
+/// The entry of the account's ledger that removed a member who left.
+pub const ENTRY: &str = "sha256:4d1f8a2c6b9e0d3f7a5c1e8b2d6f0a4c9e3b7d1f5a8c2e6b0d4f9a3c7e1b5d82";
 /// The kinds that a next elaboration runs as.
 const ELABORATION_KINDS: [&str; 2] = ["elaboration", "research"];
 
@@ -197,7 +205,11 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    let kind = match seed.kind % 16 {
+    // Twenty-one kinds, so that some kinds of each of the top nibbles 0xe
+    // and 0xf, which a proposal reads, are a proposal.
+    let kind = match seed.kind % 21 {
+        16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
+        17 | 18 | 20 if !waiting => 0,
         13 if standing.elaborations.is_empty() => 12,
         2..=4 if !waiting => 0,
         5..=8 | 14 | 15 if open.is_empty() && waiting => 4,
@@ -245,12 +257,177 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
                 Policy::Manual
             },
         }),
-        _ => Act::Approve(Approve {
+        15 => Act::Approve(Approve {
             bolt: policy_bolt(standing, seed),
             artifact: format!("{:040x}", 0xa0 + seed.b % HEADS),
             approver: APPROVERS[usize::from(seed.d) % APPROVERS.len()].to_owned(),
         }),
+        16 => own_bolt(standing, seed),
+        17 => set_parts(standing, seed),
+        18 | 20 => answer_part(standing, seed),
+        _ => unown_bolt(standing, seed),
     }
+}
+
+/// The waiting proposal that `at` picks, if one waits.
+fn waiting_at(standing: &Standing, at: u8) -> Option<&Proposal> {
+    let waiting: Vec<&Proposal> = standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.waits())
+        .collect();
+    pick(&waiting, at).copied()
+}
+
+/// The owner of a part that `at` picks: one of the members, or none.
+fn part_owner(at: u8) -> Option<String> {
+    match at % 3 {
+        2 => None,
+        k => Some(OWNERS[usize::from(k)].to_owned()),
+    }
+}
+
+/// A waiting proposal's parts set: mostly as of its last change, each unit
+/// that it then touches in the part of a member or of no owner, and now
+/// and then in a second part, each part naming the bolts that its units
+/// are in; now and then as of the change before, or leaving a unit out.
+fn set_parts(standing: &Standing, seed: &Seed) -> Act {
+    let Some(proposal) = waiting_at(standing, seed.a) else {
+        return Act::SetParts(SetParts {
+            proposal: "e".repeat(32),
+            change: 0,
+            parts: vec![Part {
+                owner: None,
+                intents: Vec::new(),
+                bolts: Vec::new(),
+                units: vec!["a".repeat(32)],
+            }],
+        });
+    };
+    let last = proposal.last_change();
+    let units = standing
+        .proposed(&proposal.proposal, last)
+        .map(|proposed| proposed.units)
+        .unwrap_or_default();
+    let mut parts: Vec<Part> = Vec::new();
+    for (k, unit) in (0u8..).zip(&units) {
+        if seed.c.is_multiple_of(8) && k == 0 && units.len() > 1 {
+            continue;
+        }
+        let first = part_owner(seed.b.wrapping_add(k));
+        let mut owners = vec![first.clone()];
+        if seed.d & (1 << (k % 8)) != 0 {
+            let second = part_owner(seed.b.wrapping_add(k).wrapping_add(1));
+            if second != first {
+                owners.push(second);
+            }
+        }
+        for owner in owners {
+            let index = match parts.iter().position(|part| part.owner == owner) {
+                Some(index) => index,
+                None => {
+                    let intents = match &owner {
+                        Some(_) => vec![format!(
+                            "{}@{}",
+                            INTENTS[parts.len() % INTENTS.len()],
+                            VERSIONS[0]
+                        )],
+                        None => Vec::new(),
+                    };
+                    parts.push(Part {
+                        owner,
+                        intents,
+                        bolts: Vec::new(),
+                        units: Vec::new(),
+                    });
+                    parts.len() - 1
+                }
+            };
+            let part = &mut parts[index];
+            part.units.push(unit.id.clone());
+            if let Some(bolt) = &unit.bolt {
+                if !part.bolts.contains(bolt) {
+                    part.bolts.push(bolt.clone());
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        parts.push(Part {
+            owner: part_owner(seed.b),
+            intents: Vec::new(),
+            bolts: Vec::new(),
+            units: vec!["a".repeat(32)],
+        });
+    }
+    let change = if seed.c % 8 == 1 {
+        last.saturating_sub(1)
+    } else {
+        last
+    };
+    Act::SetParts(SetParts {
+        proposal: proposal.proposal.clone(),
+        change,
+        parts,
+    })
+}
+
+/// An answer to one part of a waiting proposal: mostly a yes that names
+/// the part's units that the proposal adds, changes or moves at the change
+/// it read, a send back or a drop, of a part that the proposal has, and
+/// now and then of a member's part that it does not have.
+fn answer_part(standing: &Standing, seed: &Seed) -> Act {
+    let Some(proposal) = waiting_at(standing, seed.a) else {
+        return Act::AnswerPart(AnswerPart {
+            proposal: "e".repeat(32),
+            owner: None,
+            answer: Answer::Approved,
+            changes: 0,
+            units: Vec::new(),
+        });
+    };
+    let last = proposal.last_change();
+    let changes = if seed.c.is_multiple_of(5) {
+        last.saturating_sub(1)
+    } else {
+        last
+    };
+    let parts = standing
+        .parts(&proposal.proposal, changes)
+        .unwrap_or_default();
+    let owner = match pick(&parts, seed.d) {
+        Some(part) if !seed.c.is_multiple_of(9) => part.owner.clone(),
+        _ => part_owner(seed.d),
+    };
+    let (answer, units) = match seed.b % 4 {
+        0 | 1 if seed.d.is_multiple_of(16) => (Answer::Approved, Vec::new()),
+        0 | 1 => (
+            Answer::Approved,
+            standing
+                .part_yes_units(&proposal.proposal, owner.as_deref(), changes)
+                .unwrap_or_default(),
+        ),
+        2 => (Answer::SentBack, Vec::new()),
+        _ => (Answer::Dropped, Vec::new()),
+    };
+    Act::AnswerPart(AnswerPart {
+        proposal: proposal.proposal.clone(),
+        owner,
+        answer,
+        changes,
+        units,
+    })
+}
+
+/// A bolt left with no owner because one of the members left, of a bolt
+/// that `owned_bolt` picks.
+fn unown_bolt(standing: &Standing, seed: &Seed) -> Act {
+    let (bolt, repository) = owned_bolt(standing, seed);
+    Act::UnownBolt(UnownBolt {
+        bolt,
+        repository,
+        member: OWNERS[usize::from(seed.b) % OWNERS.len()].to_owned(),
+    })
 }
 
 /// The bolt of a policy or of an approval: mostly an open bolt, now and then
@@ -263,6 +440,79 @@ fn policy_bolt(standing: &Standing, seed: &Seed) -> String {
         open_bolts(standing)
     };
     pick(&bolts, seed.a).map_or_else(|| "b".repeat(32), |bolt| bolt.bolt.clone())
+}
+
+/// A bolt's owner set: mostly on an open bolt of the plan or a bolt that a
+/// waiting proposal makes, of its repository, and now and then on a closed
+/// bolt, on a bolt of a proposal that waits no more, or under the other
+/// repository. The owner is a member or none, from each source, naming an
+/// intent where it came from one.
+fn own_bolt(standing: &Standing, seed: &Seed) -> Act {
+    let (bolt, repository) = owned_bolt(standing, seed);
+    let owner = pick(&OWNERS, seed.b)
+        .filter(|_| !seed.b.is_multiple_of(3))
+        .map(|member| (*member).to_owned());
+    let from = match seed.c % 3 {
+        0 => OwnerSource::Drive,
+        1 => OwnerSource::Intent,
+        _ => OwnerSource::Plan,
+    };
+    let intent = (from == OwnerSource::Intent && owner.is_some()).then(|| {
+        format!(
+            "{}@{}",
+            INTENTS[usize::from(seed.d) % INTENTS.len()],
+            VERSIONS[usize::from(seed.a) % VERSIONS.len()]
+        )
+    });
+    Act::OwnBolt(OwnBolt {
+        bolt,
+        repository,
+        owner,
+        from,
+        intent,
+    })
+}
+
+/// The bolt, with the repository that an act on its owner names, that
+/// `seed` picks: mostly an open bolt of the plan or a bolt that a waiting
+/// proposal makes, of its repository, and now and then a closed bolt, a
+/// bolt of a proposal that waits no more, or the other repository.
+fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
+    let mut takers: Vec<(String, String)> = open_bolts(standing)
+        .into_iter()
+        .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
+        .collect();
+    let mut others: Vec<(String, String)> = standing
+        .plan
+        .bolts
+        .iter()
+        .filter(|bolt| !bolt.is_open())
+        .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
+        .collect();
+    for proposal in &standing.proposals {
+        let made = View::of(proposal, &standing.plan, proposal.last_change())
+            .bolts
+            .into_iter()
+            .filter(|bolt| bolt.new)
+            .map(|bolt| (bolt.bolt, bolt.repository));
+        if proposal.waits() {
+            takers.extend(made);
+        } else {
+            others.extend(made);
+        }
+    }
+    let picked = if seed.c.is_multiple_of(5) || takers.is_empty() {
+        pick(&others, seed.a).or_else(|| pick(&takers, seed.a))
+    } else {
+        pick(&takers, seed.a)
+    };
+    let (bolt, mut repository) = picked
+        .cloned()
+        .unwrap_or_else(|| ("b".repeat(32), REPOSITORIES[0].to_owned()));
+    if seed.d.is_multiple_of(8) {
+        repository = REPOSITORIES[usize::from(seed.d / 8) % 2].to_owned();
+    }
+    (bolt, repository)
 }
 
 /// An intent's next elaboration proposed, of one of two intents at one of
@@ -577,6 +827,25 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     })
 }
 
+/// The name of the bolt whose id is `id`, of the plan or of a proposal, as
+/// its changes leave it, or `no-bolt`.
+fn bolt_name(standing: &Standing, id: &str) -> String {
+    if let Some(bolt) = standing.plan.bolt(id) {
+        return bolt.name.clone();
+    }
+    standing
+        .proposals
+        .iter()
+        .find_map(|proposal| {
+            View::of(proposal, &standing.plan, proposal.last_change())
+                .bolts
+                .into_iter()
+                .find(|bolt| bolt.bolt == id)
+                .map(|bolt| bolt.name)
+        })
+        .unwrap_or_else(|| "no-bolt".to_owned())
+}
+
 /// The arguments that `act` reads, as JSON.
 fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
@@ -704,6 +973,27 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             "v2.BoltApproved",
             read_args(approve),
             json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::OwnBolt(own) => (
+            "v4.BoltOwned",
+            read_args(own),
+            json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
+        ),
+        Act::SetParts(set) => ("v5.ProposalPartsSet", read_args(set), json!({"at": at})),
+        Act::AnswerPart(answer) => (
+            "v5.PartAnswered",
+            read_args(answer),
+            json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::UnownBolt(unown) => (
+            "v5.BoltUnowned",
+            read_args(unown),
+            json!({
+                "branch": format!("bolt/{}", bolt_name(standing, &unown.bolt)),
+                "entry": ENTRY,
+                "units": [],
+                "at": at,
+            }),
         ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {

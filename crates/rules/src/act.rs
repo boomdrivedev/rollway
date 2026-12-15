@@ -1,13 +1,13 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: the eighteen events of versions 1 and 2 of Rollway's
-//! store, each read with the arguments that the rules judge, the rest
-//! ignored. Version 2's unit runs are version 1's acts.
+//! next elaboration: the twenty-two events of versions 1, 2, 4 and 5 of
+//! Rollway's store, each read with the arguments that the rules judge, the
+//! rest ignored. Version 2's unit runs are version 1's acts.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{present, NewUnit, Policy};
-use crate::proposal::{Change, ProposedBolt, ProposedUnit};
+use crate::plan::{present, NewUnit, OwnerSource, Policy};
+use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
 /// elaboration.
@@ -44,6 +44,19 @@ pub enum Act {
     SetPolicy(SetPolicy),
     /// `v2.BoltApproved`: one head of a bolt approved.
     Approve(Approve),
+    /// `v4.BoltOwned`: a bolt's owner set, a member or none
+    /// (work-takes-the-owner-of-the-intent-it-comes-from).
+    OwnBolt(OwnBolt),
+    /// `v5.ProposalPartsSet`: a waiting proposal's parts set as of its last
+    /// change (a-unit-is-in-the-part-of-each-owner-of-its-intents).
+    SetParts(SetParts),
+    /// `v5.PartAnswered`: one part of a waiting proposal answered
+    /// (a-proposal-takes-a-yes-for-each-owners-part;
+    /// a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
+    AnswerPart(AnswerPart),
+    /// `v5.BoltUnowned`: a bolt left with no owner because its owner left
+    /// the Account (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
+    UnownBolt(UnownBolt),
 }
 
 /// The arguments of `v1.ProposalMade` that the rules read.
@@ -152,6 +165,56 @@ pub struct Approve {
     pub approver: String,
 }
 
+/// The arguments of `v4.BoltOwned` that the rules read. Its branch and its
+/// time are the event's alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnBolt {
+    pub bolt: String,
+    pub repository: String,
+    /// The member who owns the bolt, by their id, or none.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub from: OwnerSource,
+    /// The intent whose owner the bolt took, or none.
+    #[serde(deserialize_with = "present")]
+    pub intent: Option<String>,
+}
+
+/// The arguments of `v5.ProposalPartsSet` that the rules read: not its
+/// time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetParts {
+    pub proposal: String,
+    /// The proposal's last change that the parts follow, or 0.
+    pub change: u64,
+    pub parts: Vec<Part>,
+}
+
+/// The arguments of `v5.PartAnswered` that the rules read: neither its
+/// notes, its signature nor its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerPart {
+    pub proposal: String,
+    /// The owner of the part that it answers, by their id, or none for the
+    /// part of no owner.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub answer: Answer,
+    /// The last change that the member read.
+    pub changes: u64,
+    pub units: Vec<AnsweredUnit>,
+}
+
+/// The arguments of `v5.BoltUnowned` that the rules read: not its branch,
+/// its entry, its units or its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnownBolt {
+    pub bolt: String,
+    pub repository: String,
+    /// The member who owned the bolt and left, by their id.
+    pub member: String,
+}
+
 /// Why an event is no act that the rules can read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
@@ -181,6 +244,10 @@ impl Act {
             "v1.ElaborationAnswered" => Act::AnswerElaboration(read(name, args)?),
             "v2.BoltPolicySet" => Act::SetPolicy(read(name, args)?),
             "v2.BoltApproved" => Act::Approve(read(name, args)?),
+            "v4.BoltOwned" => Act::OwnBolt(read(name, args)?),
+            "v5.ProposalPartsSet" => Act::SetParts(read(name, args)?),
+            "v5.PartAnswered" => Act::AnswerPart(read(name, args)?),
+            "v5.BoltUnowned" => Act::UnownBolt(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

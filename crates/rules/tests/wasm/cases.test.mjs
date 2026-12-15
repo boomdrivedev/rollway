@@ -104,3 +104,17 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
     },
   ]);
 });
+
+test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
+  const { standing, act } = read("the-first-of-two-yeses.json");
+  expect(act.name).toBe("v5.PartAnswered");
+  const [proposal] = standing.proposals;
+  expect(proposal.parts.at(-1).parts.map((part) => part.owner)).toHaveLength(2);
+  const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
+  const [taken] = verdict.taken.proposals;
+  expect(taken.state).toBe("waiting");
+  expect(taken.answers).toEqual([
+    { owner: act.args.owner, answer: "approved", changes: act.args.changes },
+  ]);
+  expect(verdict.taken.plan).toEqual(standing.plan);
+});

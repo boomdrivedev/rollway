@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-whole-yes-of-a-proposal-with-parts.json
+---
+{
+  "refused": {
+    "rule": "proposal-has-parts",
+    "words": "proposal e0000000000000000000000000000001 has parts, and each part takes its own answer",
+    "offer": []
+  }
+}

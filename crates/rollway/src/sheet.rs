@@ -1,9 +1,13 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan: its id, its state, why it is due, its place
 //! and its point, then a section for each repository with its bolts, new
-//! or open, their units and its chores, each unit marked with what the
-//! proposal does to it, then its changes in order
-//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+//! or open, each with its owner, their units and its chores, each unit
+//! marked with what the proposal does to it, then a section of its parts,
+//! each with its owner, intents, bolts, units, state and newest answer,
+//! then its changes in order
+//! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
+//! work-takes-the-owner-of-the-intent-it-comes-from;
+//! a-proposal-takes-a-yes-for-each-owners-part).
 //!
 //! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
 //! one that it moves, naming the bolt that the plan holds it in, and `-`
@@ -12,10 +16,12 @@
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Does, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing};
+use rollway_rules::{
+    Does, PartStanding, PartState, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing,
+};
 use serde_json::{json, Value};
 
-use crate::commands::plan::{columns, points_words, waits_words};
+use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
 use crate::commands::Answer;
 use crate::sign;
 use crate::store::tables::{ProposalColumns, Reason};
@@ -28,6 +34,35 @@ pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
         ProposalState::SentBack => ("sent back", "sent-back"),
         ProposalState::Dropped => ("dropped", "dropped"),
     }
+}
+
+/// A part's state, in words and as its JSON's word.
+pub fn part_state_words(state: PartState) -> (&'static str, &'static str) {
+    match state {
+        PartState::Waiting => ("waiting", "waiting"),
+        PartState::Approved => ("approved", "approved"),
+        PartState::SentBack => ("sent back", "sent-back"),
+        PartState::Dropped => ("dropped", "dropped"),
+    }
+}
+
+/// A part's owner as the list names it: the member, or no owner.
+fn owner_named(owner: Option<&str>) -> &str {
+    owner.unwrap_or("no owner")
+}
+
+/// The parts of `proposal` of `standing` that a list and a sheet give,
+/// with the change that leaves them: as its last change leaves them while
+/// it waits, or as the change that its last part's answer read once it is
+/// answered; none for a proposal that a whole answer answered, which has
+/// no part (a-proposal-takes-a-yes-for-each-owners-part).
+pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec<PartStanding>)> {
+    let at = if proposal.waits() {
+        proposal.last_change()
+    } else {
+        proposal.answers.last()?.changes
+    };
+    Some((at, standing.part_standings(&proposal.proposal, at)?))
 }
 
 /// Why a proposal is due, in words.
@@ -54,14 +89,16 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 }
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
-/// `columns`, and, where it is answered, the arguments `answered` of the
-/// `v1.ProposalAnswered` that the store's log holds for it: none where
-/// `standing` holds no proposal `id`.
+/// `columns`, where it is answered whole the arguments `answered` of the
+/// `v1.ProposalAnswered` that the store's log holds for it, and the
+/// arguments `parts_answered` of each part's newest `v5.PartAnswered` as
+/// the log holds them: none where `standing` holds no proposal `id`.
 pub fn drawn(
     standing: &Standing,
     id: &str,
     columns: &ProposalColumns,
     answered: Option<&Value>,
+    parts_answered: &[Value],
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
     let proposed = standing.proposed(id, proposal.last_change())?;
@@ -100,12 +137,17 @@ pub fn drawn(
                 .collect();
             let made = if shown.new { "new" } else { "open" };
             text.push_str(&format!("  bolt {}   {made}\n", shown.name));
+            text.push_str(&format!(
+                "    {}\n",
+                owner_words(standing, &shown.id, repository)
+            ));
             text.push_str(&rows(&proposed, plan, &units));
             bolts.push(json!({
                 "bolt": shown.id,
                 "name": shown.name,
                 "goal": shown.goal,
                 "new": shown.new,
+                "owner": owner_json(standing, &shown.id),
                 "units": units_json(&proposed, plan, &units),
             }));
         }
@@ -124,6 +166,18 @@ pub fn drawn(
             "chores": units_json(&proposed, plan, &chores),
         }));
     }
+
+    let parts = parts_shown(standing, proposal).map(|(_, parts)| {
+        text.push_str("\nparts:\n");
+        parts
+            .iter()
+            .map(|part| {
+                let (words, json) = part_of(part, parts_answered);
+                text.push_str(&words);
+                json
+            })
+            .collect::<Vec<Value>>()
+    });
 
     text.push('\n');
     if proposal.changes.is_empty() {
@@ -146,20 +200,145 @@ pub fn drawn(
         text.push_str(&words);
         json
     });
-    Some(Answer {
-        text,
-        json: json!({
-            "proposal": id,
-            "state": state_json,
-            "repositories": proposal.repositories,
-            "place": columns.place,
-            "point": columns.point,
-            "reasons": reasons_json(&columns.reasons),
-            "sections": sections,
-            "changes": changes,
-            "answer": answer,
-        }),
-    })
+    let mut json = json!({
+        "proposal": id,
+        "state": state_json,
+        "repositories": proposal.repositories,
+        "place": columns.place,
+        "point": columns.point,
+        "reasons": reasons_json(&columns.reasons),
+        "sections": sections,
+        "changes": changes,
+        "answer": answer,
+    });
+    if let Some(parts) = parts {
+        json["parts"] = json!(parts);
+    }
+    Some(Answer { text, json })
+}
+
+/// `items` in words, joined by commas, or `none`.
+fn joined(items: &[String]) -> String {
+    if items.is_empty() {
+        "none".to_owned()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// One part of the sheet's section of parts, in words and as JSON: its
+/// owner, its state, its intents, its bolts and units by name, and its
+/// newest answer, with whether it stands and, from `logged`, the log's
+/// arguments of each part's newest answer, its notes, its key's
+/// fingerprint and whether its signature verifies.
+fn part_of(part: &PartStanding, logged: &[Value]) -> (String, Value) {
+    let owner = part.part.owner.as_deref();
+    let (state, state_json) = part_state_words(part.state);
+    let bolts: Vec<String> = part
+        .part
+        .bolts
+        .iter()
+        .map(|bolt| bolt.name.clone())
+        .collect();
+    let units: Vec<String> = part
+        .part
+        .units
+        .iter()
+        .map(|unit| unit.name.clone())
+        .collect();
+    let mut text = format!(
+        "  {}   {state}\n    intents: {}\n    bolts: {}\n    units: {}\n",
+        crate::commands::answer::part_words(owner),
+        joined(&part.part.intents),
+        joined(&bolts),
+        joined(&units)
+    );
+    let answer = part.answer.as_ref().map(|answer| {
+        let (word, _) = answer_word(answer.answer);
+        let stands = if part.stands {
+            "stands"
+        } else {
+            "no longer stands"
+        };
+        text.push_str(&format!(
+            "    answer: {word}, reading its changes up to {}, {stands}\n",
+            answer.changes
+        ));
+        let args = logged
+            .iter()
+            .rev()
+            .find(|args| args["owner"].as_str() == owner);
+        let mut json = json!({
+            "answer": answer.answer,
+            "changes": answer.changes,
+            "stands": part.stands,
+            "notes": null,
+            "key": null,
+            "verifies": null,
+            "why": null,
+        });
+        if let Some(args) = args {
+            let notes = args["notes"].as_str().unwrap_or_default();
+            let (fingerprint, checked) = checked(args);
+            let by = fingerprint.as_deref().unwrap_or("no key");
+            text.push_str(&format!(
+                "    notes: {}\n    signed by {by}: {}\n",
+                if notes.is_empty() { "none" } else { notes },
+                check_words(&checked)
+            ));
+            json["notes"] = json!(notes);
+            json["key"] = json!(fingerprint);
+            json["verifies"] = json!(checked.is_ok());
+            json["why"] = json!(checked.err());
+        }
+        json
+    });
+    if answer.is_none() {
+        text.push_str("    answer: none\n");
+    }
+    let json = json!({
+        "owner": owner,
+        "intents": part.part.intents,
+        "bolts": part.part.bolts.iter().map(|bolt| json!({"bolt": bolt.bolt, "name": bolt.name})).collect::<Vec<_>>(),
+        "units": part.part.units.iter().map(|unit| json!({"id": unit.id, "name": unit.name, "does": unit.does})).collect::<Vec<_>>(),
+        "state": state_json,
+        "answer": answer,
+    });
+    (text, json)
+}
+
+/// An answer in words and as its JSON's word.
+fn answer_word(answer: rollway_rules::act::Answer) -> (&'static str, &'static str) {
+    match answer {
+        rollway_rules::act::Answer::Approved => ("approved", "approved"),
+        rollway_rules::act::Answer::SentBack => ("sent back", "sent-back"),
+        rollway_rules::act::Answer::Dropped => ("dropped", "dropped"),
+    }
+}
+
+/// The SHA-256 fingerprint of the key that the signature of the event's
+/// arguments `args` carries, and whether that signature verifies over the
+/// event's other arguments, as Rollway checks it before a write, or why
+/// not.
+fn checked(args: &Value) -> (Option<String>, Result<(), String>) {
+    let signature = args["signature"].as_str().unwrap_or_default();
+    let key = sign::signing_key(signature);
+    let fingerprint = key.as_ref().map(sign::fingerprint);
+    let checked = match &key {
+        None => Err("its signature is not an SSH signature that names a key".to_owned()),
+        Some(key) => {
+            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
+        }
+    };
+    (fingerprint, checked)
+}
+
+/// A signature's check, in words.
+fn check_words(checked: &Result<(), String>) -> String {
+    match checked {
+        Ok(()) => "the signature verifies".to_owned(),
+        Err(why) => format!("the signature is refused: {why}"),
+    }
 }
 
 /// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
@@ -171,20 +350,9 @@ fn answer_of(args: &Value) -> (String, Value) {
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
-    let signature = args["signature"].as_str().unwrap_or_default();
-    let key = sign::signing_key(signature);
-    let fingerprint = key.as_ref().map(sign::fingerprint);
-    let checked = match &key {
-        None => Err("its signature is not an SSH signature that names a key".to_owned()),
-        Some(key) => {
-            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
-        }
-    };
+    let (fingerprint, checked) = checked(args);
     let by = fingerprint.as_deref().unwrap_or("no key");
-    let check = match &checked {
-        Ok(()) => "the signature verifies".to_owned(),
-        Err(why) => format!("the signature is refused: {why}"),
-    };
+    let check = check_words(&checked);
     let notes_words = if notes.is_empty() { "none" } else { notes };
     let text = format!(
         "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {check}\n",
@@ -202,8 +370,8 @@ fn answer_of(args: &Value) -> (String, Value) {
 }
 
 /// A proposal's line in a list: its id, its state, the repositories that
-/// it covers, how many units it adds, changes, moves and drops, and why it
-/// is due.
+/// it covers, how many units it adds, changes, moves and drops, why it is
+/// due, and each of its parts with its owner and its state.
 pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumns) -> Answer {
     let units = standing
         .proposed(&proposal.proposal, proposal.last_change())
@@ -217,8 +385,28 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
         counted(Does::Drop),
     );
     let (state, state_json) = state_words(proposal.state);
+    let parts = parts_shown(standing, proposal).map_or_else(Vec::new, |(_, parts)| parts);
+    let parts_text: Vec<String> = parts
+        .iter()
+        .map(|part| {
+            format!(
+                "{} {}",
+                owner_named(part.part.owner.as_deref()),
+                part_state_words(part.state).0
+            )
+        })
+        .collect();
+    let parts_json: Vec<Value> = parts
+        .iter()
+        .map(|part| json!({"owner": part.part.owner, "state": part_state_words(part.state).1}))
+        .collect();
+    let parts_words = if parts_text.is_empty() {
+        String::new()
+    } else {
+        format!("   parts: {}", parts_text.join(", "))
+    };
     let text = format!(
-        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}\n",
+        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}{parts_words}\n",
         proposal.proposal,
         proposal.repositories.join(", "),
         due(&columns.reasons)
@@ -234,6 +422,7 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
             "moves": moves,
             "drops": drops,
             "reasons": reasons_json(&columns.reasons),
+            "parts": parts_json,
         }),
     }
 }

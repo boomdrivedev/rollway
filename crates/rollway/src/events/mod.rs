@@ -1,9 +1,11 @@
-// Written by `weir schema gen` from versions 1 and 2 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 4 and 5 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
+pub mod v4;
+pub mod v5;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2];
+pub const VERSIONS: &[u32] = &[1, 2, 4, 5];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -25,9 +27,18 @@ pub const NAMES: &[&str] = &[
     "v2.UnitDropped",
     "v2.UnitMerged",
     "v2.UnitStarted",
+    "v4.BoltOwned",
+    "v5.BoltUnowned",
+    "v5.PartAnswered",
+    "v5.ProposalPartsSet",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA, v2::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[
+    v1::SCHEMA,
+    v2::SCHEMA,
+    v4::SCHEMA,
+    v5::SCHEMA,
+];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -59,6 +70,10 @@ pub enum Event {
     V2UnitDropped(v2::UnitDropped),
     V2UnitMerged(v2::UnitMerged),
     V2UnitStarted(v2::UnitStarted),
+    BoltOwned(v4::BoltOwned),
+    BoltUnowned(v5::BoltUnowned),
+    PartAnswered(v5::PartAnswered),
+    ProposalPartsSet(v5::ProposalPartsSet),
 }
 impl ::std::convert::From<v1::BoltClosed> for Event {
     fn from(event: v1::BoltClosed) -> Self {
@@ -150,6 +165,26 @@ impl ::std::convert::From<v2::UnitStarted> for Event {
         Event::V2UnitStarted(event)
     }
 }
+impl ::std::convert::From<v4::BoltOwned> for Event {
+    fn from(event: v4::BoltOwned) -> Self {
+        Event::BoltOwned(event)
+    }
+}
+impl ::std::convert::From<v5::BoltUnowned> for Event {
+    fn from(event: v5::BoltUnowned) -> Self {
+        Event::BoltUnowned(event)
+    }
+}
+impl ::std::convert::From<v5::PartAnswered> for Event {
+    fn from(event: v5::PartAnswered) -> Self {
+        Event::PartAnswered(event)
+    }
+}
+impl ::std::convert::From<v5::ProposalPartsSet> for Event {
+    fn from(event: v5::ProposalPartsSet) -> Self {
+        Event::ProposalPartsSet(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -175,6 +210,10 @@ impl Event {
             Event::V2UnitDropped(_) => "v2.UnitDropped",
             Event::V2UnitMerged(_) => "v2.UnitMerged",
             Event::V2UnitStarted(_) => "v2.UnitStarted",
+            Event::BoltOwned(_) => "v4.BoltOwned",
+            Event::BoltUnowned(_) => "v5.BoltUnowned",
+            Event::PartAnswered(_) => "v5.PartAnswered",
+            Event::ProposalPartsSet(_) => "v5.ProposalPartsSet",
         }
     }
     /// The number of the event's version.
@@ -198,6 +237,10 @@ impl Event {
             Event::V2UnitDropped(_) => 2,
             Event::V2UnitMerged(_) => 2,
             Event::V2UnitStarted(_) => 2,
+            Event::BoltOwned(_) => 4,
+            Event::BoltUnowned(_) => 5,
+            Event::PartAnswered(_) => 5,
+            Event::ProposalPartsSet(_) => 5,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -222,6 +265,10 @@ impl Event {
             Event::V2UnitDropped(event) => ::serde_json::to_value(event),
             Event::V2UnitMerged(event) => ::serde_json::to_value(event),
             Event::V2UnitStarted(event) => ::serde_json::to_value(event),
+            Event::BoltOwned(event) => ::serde_json::to_value(event),
+            Event::BoltUnowned(event) => ::serde_json::to_value(event),
+            Event::PartAnswered(event) => ::serde_json::to_value(event),
+            Event::ProposalPartsSet(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -329,6 +376,26 @@ impl Event {
                     .map(Event::V2UnitStarted)
                     .map_err(|_| unread())
             }
+            "v4.BoltOwned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltOwned)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltUnowned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltUnowned)
+                    .map_err(|_| unread())
+            }
+            "v5.PartAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PartAnswered)
+                    .map_err(|_| unread())
+            }
+            "v5.ProposalPartsSet" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalPartsSet)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -398,6 +465,18 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V2UnitStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltOwned(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltUnowned(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PartAnswered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ProposalPartsSet(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

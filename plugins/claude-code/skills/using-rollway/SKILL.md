@@ -31,10 +31,10 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, each with its policy, its approved head and its units, and its chores | `rollway plan` |
-| The proposals that wait on a member | `rollway proposals` |
+| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its chores | `rollway plan` |
+| The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal | `rollway show <id or prefix>` |
+| The sheet of one proposal, with each part, its owner and units, and its answer | `rollway show <id or prefix>` |
 
 Add `--json` to any command for one JSON object that a program reads.
 Add `--drive <drive>` to read a drive that is not your session's.
@@ -203,10 +203,16 @@ Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`.
 
 ## The acts that are a member's
 
-`rollway approve`, `rollway send-back` and `rollway drop` answer a
-waiting proposal. Each takes the proposal by its id or a prefix of it,
+`rollway approve`, `rollway send-back` and `rollway drop` answer one
+part of a waiting proposal. A proposal has one part for each owner of
+the intents that its work comes from, and the plan changes once every
+part has a yes. Each command takes the proposal by its id or a prefix
+of it, `--part <member>` for the part of that owner, or `--part none`
+for the part of no owner, where the proposal has several parts,
 `--notes` for the answer's notes, and `--key` for the member's security
 key file. The member's security key signs each answer, with a touch.
+`rollway proposals` gives each proposal's parts, and the sheet gives
+each part with its answer.
 
 `rollway approve --bolt <bolt>` approves one head of a bolt whose
 policy is not `auto`. `--artifact <commit>` names the head by its full
@@ -216,13 +222,15 @@ other. The member's security key signs it, with a touch, and Rollway
 reads the member from that key.
 
 An agent never runs these commands. When a proposal waits, tell the
-member its id, and that `rollway show <id>` gives its sheet. When a
+member its id, its parts' owners, and that `rollway show <id>` gives
+its sheet. When a
 manual bolt waits for an approval, tell the member the bolt's name and
 its head, and that `rollway plan` gives the head that is approved.
 
 Claims:
 `a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key`,
 `a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom`,
+`a-proposal-takes-a-yes-for-each-owners-part`,
 `a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed`,
 `every-approval-is-signed-with-its-approvers-passkey`,
 `an-approval-lets-through-only-the-artifact-it-names`.

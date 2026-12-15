@@ -2,13 +2,14 @@
 //! one read or one write and shut after, so that no command holds it
 //! longer (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 //!
-//! A write judges its act by Rollway's rules at the head of the host's
-//! copy, and commits its event only where they take it. An opening that
+//! A write judges each of its acts by Rollway's rules at the head of the
+//! host's copy, in its order, and commits its events together only where
+//! they take each. An opening that
 //! finds the store held by another process tries again for up to the
 //! family's limit for a try, and then says that another process holds it
 //! (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A write
-//! to a store with a backend waits, within its own bound, for its event to
-//! reach the cloud before it shuts the store; an event still waiting stays
+//! to a store with a backend waits, within its own bound, for its events
+//! to reach the cloud before it shuts the store; an event still waiting stays
 //! on the host's copy, and a read never waits for the cloud.
 //!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
@@ -27,7 +28,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::open::{self, Accounts};
 use super::query;
-use super::tables::{self, ApprovalColumns, PassedOver, ProposalColumns};
+use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use crate::events::Event;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -41,9 +42,14 @@ const LOOKS_EVERY: Duration = Duration::from_millis(100);
 /// Why a write took no act.
 #[derive(Debug)]
 pub enum WriteError {
-    /// The rules refused the act at the head of the host's copy, with its
-    /// rule, its words and its offer, and nothing was committed.
-    Refused(Refusal),
+    /// The rules refused an act at the head of the host's copy, the first
+    /// that they refused, with its rule, its words and its offer, and
+    /// nothing was committed.
+    Refused {
+        /// The refused act's event, by its place in the write from 0.
+        event: usize,
+        refusal: Refusal,
+    },
     /// The store did not open, did not read, or did not take the event.
     Failed(String),
 }
@@ -106,6 +112,11 @@ impl Reading<'_> {
         tables::approvals(|sql, binds| query(self.store, sql, binds))
     }
 
+    /// Each answer of each part, by proposal and in the store's order.
+    pub fn part_answers(&self) -> Result<Vec<PartAnswerColumns>, String> {
+        tables::part_answers(|sql, binds| query(self.store, sql, binds))
+    }
+
     /// How many events the store's log holds.
     pub fn count(&self) -> Result<u64, String> {
         let leader = self.store.leader().ok_or_else(|| self.shut())?;
@@ -123,6 +134,12 @@ impl Reading<'_> {
     /// whose field `field` is the text `value`, as the log holds them; none
     /// where no event is.
     pub fn event(&self, name: &str, field: &str, value: &str) -> Result<Option<Value>, String> {
+        Ok(self.events(name, field, value)?.pop())
+    }
+
+    /// The arguments of each event of the store's log named `name` whose
+    /// field `field` is the text `value`, in the store's order.
+    pub fn events(&self, name: &str, field: &str, value: &str) -> Result<Vec<Value>, String> {
         let leader = self.store.leader().ok_or_else(|| self.shut())?;
         let db = leader.db().lock().map_err(|_| self.poisoned())?;
         let mut statement = db
@@ -135,7 +152,7 @@ impl Reading<'_> {
             .query_map([name], |row| row.get::<_, String>(0))
             .and_then(Iterator::collect::<Result<Vec<String>, _>>)
             .map_err(|error| self.unread(error))?;
-        let mut found = None;
+        let mut found = Vec::new();
         for text in written {
             let args: Value = serde_json::from_str(&text).map_err(|error| {
                 format!(
@@ -144,7 +161,7 @@ impl Reading<'_> {
                 )
             })?;
             if args.get(field).and_then(Value::as_str) == Some(value) {
-                found = Some(args);
+                found.push(args);
             }
         }
         Ok(found)
@@ -306,29 +323,49 @@ impl DriveStore {
         }
     }
 
-    /// Writes `event`: it opens the store, reads the plan and its proposals
-    /// at the head of the host's copy, and judges the event's act. Where
-    /// the rules refuse it, it commits nothing and gives the refusal; where
-    /// they take it, it commits the event, waits for its push where the
-    /// store has a backend, and shuts the store.
+    /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
+    /// event.
     pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
-        let input = event.input().map_err(|refused| {
-            WriteError::Failed(format!("{} is refused: {refused}", event.name()))
-        })?;
-        let act = Act::from_event(event.name(), event.args()).map_err(|unreadable| {
-            WriteError::Failed(match unreadable {
-                Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
-                Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
-            })
-        })?;
+        self.write_all(std::slice::from_ref(event)).await
+    }
+
+    /// Writes `events` together: it opens the store, reads the plan and its
+    /// proposals at the head of the host's copy once, and judges each
+    /// event's act in order against what the acts before it in the write
+    /// leave. Where the rules refuse one, it commits nothing and gives the
+    /// first refusal; where they take each, it commits every event in one
+    /// commit, waits once for their push where the store has a backend, and
+    /// shuts the store. A write of no event opens no store.
+    pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let mut inputs = Vec::with_capacity(events.len());
+        let mut acts = Vec::with_capacity(events.len());
+        for event in events {
+            inputs.push(event.input().map_err(|refused| {
+                WriteError::Failed(format!("{} is refused: {refused}", event.name()))
+            })?);
+            acts.push(
+                Act::from_event(event.name(), event.args()).map_err(|unreadable| {
+                    WriteError::Failed(match unreadable {
+                        Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
+                        Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
+                    })
+                })?,
+            );
+        }
         let holding = self.opened().await.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
-            judge(&mut standing, &act).map_err(WriteError::Refused)?;
+            for (event, act) in acts.iter().enumerate() {
+                judge(&mut standing, act)
+                    .map_err(|refusal| WriteError::Refused { event, refusal })?;
+            }
             store
-                .commit(vec![input])
+                .commit(inputs)
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
             self.wait_for_push(store).await;
@@ -395,7 +432,7 @@ mod tests {
     use crate::store::open::local;
     use crate::store::open::tests::{accounts, attach};
     use crate::store::tables::tests::{
-        id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
+        bolt_owned, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
     };
     use crate::store::tables::Reason;
 
@@ -469,7 +506,7 @@ mod tests {
             let first = proposal(1, ROLLWAY);
             store.write(&first).await.unwrap();
             match store.write(&proposal(2, ROLLWAY)).await {
-                Err(WriteError::Refused(refusal)) => {
+                Err(WriteError::Refused { event: 0, refusal }) => {
                     assert_eq!(refusal.rule, Rule::RepositoryWaits);
                     assert!(refusal.words.contains(&id(0xa1)), "{}", refusal.words);
                 }
@@ -494,6 +531,78 @@ mod tests {
             assert_eq!(standing.proposals.len(), 1, "{standing:?}");
             assert_eq!(standing.proposals[0].proposal, id(0xa1));
             assert!(standing.proposals[0].waits());
+            assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// The `v4.BoltOwned` of the bolt of the proposal `n`, under
+    /// `repository`, owned by `mbr-ada` as the drive's member.
+    fn owner(n: u8, repository: &str) -> Event {
+        let bolt = id(0xb0 + n);
+        let mut args = bolt_owned(
+            &bolt,
+            &format!("bolt/bolt-{bolt}"),
+            Some("mbr-ada"),
+            "drive",
+            None,
+            AT,
+        );
+        args["repository"] = json!(repository);
+        Event::read("v4.BoltOwned", args).unwrap()
+    }
+
+    /// A write of a proposal that makes a bolt, then that bolt's owner set
+    /// under another repository: refused under
+    /// `bolt-of-another-repository`, naming its second event, and the store
+    /// holds the events that it held before.
+    #[test]
+    fn a_write_whose_second_act_is_refused() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let first = proposal(2, "boomdrivedev/boom");
+            store.write(&first).await.unwrap();
+            let write = [proposal(1, ROLLWAY), owner(1, "boomdrivedev/boom")];
+            match store.write_all(&write).await {
+                Err(WriteError::Refused { event: 1, refusal }) => {
+                    assert_eq!(refusal.rule, Rule::BoltOfAnotherRepository);
+                    assert!(refusal.words.contains(&id(0xb1)), "{}", refusal.words);
+                }
+                other => panic!("the write answered {other:?}"),
+            }
+            assert_eq!(names(&kit, &local()).await, names_of(&[&first]));
+            let (standing, passed) = store.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert_eq!(standing.owners, Vec::new());
+            assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// A write of a proposal that makes a bolt, then that bolt's owner, to
+    /// an empty store: the store holds the `v1.ProposalMade` and then the
+    /// `v4.BoltOwned`, and its tables hold the proposal waiting and the
+    /// bolt's owner.
+    #[test]
+    fn a_proposal_and_its_bolts_owner_in_one_write() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let write = [proposal(1, ROLLWAY), owner(1, ROLLWAY)];
+            store.write_all(&write).await.unwrap();
+            assert_eq!(
+                names(&kit, &local()).await,
+                ["v1.ProposalMade", "v4.BoltOwned"]
+            );
+            let (standing, passed) = store.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert!(standing.proposals[0].waits());
+            assert_eq!(
+                standing.owners,
+                [rollway_rules::Owner {
+                    bolt: id(0xb1),
+                    owner: Some("mbr-ada".to_owned()),
+                    from: rollway_rules::OwnerSource::Drive,
+                    intent: None,
+                }]
+            );
             assert_eq!(passed, Vec::new());
         });
     }

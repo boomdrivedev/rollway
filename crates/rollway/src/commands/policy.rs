@@ -74,7 +74,7 @@ pub async fn policy(
         .write(&event)
         .await
         .map_err(|error| match error {
-            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     Ok(Answer {

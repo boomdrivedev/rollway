@@ -3,10 +3,12 @@
 //! (a-planning-launch-reads-the-drive-only-through-its-brief;
 //! a-planning-run-takes-booms-part-of-its-brief-from-its-launch).
 //!
-//! A launcher composes the brief: each due repository with why it is due
-//! and the claims that do not hold there, each with its intents and their
-//! states, the intents whose next elaboration is due, and the kinds that a
-//! unit may name. The run reads Rollway's part, the plan, from the drive's
+//! A launcher composes the brief: each due repository with the member whom
+//! the drive names for its new bolts, why it is due and the claims that do
+//! not hold there, each with its intents, their states and their owners,
+//! the intents whose next elaboration is due, and the kinds that a unit may
+//! name (work-takes-the-owner-of-the-intent-it-comes-from). The run reads
+//! Rollway's part, the plan, from the drive's
 //! store. A brief that does not read is refused with words that name the
 //! field (wrong-input-is-one-table-of-cases-for-each-input).
 
@@ -14,6 +16,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::error::Category;
+use serde_json::Value;
 use weir_resident::store::DriveId;
 
 use crate::draft::is_id;
@@ -33,11 +36,15 @@ pub struct Brief {
     pub intents: Vec<DueIntent>,
 }
 
-/// A due repository: why it is due, and the claims that do not hold there.
+/// A due repository: the member whom the drive names for its new bolts,
+/// why it is due, and the claims that do not hold there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Repository {
     /// `owner/name` on its forge.
     pub repository: String,
+    /// The member whom the drive names for the repository's new bolts, by
+    /// their id, or none.
+    pub owner: Option<String>,
     pub reasons: Vec<Reason>,
     pub claims: Vec<Claim>,
 }
@@ -64,11 +71,13 @@ pub struct Claim {
     pub intents: Vec<ClaimIntent>,
 }
 
-/// An intent that a claim serves, with its state.
+/// An intent that a claim serves, with its state and its owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ClaimIntent {
     pub intent: String,
     pub state: IntentState,
+    /// The member who owns the intent, by their id, or none.
+    pub owner: Option<String>,
 }
 
 /// An intent whose next elaboration is due, with its state and the kind
@@ -106,6 +115,8 @@ struct Given {
 #[serde(deny_unknown_fields)]
 struct GivenRepository {
     repository: String,
+    #[serde(default, deserialize_with = "there")]
+    owner: Option<Value>,
     reasons: Vec<Reason>,
     claims: Vec<GivenClaim>,
 }
@@ -124,6 +135,8 @@ struct GivenClaim {
 struct GivenIntent {
     intent: String,
     state: String,
+    #[serde(default, deserialize_with = "there")]
+    owner: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -137,6 +150,12 @@ struct GivenDueIntent {
 /// Reads a field that may be null but must be there.
 fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     Option::deserialize(deserializer)
+}
+
+/// Reads a field that must be there, whatever it holds, null among it, so
+/// that its absence and its form are each refused naming the field.
+fn there<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// The words of each reason that version 1's `reason` gives.
@@ -191,6 +210,11 @@ pub fn read(text: &str) -> Result<Brief, String> {
                 given.repository
             ));
         }
+        let owner = member(
+            &format!("{field}.owner"),
+            given.owner.as_ref(),
+            "the member whom the drive names for the repository's new bolts",
+        )?;
         for (at, reason) in given.reasons.iter().enumerate() {
             is_reason(&format!("{field}.reasons[{at}]"), reason)?;
         }
@@ -205,6 +229,11 @@ pub fn read(text: &str) -> Result<Brief, String> {
                 intents.push(ClaimIntent {
                     intent: intent.intent.clone(),
                     state: state(&format!("{field}.state"), &intent.state)?,
+                    owner: member(
+                        &format!("{field}.owner"),
+                        intent.owner.as_ref(),
+                        "the member who owns the intent",
+                    )?,
                 });
             }
             claims.push(Claim {
@@ -216,6 +245,7 @@ pub fn read(text: &str) -> Result<Brief, String> {
         }
         repositories.push(Repository {
             repository: given.repository.clone(),
+            owner,
             reasons: given.reasons.clone(),
             claims,
         });
@@ -241,6 +271,23 @@ pub fn read(text: &str) -> Result<Brief, String> {
         repositories,
         intents,
     })
+}
+
+/// The member that `given`, the field `field`, names: version 4's
+/// `owner`, a member's id of 1 to 200 characters, or null for none. A field
+/// that is not there is refused, so that a launcher says none in so many
+/// words. `who` says whom it names.
+fn member(field: &str, given: Option<&Value>, who: &str) -> Result<Option<String>, String> {
+    match given {
+        None => Err(format!(
+            "the brief's {field} is not there: it gives {who}, by their id, or null for none"
+        )),
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(id)) if (1..=200).contains(&id.chars().count()) => Ok(Some(id.clone())),
+        Some(other) => Err(format!(
+            "the brief's {field} {other} is not a member: their id in 1 to 200 characters, or null for none"
+        )),
+    }
 }
 
 /// That `kind`, the field `field`, is a kind: version 1's `kind`.

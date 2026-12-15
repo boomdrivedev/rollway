@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-parts-bolts-that-its-units-are-not-in.json
+---
+{
+  "refused": {
+    "rule": "parts-differ",
+    "words": "the part of mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40 of proposal e0000000000000000000000000000001 at change 0 names bolt b0000000000000000000000000000009, which none of its units is in",
+    "offer": []
+  }
+}

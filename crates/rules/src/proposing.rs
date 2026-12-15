@@ -202,7 +202,7 @@ impl View {
     }
 
     /// The units that the proposal adds, changes or moves.
-    fn staying(&self) -> impl Iterator<Item = &ProposedUnit> {
+    pub fn staying(&self) -> impl Iterator<Item = &ProposedUnit> {
         self.units.values().filter(|unit| unit.does != Does::Drop)
     }
 
@@ -337,6 +337,8 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         units: propose.units.clone(),
         changes: Vec::new(),
         state: ProposalState::Waiting,
+        parts: Vec::new(),
+        answers: Vec::new(),
     });
     Ok(())
 }
@@ -345,7 +347,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
 /// each of its bolts and units is its own and of a repository in
 /// `covered`, and the plan as it leaves it is sound. A proposal made and a
 /// yes each take this check.
-fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), Refusal> {
+pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), Refusal> {
     let covers = |repository: &str| covered.iter().any(|covered| covered == repository);
     for proposed in &view.bolts {
         let named = format!("bolt {} ({})", proposed.bolt, proposed.name);
@@ -868,20 +870,24 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     if !proposal.waits() {
         return Err(not_waiting(proposal));
     }
-    let last = proposal.last_change();
-    if answer.changes > last {
+    read_change(proposal, answer.changes)?;
+    if proposal.has_parts() {
         return Err(Refusal::new(
-            Rule::ChangeUnknown,
+            Rule::ProposalHasParts,
             format!(
-                "the answer to proposal {} names change {}, and its last change is {last}",
-                proposal.proposal, answer.changes
+                "proposal {} has parts, and each part takes its own answer",
+                proposal.proposal
             ),
         ));
     }
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
-            units_agree(&view, proposal, answer)?;
+            let at = format!(
+                "proposal {} at change {}",
+                proposal.proposal, answer.changes
+            );
+            units_agree(&view.staying().collect::<Vec<_>>(), &answer.units, &at)?;
             check(&standing.plan, &view, &proposal.repositories)?;
             standing.plan = view.leaves(&standing.plan);
             ProposalState::Approved
@@ -907,49 +913,45 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     Ok(())
 }
 
-/// That a yes names each unit that the proposal, as `view` holds it, adds,
-/// changes or moves, and no other, each with the claims that the proposal
-/// gives it.
-fn units_agree(view: &View, proposal: &Proposal, answer: &AnswerProposal) -> Result<(), Refusal> {
+/// That a yes names each unit of `staying`, the units that the proposal or
+/// its part, as `at` names it, adds, changes or moves, and no other, each
+/// with the claims that the proposal gives it.
+pub(crate) fn units_agree(
+    staying: &[&ProposedUnit],
+    given: &[AnsweredUnit],
+    at: &str,
+) -> Result<(), Refusal> {
     let differ = |words: String| Err(Refusal::new(Rule::AnswerUnitsDiffer, words));
-    let at = format!(
-        "proposal {} at change {}",
-        proposal.proposal, answer.changes
-    );
-    let mut given: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for unit in &answer.units {
+    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for unit in given {
         let claims = unit.claims.iter().map(String::as_str).collect();
-        if given.insert(&unit.unit, claims).is_some() {
+        if named.insert(&unit.unit, claims).is_some() {
             return differ(format!("the yes names unit {} twice", unit.unit));
         }
     }
-    for unit in view.staying() {
+    for unit in staying {
         let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
-        match given.get(unit.id.as_str()) {
+        match named.get(unit.id.as_str()) {
             None => {
                 return differ(format!(
                     "the yes does not name unit {} ({}), which {at} adds, changes or moves",
                     unit.id, unit.name
                 ));
             }
-            Some(named) if *named != claims => {
+            Some(given) if *given != claims => {
                 return differ(format!(
                     "the yes names unit {} ({}) with the claims {}, and {at} gives it {}",
                     unit.id,
                     unit.name,
-                    listed(named),
+                    listed(given),
                     listed(&claims)
                 ));
             }
             Some(_) => {}
         }
     }
-    for unit in given.keys() {
-        if !view
-            .units
-            .get(*unit)
-            .is_some_and(|unit| unit.does != Does::Drop)
-        {
+    for unit in named.keys() {
+        if !staying.iter().any(|staying| staying.id == *unit) {
             return differ(format!(
                 "the yes names unit {unit}, which {at} does not add, change or move"
             ));
@@ -967,13 +969,29 @@ fn listed(claims: &BTreeSet<&str>) -> String {
     }
 }
 
+/// That an answer to `proposal` that read its changes up to `changes`
+/// names no change past its last.
+pub(crate) fn read_change(proposal: &Proposal, changes: u64) -> Result<(), Refusal> {
+    let last = proposal.last_change();
+    if changes > last {
+        return Err(Refusal::new(
+            Rule::ChangeUnknown,
+            format!(
+                "the answer to proposal {} names change {changes}, and its last change is {last}",
+                proposal.proposal
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The refusal of an act on no proposal.
-fn unknown(id: &str) -> Refusal {
+pub(crate) fn unknown(id: &str) -> Refusal {
     Refusal::new(Rule::ProposalUnknown, format!("no proposal {id} is made"))
 }
 
 /// The refusal of an act on `proposal`, which does not wait.
-fn not_waiting(proposal: &Proposal) -> Refusal {
+pub(crate) fn not_waiting(proposal: &Proposal) -> Refusal {
     let state = match proposal.state {
         ProposalState::Waiting => "waiting",
         ProposalState::Approved => "approved",
