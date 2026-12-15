@@ -4,7 +4,7 @@ Each check runs from the place's root as written. `rules:test-files` runs `cargo
 
 ## 1. Version 4 of the store's schema
 
-- [ ] 1.1 `schema/v4/` holds `BoltOwned.schema.json` and `shared.schema.json` of `stores/rollway/v4/` of `boomdrivedev/schemas`, byte for byte, at the first commit of that repository that holds them. The commit that takes them names that commit and the folder's git tree. `crates/rollway/src/events/` is what weir's generator, at the revision of weir that `Cargo.lock` pins, writes from `schema/`: `v4.rs`, and `mod.rs` with `VERSIONS` `[1, 4]`, `v4.BoltOwned` among `NAMES`, and `Event::BoltOwned` (decision 1). It proves the `drive-store` scenario "A schema changed and its Rust not". Proved by `devenv shell -- moon run rollway:schema-generated` and `devenv shell -- moon run rollway:typecheck`.
+- [x] 1.1 `schema/v4/` holds `BoltOwned.schema.json` and `shared.schema.json` of `stores/rollway/v4/` of `boomdrivedev/schemas`, byte for byte, at the first commit of that repository that holds them. The commit that takes them names that commit and the folder's git tree. `crates/rollway/src/events/` is what weir's generator, at the revision of weir that `Cargo.lock` pins, writes from `schema/`: `v4.rs`, and `mod.rs` with `VERSIONS` `[1, 4]`, `v4.BoltOwned` among `NAMES`, and `Event::BoltOwned` (decision 1). It proves the `drive-store` scenario "A schema changed and its Rust not". Proved by `devenv shell -- moon run rollway:schema-generated` and `devenv shell -- moon run rollway:typecheck`.
 
 ## 2. The rules judge a bolt's owner
 
