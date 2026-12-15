@@ -70,8 +70,8 @@ agents and people to run by hand:
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt and cargo-deny's read of each crate's license | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive | no gate |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, and cargo-deny's read of each crate's license | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer and the workflow `release`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive | no gate |
 
 Run checks through sluice, so the agents on this host take turns under
 its bound. Run the tasks of each project that you changed, the tests
@@ -120,7 +120,13 @@ of the notes (`no-file-of-a-tree-carries-a-version`).
 `.config/timber.toml` declares Rollway to timber as one component of no
 output, `rollway`, with the paths that version it, what the flake builds
 from and the plugins a host takes at the tag, the prefix `v` and its
-bump (`a-version-belongs-to-a-declared-component`). The flake at a
+bump (`a-version-belongs-to-a-declared-component`). The workflow
+`release`, `.github/workflows/release.yml`, publishes each landing and
+follows it by the one step of timber's own action,
+`boomdrivedev/timber-action@v1`, and holds no step of its own; the
+policy lists it as the signer `main`
+(`mains-ci-job-runs-timber-follow-after-its-publish`,
+`timber-signs-in-a-ci-job-by-its-workflow-identity`). The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
