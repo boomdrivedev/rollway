@@ -1,9 +1,12 @@
-//! `rollway plan`: each repository's line of open bolts, with their units,
-//! and its chores, as the host's copy holds them.
+//! `rollway plan`: each repository's line of open bolts, each with its
+//! owner and its units, and its chores, as the host's copy holds them. A
+//! unit takes its bolt's owner, and Rollway records no owner of a chore
+//! (work-takes-the-owner-of-the-intent-it-comes-from;
+//! an-item-has-one-owner-or-none).
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Plan, Unit, UnitState};
+use rollway_rules::{OwnerSource, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
 use super::{Answer, Host, Outcome, Refused};
@@ -17,11 +20,46 @@ pub async fn plan(host: &mut Host) -> Outcome {
         .reading(|reading| reading.standing())
         .await
         .map_err(Refused::Words)?;
-    Ok(drawn(&standing.plan))
+    Ok(drawn(&standing))
 }
 
-/// The answer that draws `plan`.
-pub fn drawn(plan: &Plan) -> Answer {
+/// The owner of the bolt `bolt` that `standing` holds, as JSON: the
+/// member, or null for none, where it came from and its intent; null where
+/// Rollway recorded no owner of the bolt.
+pub(crate) fn owner_json(standing: &Standing, bolt: &str) -> Value {
+    standing.owner(bolt).map_or(Value::Null, |owner| {
+        json!({
+            "member": owner.owner,
+            "from": owner.from,
+            "intent": owner.intent,
+        })
+    })
+}
+
+/// The owner of the bolt `bolt` of `repository` that `standing` holds, in
+/// words, as the line under the bolt gives it.
+pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> String {
+    let Some(owner) = standing.owner(bolt) else {
+        return "owner: not recorded".to_owned();
+    };
+    let intent = owner.intent.as_deref().unwrap_or("its intent");
+    match (&owner.owner, owner.from) {
+        (Some(member), OwnerSource::Drive) => {
+            format!("owner: {member}, the drive's member for {repository}")
+        }
+        (Some(member), OwnerSource::Intent) => format!("owner: {member}, the owner of {intent}"),
+        (Some(member), OwnerSource::Plan) => format!("owner: {member}, named by the plan"),
+        (None, OwnerSource::Drive) => {
+            format!("owner: none, as the drive's choice for {repository}")
+        }
+        (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
+        (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
+    }
+}
+
+/// The answer that draws the plan of `standing`, with each bolt's owner.
+pub fn drawn(standing: &Standing) -> Answer {
+    let plan = &standing.plan;
     let mut repositories: BTreeSet<&str> = plan
         .lines
         .iter()
@@ -43,14 +81,23 @@ pub fn drawn(plan: &Plan) -> Answer {
             let held = if bolt.held { "   held" } else { "" };
             text.push_str(&format!("  bolt {}   open{held}\n", bolt.name));
             text.push_str(&format!("    goal: {}\n", bolt.goal));
+            text.push_str(&format!(
+                "    {}\n",
+                owner_words(standing, &bolt.bolt, &bolt.repository)
+            ));
             let rows: Vec<Vec<String>> = units.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
+            let owner = owner_json(standing, &bolt.bolt);
             bolts.push(json!({
                 "bolt": bolt.bolt,
                 "name": bolt.name,
                 "goal": bolt.goal,
                 "held": bolt.held,
-                "units": units.iter().map(|unit| unit_json(plan, unit)).collect::<Vec<_>>(),
+                "owner": owner,
+                "units": units
+                    .iter()
+                    .map(|unit| unit_json(plan, unit, &owner))
+                    .collect::<Vec<_>>(),
             }));
         }
         let chores = chores(plan, Some(repository));
@@ -62,7 +109,10 @@ pub fn drawn(plan: &Plan) -> Answer {
         listed.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "chores": chores.iter().map(|unit| unit_json(plan, unit)).collect::<Vec<_>>(),
+            "chores": chores
+                .iter()
+                .map(|unit| unit_json(plan, unit, &Value::Null))
+                .collect::<Vec<_>>(),
         }));
     }
     if listed.is_empty() {
@@ -158,8 +208,8 @@ fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
 }
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
-/// name.
-fn unit_json(plan: &Plan, unit: &Unit) -> Value {
+/// name, with `owner`, its bolt's, or null for a chore.
+fn unit_json(plan: &Plan, unit: &Unit, owner: &Value) -> Value {
     let waits: Vec<Value> = unit
         .waits
         .iter()
@@ -174,6 +224,7 @@ fn unit_json(plan: &Plan, unit: &Unit) -> Value {
         "state": state_words(unit.state),
         "claims": unit.claims,
         "waits": waits,
+        "owner": owner,
     })
 }
 
@@ -220,10 +271,37 @@ mod tests {
     use crate::commands::printed;
     use crate::commands::support::{self, chore, id, made_bolt, unit, AT, ROLLWAY};
 
+    /// A member, by their id.
+    const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+    /// An intent, by its version.
+    const INTENT: &str = "rollways-work-has-one-owner@3c1d9e0a7b52";
+
+    /// The arguments of `v4.BoltOwned` of the bolt `bolt` named `name` of
+    /// `ROLLWAY`: `owner`, from `from`, naming `intent`.
+    fn bolt_owned(
+        bolt: &str,
+        name: &str,
+        owner: Option<&str>,
+        from: &str,
+        intent: Option<&str>,
+    ) -> Value {
+        json!({
+            "bolt": bolt,
+            "repository": ROLLWAY,
+            "branch": format!("bolt/{name}"),
+            "owner": owner,
+            "from": from,
+            "intent": intent,
+            "at": AT,
+        })
+    }
+
     /// The repository's line holds the open bolts A and B in that order, B
-    /// held, though B's id comes first, and a chore of the repository is
-    /// queued: the plan gives A, then B marked held, each with its units,
-    /// and the chore under the repository's chores.
+    /// held, though B's id comes first, A owned by a member as the drive's
+    /// member for the repository, and a chore of the repository is queued:
+    /// the plan gives A with its owner, then B marked held with no owner
+    /// recorded, each with its units, and the chore under the repository's
+    /// chores.
     #[test]
     fn two_open_bolts_and_a_chore() {
         kit::run(Setup::default(), |kit| async move {
@@ -252,6 +330,8 @@ mod tests {
             support::write(&host, "v1.BoltMoved", moved).await;
             let hold = json!({"bolt": b, "by": "member-7f3a", "at": AT});
             support::write(&host, "v1.BoltHeld", hold).await;
+            let owned = bolt_owned(&a, "bolt-a", Some(ADA), "drive", None);
+            support::write(&host, "v4.BoltOwned", owned).await;
 
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
@@ -260,10 +340,12 @@ mod tests {
                     "{ROLLWAY}\n\
                      \x20 bolt bolt-a   open\n\
                      \x20   goal: The goal of bolt-a.\n\
+                     \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
                      \x20   first    change   3 pts   queued\n\
                      \x20   second   change   3 pts   queued   waits for first\n\
                      \x20 bolt bolt-b   open   held\n\
                      \x20   goal: The goal of bolt-b.\n\
+                     \x20   owner: not recorded\n\
                      \x20   third   change   3 pts   queued\n\
                      \x20 chores\n\
                      \x20   tidy-up   chore   1 pt   queued\n"
@@ -271,14 +353,21 @@ mod tests {
             );
             let repository = &answer.json["repositories"][0];
             assert_eq!(repository["bolts"][0]["name"], "bolt-a");
+            assert_eq!(
+                repository["bolts"][0]["owner"],
+                json!({"member": ADA, "from": "drive", "intent": null})
+            );
             assert_eq!(repository["bolts"][1]["name"], "bolt-b");
             assert_eq!(repository["bolts"][1]["held"], true);
+            assert_eq!(repository["bolts"][1]["owner"], Value::Null);
             assert_eq!(repository["chores"][0]["name"], "tidy-up");
+            assert_eq!(repository["chores"][0]["owner"], Value::Null);
         });
     }
 
-    /// `rollway --json plan` of a plan with one open bolt exits 0, and
-    /// standard output holds one JSON value that names the bolt.
+    /// `rollway --json plan` of a plan with one open bolt, whose owner
+    /// Rollway did not record, exits 0, and standard output holds one JSON
+    /// value that names the bolt, with no owner for it or its unit.
     #[test]
     fn the_plan_as_json() {
         kit::run(Setup::default(), |kit| async move {
@@ -304,6 +393,7 @@ mod tests {
                         "name": "the-bolt",
                         "goal": "The goal of the-bolt.",
                         "held": false,
+                        "owner": null,
                         "units": [{
                             "id": first,
                             "name": "first",
@@ -313,11 +403,93 @@ mod tests {
                             "state": "queued",
                             "claims": [support::CLAIM],
                             "waits": [],
+                            "owner": null,
                         }],
                     }],
                     "chores": [],
                 }]})
             );
+        });
+    }
+
+    /// `rollway --json plan`, where an open bolt's owner is a member from
+    /// `intent`, naming the intent: the bolt gives the member, `intent` and
+    /// the intent as its owner, and each of its units the same owner.
+    #[test]
+    fn a_bolt_that_a_member_owns() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&first, Some(&bolt), "first", &[]),
+                    unit(&second, Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
+            support::write(&host, "v4.BoltOwned", owned).await;
+
+            let printed = printed(&plan(&mut host).await, true);
+            assert_eq!(printed.exit, 0, "{printed:?}");
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let owner = json!({"member": ADA, "from": "intent", "intent": INTENT});
+            let drawn = &value["repositories"][0]["bolts"][0];
+            assert_eq!(drawn["owner"], owner);
+            let units = drawn["units"].as_array().unwrap();
+            assert_eq!(units.len(), 2);
+            for unit in units {
+                assert_eq!(unit["owner"], owner, "{unit}");
+            }
+        });
+    }
+
+    /// `rollway plan`, where one open bolt has no owner, from the drive,
+    /// and the standing holds no owner of another: the first gives no
+    /// owner, as the drive's choice for its repository, and the second that
+    /// Rollway recorded no owner for it.
+    #[test]
+    fn a_bolt_with_no_owner_and_a_bolt_with_none_recorded() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (a, b) = (id(0xb1), id(0xb2));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&a, "bolt-a"), made_bolt(&b, "bolt-b")],
+                &[
+                    unit(&id(0xc1), Some(&a), "first", &[]),
+                    unit(&id(0xc2), Some(&b), "second", &[]),
+                ],
+            )
+            .await;
+            let owned = bolt_owned(&a, "bolt-a", None, "drive", None);
+            support::write(&host, "v4.BoltOwned", owned).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            assert_eq!(
+                answer.text,
+                format!(
+                    "{ROLLWAY}\n\
+                     \x20 bolt bolt-a   open\n\
+                     \x20   goal: The goal of bolt-a.\n\
+                     \x20   owner: none, as the drive's choice for {ROLLWAY}\n\
+                     \x20   first   change   3 pts   queued\n\
+                     \x20 bolt bolt-b   open\n\
+                     \x20   goal: The goal of bolt-b.\n\
+                     \x20   owner: not recorded\n\
+                     \x20   second   change   3 pts   queued\n"
+                )
+            );
+            let bolts = &answer.json["repositories"][0]["bolts"];
+            assert_eq!(
+                bolts[0]["owner"],
+                json!({"member": null, "from": "drive", "intent": null})
+            );
+            assert_eq!(bolts[1]["owner"], Value::Null);
         });
     }
 
