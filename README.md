@@ -30,10 +30,13 @@ flake builds, or the plugins that a host takes at the tag, as
 `.config/timber.toml` declares to timber; a landing of the specs, the
 store's schema, the docs or the shell's tools alone makes none.
 
-timber's publish does not run for Rollway yet, so `v0.2.2` stays the
-newest release. Its GitHub release holds its binaries for x86_64 and
-aarch64 Linux and aarch64 macOS. A version after `v0.2.2` carries no
-binary. A machine installs each version from the flake at its tag:
+At each push to `main`, the workflow `release` runs timber's publish
+and then its follow by the one step of timber's own action,
+`boomdrivedev/timber-action@v1`, signed as `main`, the signer that
+`.config/timber.toml` lists. `v0.2.2`'s GitHub release holds its
+binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
+`v0.2.2` carries no binary. A machine installs each version from the
+flake at its tag:
 
 ```sh
 nix profile install github:boomdrivedev/rollway/v0.2.2

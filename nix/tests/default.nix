@@ -6,7 +6,10 @@
 # crates from ROLLWAY_GIT_CRATES_CHECK. Each case is a list of what fails,
 # empty where it holds, so one failing case never stops the rest. The
 # test's cases read timber's policy for Rollway, .config/timber.toml, too
-# (a-version-belongs-to-a-declared-component). A check's result is one
+# (a-version-belongs-to-a-declared-component), and the workflows, the
+# scripts and the root's tasks, which make no version and no tag, and the
+# workflow release, which publishes each landing through timber's action
+# (mains-ci-job-runs-timber-follow-after-its-publish). A check's result is one
 # line for each failure, `nix: <case>: <what>`.
 # boom's nix/tests/default.nix at boomdrivedev/boom 1cff1b1d, for
 # Rollway's cases.
@@ -38,5 +41,6 @@ in
   test = lines [
     ./packages.nix
     ./policy.nix
+    ./release.nix
   ];
 }
