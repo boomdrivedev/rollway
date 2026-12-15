@@ -2,9 +2,12 @@
 //! leave it and from the plan: its id, its state, why it is due, its place
 //! and its point, then a section for each repository with its bolts, new
 //! or open, each with its owner, their units and its chores, each unit
-//! marked with what the proposal does to it, then its changes in order
+//! marked with what the proposal does to it, then a section of its parts,
+//! each with its owner, intents, bolts, units, state and newest answer,
+//! then its changes in order
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
-//! work-takes-the-owner-of-the-intent-it-comes-from).
+//! work-takes-the-owner-of-the-intent-it-comes-from;
+//! a-proposal-takes-a-yes-for-each-owners-part).
 //!
 //! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
 //! one that it moves, naming the bolt that the plan holds it in, and `-`
@@ -86,14 +89,16 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 }
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
-/// `columns`, and, where it is answered, the arguments `answered` of the
-/// `v1.ProposalAnswered` that the store's log holds for it: none where
-/// `standing` holds no proposal `id`.
+/// `columns`, where it is answered whole the arguments `answered` of the
+/// `v1.ProposalAnswered` that the store's log holds for it, and the
+/// arguments `parts_answered` of each part's newest `v5.PartAnswered` as
+/// the log holds them: none where `standing` holds no proposal `id`.
 pub fn drawn(
     standing: &Standing,
     id: &str,
     columns: &ProposalColumns,
     answered: Option<&Value>,
+    parts_answered: &[Value],
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
     let proposed = standing.proposed(id, proposal.last_change())?;
@@ -162,6 +167,18 @@ pub fn drawn(
         }));
     }
 
+    let parts = parts_shown(standing, proposal).map(|(_, parts)| {
+        text.push_str("\nparts:\n");
+        parts
+            .iter()
+            .map(|part| {
+                let (words, json) = part_of(part, parts_answered);
+                text.push_str(&words);
+                json
+            })
+            .collect::<Vec<Value>>()
+    });
+
     text.push('\n');
     if proposal.changes.is_empty() {
         text.push_str("changes: none\n");
@@ -183,20 +200,145 @@ pub fn drawn(
         text.push_str(&words);
         json
     });
-    Some(Answer {
-        text,
-        json: json!({
-            "proposal": id,
-            "state": state_json,
-            "repositories": proposal.repositories,
-            "place": columns.place,
-            "point": columns.point,
-            "reasons": reasons_json(&columns.reasons),
-            "sections": sections,
-            "changes": changes,
-            "answer": answer,
-        }),
-    })
+    let mut json = json!({
+        "proposal": id,
+        "state": state_json,
+        "repositories": proposal.repositories,
+        "place": columns.place,
+        "point": columns.point,
+        "reasons": reasons_json(&columns.reasons),
+        "sections": sections,
+        "changes": changes,
+        "answer": answer,
+    });
+    if let Some(parts) = parts {
+        json["parts"] = json!(parts);
+    }
+    Some(Answer { text, json })
+}
+
+/// `items` in words, joined by commas, or `none`.
+fn joined(items: &[String]) -> String {
+    if items.is_empty() {
+        "none".to_owned()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// One part of the sheet's section of parts, in words and as JSON: its
+/// owner, its state, its intents, its bolts and units by name, and its
+/// newest answer, with whether it stands and, from `logged`, the log's
+/// arguments of each part's newest answer, its notes, its key's
+/// fingerprint and whether its signature verifies.
+fn part_of(part: &PartStanding, logged: &[Value]) -> (String, Value) {
+    let owner = part.part.owner.as_deref();
+    let (state, state_json) = part_state_words(part.state);
+    let bolts: Vec<String> = part
+        .part
+        .bolts
+        .iter()
+        .map(|bolt| bolt.name.clone())
+        .collect();
+    let units: Vec<String> = part
+        .part
+        .units
+        .iter()
+        .map(|unit| unit.name.clone())
+        .collect();
+    let mut text = format!(
+        "  {}   {state}\n    intents: {}\n    bolts: {}\n    units: {}\n",
+        crate::commands::answer::part_words(owner),
+        joined(&part.part.intents),
+        joined(&bolts),
+        joined(&units)
+    );
+    let answer = part.answer.as_ref().map(|answer| {
+        let (word, _) = answer_word(answer.answer);
+        let stands = if part.stands {
+            "stands"
+        } else {
+            "no longer stands"
+        };
+        text.push_str(&format!(
+            "    answer: {word}, reading its changes up to {}, {stands}\n",
+            answer.changes
+        ));
+        let args = logged
+            .iter()
+            .rev()
+            .find(|args| args["owner"].as_str() == owner);
+        let mut json = json!({
+            "answer": answer.answer,
+            "changes": answer.changes,
+            "stands": part.stands,
+            "notes": null,
+            "key": null,
+            "verifies": null,
+            "why": null,
+        });
+        if let Some(args) = args {
+            let notes = args["notes"].as_str().unwrap_or_default();
+            let (fingerprint, checked) = checked(args);
+            let by = fingerprint.as_deref().unwrap_or("no key");
+            text.push_str(&format!(
+                "    notes: {}\n    signed by {by}: {}\n",
+                if notes.is_empty() { "none" } else { notes },
+                check_words(&checked)
+            ));
+            json["notes"] = json!(notes);
+            json["key"] = json!(fingerprint);
+            json["verifies"] = json!(checked.is_ok());
+            json["why"] = json!(checked.err());
+        }
+        json
+    });
+    if answer.is_none() {
+        text.push_str("    answer: none\n");
+    }
+    let json = json!({
+        "owner": owner,
+        "intents": part.part.intents,
+        "bolts": part.part.bolts.iter().map(|bolt| json!({"bolt": bolt.bolt, "name": bolt.name})).collect::<Vec<_>>(),
+        "units": part.part.units.iter().map(|unit| json!({"id": unit.id, "name": unit.name, "does": unit.does})).collect::<Vec<_>>(),
+        "state": state_json,
+        "answer": answer,
+    });
+    (text, json)
+}
+
+/// An answer in words and as its JSON's word.
+fn answer_word(answer: rollway_rules::act::Answer) -> (&'static str, &'static str) {
+    match answer {
+        rollway_rules::act::Answer::Approved => ("approved", "approved"),
+        rollway_rules::act::Answer::SentBack => ("sent back", "sent-back"),
+        rollway_rules::act::Answer::Dropped => ("dropped", "dropped"),
+    }
+}
+
+/// The SHA-256 fingerprint of the key that the signature of the event's
+/// arguments `args` carries, and whether that signature verifies over the
+/// event's other arguments, as Rollway checks it before a write, or why
+/// not.
+fn checked(args: &Value) -> (Option<String>, Result<(), String>) {
+    let signature = args["signature"].as_str().unwrap_or_default();
+    let key = sign::signing_key(signature);
+    let fingerprint = key.as_ref().map(sign::fingerprint);
+    let checked = match &key {
+        None => Err("its signature is not an SSH signature that names a key".to_owned()),
+        Some(key) => {
+            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
+        }
+    };
+    (fingerprint, checked)
+}
+
+/// A signature's check, in words.
+fn check_words(checked: &Result<(), String>) -> String {
+    match checked {
+        Ok(()) => "the signature verifies".to_owned(),
+        Err(why) => format!("the signature is refused: {why}"),
+    }
 }
 
 /// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
@@ -208,20 +350,9 @@ fn answer_of(args: &Value) -> (String, Value) {
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
-    let signature = args["signature"].as_str().unwrap_or_default();
-    let key = sign::signing_key(signature);
-    let fingerprint = key.as_ref().map(sign::fingerprint);
-    let checked = match &key {
-        None => Err("its signature is not an SSH signature that names a key".to_owned()),
-        Some(key) => {
-            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
-        }
-    };
+    let (fingerprint, checked) = checked(args);
     let by = fingerprint.as_deref().unwrap_or("no key");
-    let check = match &checked {
-        Ok(()) => "the signature verifies".to_owned(),
-        Err(why) => format!("the signature is refused: {why}"),
-    };
+    let check = check_words(&checked);
     let notes_words = if notes.is_empty() { "none" } else { notes };
     let text = format!(
         "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {check}\n",

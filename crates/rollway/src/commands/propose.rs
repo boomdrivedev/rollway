@@ -90,7 +90,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             .is_some_and(|act| judge(&mut after, &act).is_ok())
     });
     let drawn = taken
-        .then(|| sheet::drawn(&after, &id, &columns, None))
+        .then(|| sheet::drawn(&after, &id, &columns, None, &[]))
         .flatten();
     let made = format!("proposal {id} is made\n");
     Ok(match drawn {
@@ -256,6 +256,13 @@ mod tests {
                      \x20   owner: not recorded\n\
                      \x20   + rollways-commands   change   5 pts   a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1\n\
                      \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
+                     \n\
+                     parts:\n\
+                     \x20 the part of no owner   waiting\n\
+                     \x20   intents: none\n\
+                     \x20   bolts: a-drive-plans-in-rollway\n\
+                     \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
+                     \x20   answer: none\n\
                      \n\
                      changes: none\n"
                 )

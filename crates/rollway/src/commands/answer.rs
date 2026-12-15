@@ -220,7 +220,7 @@ pub async fn answer(
         "at": moment((host.clock)()),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
-    let sheet = sheet::drawn(&standing, &id, &columns, None)
+    let sheet = sheet::drawn(&standing, &id, &columns, None, &[])
         .map(|sheet| sheet.text)
         .unwrap_or_default();
     let words = format!(

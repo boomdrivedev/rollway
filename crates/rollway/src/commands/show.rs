@@ -1,12 +1,17 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
-//! of it, and of an answered one its answer, whose signature it checks as
-//! the store's log holds it
+//! of it, with each of its parts and its newest answer, and of one answered
+//! whole its answer, each answer's signature checked as the store's log
+//! holds it
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
-//! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key).
+//! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! a-proposal-takes-a-yes-for-each-owners-part).
+
+use serde_json::Value;
 
 use super::proposals::own;
 use super::{named, Host, Outcome, Refused};
 use crate::sheet;
+use crate::store::tables::PartAnswerColumns;
 
 /// The sheet of the proposal that `given` names.
 pub async fn show(host: &mut Host, given: &str) -> Outcome {
@@ -20,18 +25,49 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
             };
             let columns = own(&reading.proposals()?, &id);
             let answered = match standing.proposal(&id) {
-                Some(proposal) if !proposal.waits() => {
+                Some(proposal) if !proposal.waits() && !proposal.has_parts() => {
                     reading.event("v1.ProposalAnswered", "proposal", &id)?
                 }
                 _ => None,
             };
-            Ok(Ok((standing, id, columns, answered)))
+            let parts_answered = newest_logged(
+                &reading.part_answers()?,
+                &reading.events("v5.PartAnswered", "proposal", &id)?,
+                &id,
+            );
+            Ok(Ok((standing, id, columns, answered, parts_answered)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, answered) = read?;
-    sheet::drawn(&standing, &id, &columns, answered.as_ref())
+    let (standing, id, columns, answered, parts_answered) = read?;
+    sheet::drawn(&standing, &id, &columns, answered.as_ref(), &parts_answered)
         .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
+}
+
+/// The arguments, as `logged`, the store's log, holds them, of each part's
+/// newest answer of the proposal `id` that `rows`, the store's taken parts'
+/// answers, give: the log's event of each with its owner, signature and
+/// time, so that an event that the store passed over is none of them.
+fn newest_logged(rows: &[PartAnswerColumns], logged: &[Value], id: &str) -> Vec<Value> {
+    let mut newest: Vec<&PartAnswerColumns> = Vec::new();
+    for row in rows.iter().filter(|row| row.proposal == id) {
+        newest.retain(|each| each.owner != row.owner);
+        newest.push(row);
+    }
+    newest
+        .into_iter()
+        .filter_map(|row| {
+            logged
+                .iter()
+                .rev()
+                .find(|args| {
+                    args["owner"].as_str() == row.owner.as_deref()
+                        && args["signature"].as_str() == row.signature.as_deref()
+                        && args["at"].as_str() == row.at.as_deref()
+                })
+                .cloned()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -52,12 +88,19 @@ mod tests {
     const FLUME: &str = "boomdrivedev/flume";
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+    /// Another member, by their id.
+    const SAM: &str = "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a";
+    /// `ADA`'s intent, by its version.
+    const INTENT: &str = "every-act-is-signed-with-a-passkey@4b6d8f0a2c1e";
+    /// `SAM`'s intent, by its version.
+    const OTHER: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
     /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
     /// section for each repository, the bolt marked new with no owner
     /// recorded and both units under it, the waiting unit naming the other,
-    /// and the chore under its repository's chores.
+    /// and the chore under its repository's chores, then its one part, of no
+    /// owner, waiting with no answer.
     #[test]
     fn the_sheet_of_a_proposal_across_two_repositories() {
         kit::run(Setup::default(), |kit| async move {
@@ -94,6 +137,13 @@ mod tests {
                      \x20   + rollways-commands   change   3 pts   {claim}\n\
                      \x20   + signed-answers      change   3 pts   {claim}   waits for rollways-commands\n\
                      \n\
+                     parts:\n\
+                     \x20 the part of no owner   waiting\n\
+                     \x20   intents: none\n\
+                     \x20   bolts: a-drive-plans-in-rollway\n\
+                     \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
+                     \x20   answer: none\n\
+                     \n\
                      changes: none\n",
                     claim = support::CLAIM
                 )
@@ -108,6 +158,9 @@ mod tests {
                 sections[1]["bolts"][0]["units"][1]["waits"],
                 json!([{"id": first, "name": "rollways-commands"}])
             );
+            assert_eq!(sheet.json["parts"][0]["owner"], Value::Null);
+            assert_eq!(sheet.json["parts"][0]["state"], "waiting");
+            assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
         });
     }
 
@@ -232,9 +285,10 @@ mod tests {
         });
     }
 
-    /// A proposal that a member approved with a security key: the sheet
-    /// gives it approved, the changes that the answer read, its notes, the
-    /// key's fingerprint, and that the signature verifies.
+    /// A proposal whose one part a member approved with a security key: the
+    /// sheet gives the part approved, the changes that the answer read, that
+    /// it stands, its notes, the key's fingerprint, and that the signature
+    /// verifies.
     #[test]
     fn an_answer_that_verifies() {
         kit::run(Setup::default(), |kit| async move {
@@ -271,17 +325,25 @@ mod tests {
                 sheet.text
             );
             assert!(
-                sheet.text.ends_with(&format!(
-                    "answer: approved, reading its changes up to 0\nnotes: Yes.\nsigned by {fingerprint}: the signature verifies\n"
+                sheet.text.contains(&format!(
+                    "  the part of no owner   approved\n\
+                     \x20   intents: none\n\
+                     \x20   bolts: the-bolt\n\
+                     \x20   units: first\n\
+                     \x20   answer: approved, reading its changes up to 0, stands\n\
+                     \x20   notes: Yes.\n\
+                     \x20   signed by {fingerprint}: the signature verifies\n"
                 )),
                 "{}",
                 sheet.text
             );
+            assert_eq!(sheet.json["answer"], Value::Null);
             assert_eq!(
-                sheet.json["answer"],
+                sheet.json["parts"][0]["answer"],
                 json!({
                     "answer": "approved",
                     "changes": 0,
+                    "stands": true,
                     "notes": "Yes.",
                     "key": fingerprint,
                     "verifies": true,
@@ -291,20 +353,27 @@ mod tests {
         });
     }
 
-    /// A proposal whose answer the store holds, committed with no judge,
-    /// with a signature over other bytes: the sheet gives the answer, the
-    /// key's fingerprint, and that the signature does not verify, saying
-    /// why.
+    /// A proposal whose one part's answer the store holds, committed with
+    /// no judge, with a signature over other bytes: the sheet gives the
+    /// answer, the key's fingerprint, and that the signature does not
+    /// verify, saying why.
     #[test]
     fn an_answer_that_does_not_verify() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let (made, bolt) = (id(0xa1), id(0xb1));
-            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &[]).await;
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
             let member = SoftKey::new(Made::SecurityKey);
             let signature = member.sign_as("rollway", HashAlg::Sha512, b"other bytes");
             let dropped = json!({
                 "proposal": made,
+                "owner": null,
                 "answer": "dropped",
                 "changes": 0,
                 "units": [],
@@ -312,19 +381,191 @@ mod tests {
                 "signature": signature,
                 "at": AT,
             });
-            support::commit(&kit, "v1.ProposalAnswered", dropped).await;
+            support::commit(&kit, "v5.PartAnswered", dropped).await;
             let sheet = show(&mut host, &made).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
             assert!(
-                sheet.text.ends_with(&format!(
-                    "answer: dropped, reading its changes up to 0\nnotes: none\nsigned by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
+                sheet.text.contains(&format!(
+                    "    answer: dropped, reading its changes up to 0, stands\n\
+                     \x20   notes: none\n\
+                     \x20   signed by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
                 )),
                 "{}",
                 sheet.text
             );
-            assert_eq!(sheet.json["answer"]["verifies"], false);
-            assert_eq!(sheet.json["answer"]["key"], json!(fingerprint));
+            let answer = &sheet.json["parts"][0]["answer"];
+            assert_eq!(answer["verifies"], false);
+            assert_eq!(answer["key"], json!(fingerprint));
             assert_eq!(sheet.json["state"], "dropped");
+        });
+    }
+
+    /// A proposal that a whole `v1.ProposalAnswered` answered draws as it
+    /// did: no section of parts, and the answer after its changes.
+    #[test]
+    fn a_proposal_answered_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &[]).await;
+            let dropped = json!({
+                "proposal": made,
+                "answer": "dropped",
+                "changes": 0,
+                "units": [],
+                "notes": "",
+                "signature": support::SIGNATURE,
+                "at": AT,
+            });
+            support::commit(&kit, "v1.ProposalAnswered", dropped).await;
+            let sheet = show(&mut host, &made).await.unwrap();
+            assert!(!sheet.text.contains("parts:"), "{}", sheet.text);
+            assert!(
+                sheet
+                    .text
+                    .contains("changes: none\n\nanswer: dropped, reading its changes up to 0\n"),
+                "{}",
+                sheet.text
+            );
+            assert_eq!(sheet.json["answer"]["answer"], "dropped");
+            assert_eq!(sheet.json.get("parts"), None);
+        });
+    }
+
+    /// The parts set at change 0 of the waiting proposal `made`, which
+    /// makes the bolt `bolt` with the unit `0xc1`, in `ADA`'s part, and the
+    /// unit `0xc2`, in `SAM`'s.
+    fn two_parts(made: &str, bolt: &str) -> Value {
+        json!({
+            "proposal": made,
+            "change": 0,
+            "parts": [
+                {"owner": ADA, "intents": [INTENT], "bolts": [bolt], "units": [id(0xc1)]},
+                {"owner": SAM, "intents": [OTHER], "bolts": [bolt], "units": [id(0xc2)]},
+            ],
+            "at": AT,
+        })
+    }
+
+    /// `ADA`'s yes of their part of `made` at `changes`, committed with no
+    /// judge.
+    fn ada_yes(made: &str, changes: u64) -> Value {
+        json!({
+            "proposal": made,
+            "owner": ADA,
+            "answer": "approved",
+            "changes": changes,
+            "units": [{"unit": id(0xc1), "claims": [support::CLAIM]}],
+            "notes": "",
+            "signature": support::SIGNATURE,
+            "at": AT,
+        })
+    }
+
+    /// A waiting proposal whose one new bolt holds a unit of `ADA`'s part
+    /// and a unit of `SAM`'s part, `ADA`'s part approved: the sheet gives
+    /// `ADA`'s part, approved, and `SAM`'s part, waiting, each with its
+    /// intents, the bolt and its own unit by name.
+    #[test]
+    fn a_proposal_of_two_parts_and_a_bolt_in_both() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&id(0xc1), Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
+            let sheet = show(&mut host, &made).await.unwrap();
+            assert!(
+                sheet.text.contains(&format!(
+                    "parts:\n\
+                     \x20 the part of {ADA}   approved\n\
+                     \x20   intents: {INTENT}\n\
+                     \x20   bolts: the-bolt\n\
+                     \x20   units: first\n\
+                     \x20   answer: approved, reading its changes up to 0, stands\n\
+                     \x20   notes: none\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            assert!(
+                sheet.text.contains(&format!(
+                    "  the part of {SAM}   waiting\n\
+                     \x20   intents: {OTHER}\n\
+                     \x20   bolts: the-bolt\n\
+                     \x20   units: second\n\
+                     \x20   answer: none\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            let parts = &sheet.json["parts"];
+            assert_eq!(parts[0]["owner"], ADA);
+            assert_eq!(parts[0]["state"], "approved");
+            assert_eq!(
+                parts[0]["bolts"],
+                json!([{"bolt": bolt, "name": "the-bolt"}])
+            );
+            assert_eq!(parts[1]["owner"], SAM);
+            assert_eq!(parts[1]["state"], "waiting");
+            assert_eq!(parts[1]["units"][0]["name"], "second");
+            assert_eq!(parts[1]["answer"], Value::Null);
+        });
+    }
+
+    /// A waiting proposal whose `ADA` part was approved at change 0, and
+    /// whose change 1 then set the points of `ADA`'s unit: the sheet gives
+    /// `ADA`'s part waiting, with its yes at change 0 marked as no longer
+    /// standing.
+    #[test]
+    fn an_answer_that_no_longer_stands() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&id(0xc1), Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
+            let points = json!({
+                "proposal": made,
+                "number": 1,
+                "change": {"act": "points", "unit": id(0xc1), "points": 8},
+                "place": PLACE,
+                "signature": null,
+                "at": AT,
+            });
+            support::write(&host, "v1.ProposalChanged", points).await;
+            let sheet = show(&mut host, &made).await.unwrap();
+            assert!(
+                sheet.text.contains(&format!(
+                    "  the part of {ADA}   waiting\n\
+                     \x20   intents: {INTENT}\n\
+                     \x20   bolts: the-bolt\n\
+                     \x20   units: first\n\
+                     \x20   answer: approved, reading its changes up to 0, no longer stands\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            assert_eq!(sheet.json["parts"][0]["state"], "waiting");
+            assert_eq!(sheet.json["parts"][0]["answer"]["stands"], false);
         });
     }
 
