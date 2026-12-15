@@ -13,7 +13,9 @@
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Does, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing};
+use rollway_rules::{
+    Does, PartStanding, PartState, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing,
+};
 use serde_json::{json, Value};
 
 use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
@@ -29,6 +31,35 @@ pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
         ProposalState::SentBack => ("sent back", "sent-back"),
         ProposalState::Dropped => ("dropped", "dropped"),
     }
+}
+
+/// A part's state, in words and as its JSON's word.
+pub fn part_state_words(state: PartState) -> (&'static str, &'static str) {
+    match state {
+        PartState::Waiting => ("waiting", "waiting"),
+        PartState::Approved => ("approved", "approved"),
+        PartState::SentBack => ("sent back", "sent-back"),
+        PartState::Dropped => ("dropped", "dropped"),
+    }
+}
+
+/// A part's owner as the list names it: the member, or no owner.
+fn owner_named(owner: Option<&str>) -> &str {
+    owner.unwrap_or("no owner")
+}
+
+/// The parts of `proposal` of `standing` that a list and a sheet give,
+/// with the change that leaves them: as its last change leaves them while
+/// it waits, or as the change that its last part's answer read once it is
+/// answered; none for a proposal that a whole answer answered, which has
+/// no part (a-proposal-takes-a-yes-for-each-owners-part).
+pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec<PartStanding>)> {
+    let at = if proposal.waits() {
+        proposal.last_change()
+    } else {
+        proposal.answers.last()?.changes
+    };
+    Some((at, standing.part_standings(&proposal.proposal, at)?))
 }
 
 /// Why a proposal is due, in words.
@@ -208,8 +239,8 @@ fn answer_of(args: &Value) -> (String, Value) {
 }
 
 /// A proposal's line in a list: its id, its state, the repositories that
-/// it covers, how many units it adds, changes, moves and drops, and why it
-/// is due.
+/// it covers, how many units it adds, changes, moves and drops, why it is
+/// due, and each of its parts with its owner and its state.
 pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumns) -> Answer {
     let units = standing
         .proposed(&proposal.proposal, proposal.last_change())
@@ -223,8 +254,28 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
         counted(Does::Drop),
     );
     let (state, state_json) = state_words(proposal.state);
+    let parts = parts_shown(standing, proposal).map_or_else(Vec::new, |(_, parts)| parts);
+    let parts_text: Vec<String> = parts
+        .iter()
+        .map(|part| {
+            format!(
+                "{} {}",
+                owner_named(part.part.owner.as_deref()),
+                part_state_words(part.state).0
+            )
+        })
+        .collect();
+    let parts_json: Vec<Value> = parts
+        .iter()
+        .map(|part| json!({"owner": part.part.owner, "state": part_state_words(part.state).1}))
+        .collect();
+    let parts_words = if parts_text.is_empty() {
+        String::new()
+    } else {
+        format!("   parts: {}", parts_text.join(", "))
+    };
     let text = format!(
-        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}\n",
+        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}{parts_words}\n",
         proposal.proposal,
         proposal.repositories.join(", "),
         due(&columns.reasons)
@@ -240,6 +291,7 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
             "moves": moves,
             "drops": drops,
             "reasons": reasons_json(&columns.reasons),
+            "parts": parts_json,
         }),
     }
 }
