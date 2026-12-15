@@ -391,9 +391,7 @@ fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
     kept.units
         .retain(|unit, _| !dropped.contains(unit.as_str()));
     let filled: BTreeSet<String> = kept
-        .units
-        .values()
-        .filter(|unit| matches!(unit.does, Does::Add | Does::Move))
+        .staying()
         .filter_map(|unit| unit.bolt.clone())
         .collect();
     kept.bolts
