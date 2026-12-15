@@ -7,14 +7,17 @@
 //! on (a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one),
 //! joins the new work of a repository that a proposal waits on to that
 //! proposal (a-repository-is-in-at-most-one-waiting-proposal), and proposes
-//! each due intent's next elaboration.
+//! each due intent's next elaboration. Each new bolt takes its owner from
+//! the brief, by code, in a `v4.BoltOwned` after the act that proposes it
+//! (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
+//! work-takes-the-owner-of-the-intent-it-comes-from).
 
 use std::collections::BTreeMap;
 
 use rollway_rules::{judge, Act, Proposal, Standing};
 use serde_json::{json, Value};
 
-use super::answers::{Checked, Clash, Kind, NewUnit, Placement, Wait, Work};
+use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
 use super::brief::Brief;
 use super::walk::Questions;
 use crate::events::Event;
@@ -44,6 +47,96 @@ pub enum Failed {
     Clashes(Vec<Clash>),
     /// The run could not compose them, in words.
     Words(String),
+}
+
+/// A new bolt's owner: the member or none, where it came from, and the
+/// intent whose owner it took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub member: Option<String>,
+    pub from: &'static str,
+    pub intent: Option<String>,
+}
+
+/// The owner of the new bolt named `bolt` of `work`: the member whom the
+/// brief names for the repository's new bolts, from `drive`; else the one
+/// owner of the intents that the claims of the bolt's units serve, read in
+/// the order of the units, of each unit's claims and of each claim's
+/// intents in the brief, from `intent`, naming the first intent that has
+/// that owner; else none, from `intent`
+/// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
+/// an-item-has-one-owner-or-none).
+pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
+    let Some(given) = brief
+        .repositories
+        .iter()
+        .find(|given| given.repository == work.repository)
+    else {
+        return Owner {
+            member: None,
+            from: "intent",
+            intent: None,
+        };
+    };
+    if let Some(member) = &given.owner {
+        return Owner {
+            member: Some(member.clone()),
+            from: "drive",
+            intent: None,
+        };
+    }
+    let owned: Vec<(&str, &str)> = work
+        .units
+        .iter()
+        .filter(|unit| matches!(&unit.placement, Placement::New(name) if name == bolt))
+        .flat_map(|unit| unit.claims.iter())
+        .filter_map(|claim| given.claims.iter().find(|given| given.claim == *claim))
+        .flat_map(|claim| claim.intents.iter())
+        .filter_map(|intent| {
+            intent
+                .owner
+                .as_deref()
+                .map(|owner| (owner, intent.intent.as_str()))
+        })
+        .collect();
+    match owned.first() {
+        Some((member, intent)) if owned.iter().all(|(other, _)| other == member) => Owner {
+            member: Some((*member).to_owned()),
+            from: "intent",
+            intent: Some((*intent).to_owned()),
+        },
+        _ => Owner {
+            member: None,
+            from: "intent",
+            intent: None,
+        },
+    }
+}
+
+/// The `v4.BoltOwned` that gives the new bolt `bolt` of `work`, by its id
+/// `id`, its owner at `at`, on the branch of the bolt's place in flume,
+/// `bolt/<name>`, with the bolt's questions.
+fn owned(
+    brief: &Brief,
+    work: &Work,
+    bolt: &NewBolt,
+    id: Option<&String>,
+    at: &str,
+) -> (&'static str, Value, Vec<u32>) {
+    let owner = owner(brief, work, &bolt.name);
+    (
+        "v4.BoltOwned",
+        json!({
+            "bolt": id,
+            "repository": work.repository,
+            "branch": format!("bolt/{}", bolt.name),
+            "owner": owner.member,
+            "from": owner.from,
+            "intent": owner.intent,
+            "at": at,
+        }),
+        bolt.questions.clone(),
+    )
 }
 
 /// The waiting proposal that covers `repository`.
@@ -136,7 +229,10 @@ fn questions_of(work: &Work) -> Vec<u32> {
 
 /// Composes the acts that `checked` and the walk `walked` of `brief` give
 /// against `against`, and judges each in turn against a copy of its
-/// standing: the acts, or every refusal as a clash.
+/// standing: the acts, or every refusal as a clash. Each new bolt's
+/// `v4.BoltOwned` comes after the act that proposes the bolt: the
+/// proposal's after it in the order of its bolts, and a joined bolt's after
+/// its `new-bolt` change.
 pub fn composed(
     brief: &Brief,
     walked: &Questions,
@@ -250,12 +346,23 @@ pub fn composed(
             }),
             questions,
         ));
+        for (work, given_ids) in free.iter().zip(&given_ids) {
+            for bolt in &work.bolts {
+                made.push(owned(
+                    brief,
+                    work,
+                    bolt,
+                    given_ids.bolts.get(&bolt.name),
+                    at,
+                ));
+            }
+        }
     }
 
     // The new work of each due repository that a proposal waits on, joined
-    // to it: each new bolt, then each unit, numbered from one past its last
-    // change. A walk asks nothing of a queued unit of such a repository, so
-    // its answers hold no amend, split or cancel.
+    // to it: each new bolt with its owner, then each unit, numbered from one
+    // past its last change. A walk asks nothing of a queued unit of such a
+    // repository, so its answers hold no amend, split or cancel.
     let mut numbers: BTreeMap<String, u64> = BTreeMap::new();
     for work in &checked.work {
         let Some(proposal) = waiting(standing, &work.repository) else {
@@ -269,8 +376,8 @@ pub fn composed(
             .entry(proposal.proposal.clone())
             .or_insert_with(|| proposal.last_change() + 1);
         let repository = work.repository.as_str();
-        let mut join = |change: Value, questions: Vec<u32>, number: &mut u64| {
-            made.push((
+        let join = |change: Value, questions: Vec<u32>, number: &mut u64| {
+            let changed = (
                 "v1.ProposalChanged",
                 json!({
                     "proposal": proposal.proposal,
@@ -281,28 +388,31 @@ pub fn composed(
                     "at": at,
                 }),
                 questions,
-            ));
+            );
             *number += 1;
+            changed
         };
         for bolt in &work.bolts {
-            join(
+            let id = given_ids.bolts.get(&bolt.name);
+            made.push(join(
                 json!({
                     "act": "new-bolt",
-                    "bolt": given_ids.bolts.get(&bolt.name),
+                    "bolt": id,
                     "repository": repository,
                     "name": bolt.name,
                     "goal": bolt.goal,
                 }),
                 bolt.questions.clone(),
                 number,
-            );
+            ));
+            made.push(owned(brief, work, bolt, id, at));
         }
         for unit in &work.units {
-            join(
+            made.push(join(
                 json!({"act": "add", "unit": given_ids.unit(repository, unit)}),
                 unit.questions.clone(),
                 number,
-            );
+            ));
         }
     }
 

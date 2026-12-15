@@ -22,6 +22,18 @@ input_file: crates/rollway/tests/answers/new-work-joins-a-waiting-proposal.json
     }
   },
   {
+    "name": "v4.BoltOwned",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolt": "00000000000000000000000000000001",
+      "branch": "bolt/acts-are-signed",
+      "from": "intent",
+      "intent": null,
+      "owner": null,
+      "repository": "boomdrivedev/rollway"
+    }
+  },
+  {
     "name": "v1.ProposalChanged",
     "args": {
       "at": "2026-12-11T09:00:00Z",
