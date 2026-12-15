@@ -163,6 +163,10 @@ fn intents_of<'a>(brief: &'a Brief, unit: &ProposedUnit) -> Vec<&'a ClaimIntent>
         .collect()
 }
 
+/// What one owner's part gathers as `parts` walks the units: its intents
+/// in the order it meets them, and the ids of its bolts and of its units.
+type Gathered = (Vec<String>, BTreeSet<String>, BTreeSet<String>);
+
 /// The parts of the proposal `proposal` of `standing`, as its last change
 /// leaves it: each unit that its newest parts set names keeps the parts
 /// that the set gives it, and each other unit is in the part of each owner
@@ -182,8 +186,7 @@ pub fn parts(brief: &Brief, standing: &Standing, proposal: &str) -> Vec<Part> {
         return Vec::new();
     };
     let newest = held.parts.last().map_or(&[][..], |set| &set.parts[..]);
-    let mut by_owner: BTreeMap<Option<String>, (Vec<String>, BTreeSet<String>, BTreeSet<String>)> =
-        BTreeMap::new();
+    let mut by_owner: BTreeMap<Option<String>, Gathered> = BTreeMap::new();
     let mut add = |owner: Option<String>, intents: Vec<String>, unit: &ProposedUnit| {
         let (held, bolts, units) = by_owner.entry(owner).or_default();
         for intent in intents {
