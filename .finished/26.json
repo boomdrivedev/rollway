@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 26,
+  "branch": "bolt/rollway-publishes-through-timbers-action",
+  "head": "416e630b5959edff62d35cd7fa8590654a1f1017",
+  "from": {
+    "agent": "chore/rollway-releases-through-timbers-action",
+    "worktree": "chore/rollway-releases-through-timbers-action",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-releases-through-timbers-action",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T20:45:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f000b9e9c93a5edf94ba4136348653943a1f6fb2",
+    "on": "b9cc0cc394dc1b1d1971a84879a8c0cf8859fdb3",
+    "submissions": [
+      26
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2e02883ddddd3c795fddbe0b576c328cc7f3bf6e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 29000,
+  "span": "00-d67d27cad559b87d4a790e4e0ccc93f2-ba5d1bef7cab3e63-01"
+}

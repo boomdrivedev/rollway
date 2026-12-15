@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-publishes-through-timbers-action",
+  "log": "sluice/log@1",
+  "base": "2e02883ddddd3c795fddbe0b576c328cc7f3bf6e",
+  "verified": true,
+  "covered_by": {
+    "at": "2e02883ddddd3c795fddbe0b576c328cc7f3bf6e",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 3
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2e02883ddddd3c795fddbe0b576c328cc7f3bf6e",
+  "kept": "2026-12-15T20:46:48Z"
+}

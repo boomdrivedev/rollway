@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 17,
+  "branch": "bolt/rollway-publishes-through-timbers-action",
+  "head": "4a782ee2fc9c2ffdbfc5eeaaae46a26d5737ad0a",
+  "from": {
+    "agent": "change/rollway-declares-what-timber-releases",
+    "worktree": "change/rollway-declares-what-timber-releases",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-declares-what-timber-releases",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T03:54:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cd8ece40635f5388bd6e819ac8e5aa69ca52c92c",
+    "on": "b5503d5aded2e0ea0de19a89fd05b9578dad8fee",
+    "submissions": [
+      17
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b9cc0cc394dc1b1d1971a84879a8c0cf8859fdb3",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 19000,
+  "span": "00-6ae9f88845e556e1a4f725bf2377ecdc-ea68a998eb8a1d30-01"
+}
