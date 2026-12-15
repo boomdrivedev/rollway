@@ -1,12 +1,12 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: the thirteen events of version 1 of Rollway's store
-//! and the one of version 4, each read with the arguments that the rules
-//! judge, the rest ignored.
+//! next elaboration: the nineteen events of versions 1, 2 and 4 of
+//! Rollway's store, each read with the arguments that the rules judge, the
+//! rest ignored. Version 2's unit runs are version 1's acts.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{present, NewUnit, OwnerSource};
+use crate::plan::{present, NewUnit, OwnerSource, Policy};
 use crate::proposal::{Change, ProposedBolt, ProposedUnit};
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
@@ -29,17 +29,21 @@ pub enum Act {
     ReleaseBolt(OnBolt),
     /// `v1.BoltClosed`.
     CloseBolt(OnBolt),
-    /// `v1.UnitStarted`.
+    /// `v1.UnitStarted` or `v2.UnitStarted`.
     StartUnit(OnUnit),
-    /// `v1.UnitMerged`.
+    /// `v1.UnitMerged` or `v2.UnitMerged`.
     MergeUnit(OnUnit),
-    /// `v1.UnitDropped`.
+    /// `v1.UnitDropped` or `v2.UnitDropped`.
     DropUnit(OnUnit),
     /// `v1.ElaborationProposed`: an intent's next elaboration proposed
     /// (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
     ProposeElaboration(ProposeElaboration),
     /// `v1.ElaborationAnswered`.
     AnswerElaboration(AnswerElaboration),
+    /// `v2.BoltPolicySet`: a bolt's promotion policy set.
+    SetPolicy(SetPolicy),
+    /// `v2.BoltApproved`: one head of a bolt approved.
+    Approve(Approve),
     /// `v4.BoltOwned`: a bolt's owner set, a member or none
     /// (work-takes-the-owner-of-the-intent-it-comes-from).
     OwnBolt(OwnBolt),
@@ -133,6 +137,24 @@ pub struct AnswerElaboration {
     pub answer: Answer,
 }
 
+/// The arguments of `v2.BoltPolicySet` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetPolicy {
+    pub bolt: String,
+    pub policy: Policy,
+}
+
+/// The arguments of `v2.BoltApproved` that the rules read: neither its
+/// signature nor its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approve {
+    pub bolt: String,
+    /// The head that it lets through, a full commit id.
+    pub artifact: String,
+    /// The approver, by their member id.
+    pub approver: String,
+}
+
 /// The arguments of `v4.BoltOwned` that the rules read. Its branch and its
 /// time are the event's alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,11 +192,13 @@ impl Act {
             "v1.BoltHeld" => Act::HoldBolt(read(name, args)?),
             "v1.BoltReleased" => Act::ReleaseBolt(read(name, args)?),
             "v1.BoltClosed" => Act::CloseBolt(read(name, args)?),
-            "v1.UnitStarted" => Act::StartUnit(read(name, args)?),
-            "v1.UnitMerged" => Act::MergeUnit(read(name, args)?),
-            "v1.UnitDropped" => Act::DropUnit(read(name, args)?),
+            "v1.UnitStarted" | "v2.UnitStarted" => Act::StartUnit(read(name, args)?),
+            "v1.UnitMerged" | "v2.UnitMerged" => Act::MergeUnit(read(name, args)?),
+            "v1.UnitDropped" | "v2.UnitDropped" => Act::DropUnit(read(name, args)?),
             "v1.ElaborationProposed" => Act::ProposeElaboration(read(name, args)?),
             "v1.ElaborationAnswered" => Act::AnswerElaboration(read(name, args)?),
+            "v2.BoltPolicySet" => Act::SetPolicy(read(name, args)?),
+            "v2.BoltApproved" => Act::Approve(read(name, args)?),
             "v4.BoltOwned" => Act::OwnBolt(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })

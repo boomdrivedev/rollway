@@ -407,6 +407,8 @@ mod tests {
                     goal: "A member signs each answer.".to_owned(),
                     state: BoltState::Open,
                     held: false,
+                    policy: None,
+                    approvals: Vec::new(),
                 }],
                 units,
                 lines: [(ROLLWAY.to_owned(), vec![id(0xb1)])].into(),

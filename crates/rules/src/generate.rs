@@ -4,26 +4,28 @@
 //!
 //! A strategy draws numbers, and each number picks an act against the
 //! standing that the events before it leave, over two repositories and a
-//! few bolts and units, two intents at two versions each, and two members
-//! who own bolts, so that most acts are taken. Each act is given as the
-//! store's log holds its event, `{ name, args }`, with every argument that
-//! versions 1 and 4 of Rollway's store require: a time, a place or a
-//! signature of a fixed armored form, a proposal's point and reasons, a
-//! start's and a landing's branch and revision, and a bolt owner's
-//! branch.
+//! few bolts and units, two intents at two versions each, bolts' policies
+//! and approvals of a few heads by two approvers, and two members who own
+//! bolts, so that most acts are taken. Each act is given as the store's log
+//! holds its event, `{ name, args }`, with every argument that versions 1,
+//! 2 and 4 of Rollway's store require: a time, a place or a signature of a
+//! fixed armored form, a proposal's point and reasons, a start's and a
+//! landing's branch and revision, a policy's setter, a unit run's `seq` and
+//! a bolt owner's branch. A unit's run is now of version 1 and now of
+//! version 2.
 
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerElaboration, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit,
-    OwnBolt, Propose, ProposeElaboration,
+    AddUnit, Answer, AnswerElaboration, AnswerProposal, Approve, ChangeProposal, MoveBolt, OnBolt,
+    OnUnit, OwnBolt, Propose, ProposeElaboration, SetPolicy,
 };
 use crate::proposing::View;
 use crate::{
-    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Proposal, ProposedBolt,
-    ProposedUnit, Standing, Unit, UnitState,
+    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Policy, Proposal,
+    ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
 
 /// The repositories that the acts are of.
@@ -41,8 +43,14 @@ pub const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 /// over no key.
 pub const SIGNATURE: &str =
     "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n";
-/// The member who holds and releases a bolt.
+/// The member who holds and releases a bolt, and who sets a policy that no
+/// place sets.
 pub const MEMBER: &str = "member-7f3a";
+/// The approvers of a bolt's heads, each by their member id.
+pub const APPROVERS: [&str; 2] = [MEMBER, "member-91c2"];
+/// The number of heads that a bolt's approvals name, so that two approvers
+/// now and then approve one head.
+const HEADS: u8 = 3;
 /// The names of the intents whose next elaborations are proposed.
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
 /// The versions that each intent is cited at.
@@ -193,12 +201,12 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    let kind = match seed.kind % 15 {
-        14 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
+    let kind = match seed.kind % 17 {
+        16 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         13 if standing.elaborations.is_empty() => 12,
         2..=4 if !waiting => 0,
-        5..=8 if open.is_empty() && waiting => 4,
-        5..=8 if open.is_empty() => 0,
+        5..=8 | 14 | 15 if open.is_empty() && waiting => 4,
+        5..=8 | 14 | 15 if open.is_empty() => 0,
         9..=11 if !queued && !started && waiting => 4,
         9..=11 if !queued && !started => 0,
         10 | 11 if !started => 9,
@@ -234,8 +242,33 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         }),
         12 => propose_elaboration(standing, seed, fresh),
         13 => answer_elaboration(standing, seed),
+        14 => Act::SetPolicy(SetPolicy {
+            bolt: policy_bolt(standing, seed),
+            policy: if seed.b.is_multiple_of(3) {
+                Policy::Auto
+            } else {
+                Policy::Manual
+            },
+        }),
+        15 => Act::Approve(Approve {
+            bolt: policy_bolt(standing, seed),
+            artifact: format!("{:040x}", 0xa0 + seed.b % HEADS),
+            approver: APPROVERS[usize::from(seed.d) % APPROVERS.len()].to_owned(),
+        }),
         _ => own_bolt(standing, seed),
     }
+}
+
+/// The bolt of a policy or of an approval: mostly an open bolt, now and then
+/// one that has closed.
+fn policy_bolt(standing: &Standing, seed: &Seed) -> String {
+    let every: Vec<&Bolt> = standing.plan.bolts.iter().collect();
+    let bolts = if seed.c.is_multiple_of(8) {
+        every
+    } else {
+        open_bolts(standing)
+    };
+    pick(&bolts, seed.a).map_or_else(|| "b".repeat(32), |bolt| bolt.bolt.clone())
 }
 
 /// A bolt's owner set: mostly on an open bolt of the plan or a bolt that a
@@ -639,9 +672,11 @@ fn read_args(act: &impl Serialize) -> Value {
 }
 
 /// `act` as the store's log holds its event: its name, and the arguments
-/// that the rules read with every other argument that version 1 requires.
+/// that the rules read with every other argument that its version requires.
 /// The `seed`'s `d` picks whether a member or an agent made an act that
-/// either makes.
+/// either makes, and its `c` whether a unit's run is of version 1 or of
+/// version 2, which adds the number of the event of flume's store that it
+/// was read from.
 fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     let at = format!(
         "2026-12-10T{:02}:{:02}:00Z",
@@ -650,6 +685,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     );
     let revision = format!("{:040x}", fresh.events + 1);
     let by_member = seed.d.is_multiple_of(2);
+    let second = seed.c & 1 == 1;
     let (place, signature) = if by_member {
         (Value::Null, json!(SIGNATURE))
     } else {
@@ -712,17 +748,29 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             )
         }
         Act::StartUnit(on) => (
-            "v1.UnitStarted",
+            if second {
+                "v2.UnitStarted"
+            } else {
+                "v1.UnitStarted"
+            },
             read_args(on),
             json!({"place": PLACE, "branch": format!("unit/{}", on.unit), "at": at}),
         ),
         Act::MergeUnit(on) => (
-            "v1.UnitMerged",
+            if second {
+                "v2.UnitMerged"
+            } else {
+                "v1.UnitMerged"
+            },
             read_args(on),
             json!({"branch": format!("unit/{}", on.unit), "revision": revision, "at": at}),
         ),
         Act::DropUnit(on) => (
-            "v1.UnitDropped",
+            if second {
+                "v2.UnitDropped"
+            } else {
+                "v1.UnitDropped"
+            },
             read_args(on),
             json!({"place": PLACE, "at": at}),
         ),
@@ -736,6 +784,16 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
+        Act::SetPolicy(set) => (
+            "v2.BoltPolicySet",
+            read_args(set),
+            json!({"by": if by_member { MEMBER } else { PLACE }, "at": at}),
+        ),
+        Act::Approve(approve) => (
+            "v2.BoltApproved",
+            read_args(approve),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
         Act::OwnBolt(own) => (
             "v4.BoltOwned",
             read_args(own),
@@ -744,6 +802,9 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);
+        if name.starts_with("v2.Unit") {
+            args.insert("seq".to_owned(), json!(fresh.events + 1));
+        }
     }
     Event {
         name: name.to_owned(),

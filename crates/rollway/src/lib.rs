@@ -11,6 +11,7 @@ pub mod events;
 pub mod commands;
 pub mod draft;
 pub mod drive;
+pub mod ledger;
 pub mod planning;
 pub mod settings;
 pub mod sheet;
@@ -41,7 +42,7 @@ mod tests {
         assert_eq!(differences(&generated), Vec::<String>::new());
 
         let copy = tempfile::TempDir::new().unwrap();
-        for name in ["mod.rs", "v1.rs", "v4.rs"] {
+        for name in ["mod.rs", "v1.rs", "v2.rs", "v4.rs"] {
             std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
         }
         let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
@@ -56,40 +57,54 @@ mod tests {
         );
     }
 
-    /// Each example of each event file of `schema/v1/` and `schema/v4/`
-    /// reads as Rollway's rules read it: each example of each of the
-    /// fourteen events as an act, the eleven of the plan,
-    /// `v1.ElaborationProposed`, `v1.ElaborationAnswered` and
-    /// `v4.BoltOwned`. So the copy that Rollway builds from is the one that
-    /// its rules read.
+    /// Each example of each event file of `schema/v1/`, `schema/v2/` and
+    /// `schema/v4/` reads as Rollway's rules read it: each example of each
+    /// of the nineteen events as an act, the eleven of version 1's plan,
+    /// `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three
+    /// unit runs as version 1's acts, `v2.BoltPolicySet`, `v2.BoltApproved`
+    /// and `v4.BoltOwned`. So the copy that Rollway builds from is the one
+    /// that its rules read.
     #[test]
     fn each_example_reads_as_the_rules_read_it() {
         use rollway_rules::Act;
         use serde_json::Value;
 
+        let schema = check::schema();
         let mut read = Vec::new();
         for name in events::NAMES {
-            let (version, event) = name.split_once('.').expect("an event `v<N>.<Name>`");
-            let path = check::schema()
-                .join(version)
-                .join(format!("{event}.schema.json"));
+            let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+            let path = schema.join(version).join(format!("{event}.schema.json"));
             let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             let examples = file["examples"].as_array().expect("its examples");
             assert!(!examples.is_empty(), "{name} gives no example");
             for (n, example) in examples.iter().enumerate() {
                 let act = Act::from_event(name, example.clone());
-                match (event, &act) {
-                    ("ElaborationProposed", Ok(Act::ProposeElaboration(_)))
-                    | ("ElaborationAnswered", Ok(Act::AnswerElaboration(_)))
-                    | ("BoltOwned", Ok(Act::OwnBolt(_))) => {}
-                    ("ElaborationProposed" | "ElaborationAnswered" | "BoltOwned", _) => {
-                        panic!("{name}'s example {n} is not its own act: {act:?}")
+                match (*name, &act) {
+                    ("v1.ElaborationProposed", Ok(Act::ProposeElaboration(_)))
+                    | ("v1.ElaborationAnswered", Ok(Act::AnswerElaboration(_)))
+                    | ("v2.BoltPolicySet", Ok(Act::SetPolicy(_)))
+                    | ("v2.BoltApproved", Ok(Act::Approve(_)))
+                    | ("v4.BoltOwned", Ok(Act::OwnBolt(_))) => {}
+                    ("v2.UnitStarted" | "v2.UnitMerged" | "v2.UnitDropped", Ok(_)) => {
+                        let first = Act::from_event(&format!("v1.{event}"), example.clone());
+                        assert_eq!(act, first, "{name}'s example {n} is not version 1's act");
                     }
+                    (
+                        "v1.ElaborationProposed"
+                        | "v1.ElaborationAnswered"
+                        | "v2.BoltPolicySet"
+                        | "v2.BoltApproved"
+                        | "v2.UnitStarted"
+                        | "v2.UnitMerged"
+                        | "v2.UnitDropped"
+                        | "v4.BoltOwned",
+                        _,
+                    ) => panic!("{name}'s example {n} is not its act: {act:?}"),
                     _ => assert!(act.is_ok(), "{name}'s example {n}: {act:?}"),
                 }
             }
-            read.push(event);
+            read.push(*name);
         }
-        assert_eq!(read.len(), 14, "{read:?}");
+        assert_eq!(read.len(), 19, "{read:?}");
     }
 }
