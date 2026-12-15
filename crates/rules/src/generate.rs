@@ -19,6 +19,7 @@ use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerProposal, ChangeProposal, MoveBolt, OnBolt, OnUnit,
     Propose, ProposeElaboration,
 };
+use crate::proposing::View;
 use crate::{
     judge, Act, Bolt, Change, Does, Elaboration, NewUnit, Proposal, ProposedBolt, ProposedUnit,
     Standing, Unit, UnitState,
@@ -544,6 +545,25 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     })
 }
 
+/// The name of the bolt whose id is `id`, of the plan or of a proposal, as
+/// its changes leave it, or `no-bolt`.
+fn bolt_name(standing: &Standing, id: &str) -> String {
+    if let Some(bolt) = standing.plan.bolt(id) {
+        return bolt.name.clone();
+    }
+    standing
+        .proposals
+        .iter()
+        .find_map(|proposal| {
+            View::of(proposal, &standing.plan, proposal.last_change())
+                .bolts
+                .into_iter()
+                .find(|bolt| bolt.bolt == id)
+                .map(|bolt| bolt.name)
+        })
+        .unwrap_or_else(|| "no-bolt".to_owned())
+}
+
 /// The arguments that `act` reads, as JSON.
 fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
@@ -646,6 +666,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             "v1.ElaborationAnswered",
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::OwnBolt(own) => (
+            "v4.BoltOwned",
+            read_args(own),
+            json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
         ),
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {

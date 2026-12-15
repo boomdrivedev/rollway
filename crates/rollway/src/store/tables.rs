@@ -765,6 +765,7 @@ pub fn standing<E: Display>(
         plan,
         proposals,
         elaborations,
+        owners: Vec::new(),
     };
     standing.normalize();
     Ok(standing)
