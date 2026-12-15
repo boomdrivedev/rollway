@@ -255,6 +255,7 @@ mod tests {
                 &mut host,
                 Answering::Approve,
                 &made,
+                None,
                 Some("Yes."),
                 Some(&path),
             )
