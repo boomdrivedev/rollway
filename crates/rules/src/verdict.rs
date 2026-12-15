@@ -113,11 +113,18 @@ pub enum Rule {
     ElaborationUnknown,
     /// An answer to a next elaboration that does not wait.
     ElaborationNotWaiting,
+    /// A policy of a bolt whose policy is manual, which keeps it
+    /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+    BoltManual,
+    /// A policy of `auto` for a bolt whose policy is auto.
+    PolicyUnchanged,
+    /// An approval of a bolt whose policy is auto.
+    BoltAuto,
 }
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 32] = [
+    pub const ALL: [Rule; 35] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -150,5 +157,8 @@ impl Rule {
         Rule::IntentWaits,
         Rule::ElaborationUnknown,
         Rule::ElaborationNotWaiting,
+        Rule::BoltManual,
+        Rule::PolicyUnchanged,
+        Rule::BoltAuto,
     ];
 }

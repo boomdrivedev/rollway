@@ -1,0 +1,45 @@
+# Tasks
+
+Work in the place on `change/rollway-records-a-bolts-landing-policy-and-its-signed-approval`,
+cut from `bolt/rollway-records-landing-policies`. Every command runs
+inside the devenv shell, as each check names it. A test that a task
+names is new unless the task says it exists, and its name is the one
+that the check runs.
+
+## 1. Version 2 of the schema
+
+- [x] 1.1 Copy the six files of `stores/rollway/v2/` at `boomdrivedev/schemas` `746f342eb6280787a40bde870ea908bf1342b129` into `schema/v2/` byte for byte, so that `git rev-parse HEAD:schema/v2` gives `49c6f806ce702ca447c84268eb0cb6e6df178349` once committed, and write `crates/rollway/src/events/` again with weir's generator at the revision that `Cargo.toml` takes weir at, `weir schema gen schema --rust crates/rollway/src/events`, so that it holds `v2.rs` and the crate's library builds (design 1). Check: `devenv shell -- moon run rollway:schema-generated`.
+
+## 2. The rules
+
+- [x] 2.1 In `crates/rules`, read `v2.BoltPolicySet` as `Act::SetPolicy` and `v2.BoltApproved` as `Act::Approve`, and `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped` as version 1's runs; give `Bolt` its `policy` and its `approvals`, none and empty where a standing's text leaves them out, and left out of the text where none (design 2). Change the existing `each_example_reads_as_the_rules_read_it` in `crates/rollway/src/lib.rs` to read each example of `schema/v1/` and `schema/v2/`, eighteen events, version 2's unit runs as version 1's acts, `v2.BoltPolicySet` as `SetPolicy` and `v2.BoltApproved` as `Approve`. Check: `devenv shell -- moon run rollway:test-files -- each_example_reads_as_the_rules_read_it`.
+- [x] 2.2 Judge `SetPolicy` and `Approve` as design 2's table gives, with `bolt-manual`, `policy-unchanged` and `bolt-auto` at the end of `Rule::ALL`, each refusal's words naming the bolt by id and name. Add to `crates/rules/tests/cases/` one case, with its snapshot, for each scenario of plan-rules' two policy and approval requirements and for "A start of each version": `a-bolt-set-manual`, `a-manual-bolt-set-back-to-auto`, `an-auto-bolt-set-auto-again`, `a-policy-of-a-closed-bolt`, `a-manual-bolt-approved`, `two-approvers-of-one-head`, `a-bolt-that-no-policy-names-approved`, `an-auto-bolt-approved`, `a-closed-bolt-approved`, `a-start-of-version-1` and `a-start-of-version-2`, the last two with equal answers, and `an-approval-with-its-signature-and-its-time` and `an-approval-without-its-signature-and-its-time`, with equal answers (browser-rules). Check: `devenv shell -- moon run rules:test`.
+- [x] 2.3 Have `generate::sequences()` make `v2.BoltPolicySet` and `v2.BoltApproved` of its bolts, and add the property `a_manual_bolt_stays_manual` to `crates/rules/tests/properties.rs`: after each taken act, each bolt that a taken act set manual is manual. The existing properties hold over the new acts. Check: `devenv shell -- moon run rules:test-files -- --test properties`.
+
+## 3. The store
+
+- [x] 3.1 Set `SPOKEN` to `[1, 2]` and give each of version 2's five events a materializer that judges it as the others do (design 1). Change the existing `a_commit_of_another_version` to give `v1.BoltHeld` and `v3.BoltHeld`, refused naming `v3.BoltHeld` and version 3, and `the_makers_of_the_stores_events` to hold that no event of version 2 names a maker, and add `a_policy_and_an_approval_in_one_commit`, each in `store/tables.rs`. Check: `devenv shell -- moon run rollway:test-files -- store::tables`.
+- [x] 3.2 Give `bolts` the columns `policy`, `policy_by` and `policy_at`, and add the table `bolt_approvals`, with each approval's bolt, its number in the store's order, `artifact`, `approver`, `at` and `signature`; the standing that the tables give holds each bolt's policy and approvals (design 3). Add `a_policy_and_two_approvals_read_back` and `a_unit_run_of_version_2` to `store/tables.rs`. Check: `devenv shell -- moon run rollway:test-files -- store::tables`.
+- [x] 3.3 Hold the existing `the_tables_hold_what_the_rules_leave` of `crates/rollway/tests/properties.rs` over the sequences that now make policies and approvals. Check: `devenv shell -- moon run rollway:test-files -- --test properties`.
+
+## 4. The member, read from the key
+
+- [x] 4.1 Add `crates/rollway/src/ledger.rs` with `host`, the host's reader of its copy of the account's ledger: given a key's public half, it answers the member id that the copy holds the key for, none where it holds it for no member, and fails with "this host holds no copy of its account's ledger", since no tool keeps a host's copy yet (design 7). Give `Host` in `commands/mod.rs` the field `ledger`, which `main.rs` binds to `ledger::host`, and which `host` in `commands/support.rs` binds to a table of the test's keys and their members, empty unless a test gives one. Check: `devenv shell -- moon run rollway:lint`.
+- [x] 4.2 Add the case `a-member-beside-the-key` to `crates/rollway/tests/settings/`: the key's table and `member = "member-7f3a"`, refused naming the settings file and `member` as a setting that the file does not hold, with its snapshot; `settings.rs` does not change. Check: `devenv shell -- moon run rollway:test-files -- --test settings`.
+
+## 5. The commands
+
+- [x] 5.1 Add `rollway bolt policy <bolt> <auto|manual>` with `--place` and `--repository`, and no `--key`, in `crates/rollway/src/commands/policy.rs`, naming the bolt as design 4 gives and writing one `v2.BoltPolicySet` as design 5 gives, its `by` the place, else the member that `Host`'s `ledger` reads for the key of Rollway's settings (design 7), its answer as text and as JSON. Add its unit tests, one for each scenario of landing-policies' requirements on a policy and on naming a bolt, and for "A policy set with a key that the ledger holds for no member": `a_member_sets_a_bolt_manual`, `an_agent_sets_a_bolts_policy_with_its_place`, `a_manual_bolt_set_back_to_auto`, `no_place_and_no_key`, `a_place_of_no_places_form`, `a_policy_set_with_a_key_the_ledger_holds_for_no_member`, `a_name_that_two_repositories_share`, `the_repository_given` and `a_bolt_by_its_id`. Check: `devenv shell -- moon run rollway:test-files -- commands::policy`.
+- [x] 5.2 Move the answer's finding of the key and its type check out of `commands/answer.rs` into one function, and the words to the key's holder, the signature and weir-sign's check into another, with the words as its argument; the answer calls the two in a row, so that the approval calls each and reads the ledger between them (design 6). Check: `devenv shell -- moon run rollway:test-files -- commands::answer`.
+- [x] 5.3 Add `rollway approve --bolt <bolt>` with `--artifact`, `--repository` and `--key`, in `crates/rollway/src/commands/approval.rs`, in the order design 6 gives, through the two functions of 5.2, its `approver` the member that `Host`'s `ledger` reads for the signing key (design 7), and writing one `v2.BoltApproved`; in `main.rs`, `approve` takes a proposal or `--bolt`, `--artifact` and `--repository` only with `--bolt`, and `--notes` only with a proposal. Add its unit tests, one for each scenario of landing-policies' requirements on an approval, its signature and the member read from its key: `a_manual_bolt_approved_at_a_head`, `the_head_where_the_newest_unit_landed`, `no_head_known`, `a_short_commit_id`, `an_approval_of_an_auto_bolt`, `the_bytes_that_are_signed`, `a_key_that_is_no_security_key`, `a_signature_with_no_user_presence_flag`, `a_key_the_ledger_holds_for_no_member`, and `a_host_with_no_copy_of_the_ledger`, whose host's `ledger` is `ledger::host`. Check: `devenv shell -- moon run rollway:test-files -- commands::approval`.
+- [x] 5.4 Add a unit test of `main.rs`'s arguments, `approve_takes_a_proposal_or_a_bolt`: `approve <proposal> --notes`, `approve --bolt <bolt> --artifact <commit>` and `bolt policy <bolt> manual --place <place>` parse, and `approve <proposal> --bolt <bolt>`, `approve --artifact <commit>`, `approve --bolt <bolt> --notes <notes>` and `bolt policy <bolt> manual --key <file>` do not. Check: `devenv shell -- moon run rollway:test-files -- approve_takes_a_proposal_or_a_bolt`.
+
+## 6. The plan and the skill
+
+- [x] 6.1 Have `rollway plan` give each open bolt's policy, `auto`, `manual` or its branch's, and its newest approval's artifact with each approver of it, as text and as JSON (design 8). Change the existing `the_plan_as_json` to hold `policy` and `approved` null for a bolt with neither, and add `a_manual_bolt_approved_at_its_head`, both in `commands/plan.rs`. Check: `devenv shell -- moon run rollway:test-files -- commands::plan`.
+- [x] 6.2 Write in `plugins/claude-code/skills/using-rollway/SKILL.md` how an agent sets a bolt's policy with `rollway bolt policy <bolt> <policy> --place <place id>`, and, among the acts that are a member's, `rollway approve --bolt`, signed by the member's key, which an agent never runs, each naming the claims it rests on (design 9). Check: `devenv shell -- moon run claude-code:typecheck`.
+
+## Workflow follow-up
+
+- The verify stage runs `sluice exec bolt/rollway-records-landing-policies`
+  once, after every task.

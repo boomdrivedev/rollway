@@ -4,10 +4,12 @@
 //! file holds the acts on the plan, on an intent's next elaboration and on
 //! a bolt's owner; `proposing` holds the acts on a proposal.
 
-use crate::act::{Act, Answer, AnswerElaboration, MoveBolt, OwnBolt, ProposeElaboration};
+use crate::act::{
+    Act, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration, SetPolicy,
+};
 use crate::plan::{
-    on_scale, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, Plan, Standing, Unit,
-    UnitState,
+    on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, Plan,
+    Policy, Standing, Unit, UnitState,
 };
 use crate::proposing::{self, View};
 use crate::verdict::{Refusal, Rule, Verdict};
@@ -50,8 +52,67 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::DropUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Dropped),
         Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
         Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
+        Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
+        Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
     }
+}
+
+/// An open bolt's promotion policy set, where the bolt is not manual and
+/// the act changes its policy: a manual bolt keeps its policy, and `auto`
+/// of an auto bolt is refused. A bolt that no act set takes its branch's
+/// policy, which the rules do not hold, so either policy changes it
+/// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
+/// rollways-rules-set-a-bolts-policy-and-take-its-approvals-only-while-it-is-open).
+fn set_policy(plan: &mut Plan, set: &SetPolicy) -> Result<(), Refusal> {
+    let open = bolt_open(plan, &set.bolt)?;
+    match (open.policy, set.policy) {
+        (Some(Policy::Manual), _) => {
+            return Err(Refusal::new(
+                Rule::BoltManual,
+                format!(
+                    "{} is manual, and a manual bolt keeps its policy",
+                    bolt_words(open)
+                ),
+            ));
+        }
+        (Some(Policy::Auto), Policy::Auto) => {
+            return Err(Refusal::new(
+                Rule::PolicyUnchanged,
+                format!("{} is auto already", bolt_words(open)),
+            ));
+        }
+        _ => {}
+    }
+    if let Some(open) = plan.bolt_mut(&set.bolt) {
+        open.policy = Some(set.policy);
+    }
+    Ok(())
+}
+
+/// An approval of one head of an open bolt whose policy is manual or that
+/// no act set, kept on the bolt in the order taken. The rules judge no
+/// signature and no approver: the gate that counts an approval checks both
+/// (every-approval-is-signed-with-its-approvers-passkey;
+/// rollways-rules-set-a-bolts-policy-and-take-its-approvals-only-while-it-is-open).
+fn approve_head(plan: &mut Plan, approve: &Approve) -> Result<(), Refusal> {
+    let open = bolt_open(plan, &approve.bolt)?;
+    if open.policy == Some(Policy::Auto) {
+        return Err(Refusal::new(
+            Rule::BoltAuto,
+            format!(
+                "{} is auto, and an auto bolt lands with no approval",
+                bolt_words(open)
+            ),
+        ));
+    }
+    if let Some(open) = plan.bolt_mut(&approve.bolt) {
+        open.approvals.push(Approval {
+            artifact: approve.artifact.clone(),
+            approver: approve.approver.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// A bolt's owner set, a member or none, in place of any owner before,

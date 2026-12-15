@@ -3,8 +3,8 @@
 //! a refused act names a rule and changes nothing, the plan keeps its shape
 //! after each taken act, a refused move's or drop's offer, made in order,
 //! is taken with the refused change after it, the next elaborations keep
-//! their shape apart from the plan, and each owner names a bolt. The
-//! crate's generator
+//! their shape apart from the plan, a bolt set manual stays manual, and
+//! each owner names a bolt. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -13,12 +13,12 @@
 use proptest::prelude::*;
 use rollway_rules::act::{
     Answer, AnswerElaboration, AnswerProposal, ChangeProposal, OnBolt, OnUnit, OwnBolt, Propose,
-    ProposeElaboration,
+    ProposeElaboration, SetPolicy,
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, Act, Change, ElaborationState, OwnerSource, ProposedBolt, Refusal, Rule, Standing,
-    UnitState,
+    judge, Act, Change, ElaborationState, OwnerSource, Policy, ProposedBolt, Refusal, Rule,
+    Standing, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -264,6 +264,28 @@ proptest! {
         });
     }
 
+    /// After each act that the rules take, each bolt that a taken act set
+    /// manual is manual: no act sets a manual bolt back to auto
+    /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+    #[test]
+    fn a_manual_bolt_stays_manual(events in generate::sequences()) {
+        let mut manual: Vec<String> = Vec::new();
+        drive(&events, |_, act, judged, after| {
+            if judged.is_err() {
+                return;
+            }
+            if let Act::SetPolicy(set) = act {
+                if set.policy == Policy::Manual {
+                    manual.push(set.bolt.clone());
+                }
+            }
+            for bolt in &manual {
+                let policy = after.plan.bolt(bolt).and_then(|held| held.policy);
+                assert_eq!(policy, Some(Policy::Manual), "{act:?} leaves bolt {bolt} {policy:?}");
+            }
+        });
+    }
+
     /// After each act that the rules take, each owner that the standing
     /// holds names a bolt of the plan or a bolt that a proposal makes.
     #[test]
@@ -331,6 +353,23 @@ fn a_hold_of_a_held_bolt_changes_nothing() {
     let refusal = judge(&mut standing, &hold).unwrap_err();
     assert_eq!(refusal.rule, Rule::BoltHeld);
     assert_eq!(standing, before);
+}
+
+/// A bolt set manual refuses `auto` under its rule, and stays manual.
+#[test]
+fn a_manual_bolt_set_auto_stays_manual() {
+    let (mut standing, _) = two_units_in_a_bolt();
+    let bolt = standing.plan.bolts[0].bolt.clone();
+    let set = |policy| {
+        Act::SetPolicy(SetPolicy {
+            bolt: bolt.clone(),
+            policy,
+        })
+    };
+    judge(&mut standing, &set(Policy::Manual)).unwrap();
+    let refusal = judge(&mut standing, &set(Policy::Auto)).unwrap_err();
+    assert_eq!(refusal.rule, Rule::BoltManual);
+    assert_eq!(standing.plan.bolts[0].policy, Some(Policy::Manual));
 }
 
 /// A bolt's units started and merged in the order of their waits, and the
