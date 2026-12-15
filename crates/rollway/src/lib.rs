@@ -42,7 +42,7 @@ mod tests {
         assert_eq!(differences(&generated), Vec::<String>::new());
 
         let copy = tempfile::TempDir::new().unwrap();
-        for name in ["mod.rs", "v1.rs", "v2.rs", "v4.rs"] {
+        for name in ["mod.rs", "v1.rs", "v2.rs", "v4.rs", "v5.rs"] {
             std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
         }
         let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
@@ -57,13 +57,14 @@ mod tests {
         );
     }
 
-    /// Each example of each event file of `schema/v1/`, `schema/v2/` and
-    /// `schema/v4/` reads as Rollway's rules read it: each example of each
-    /// of the nineteen events as an act, the eleven of version 1's plan,
-    /// `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three
-    /// unit runs as version 1's acts, `v2.BoltPolicySet`, `v2.BoltApproved`
-    /// and `v4.BoltOwned`. So the copy that Rollway builds from is the one
-    /// that its rules read.
+    /// Each example of each event file of `schema/v1/`, `schema/v2/`,
+    /// `schema/v4/` and `schema/v5/` reads as Rollway's rules read it: each
+    /// example of each of the twenty-two events as an act, the eleven of
+    /// version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`,
+    /// version 2's three unit runs as version 1's acts, `v2.BoltPolicySet`,
+    /// `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`,
+    /// `v5.PartAnswered` and `v5.BoltUnowned`. So the copy that Rollway
+    /// builds from is the one that its rules read.
     #[test]
     fn each_example_reads_as_the_rules_read_it() {
         use rollway_rules::Act;
@@ -84,7 +85,10 @@ mod tests {
                     | ("v1.ElaborationAnswered", Ok(Act::AnswerElaboration(_)))
                     | ("v2.BoltPolicySet", Ok(Act::SetPolicy(_)))
                     | ("v2.BoltApproved", Ok(Act::Approve(_)))
-                    | ("v4.BoltOwned", Ok(Act::OwnBolt(_))) => {}
+                    | ("v4.BoltOwned", Ok(Act::OwnBolt(_)))
+                    | ("v5.ProposalPartsSet", Ok(Act::SetParts(_)))
+                    | ("v5.PartAnswered", Ok(Act::AnswerPart(_)))
+                    | ("v5.BoltUnowned", Ok(Act::UnownBolt(_))) => {}
                     ("v2.UnitStarted" | "v2.UnitMerged" | "v2.UnitDropped", Ok(_)) => {
                         let first = Act::from_event(&format!("v1.{event}"), example.clone());
                         assert_eq!(act, first, "{name}'s example {n} is not version 1's act");
@@ -97,7 +101,10 @@ mod tests {
                         | "v2.UnitStarted"
                         | "v2.UnitMerged"
                         | "v2.UnitDropped"
-                        | "v4.BoltOwned",
+                        | "v4.BoltOwned"
+                        | "v5.ProposalPartsSet"
+                        | "v5.PartAnswered"
+                        | "v5.BoltUnowned",
                         _,
                     ) => panic!("{name}'s example {n} is not its act: {act:?}"),
                     _ => assert!(act.is_ok(), "{name}'s example {n}: {act:?}"),
@@ -105,6 +112,6 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 19, "{read:?}");
+        assert_eq!(read.len(), 22, "{read:?}");
     }
 }
