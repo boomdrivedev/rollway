@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-words-propose-only-guiding-claims",
+  "log": "sluice/log@1",
+  "base": "a34773715b9c785fd1c6ca5aab5f421b9fb0e6f4",
+  "verified": true,
+  "covered_by": {
+    "at": "a34773715b9c785fd1c6ca5aab5f421b9fb0e6f4",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "a34773715b9c785fd1c6ca5aab5f421b9fb0e6f4",
+  "made_from": "main",
+  "kept": "2026-12-16T21:55:11Z"
+}
