@@ -1,4 +1,4 @@
-// Rollway's rules as WebAssembly, built in release, held to the table of
+// Rollway's rules as WebAssembly, built for size, held to the table of
 // cases in bun: each case of crates/rules/tests/cases judged by the
 // module's `judge`, and its verdict compared with the JSON that the case's
 // insta snapshot holds after its header, or the error that the snapshot

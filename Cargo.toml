@@ -80,3 +80,21 @@ toml = "1"
 time = { version = "0.3", features = ["formatting"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
+
+# The WebAssembly rules' build, which crates/rules/build-wasm.sh builds
+# with (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
+# boom's profile wasm at boomdrivedev/boom 82fa703d
+# (booms-webassembly-judge-is-built-for-size): the release profile,
+# optimised for size, with link-time optimisation in one codegen unit and
+# no debug data. It strips the debug data alone and keeps the symbols, as
+# a module stripped of its symbols loses the section that names the
+# features of WebAssembly that rustc used, which wasm-opt reads and then
+# strips. The command line's own build, the release profile, is built for
+# speed.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
+strip = "debuginfo"

@@ -28,12 +28,14 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The crate's tests, then the WebAssembly module built in release and
+  # The crate's tests, then the WebAssembly module built for size and
   # held to the table of cases in bun (test-wasm.sh). A script, so it takes
-  # no argument after `--` and always runs the whole suite.
+  # no argument after `--` and always runs the whole suite. It reads
+  # /flake.lock too, which locks the binaryen whose wasm-opt the module's
+  # build runs (a-test-tasks-key-changes-only-with-what-its-tests-read).
   test:
     script: 'cargo test -p rollway-rules && sh crates/rules/test-wasm.sh'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # No layer, never cached and never run in CI: it runs the tests named

@@ -154,6 +154,21 @@ let
   cargoDeny =
     assert pkgs.cargo-deny.version == "0.20.2";
     pkgs.cargo-deny;
+
+  # wasm-opt, which builds Rollway's rules as a WebAssembly module for size
+  # (crates/rules/build-wasm.sh;
+  # rollways-flake-gives-its-rules-as-webassembly-built-for-size): binaryen
+  # of the flake's nixpkgs, as flake.lock locks it, the build the flake's
+  # rollway-rules-wasm runs, so rules:test and the flake's package run one
+  # wasm-opt. nixpkgs names no binaryen by its release, and this shell's
+  # nixpkgs gives another. Asserted to be this release, which nix:test
+  # reads (tools-at-their-pinned-versions). boom's binaryen in its
+  # devenv.nix at boomdrivedev/boom 82fa703d.
+  flakePkgs =
+    (import ./nix/inputs.nix { }).inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+  binaryen =
+    assert flakePkgs.binaryen.version == "133";
+    flakePkgs.binaryen;
 in
 {
   # The system tools are this file's, pinned by devenv.lock; moon and Rust
@@ -176,6 +191,8 @@ in
     pkgs.bun
     pkgs.jq
     pkgs.wasm-bindgen-cli_0_2_127
+    # wasm-opt, which builds that module for size, the flake's binaryen.
+    binaryen
     # bindgen's libclang and C headers from nixpkgs, on each system: the
     # hook sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS. LiveStore's
     # crates, which the drive's store takes at the revision weir's
