@@ -38,7 +38,9 @@ stand. It takes
 the act whole, or it refuses it with the rule, its words and the
 changes that it offers, and the command writes nothing and exits 1.
 The command line runs it for the machine, and it builds for
-`wasm32-unknown-unknown`, for the page and the cloud to run.
+`wasm32-unknown-unknown`, for the page and the cloud to run: a module
+built for size by `crates/rules/build-wasm.sh`, whose `judge` takes and
+gives JSON text, and which bun holds to the machine's answers.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
@@ -99,6 +101,12 @@ revision: Rollway's Claude Code plugin, whose skill
 propose, and to leave each answer to a member. The Boomdrive set takes
 both from Rollway's flake at a release tag, and carries both to each
 host.
+
+The flake gives `rollway-rules-wasm` beside `rollway` and its plugin,
+from the same revision: Rollway's rules as a WebAssembly module and its
+bindings for a JavaScript host, built for size by the script that the
+module's test builds it with. The cloud builds it from Rollway's flake
+at its pin of Rollway, and the page loads it.
 
 ## Working here
 
