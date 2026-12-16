@@ -1,16 +1,20 @@
 //! The judge's JSON form, one function of two texts, the standing and the
 //! act, which gives the verdict as text or words that say why a text
-//! cannot be read. Both builds call it: the machine's through the table of
-//! cases, and the WebAssembly module's through its export.
+//! cannot be read, and the JSON form of the two readings, each a function
+//! of the standing's text that gives every proposal as its changes leave
+//! it, or where each of its parts stands, as text or the same words. Both
+//! builds call them: the machine's through the tables of cases, and the
+//! WebAssembly module's through its exports.
 
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
 use crate::judge::verdict;
 use crate::plan::Standing;
+use crate::proposal::{PartStanding, Proposed};
 
 /// An event as the log holds it: its name, such as `v1.UnitAdded`, and its
 /// arguments.
@@ -25,8 +29,7 @@ struct Event {
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
 /// "offer" } }`, or the words that say why a text cannot be read.
 pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
-    let standing: Standing =
-        serde_json::from_str(standing).map_err(|error| unread("the standing", &error))?;
+    let standing = read_standing(standing)?;
     let event: Event = serde_json::from_str(act).map_err(|error| unread("the act", &error))?;
     let act =
         Act::from_event(&event.name, event.args).map_err(|unreadable| unreadable.to_string())?;
@@ -34,6 +37,83 @@ pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
     // strings, which serde_json always writes.
     Ok(serde_json::to_string_pretty(&verdict(&standing, &act))
         .expect("a verdict is always written as JSON"))
+}
+
+/// A proposal as its changes leave the plan, an entry of `proposed_json`:
+/// the proposal's id, its last change, and its bolts and units at that
+/// change.
+#[derive(Serialize)]
+struct ProposedEntry<'a> {
+    proposal: &'a str,
+    changes: u64,
+    #[serde(flatten)]
+    proposed: Proposed,
+}
+
+/// Where each part of a proposal stands, an entry of
+/// `part_standings_json`: the proposal's id, its last change, and each
+/// part at that change.
+#[derive(Serialize)]
+struct PartStandingsEntry<'a> {
+    proposal: &'a str,
+    changes: u64,
+    parts: Vec<PartStanding>,
+}
+
+/// Reads each proposal of the standing whose text is `standing` at its
+/// last change, 0 where it holds none, as its changes leave the plan. It
+/// gives the text of a list of one entry for each proposal, in the
+/// standing's order, `{ "proposal", "changes", "bolts", "units" }`, or the
+/// words that say why the text cannot be read.
+pub fn proposed_json(standing: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let entries: Vec<ProposedEntry> = standing
+        .proposals
+        .iter()
+        .map(|proposal| ProposedEntry {
+            proposal: &proposal.proposal,
+            changes: proposal.last_change(),
+            proposed: standing
+                .proposed(&proposal.proposal, proposal.last_change())
+                .expect("each proposal of a standing is read from it"),
+        })
+        .collect();
+    Ok(written(&entries))
+}
+
+/// Reads where each part of each proposal of the standing whose text is
+/// `standing` stands at the proposal's last change, 0 where it holds none.
+/// It gives the text of a list of one entry for each proposal, in the
+/// standing's order, `{ "proposal", "changes", "parts" }`, each part with
+/// its state, its newest answer and whether that answer stands, or the
+/// words that say why the text cannot be read.
+pub fn part_standings_json(standing: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let entries: Vec<PartStandingsEntry> = standing
+        .proposals
+        .iter()
+        .map(|proposal| PartStandingsEntry {
+            proposal: &proposal.proposal,
+            changes: proposal.last_change(),
+            parts: standing
+                .part_standings(&proposal.proposal, proposal.last_change())
+                .expect("each proposal of a standing is read from it"),
+        })
+        .collect();
+    Ok(written(&entries))
+}
+
+/// The standing whose text is `standing`, or the words that say why it
+/// cannot be read, which the judge and the two readings give alike.
+fn read_standing(standing: &str) -> Result<Standing, String> {
+    serde_json::from_str(standing).map_err(|error| unread("the standing", &error))
+}
+
+/// The pretty text of a reading's entries. They hold only strings,
+/// numbers, booleans, nulls, lists and maps keyed by strings, which
+/// serde_json always writes.
+fn written<T: Serialize>(entries: &[T]) -> String {
+    serde_json::to_string_pretty(entries).expect("a reading is always written as JSON")
 }
 
 /// Why the text of `what` cannot be read.
