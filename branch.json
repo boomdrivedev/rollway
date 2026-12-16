@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-rules-give-each-proposals-standing",
+  "log": "sluice/log@1",
+  "base": "93a8fe5bc3a7136fd2e8e659f8881c1a75a28d01",
+  "verified": true,
+  "covered_by": {
+    "at": "93a8fe5bc3a7136fd2e8e659f8881c1a75a28d01",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "93a8fe5bc3a7136fd2e8e659f8881c1a75a28d01",
+  "made_from": "main",
+  "kept": "2026-12-16T15:47:15Z"
+}

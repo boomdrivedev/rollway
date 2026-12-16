@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 30,
+  "branch": "bolt/rollways-rules-give-each-proposals-standing",
+  "head": "d42944e946644f66901d9fc00eb5680ac68593fc",
+  "from": {
+    "agent": "change/rollway-rules-wasm-gives-each-proposals-standing",
+    "worktree": "change/rollway-rules-wasm-gives-each-proposals-standing",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-rules-wasm-gives-each-proposals-standing",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T15:46:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "065dca6104289f79c45f039b4d6a0967f8576985",
+    "on": "b493fd99fc98fecadc693592b685a713352d8997",
+    "submissions": [
+      30
+    ]
+  },
+  "result": "passed",
+  "landed_as": "93a8fe5bc3a7136fd2e8e659f8881c1a75a28d01",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 24000,
+  "span": "00-aa17fdc94500d735c09ba393225584c5-14ffb46b75e911a6-01"
+}
