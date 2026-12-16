@@ -26,7 +26,7 @@ pub mod verdict;
 mod wasm;
 
 pub use act::{Act, Unreadable};
-pub use json::judge_json;
+pub use json::{judge_json, part_standings_json, proposed_json};
 pub use judge::{judge, verdict};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
