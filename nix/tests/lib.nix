@@ -11,7 +11,8 @@
 # trees (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
 # nix/tests/lib.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
-# Rollway's flake, which gives no module, so it builds no system.
+# Rollway's flake, which gives no module of a host's configuration, so it
+# builds no system.
 {
   paths,
   trees,
@@ -72,11 +73,13 @@ in
     "x86_64-linux"
   ];
 
-  # The packages each system gives.
+  # The packages each system gives: rollway, its plugin and its rules as
+  # WebAssembly.
   packages = [
     "rollway"
     "default"
     "rollway-claude-plugin"
+    "rollway-rules-wasm"
   ];
 
   # A failure where `holds` is false, as a list of what fails.
