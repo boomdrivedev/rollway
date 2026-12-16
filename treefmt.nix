@@ -74,10 +74,11 @@ in
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
 
-  # Biome lays out biome.json, the rules' table of cases and the test of
-  # their WebAssembly module, the command line's tables of cases of a
-  # planning run's answers and brief, of a draft and of the settings, and
-  # the Claude Code plugin's manifest, by the settings biome.json holds,
+  # Biome lays out biome.json, the rules' tables of cases, the judge's and
+  # the readings', and the test of their WebAssembly module, the command
+  # line's tables of cases of a planning run's answers and brief, of a
+  # draft and of the settings, and the Claude Code plugin's manifest, by
+  # the settings biome.json holds,
   # the ones rules:format, rules:lint, rollway:format, claude-code:format
   # and claude-code:lint check by, so the two never differ. Biome is the
   # package devenv.nix puts in the shell.
@@ -91,6 +92,7 @@ in
     includes = [
       "biome.json"
       "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway/tests/answers/*.json"
       "crates/rollway/tests/briefs/*.json"

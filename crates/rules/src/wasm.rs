@@ -1,6 +1,9 @@
-//! The WebAssembly module's export, for a JavaScript host through
-//! wasm-bindgen: the judge's JSON form, the code that the machine runs, in
-//! JSON text (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+//! The WebAssembly module's exports, for a JavaScript host through
+//! wasm-bindgen: the judge's JSON form, which gives the verdict, and the
+//! JSON form of the two readings beside it, which give each proposal as
+//! its changes leave the plan and where each of its parts stands, the
+//! code that the machine runs, in JSON text
+//! (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 
 use wasm_bindgen::prelude::*;
 
@@ -11,4 +14,27 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
     crate::judge_json(standing, act).map_err(|words| JsError::new(&words))
+}
+
+/// Reads each proposal of the standing whose JSON text is `standing` at
+/// its last change, as its changes leave the plan, and gives the JSON text
+/// of a list of one entry for each, `{ "proposal", "changes", "bolts",
+/// "units" }`. A materializer calls it once for each event that it folds
+/// (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
+/// Throws an `Error` whose words say why where the text cannot be read.
+#[wasm_bindgen]
+pub fn proposed(standing: &str) -> Result<String, JsError> {
+    crate::proposed_json(standing).map_err(|words| JsError::new(&words))
+}
+
+/// Reads where each part of each proposal of the standing whose JSON text
+/// is `standing` stands at the proposal's last change, and gives the JSON
+/// text of a list of one entry for each proposal, `{ "proposal",
+/// "changes", "parts" }`. A materializer calls it once for each event that
+/// it folds
+/// (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
+/// Throws an `Error` whose words say why where the text cannot be read.
+#[wasm_bindgen]
+pub fn part_standings(standing: &str) -> Result<String, JsError> {
+    crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
 }

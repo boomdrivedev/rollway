@@ -40,7 +40,11 @@ changes that it offers, and the command writes nothing and exits 1.
 The command line runs it for the machine, and it builds for
 `wasm32-unknown-unknown`, for the page and the cloud to run: a module
 built for size by `crates/rules/build-wasm.sh`, whose `judge` takes and
-gives JSON text, and which bun holds to the machine's answers.
+gives JSON text, and which bun holds to the machine's answers. Beside
+`judge`, it gives `proposed`, every proposal of a standing as its
+changes leave the plan, and `part_standings`, where each part of each
+proposal stands, each as JSON text, for a materializer that folds each
+event.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
