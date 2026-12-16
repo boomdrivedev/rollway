@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-gives-its-rules-to-the-cloud",
+  "log": "sluice/log@1",
+  "base": "4a006932926802fbd205347a8c62e9a93db9f2d6",
+  "verified": true,
+  "covered_by": {
+    "at": "4a006932926802fbd205347a8c62e9a93db9f2d6",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "4a006932926802fbd205347a8c62e9a93db9f2d6",
+  "made_from": "main",
+  "kept": "2026-12-16T05:33:25Z"
+}

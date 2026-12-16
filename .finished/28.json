@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 28,
+  "branch": "bolt/rollway-gives-its-rules-to-the-cloud",
+  "head": "9b3a2f580fc4da210448497f14f945ac0c91a1ad",
+  "from": {
+    "agent": "change/rollways-flake-gives-its-rules-as-webassembly",
+    "worktree": "change/rollways-flake-gives-its-rules-as-webassembly",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollways-flake-gives-its-rules-as-webassembly",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T05:32:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2c0427b914d039eee5a0051d8fdb9721a0ec3bc2",
+    "on": "babb2203d7d2d1eea866298c25e842abb8951738",
+    "submissions": [
+      28
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4a006932926802fbd205347a8c62e9a93db9f2d6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 31000,
+  "span": "00-1177ddc7793e88d8e6e25b9b4c3198f9-cef197db4b7044f7-01"
+}
