@@ -36,7 +36,7 @@ let
     ".prototools"
     "crates/rollway/src/main.rs"
     "crates/rollway/build.rs"
-    "crates/rollway/src/events/v1.rs"
+    "crates/rules/src/events/v1.rs"
     "crates/rules/src/lib.rs"
     "plugins/boomdrive/Cargo.toml"
     "plugins/boomdrive/kinds/plan@1/kind.toml"
@@ -293,7 +293,7 @@ in
       [
         "crates/rollway/src/main.rs"
         "crates/rollway/build.rs"
-        "crates/rollway/src/events/v1.rs"
+        "crates/rules/src/events/v1.rs"
         "crates/rules/src/lib.rs"
       ]
       (findings (withPaths (lib.remove "crates/**" treeRollway.paths)))
