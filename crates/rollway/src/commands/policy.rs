@@ -13,13 +13,14 @@
 //! (who-signed-is-read-from-the-key;
 //! rollway-keeps-the-members-key-in-its-own-settings).
 
+use livestore_schema::Event as _;
 use rollway_rules::act::SetPolicy;
 use rollway_rules::{judge, Act, Policy};
 use serde_json::json;
 
 use super::{bolt_named, moment, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
-use crate::events::Event;
+use crate::events::{v2, Event};
 use crate::ledger;
 use crate::settings;
 use crate::store::drive_store::WriteError;
@@ -68,7 +69,7 @@ pub async fn policy(
         "by": by,
         "at": moment((host.clock)()),
     });
-    let event = Event::read("v2.BoltPolicySet", args.clone())
+    let event = Event::read(v2::BoltPolicySet::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the policy is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -209,7 +210,7 @@ mod tests {
         for bolt in &standing.plan.bolts {
             let found = host
                 .store
-                .reading(|reading| reading.event("v2.BoltPolicySet", "bolt", &bolt.bolt))
+                .reading(|reading| reading.event(v2::BoltPolicySet::NAME, "bolt", &bolt.bolt))
                 .await
                 .unwrap();
             set.extend(found);

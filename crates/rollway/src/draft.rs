@@ -13,12 +13,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use livestore_schema::Event as _;
 use rollway_rules::{Plan, Standing};
 use serde::{Deserialize, Deserializer};
 use serde_json::error::Category;
 use serde_json::{json, Value};
 
-use crate::events::Event;
+use crate::events::{v1, Event};
 
 /// A draft, as an agent writes it.
 #[derive(Deserialize)]
@@ -87,7 +88,7 @@ pub struct Against<'a> {
 /// it, in weir's words.
 pub fn proposal(text: &str, against: Against<'_>) -> Result<Event, String> {
     let args = resolved(text, against)?;
-    Event::read("v1.ProposalMade", args)
+    Event::read(v1::ProposalMade::NAME, args)
         .map_err(|refused| format!("the proposal is refused: {refused}"))
 }
 
