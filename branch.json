@@ -1,0 +1,18 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-holds-only-the-pool-and-timber-workflows",
+  "log": "sluice/log@1",
+  "base": "3e160354d32de9cacbe92e9b1498196d25599e5b",
+  "verified": false,
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "3e160354d32de9cacbe92e9b1498196d25599e5b",
+  "made_from": "main",
+  "kept": "2026-12-18T23:49:34Z"
+}

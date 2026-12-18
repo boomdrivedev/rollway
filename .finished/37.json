@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 37,
+  "branch": "bolt/rollway-holds-only-the-pool-and-timber-workflows",
+  "head": "d223a248925c93d8fb108c3c324ac132b751149a",
+  "from": {
+    "agent": "chore/rollway-holds-only-the-pool-and-timber-workflows",
+    "worktree": "chore/rollway-holds-only-the-pool-and-timber-workflows",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-holds-only-the-pool-and-timber-workflows",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T23:48:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2d4f783684e7adb0f8dd5ad77f6edb67e5bd357d",
+    "on": "5d82bf0a1f516ac5df036abd3d75c298c8cd011e",
+    "submissions": [
+      37
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3e160354d32de9cacbe92e9b1498196d25599e5b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 24000,
+  "span": "00-fc721b3d529c99fe70c13ddc0310d2ea-001ab00a390e273f-01"
+}
