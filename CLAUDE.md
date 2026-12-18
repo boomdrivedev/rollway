@@ -71,28 +71,30 @@ proposed until a person accepts it in Boom.
 Every tool runs through the shell, one command at a time:
 `devenv shell -- <command>`. moon runs the checks, tagged by layer
 (`.moon/workspace.yml`). `.config/sluice.toml` requires `#check-static`
-alone of every branch, for the projects a candidate affects: no test
-runs in a gate (the user, 2026-12-03). The layer `check-fast` is for
-agents and people to run by hand:
+and `#check-fast` of every branch, for the projects a candidate affects.
+The person, 2026-12-18: "Agents shouldn't be running by hand. They need
+to be part of the merge sluice gate and then they could run by hand
+using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
+"we do not want the slow tests running anywhere".
 
 | tag | what | who requires it |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, and cargo-deny's read of each crate's license | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer and the workflow `release`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive | no gate |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer and the workflow `release`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive | main and `bolt/*` |
 
-Run checks through sluice, so the agents on this host take turns under
-its bound. Run the tasks of each project that you changed, the tests
-among them, since no gate runs a test:
-`sluice exec main -- moon run <project>:<task>`. Then submit. The
+Run the gate's layers through sluice, so the agents on this host take
+turns under its bound: once your work is committed, `sluice exec main`
+for the gate's checks, and `sluice exec main -- moon run
+<project>:<task>` for one task. Then submit. The
 projects are those `.moon/workspace.yml` lists: `rollway`
 (`crates/rollway`), `rules` (`crates/rules`, which `rollway` depends
 on), `plugin` (`plugins/boomdrive`, Rollway's Boomdrive plugin, the
 package of the kind `rollway/plan`), `claude-code`
 (`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the
 flake) and `root`. A quick, narrow call, `cargo check`
-or one unit test, is fine to run directly. `devenv shell -- moon run :#check-static` runs
-what the gate requires, and `devenv shell -- moon run :#check-fast` the
-fast layer.
+or one unit test, is fine to run directly. `devenv shell -- moon run
+:#check-static` runs the static layer, and `devenv shell -- moon run
+:#check-fast` the fast layer, outside sluice's bound.
 
 ## Commits
 

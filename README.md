@@ -115,14 +115,13 @@ at its pin of Rollway, and the page loads it.
 ## Working here
 
 ```sh
-devenv shell -- moon run :#check-static   # what the gate requires
-devenv shell -- moon run :#check-fast     # the fast layer, tests among them
+sluice exec main   # the gate's checks, check-static and check-fast, tests among them
 ```
 
-The gate requires `check-static` alone, and `root:licenses` is among
-it: it reads the license of each crate that the workspace's build
-resolves with cargo-deny against `deny.toml`, and fails a crate with
-none or with one off the list.
+The gate requires `check-static` and `check-fast`, and `root:licenses`
+is among them: it reads the license of each crate that the workspace's
+build resolves with cargo-deny against `deny.toml`, and fails a crate
+with none or with one off the list.
 
 ## License
 

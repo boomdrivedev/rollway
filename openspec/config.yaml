@@ -30,9 +30,10 @@ context: |
   through the shell, one command at a time: devenv shell -- <command>.
   Each check is a moon task tagged with its layer; CLAUDE.md names the
   layers. sluice gates every merge into a bolt and onto main on the tasks
-  tagged check-static alone, each project's format, lint and typecheck,
-  for the projects a candidate affects: no test runs in a gate, and the
-  layer check-fast is run by hand. treefmt fails on a tracked file no
+  tagged check-static, each project's format, lint and typecheck, and
+  those tagged check-fast, the tests among them, for the projects a
+  candidate affects; no slow tier is in any gate. An agent runs the
+  gate's layers with sluice exec. treefmt fails on a tracked file no
   formatter claims and no exclude names (treefmt.nix).
 
   Commits: stage by pathspec and commit the paths you wrote, git add
