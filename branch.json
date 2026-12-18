@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-names-events-from-its-generated-events",
+  "log": "sluice/log@1",
+  "base": "c82267e909aeec4d7e4b5251b2682ed68bdc7036",
+  "verified": true,
+  "covered_by": {
+    "at": "c82267e909aeec4d7e4b5251b2682ed68bdc7036",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "c82267e909aeec4d7e4b5251b2682ed68bdc7036",
+  "made_from": "main",
+  "kept": "2026-12-18T22:26:42Z"
+}

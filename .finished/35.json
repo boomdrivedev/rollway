@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 35,
+  "branch": "bolt/rollway-names-events-from-its-generated-events",
+  "head": "ab2691eeec224b38c393384ec998078407257a75",
+  "from": {
+    "agent": "change/rollway-reads-each-event-by-its-generated-name",
+    "worktree": "change/rollway-reads-each-event-by-its-generated-name",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-reads-each-event-by-its-generated-name",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T22:26:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2f9f25ec32ef91ea1f0a33c17bfe6806a1900b35",
+    "on": "5d82bf0a1f516ac5df036abd3d75c298c8cd011e",
+    "submissions": [
+      35
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c82267e909aeec4d7e4b5251b2682ed68bdc7036",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 22000,
+  "span": "00-8192a367507f81148c0fa2dffedb3573-cba432242d7389c1-01"
+}
