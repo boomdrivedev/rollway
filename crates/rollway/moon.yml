@@ -29,8 +29,8 @@ tasks:
     inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The store's events, src/events/, are what weir's generator writes from
-  # schema/ now, file for file and byte for byte
+  # The store's events, the rules' crates/rules/src/events/, are what weir's
+  # generator writes from schema/ now, file for file and byte for byte
   # (each-stores-events-have-one-schema-and-one-generator). It builds and
   # runs examples/schema-generated.rs, the one check of it, which the
   # crate's unit test calls too. weir compares in memory, so it runs no
@@ -41,7 +41,7 @@ tasks:
   # target folder of its own.
   schema-generated:
     command: 'cargo run --quiet --locked -p rollway --example schema-generated'
-    inputs: ['/schema/**/*', '/crates/rollway/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/schema/**/*', '/crates/rules/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
