@@ -16,7 +16,7 @@ as `_` and the versions' modules from `crate::events` (or
 
 ## 2. The rules read each event by its generated name
 
-- [ ] 2.1 `crates/rules/src/act.rs`: each arm of `Act::from_event` matches the generated constants of its events, `v1::UnitMerged::NAME | v2::UnitMerged::NAME => Act::MergeUnit(read(name, args)?)`, and no expression of the file spells a name `v<N>.<Name>`. A name of no arm is still `Unreadable::NoAct`, and arguments that do not read are still `Unreadable::Args` (design, decision 2). Each case of the table answers as its snapshot holds, by the machine's build and by the WebAssembly module in bun: `devenv shell -- moon run rules:test` passes
+- [x] 2.1 `crates/rules/src/act.rs`: each arm of `Act::from_event` matches the generated constants of its events, `v1::UnitMerged::NAME | v2::UnitMerged::NAME => Act::MergeUnit(read(name, args)?)`, and no expression of the file spells a name `v<N>.<Name>`. A name of no arm is still `Unreadable::NoAct`, and arguments that do not read are still `Unreadable::Args` (design, decision 2). Each case of the table answers as its snapshot holds, by the machine's build and by the WebAssembly module in bun: `devenv shell -- moon run rules:test` passes
 - [ ] 2.2 `crates/rules/src/generate.rs`: `logged` names each event by its generated constant, and adds `seq` where the act is a unit's start, merge or drop and the seed picks version 2, in place of the test `name.starts_with("v2.Unit")` (design, decision 6). The store takes each sequence that the generator gives, and the lists of names that the property tests hold stay: `devenv shell -- moon run rollway:test-files -- --test properties` passes
 
 ## 3. The store reads each event by its generated name
