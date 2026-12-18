@@ -20,12 +20,13 @@
 
 use std::path::Path;
 
+use livestore_schema::Event as _;
 use rollway_rules::act::Approve;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
 use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
-use crate::events::Event;
+use crate::events::{v2, Event};
 use crate::ledger;
 use crate::sign;
 use crate::store::drive_store::WriteError;
@@ -111,7 +112,7 @@ pub async fn approve(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the approval")?;
     args["signature"] = json!(signature);
-    let event = Event::read("v2.BoltApproved", args.clone())
+    let event = Event::read(v2::BoltApproved::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the approval is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -211,7 +212,7 @@ mod tests {
     /// store's log holds.
     async fn approved(host: &Host, bolt: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event("v2.BoltApproved", "bolt", bolt))
+            .reading(|reading| reading.event(v2::BoltApproved::NAME, "bolt", bolt))
             .await
             .unwrap()
     }

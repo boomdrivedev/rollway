@@ -6,12 +6,25 @@
 //! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
 //! a-proposal-takes-a-yes-for-each-owners-part).
 
+use livestore_schema::Event as _;
 use serde_json::Value;
 
 use super::proposals::own;
 use super::{named, Host, Outcome, Refused};
+use crate::events::{v1, v5};
 use crate::sheet;
 use crate::store::tables::PartAnswerColumns;
+
+/// The name of a whole proposal's answer, by its generated type, which the
+/// sheet selects. A test holds it to the one name that the rules read as a
+/// whole answer
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub(crate) const WHOLE_ANSWER: &str = v1::ProposalAnswered::NAME;
+
+/// The name of a part's answer, by its generated type, which the sheet
+/// selects. A test holds it to the one name that the rules read as a part's
+/// answer (a-reader-names-each-event-by-its-stores-generated-definition).
+pub(crate) const PART_ANSWER: &str = v5::PartAnswered::NAME;
 
 /// The sheet of the proposal that `given` names.
 pub async fn show(host: &mut Host, given: &str) -> Outcome {
@@ -26,13 +39,13 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
             let columns = own(&reading.proposals()?, &id);
             let answered = match standing.proposal(&id) {
                 Some(proposal) if !proposal.waits() && !proposal.has_parts() => {
-                    reading.event("v1.ProposalAnswered", "proposal", &id)?
+                    reading.event(WHOLE_ANSWER, "proposal", &id)?
                 }
                 _ => None,
             };
             let parts_answered = newest_logged(
                 &reading.part_answers()?,
-                &reading.events("v5.PartAnswered", "proposal", &id)?,
+                &reading.events(PART_ANSWER, "proposal", &id)?,
                 &id,
             );
             Ok(Ok((standing, id, columns, answered, parts_answered)))

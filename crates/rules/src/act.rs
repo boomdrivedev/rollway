@@ -3,9 +3,11 @@
 //! Rollway's store, each read with the arguments that the rules judge, the
 //! rest ignored. Version 2's unit runs are version 1's acts.
 
+use livestore_schema::Event as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::events::{v1, v2, v4, v5};
 use crate::plan::{present, NewUnit, OwnerSource, Policy};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 
@@ -226,28 +228,30 @@ pub enum Unreadable {
 }
 
 impl Act {
-    /// The act that the event named `name` with the arguments `args` is.
+    /// The act that the event named `name` with the arguments `args` is,
+    /// each event named by its generated type
+    /// (a-reader-names-each-event-by-its-stores-generated-definition).
     pub fn from_event(name: &str, args: serde_json::Value) -> Result<Act, Unreadable> {
         Ok(match name {
-            "v1.ProposalMade" => Act::Propose(read(name, args)?),
-            "v1.ProposalChanged" => Act::Change(read(name, args)?),
-            "v1.ProposalAnswered" => Act::Answer(read(name, args)?),
-            "v1.UnitAdded" => Act::AddUnit(read(name, args)?),
-            "v1.BoltMoved" => Act::MoveBolt(read(name, args)?),
-            "v1.BoltHeld" => Act::HoldBolt(read(name, args)?),
-            "v1.BoltReleased" => Act::ReleaseBolt(read(name, args)?),
-            "v1.BoltClosed" => Act::CloseBolt(read(name, args)?),
-            "v1.UnitStarted" | "v2.UnitStarted" => Act::StartUnit(read(name, args)?),
-            "v1.UnitMerged" | "v2.UnitMerged" => Act::MergeUnit(read(name, args)?),
-            "v1.UnitDropped" | "v2.UnitDropped" => Act::DropUnit(read(name, args)?),
-            "v1.ElaborationProposed" => Act::ProposeElaboration(read(name, args)?),
-            "v1.ElaborationAnswered" => Act::AnswerElaboration(read(name, args)?),
-            "v2.BoltPolicySet" => Act::SetPolicy(read(name, args)?),
-            "v2.BoltApproved" => Act::Approve(read(name, args)?),
-            "v4.BoltOwned" => Act::OwnBolt(read(name, args)?),
-            "v5.ProposalPartsSet" => Act::SetParts(read(name, args)?),
-            "v5.PartAnswered" => Act::AnswerPart(read(name, args)?),
-            "v5.BoltUnowned" => Act::UnownBolt(read(name, args)?),
+            v1::ProposalMade::NAME => Act::Propose(read(name, args)?),
+            v1::ProposalChanged::NAME => Act::Change(read(name, args)?),
+            v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
+            v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
+            v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
+            v1::BoltHeld::NAME => Act::HoldBolt(read(name, args)?),
+            v1::BoltReleased::NAME => Act::ReleaseBolt(read(name, args)?),
+            v1::BoltClosed::NAME => Act::CloseBolt(read(name, args)?),
+            v1::UnitStarted::NAME | v2::UnitStarted::NAME => Act::StartUnit(read(name, args)?),
+            v1::UnitMerged::NAME | v2::UnitMerged::NAME => Act::MergeUnit(read(name, args)?),
+            v1::UnitDropped::NAME | v2::UnitDropped::NAME => Act::DropUnit(read(name, args)?),
+            v1::ElaborationProposed::NAME => Act::ProposeElaboration(read(name, args)?),
+            v1::ElaborationAnswered::NAME => Act::AnswerElaboration(read(name, args)?),
+            v2::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),
+            v2::BoltApproved::NAME => Act::Approve(read(name, args)?),
+            v4::BoltOwned::NAME => Act::OwnBolt(read(name, args)?),
+            v5::ProposalPartsSet::NAME => Act::SetParts(read(name, args)?),
+            v5::PartAnswered::NAME => Act::AnswerPart(read(name, args)?),
+            v5::BoltUnowned::NAME => Act::UnownBolt(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

@@ -18,6 +18,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use livestore_schema::Event as _;
 use rollway_rules::{judge, Act, Refusal, Standing, Unreadable};
 use serde_json::Value;
 use tokio::time::Instant;
@@ -29,7 +30,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 use super::open::{self, Accounts};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use crate::events::Event;
+use crate::events::{v1, v2, Event};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -38,6 +39,12 @@ pub const PUSH_FOR: Duration = Duration::from_secs(30);
 /// How often an opening of a held store, and a write's wait for its push,
 /// look again.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
+
+/// The names of a unit's merge, by their generated types, which
+/// [`Reading::landed`] selects. A test holds them to the names that the
+/// rules read as a unit's merge
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME];
 
 /// Why a write took no act.
 #[derive(Debug)]
@@ -169,9 +176,9 @@ impl Reading<'_> {
 
     /// The unit of `units` that landed last and the revision at which it
     /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
-    /// `v2.UnitMerged` of one of `units` in the store's order that the rules
-    /// took, passing over each that they refused; none where none of them
-    /// merged.
+    /// `v2.UnitMerged`, the names of `MERGES`, of one of `units` in the
+    /// store's order that the rules took, passing over each that they
+    /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
         let refused: Vec<i64> = tables::passed_over(|sql, binds| query(self.store, sql, binds))?
             .into_iter()
@@ -179,14 +186,15 @@ impl Reading<'_> {
             .collect();
         let leader = self.store.leader().ok_or_else(|| self.shut())?;
         let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let marks = vec!["?"; MERGES.len()].join(", ");
         let mut statement = db
             .eventlog_conn()
-            .prepare(
-                "SELECT seqNumGlobal, argsJson FROM eventlog WHERE name IN ('v1.UnitMerged', 'v2.UnitMerged') ORDER BY seqNumGlobal, seqNumClient",
-            )
+            .prepare(&format!(
+                "SELECT seqNumGlobal, argsJson FROM eventlog WHERE name IN ({marks}) ORDER BY seqNumGlobal, seqNumClient",
+            ))
             .map_err(|error| self.unread(error))?;
         let written = statement
-            .query_map([], |row| {
+            .query_map(MERGES, |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
             })
             .and_then(Iterator::collect::<Result<Vec<(i64, String)>, _>>)
@@ -645,8 +653,8 @@ mod tests {
                     Ok((
                         reading.count()?,
                         reading.proposals()?,
-                        reading.event("v1.ProposalAnswered", "proposal", &made)?,
-                        reading.event("v1.ProposalAnswered", "proposal", &id(0xa2))?,
+                        reading.event(v1::ProposalAnswered::NAME, "proposal", &made)?,
+                        reading.event(v1::ProposalAnswered::NAME, "proposal", &id(0xa2))?,
                     ))
                 })
                 .await

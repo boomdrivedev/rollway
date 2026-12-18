@@ -7,13 +7,14 @@
 
 use std::path::{Path, PathBuf};
 
+use livestore_schema::Event as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
 use weir_resident::store::DriveId;
 
 use super::{moment, Answer, Outcome, Refused};
-use crate::events::Event;
+use crate::events::{v1, v4, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Clash, Kind};
 use crate::planning::brief::{self, Brief};
@@ -183,22 +184,22 @@ impl Proposed {
         let args = event.args();
         let text = |field: &str| args[field].as_str().unwrap_or_default().to_owned();
         match event.name() {
-            "v1.ProposalMade" => self.proposal = Some(text("proposal")),
-            "v1.ProposalChanged" => self.changes.push(Joined {
+            v1::ProposalMade::NAME => self.proposal = Some(text("proposal")),
+            v1::ProposalChanged::NAME => self.changes.push(Joined {
                 proposal: text("proposal"),
                 number: args["number"].as_u64().unwrap_or_default(),
             }),
-            "v5.ProposalPartsSet" => self.parts.push(ProposedParts {
+            v5::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
                 proposal: text("proposal"),
                 change: args["change"].as_u64().unwrap_or_default(),
             }),
-            "v4.BoltOwned" => self.owners.push(ProposedOwner {
+            v4::BoltOwned::NAME => self.owners.push(ProposedOwner {
                 bolt: text("bolt"),
                 owner: args["owner"].as_str().map(str::to_owned),
                 from: text("from"),
                 intent: args["intent"].as_str().map(str::to_owned),
             }),
-            "v1.ElaborationProposed" => self.elaborations.push(ProposedElaboration {
+            v1::ElaborationProposed::NAME => self.elaborations.push(ProposedElaboration {
                 elaboration: text("elaboration"),
                 intent: text("intent"),
                 kind: text("kind"),
@@ -834,7 +835,7 @@ mod tests {
             assert_eq!(proposal.units[0].claims, [SIGNS]);
             let bolt = proposal.bolts[0].bolt.clone();
             let owned = support::store(&kit)
-                .reading(|reading| reading.event("v4.BoltOwned", "bolt", &bolt))
+                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", &bolt))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -868,7 +869,7 @@ mod tests {
             );
             let set = support::store(&kit)
                 .reading(|reading| {
-                    reading.event("v5.ProposalPartsSet", "proposal", &proposal.proposal)
+                    reading.event(v5::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
                 })
                 .await
                 .unwrap()
@@ -994,7 +995,7 @@ mod tests {
             };
             assert_eq!(added.bolt.as_ref(), Some(made));
             let owned = support::store(&kit)
-                .reading(|reading| reading.event("v4.BoltOwned", "bolt", made))
+                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", made))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");

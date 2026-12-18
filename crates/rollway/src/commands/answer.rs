@@ -21,6 +21,7 @@
 
 use std::path::Path;
 
+use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart};
 use rollway_rules::{judge, Act, PartState, ProposalPart, ProposalState, Standing};
 use serde_json::json;
@@ -28,7 +29,7 @@ use serde_json::json;
 use super::proposals::own;
 use super::signing;
 use super::{moment, named, Answer, Host, Outcome, Refused};
-use crate::events::Event;
+use crate::events::{v5, Event};
 use crate::sheet;
 use crate::sign;
 use crate::store::drive_store::WriteError;
@@ -230,7 +231,7 @@ pub async fn answer(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
-    let event = Event::read("v5.PartAnswered", args.clone())
+    let event = Event::read(v5::PartAnswered::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -321,7 +322,7 @@ mod tests {
     /// store's log holds.
     async fn answered(host: &Host, proposal: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event("v5.PartAnswered", "proposal", proposal))
+            .reading(|reading| reading.event(v5::PartAnswered::NAME, "proposal", proposal))
             .await
             .unwrap()
     }

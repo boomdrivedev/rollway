@@ -20,6 +20,12 @@ generate = ["dep:proptest"]
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# The check of each event against its version, which the generated events
+# call.
+weir-instance.workspace = true
+# LiveStore's schema, which the generated events derive their LiveStore
+# event and its name from.
+livestore-schema.workspace = true
 # The strategies of the generator, with the feature `generate` alone.
 proptest = { workspace = true, optional = true }
 
