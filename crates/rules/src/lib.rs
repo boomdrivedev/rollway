@@ -11,8 +11,20 @@
 //! (planning-objects-are-fixed-in-code). The crate holds no table and opens
 //! no database: its host keeps the standing, gives it to the judge with
 //! each act, and keeps what the judge gives back.
+//!
+//! It holds the store's events as weir's generator writes them from
+//! `schema/`, by which the rules and the command line name each event
+//! (each-stores-events-have-one-schema-and-one-generator;
+//! a-reader-names-each-event-by-its-stores-generated-definition).
 
 pub mod act;
+// The Rust that `weir schema gen schema --rust crates/rules/src/events`
+// writes from `schema/`. The command line's `lib.rs` gives this module now,
+// as its own `events`. rollway:schema-generated checks it byte for byte, so
+// neither rustfmt nor a person edits it
+// (each-stores-events-have-one-schema-and-one-generator).
+#[rustfmt::skip]
+pub mod events;
 #[cfg(feature = "generate")]
 pub mod generate;
 mod json;

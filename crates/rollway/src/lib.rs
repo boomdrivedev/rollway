@@ -2,12 +2,10 @@
 //! commands that read and write it, which `main` and the tests reach
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone).
 
-// The Rust that `weir schema gen schema --rust crates/rollway/src/events`
-// writes from `schema/`. rollway:schema-generated checks it byte for byte,
-// so neither rustfmt nor a person edits it
-// (each-stores-events-have-one-schema-and-one-generator).
-#[rustfmt::skip]
-pub mod events;
+// The store's events, which the rules hold as weir's generator writes them
+// (each-stores-events-have-one-schema-and-one-generator), so each path
+// `crate::events::…` names the rules' module.
+pub use rollway_rules::events;
 pub mod commands;
 pub mod draft;
 pub mod drive;

@@ -2489,11 +2489,13 @@ name = "rollway-rules"
 version = "0.0.0"
 dependencies = [
  "insta",
+ "livestore-schema",
  "proptest",
  "rollway-rules",
  "serde",
  "serde_json",
  "wasm-bindgen",
+ "weir-instance",
 ]
 
 [[package]]
