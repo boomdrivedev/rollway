@@ -1,17 +1,23 @@
-# nix:test: the tree makes no version and no tag by a command of its own,
-# and the workflow release publishes each landing on main by the one step
-# of timber's own action, given the registry and the drive, in a job of its
-# own (`mains-ci-job-runs-timber-follow-after-its-publish`,
-# `timber-action-publishes-and-follows-a-push-of-the-default-branch`,
+# nix:test: the tree makes no version and no tag by a command of its own;
+# .github/workflows holds sluice.yml and sluice-pr.yml, the workflows of
+# sluice's pool, and timber.yml, timber's one workflow, and no other file
+# (`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`,
+# `every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
+# and timber.yml publishes each landing on main by the one step of
+# timber's own action, given the registry, the drive and the credentials,
+# in its one job
+# (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`,
 # `a-versions-tag-names-the-commit-that-main-landed`). It reads each file
 # of .github/workflows, each .sh file of the tree outside its hidden
-# folders and target/, and the root's moon.yml, and release.yml line by
-# line, as yamlfmt lays it out. One function, `findings`, gives a line for
-# each break, naming the file; the cases run it on the tree and on copies
-# that each case breaks. GitHub runs the workflow; this case holds what it
-# says. flume's nix/tests/release.nix on its bolt
-# flume-publishes-through-timbers-action, for Rollway's workflow and its
-# scripts and tasks.
+# folders and target/, and the root's moon.yml, and timber.yml line by
+# line, as yamlfmt lays it out. `timber init actions` writes timber.yml,
+# and sluice's own setup writes the pool's two, so it reads no more of
+# those two than their names and that they make no version. One
+# function, `findings`, gives a line for each break, naming the file; the
+# cases run it on the tree and on copies that each case breaks. GitHub
+# runs the workflows; this case holds what they say. flume's
+# nix/tests/release.nix on its bolt flume-publishes-through-timbers-action,
+# for Rollway's workflows and its scripts and tasks.
 t:
 let
   inherit (t) lib;
@@ -111,19 +117,35 @@ let
       ) (lib.splitString "\n" text)
     );
 
-  # A line for each break of release.yml, whose text is `text`.
-  release =
+  # The workflows that .github/workflows holds, and no other.
+  expected = [
+    "sluice-pr.yml"
+    "sluice.yml"
+    "timber.yml"
+  ];
+
+  # The lines of timber.yml's one step: timber's action, given the
+  # registry, the drive and the credentials.
+  step = [
+    "      - uses: boomdrivedev/timber-action@v1"
+    "        with:"
+    "          registry: \${{ vars.TIMBER_REGISTRY }}"
+    "          drive: \${{ vars.TIMBER_DRIVE }}"
+    "          credentials: \${{ secrets.TIMBER_CREDENTIALS }}"
+  ];
+
+  # A line for each break of timber.yml, whose text is `text`.
+  timber =
     text:
     let
-      file = ".github/workflows/release.yml";
+      file = ".github/workflows/timber.yml";
       lines = lib.splitString "\n" text;
       on = blockAfter "" "on:" lines;
-      permissions = blockAfter "" "permissions:" lines;
       jobs = blockAfter "" "jobs:" lines;
-      publish = blockAfter "  " "publish:" jobs;
-      granted = blockAfter "    " "permissions:" publish;
-      concurrency = blockAfter "    " "concurrency:" publish;
-      steps = blockAfter "    " "steps:" publish;
+      job = blockAfter "  " "timber:" jobs;
+      granted = blockAfter "    " "permissions:" job;
+      concurrency = blockAfter "    " "concurrency:" job;
+      steps = blockAfter "    " "steps:" job;
       # The names of the workflow's jobs, each at two spaces under `jobs:`.
       names = map (l: lib.removeSuffix ":" (lib.removePrefix "  " l)) (
         builtins.filter (l: builtins.match "  [a-z-]+:" l != null) jobs
@@ -131,45 +153,28 @@ let
       json = builtins.toJSON;
     in
     t.expect (
-      on == [
-        "  push:"
-        "    branches: [main]"
-      ]
-    ) "${file}: `on` is ${json on}, not a push to main alone"
+      lib.elem "  push:" on && lib.elem "    branches: [main]" on
+    ) "${file}: `on` is ${json on}, with no push of main"
     ++ t.expect (
-      permissions == [ "  contents: read" ]
-    ) "${file}: `permissions` is ${json permissions}, not contents: read alone"
-    ++ t.expect (names == [ "publish" ]) "${file}: `jobs` are ${json names}, not publish alone"
+      !lib.any (l: builtins.match " *pull_request(_target)?:.*" l != null) on
+    ) "${file}: `on` is ${json on}, which runs on a pull request"
+    ++ t.expect (lib.elem "permissions: {}" lines) "${file}: `permissions` is not {}"
+    ++ t.expect (names == [ "timber" ]) "${file}: `jobs` are ${json names}, not timber alone"
     ++
       t.expect
         (
           granted == [
             "      contents: write"
+            "      deployments: write"
             "      id-token: write"
             "      packages: write"
           ]
         )
-        "${file}: `jobs.publish.permissions` is ${json granted}, not contents, id-token and packages: write"
+        "${file}: `jobs.timber.permissions` is ${json granted}, not contents, deployments, id-token and packages: write"
+    ++ t.expect (lib.elem "      cancel-in-progress: false" concurrency) "${file}: `jobs.timber.concurrency` is ${json concurrency}, where none of its runs is cancelled"
     ++
-      t.expect
-        (
-          concurrency == [
-            "      group: timber-publish"
-            "      cancel-in-progress: false"
-          ]
-        )
-        "${file}: `jobs.publish.concurrency` is ${json concurrency}, not the group timber-publish with none cancelled"
-    ++
-      t.expect
-        (
-          steps == [
-            "      - uses: boomdrivedev/timber-action@v1"
-            "        with:"
-            "          registry: \${{ vars.TIMBER_REGISTRY }}"
-            "          drive: \${{ vars.TIMBER_DRIVE }}"
-          ]
-        )
-        "${file}: `jobs.publish.steps` are ${json steps}, not timber-action@v1 alone given the registry and the drive"
+      t.expect (steps == step)
+        "${file}: `jobs.timber.steps` are ${json steps}, not timber-action@v1 alone given the registry, the drive and the credentials"
     ++ lib.concatLists (
       lib.imap1 (
         n: line:
@@ -180,7 +185,7 @@ let
     );
 
   # A line for each break of the spec versioning's requirements "The tree
-  # makes no version and no tag" and "The workflow release publishes each
+  # makes no version and no tag" and "The workflow timber publishes each
   # landing through timber's action" in `tree`.
   findings =
     tree:
@@ -188,12 +193,13 @@ let
       workflows = builtins.attrNames tree.workflows;
       tasks = blockAfter "" "tasks:" (lib.splitString "\n" tree.moon);
     in
-    t.expect (lib.elem "release.yml" workflows) ".github/workflows/release.yml: the tree holds no workflow release"
+    lib.concatMap (
+      name:
+      t.expect (lib.elem name workflows) ".github/workflows/${name}: the tree holds no workflow ${name}, one of sluice.yml, sluice-pr.yml and timber.yml"
+    ) expected
     ++ lib.concatMap (
       name:
-      t.expect (
-        name == "release.yml"
-      ) ".github/workflows/${name}: a workflow beside release.yml, the one workflow of the tree"
+      t.expect (lib.elem name expected) ".github/workflows/${name}: a workflow beside sluice.yml, sluice-pr.yml and timber.yml, the three workflows of the tree"
     ) workflows
     ++ lib.concatLists (lib.mapAttrsToList (name: tagging ".github/workflows/${name}") tree.workflows)
     ++ lib.concatLists (lib.mapAttrsToList tagging tree.scripts)
@@ -204,28 +210,30 @@ let
           "versions"
           "release"
         ]
-    ++ lib.optionals (tree.workflows ? "release.yml") (release tree.workflows."release.yml");
+    ++ lib.optionals (tree.workflows ? "timber.yml") (timber tree.workflows."timber.yml");
 
-  treeRelease = tree.workflows."release.yml" or "";
+  treeTimber = tree.workflows."timber.yml" or "";
 
-  # A copy of the tree whose release.yml has `from` replaced by `to`.
+  # A copy of the tree whose workflows are `workflows`.
+  holding = workflows: tree // { inherit workflows; };
+  # A copy of the tree whose timber.yml has `from` replaced by `to`.
   replacing =
     from: to:
-    tree
-    // {
-      workflows = tree.workflows // {
-        "release.yml" = lib.replaceStrings [ from ] [ to ] treeRelease;
-      };
-    };
-  # A copy of the tree whose release.yml ends with `lines`.
+    holding (
+      tree.workflows
+      // {
+        "timber.yml" = lib.replaceStrings [ from ] [ to ] treeTimber;
+      }
+    );
+  # A copy of the tree whose timber.yml ends with `lines`.
   appending =
     lines:
-    tree
-    // {
-      workflows = tree.workflows // {
-        "release.yml" = treeRelease + lines;
-      };
-    };
+    holding (
+      tree.workflows
+      // {
+        "timber.yml" = treeTimber + lines;
+      }
+    );
 
   # A failure, where no line of `found` holds each of `words`, or where
   # `copy` breaks nothing of the tree.
@@ -239,39 +247,56 @@ in
 {
   "The workflows, the scripts and the tasks have no finding" = findings tree;
 
-  "A second workflow" = named [ ".github/workflows/ci.yml" "beside release.yml" ] (
-    tree
+  "A fourth workflow" = named [ ".github/workflows/ci.yml" "beside sluice.yml" ] (holding (
+    tree.workflows
     // {
-      workflows = tree.workflows // {
-        "ci.yml" = "name: ci\n";
-      };
+      "ci.yml" = "name: ci\n";
     }
-  ) "where .github/workflows holds ci.yml";
+  )) "where .github/workflows holds ci.yml";
+
+  "No pool workflows" =
+    let
+      copy = holding { "timber.yml" = treeTimber; };
+      what = "where .github/workflows holds timber.yml alone";
+    in
+    named [ ".github/workflows/sluice.yml" "holds no workflow" ] copy what
+    ++ named [ ".github/workflows/sluice-pr.yml" "holds no workflow" ] copy what;
+
+  "No workflow of timber's" = named [ ".github/workflows/timber.yml" "holds no workflow" ] (holding (
+    removeAttrs tree.workflows [ "timber.yml" ]
+  )) "where .github/workflows holds no timber.yml";
 
   "A workflow that tags" = named [
-    "release.yml"
+    "timber.yml"
     "runs git tag"
-  ] (appending "      - run: git tag \"$TAG\"\n") "where release.yml runs git tag";
+  ] (appending "      - run: git tag \"$TAG\"\n") "where timber.yml runs git tag";
 
   "A workflow that pushes a tag" =
-    named [ "release.yml" "pushes a refs/tags/ ref" ]
+    named [ "timber.yml" "pushes a refs/tags/ ref" ]
       (appending "      - run: git push origin refs/tags/v1.0.0\n")
-      "where release.yml pushes refs/tags/v1.0.0";
+      "where timber.yml pushes refs/tags/v1.0.0";
 
   "A workflow that makes a GitHub release" = named [
-    "release.yml"
+    "timber.yml"
     "runs gh release"
-  ] (appending "      - run: gh release create \"$TAG\"\n") "where release.yml runs gh release";
+  ] (appending "      - run: gh release create \"$TAG\"\n") "where timber.yml runs gh release";
 
   "A workflow that runs git-cliff" = named [
-    "release.yml"
+    "timber.yml"
     "runs git-cliff"
-  ] (appending "      - run: git-cliff --bump\n") "where release.yml runs git-cliff";
+  ] (appending "      - run: git-cliff --bump\n") "where timber.yml runs git-cliff";
 
   "A workflow that sets a version" = named [
-    "release.yml"
+    "timber.yml"
     "names set-version"
-  ] (appending "      - run: sh set-version.sh\n") "where release.yml runs set-version.sh";
+  ] (appending "      - run: sh set-version.sh\n") "where timber.yml runs set-version.sh";
+
+  "A pool workflow that tags" = named [ "sluice.yml" "runs git tag" ] (holding (
+    tree.workflows
+    // {
+      "sluice.yml" = (tree.workflows."sluice.yml" or "") + "      - run: git tag \"$TAG\"\n";
+    }
+  )) "where sluice.yml runs git tag";
 
   "A script that tags" = named [ "release.sh" "runs git tag" ] (
     tree
@@ -290,39 +315,43 @@ in
   ) "where the root's moon.yml has a task release";
 
   "A workflow on a pull request too" =
-    named [ "release.yml" "`on`" ]
-      (replacing "    branches: [main]\n" "    branches: [main]\n  pull_request:\n")
-      "where release.yml runs on pull_request too";
+    named [ "timber.yml" "`on`" ] (replacing "\n  push:\n" "\n  pull_request:\n  push:\n")
+      "where timber.yml runs on pull_request too";
 
   "A workflow that may write" =
-    named [ "release.yml" "`permissions`" ]
-      (replacing "\npermissions:\n  contents: read\n" "\npermissions:\n  contents: write\n")
-      "where release.yml's own permissions are contents: write";
+    named [ "timber.yml" "`permissions`" ]
+      (replacing "\npermissions: {}\n" "\npermissions:\n  contents: write\n")
+      "where timber.yml's own permissions are contents: write";
 
   "A second job" =
-    named [ "release.yml" "`jobs`" ]
+    named [ "timber.yml" "`jobs`" ]
       (appending "  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n")
-      "where release.yml has a job build";
+      "where timber.yml has a job build";
 
   "A job with no identity token" = named [
-    "release.yml"
-    "`jobs.publish.permissions`"
-  ] (replacing "      id-token: write\n" "") "where the job publish is not granted id-token: write";
+    "timber.yml"
+    "`jobs.timber.permissions`"
+  ] (replacing "      id-token: write\n" "") "where the job timber is not granted id-token: write";
 
   "A publish that cancels" =
-    named [ "release.yml" "`jobs.publish.concurrency`" ]
+    named [ "timber.yml" "`jobs.timber.concurrency`" ]
       (replacing "cancel-in-progress: false" "cancel-in-progress: true")
-      "where the job publish's runs cancel each other";
+      "where the job timber's runs cancel each other";
 
   "Another ref of the action" =
-    named [ "release.yml" "`jobs.publish.steps`" ] (replacing "timber-action@v1" "timber-action@main")
-      "where the step uses boomdrivedev/timber-action@main";
+    named [ "timber.yml" "`jobs.timber.steps`" ] (replacing "timber-action@v1" "timber-action@v1.0.2")
+      "where the step uses boomdrivedev/timber-action@v1.0.2";
+
+  "A step with no credentials" =
+    named [ "timber.yml" "`jobs.timber.steps`" ]
+      (replacing "          credentials: \${{ secrets.TIMBER_CREDENTIALS }}\n" "")
+      "where the step is given no credentials";
 
   "A step of its own" =
     let
       copy = appending "      - run: timber publish \"$GITHUB_SHA\"\n";
-      what = "where the job publish has a step run: timber publish";
+      what = "where the job timber has a step run: timber publish";
     in
-    named [ "release.yml" "runs a command of its own" ] copy what
-    ++ named [ "release.yml" "`jobs.publish.steps`" ] copy what;
+    named [ "timber.yml" "runs a command of its own" ] copy what
+    ++ named [ "timber.yml" "`jobs.timber.steps`" ] copy what;
 }
