@@ -16,6 +16,7 @@
 //! a leaver's ledger entry and units. A unit's run is now of version 1 and
 //! now of version 2.
 
+use livestore_schema::Event as _;
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,6 +25,7 @@ use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
     MoveBolt, OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, SetParts, SetPolicy, UnownBolt,
 };
+use crate::events::{v1, v2, v4, v5};
 use crate::proposing::View;
 use crate::{
     judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy, Proposal,
@@ -851,8 +853,9 @@ fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
 }
 
-/// `act` as the store's log holds its event: its name, and the arguments
-/// that the rules read with every other argument that its version requires.
+/// `act` as the store's log holds its event: its name, by its generated
+/// type, and the arguments that the rules read with every other argument
+/// that its version requires.
 /// The `seed`'s `d` picks whether a member or an agent made an act that
 /// either makes, and its `c` whether a unit's run is of version 1 or of
 /// version 2, which adds the number of the event of flume's store that it
@@ -873,7 +876,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     let (name, mut args, more) = match act {
         Act::Propose(propose) => (
-            "v1.ProposalMade",
+            v1::ProposalMade::NAME,
             read_args(propose),
             json!({
                 "place": place,
@@ -887,32 +890,32 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             }),
         ),
         Act::Change(change) => (
-            "v1.ProposalChanged",
+            v1::ProposalChanged::NAME,
             read_args(change),
             json!({"place": place, "signature": signature, "at": at}),
         ),
         Act::Answer(answer) => (
-            "v1.ProposalAnswered",
+            v1::ProposalAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::AddUnit(add) => (
-            "v1.UnitAdded",
+            v1::UnitAdded::NAME,
             read_args(add),
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::MoveBolt(moved) => (
-            "v1.BoltMoved",
+            v1::BoltMoved::NAME,
             read_args(moved),
             json!({"place": place, "signature": signature, "at": at}),
         ),
         Act::HoldBolt(on) => (
-            "v1.BoltHeld",
+            v1::BoltHeld::NAME,
             read_args(on),
             json!({"by": MEMBER, "at": at}),
         ),
         Act::ReleaseBolt(on) => (
-            "v1.BoltReleased",
+            v1::BoltReleased::NAME,
             read_args(on),
             json!({"by": MEMBER, "at": at}),
         ),
@@ -922,71 +925,75 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
                 .bolt(&on.bolt)
                 .map_or("no-bolt", |bolt| bolt.name.as_str());
             (
-                "v1.BoltClosed",
+                v1::BoltClosed::NAME,
                 read_args(on),
                 json!({"branch": format!("bolt/{name}"), "revision": revision, "at": at}),
             )
         }
         Act::StartUnit(on) => (
             if second {
-                "v2.UnitStarted"
+                v2::UnitStarted::NAME
             } else {
-                "v1.UnitStarted"
+                v1::UnitStarted::NAME
             },
             read_args(on),
             json!({"place": PLACE, "branch": format!("unit/{}", on.unit), "at": at}),
         ),
         Act::MergeUnit(on) => (
             if second {
-                "v2.UnitMerged"
+                v2::UnitMerged::NAME
             } else {
-                "v1.UnitMerged"
+                v1::UnitMerged::NAME
             },
             read_args(on),
             json!({"branch": format!("unit/{}", on.unit), "revision": revision, "at": at}),
         ),
         Act::DropUnit(on) => (
             if second {
-                "v2.UnitDropped"
+                v2::UnitDropped::NAME
             } else {
-                "v1.UnitDropped"
+                v1::UnitDropped::NAME
             },
             read_args(on),
             json!({"place": PLACE, "at": at}),
         ),
         Act::ProposeElaboration(propose) => (
-            "v1.ElaborationProposed",
+            v1::ElaborationProposed::NAME,
             read_args(propose),
             json!({"place": place, "at": at}),
         ),
         Act::AnswerElaboration(answer) => (
-            "v1.ElaborationAnswered",
+            v1::ElaborationAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::SetPolicy(set) => (
-            "v2.BoltPolicySet",
+            v2::BoltPolicySet::NAME,
             read_args(set),
             json!({"by": if by_member { MEMBER } else { PLACE }, "at": at}),
         ),
         Act::Approve(approve) => (
-            "v2.BoltApproved",
+            v2::BoltApproved::NAME,
             read_args(approve),
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::OwnBolt(own) => (
-            "v4.BoltOwned",
+            v4::BoltOwned::NAME,
             read_args(own),
             json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
         ),
-        Act::SetParts(set) => ("v5.ProposalPartsSet", read_args(set), json!({"at": at})),
+        Act::SetParts(set) => (
+            v5::ProposalPartsSet::NAME,
+            read_args(set),
+            json!({"at": at}),
+        ),
         Act::AnswerPart(answer) => (
-            "v5.PartAnswered",
+            v5::PartAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::UnownBolt(unown) => (
-            "v5.BoltUnowned",
+            v5::BoltUnowned::NAME,
             read_args(unown),
             json!({
                 "branch": format!("bolt/{}", bolt_name(standing, &unown.bolt)),
@@ -998,7 +1005,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);
-        if name.starts_with("v2.Unit") {
+        let run = matches!(
+            act,
+            Act::StartUnit(_) | Act::MergeUnit(_) | Act::DropUnit(_)
+        );
+        if run && second {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
     }
