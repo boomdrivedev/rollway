@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 21,
+  "branch": "main",
+  "head": "5f80254e63cfd0b04cd6149b3c61beb02eb521a9",
+  "from": {
+    "agent": "bolt/rollways-readme-says-what-it-does",
+    "worktree": "pull/8",
+    "head": "bolt/rollways-readme-says-what-it-does"
+  },
+  "submitted": "2026-12-15T02:04:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9ad8059ca77ebbdd68d75995ff19237763119665",
+    "on": "39f6cb6dc5a33f6e7757668f2ec0f87ad4c9087c",
+    "submissions": [
+      21
+    ]
+  },
+  "result": "passed",
+  "landed_as": "895d3e554368e1a084ddb1861ddb0a50e13c7222",
+  "subject": "bolt/rollways-readme-says-what-it-does",
+  "under_test_ms": 29000,
+  "span": "00-95eed5390bb1f0a519627b1b508cad37-23b245e16073c258-01"
+}

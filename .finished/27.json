@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 27,
+  "branch": "main",
+  "head": "2e02883ddddd3c795fddbe0b576c328cc7f3bf6e",
+  "from": {
+    "agent": "bolt/rollway-publishes-through-timbers-action",
+    "worktree": "pull/10",
+    "head": "bolt/rollway-publishes-through-timbers-action"
+  },
+  "submitted": "2026-12-15T20:49:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9b5a2de26776f59a85f8db19f8dfcc5727321c49",
+    "on": "babb2203d7d2d1eea866298c25e842abb8951738",
+    "submissions": [
+      27
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8493bd51b723d495afe5dee1bf858a9219a5038d",
+  "subject": "bolt/rollway-publishes-through-timbers-action",
+  "under_test_ms": 34000,
+  "span": "00-00c9eba0adc52c200e8ed5b819d74bc2-78285bd74e1ee5dd-01"
+}

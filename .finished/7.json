@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 7,
+  "branch": "main",
+  "head": "c3636b3916b37a525592e4ccee967053d22ed258",
+  "from": {
+    "agent": "bolt/a-planning-run-proposes-in-rollway",
+    "worktree": "pull/3",
+    "head": "bolt/a-planning-run-proposes-in-rollway"
+  },
+  "submitted": "2026-12-12T00:42:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "802cc8364dc223846172be531a2b35971eecf4eb",
+    "on": "153872a2295f061d3e8326f2ec141b75fe841d4b",
+    "submissions": [
+      7
+    ]
+  },
+  "result": "passed",
+  "landed_as": "bfd12530096d9ce994f656518972a2fa367f5ac7",
+  "subject": "bolt/a-planning-run-proposes-in-rollway",
+  "under_test_ms": 25000,
+  "span": "00-dc92984a70c758d63c9d9872f67b25e6-37978f34af900afc-01"
+}

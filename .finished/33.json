@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 33,
+  "branch": "main",
+  "head": "a34773715b9c785fd1c6ca5aab5f421b9fb0e6f4",
+  "from": {
+    "agent": "bolt/rollways-words-propose-only-guiding-claims",
+    "worktree": "pull/13",
+    "head": "bolt/rollways-words-propose-only-guiding-claims"
+  },
+  "submitted": "2026-12-16T22:01:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cc24ea644adeb4815221828f101e9993e30ee9af",
+    "on": "6b6fe82a131fafc27ddfd7e5d6a32a29f6044b2a",
+    "submissions": [
+      33
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c68947159283adc009c1e4302ebc82619a32729a",
+  "subject": "bolt/rollways-words-propose-only-guiding-claims",
+  "under_test_ms": 24000,
+  "span": "00-305615557e02d043f11460a7f85a03bc-d62241cd6e491977-01"
+}

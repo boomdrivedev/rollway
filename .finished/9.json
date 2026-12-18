@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 9,
+  "branch": "main",
+  "head": "ddf338c72c8e9cb44ee8a7c5fb56093421d6c870",
+  "from": {
+    "agent": "bolt/rollway-signs-through-weir",
+    "worktree": "pull/4",
+    "head": "bolt/rollway-signs-through-weir"
+  },
+  "submitted": "2026-12-12T15:12:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "46a53a1e2f863d47db1ac9d7ad8863bf16716c8b",
+    "on": "bfd12530096d9ce994f656518972a2fa367f5ac7",
+    "submissions": [
+      9
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d34263efc1b76667daa64bc1eaf4ce21a935c93f",
+  "subject": "bolt/rollway-signs-through-weir",
+  "under_test_ms": 24000,
+  "span": "00-f2bdfc6b934308e47a718bb1d5f20566-52a49486a2a62a09-01"
+}

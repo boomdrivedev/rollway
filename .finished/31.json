@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 31,
+  "branch": "main",
+  "head": "93a8fe5bc3a7136fd2e8e659f8881c1a75a28d01",
+  "from": {
+    "agent": "bolt/rollways-rules-give-each-proposals-standing",
+    "worktree": "pull/12",
+    "head": "bolt/rollways-rules-give-each-proposals-standing"
+  },
+  "submitted": "2026-12-16T16:01:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a704578a12b8863f523c2ad7f9239af7c0fad48f",
+    "on": "b493fd99fc98fecadc693592b685a713352d8997",
+    "submissions": [
+      31
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6b6fe82a131fafc27ddfd7e5d6a32a29f6044b2a",
+  "subject": "bolt/rollways-rules-give-each-proposals-standing",
+  "under_test_ms": 29000,
+  "span": "00-1fb3e0577c3d77bdfb8468fb8a50576f-4b151fb038e37ad1-01"
+}

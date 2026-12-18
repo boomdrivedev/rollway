@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "main",
+  "head": "536035048b1298d3d9695a5e2f9fd9f1f1748798",
+  "from": {
+    "agent": "bolt/a-drive-plans-in-rollway",
+    "worktree": "pull/1",
+    "head": "bolt/a-drive-plans-in-rollway"
+  },
+  "submitted": "2026-12-11T19:15:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "813170425d8e1e23f7a96632f127d5c13096cac8",
+    "on": "6cadcc42fcb8bf4e1f07eb82867f23be4f67a23e",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1f6bbec0d913c0656ccfedf3d24b56d4be4f6923",
+  "subject": "bolt/a-drive-plans-in-rollway",
+  "under_test_ms": 26000,
+  "span": "00-1f38abacec14c4823c55bd2aafe49c3b-45b6b6b43aba37d4-01"
+}
