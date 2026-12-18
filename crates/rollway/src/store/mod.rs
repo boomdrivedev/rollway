@@ -16,12 +16,12 @@ pub mod tables;
 
 pub use drive_store::DriveStore;
 
-use livestore_schema::SqlValue;
+use livestore_schema::{Event as _, SqlValue};
 use serde_json::Value;
 use weir_resident::check::Spoken;
 use weir_resident::store::OpenStore;
 
-use crate::events;
+use crate::events::{self, v1};
 
 /// The store's name: a drive's store is `rollway_<drive>`.
 pub const STORE: &str = "rollway";
@@ -35,12 +35,12 @@ pub const STORE: &str = "rollway";
 /// (each-tool-offers-only-schema-versions-the-cloud-speaks).
 pub const SPOKEN: &[u32] = &[1, 2, 4, 5];
 
-/// Each event that names its maker, `v<N>.<Name>`, with the field that
-/// names it, as the cloud names them for Rollway's store: a bolt's hold and
-/// its release, each by `by`. The cloud names no maker of version 2's
+/// Each event that names its maker, by its generated name, with the field
+/// that names it, as the cloud names them for Rollway's store: a bolt's hold
+/// and its release, each by `by`. The cloud names no maker of version 2's
 /// events, and a bolt's owner and each event of version 5, which Rollway
 /// writes, name none (an-event-that-names-its-maker-is-pushed-by-its-maker).
-pub const MAKERS: &[(&str, &str)] = &[("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")];
+pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltReleased::NAME, "by")];
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would
