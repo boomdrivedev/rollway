@@ -90,7 +90,7 @@ fn judged(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, Materia
             let mut statements = tables::brought(&before, &after);
             statements.extend(event_columns(
                 event.seq_num.global,
-                &event.name,
+                &act,
                 &event.args,
                 &before,
                 &after,
@@ -167,8 +167,12 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 }
 
 /// The statements that set the event's columns of the rows that the taken
-/// event `name`, number `number` in the store's order, with `args`, names:
-/// a proposal's place, point and reasons; a change's place, signature and
+/// event, number `number` in the store's order, with `args`, names. It
+/// reads the act that the rules read the event as, not the event's name, so
+/// the rules own the one map from an event's name to its act, and an act
+/// that no arm names fails its build (a-rule-two-tools-apply-has-one-owner;
+/// rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
+/// The columns are a proposal's place, point and reasons; a change's place, signature and
 /// time; an answer's last change read, notes and signature, and the
 /// proposal on each bolt and unit that its yes makes; a start's place and
 /// branch, and a merge's revision, of either version; a close's branch and
@@ -178,10 +182,11 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, last change
 /// read, notes, signature and time, and the proposal on each bolt and unit
-/// that the answer that ends it makes.
+/// that the answer that ends it makes. A unit added, a bolt moved, held or
+/// released and a unit dropped set no column of their own.
 fn event_columns(
     number: i64,
-    name: &str,
+    act: &Act,
     args: &Value,
     before: &Standing,
     after: &Standing,
@@ -196,8 +201,8 @@ fn event_columns(
                 .collect::<Vec<_>>(),
         )
     };
-    match name {
-        "v1.ProposalMade" => {
+    match act {
+        Act::Propose(_) => {
             let mut statements = vec![at(
                 "place = ?, point = ?",
                 "proposals",
@@ -219,14 +224,14 @@ fn event_columns(
             }
             statements
         }
-        "v1.ProposalChanged" => vec![at(
+        Act::Change(_) => vec![at(
             "place = ?, signature = ?, at = ?",
             "proposal_changes",
             "proposal = ? AND number = ?",
             &["place", "signature", "at"],
             &["proposal", "number"],
         )],
-        "v1.ProposalAnswered" => {
+        Act::Answer(_) => {
             let mut statements = vec![at(
                 "changes = ?, notes = ?, signature = ?",
                 "proposals",
@@ -237,14 +242,14 @@ fn event_columns(
             statements.extend(made_by(args, before, after));
             statements
         }
-        "v5.ProposalPartsSet" => vec![at(
+        Act::SetParts(_) => vec![at(
             "at = ?",
             "proposal_parts",
             "proposal = ? AND change = ?",
             &["at"],
             &["proposal", "change"],
         )],
-        "v5.PartAnswered" => {
+        Act::AnswerPart(_) => {
             let mut statements = vec![SqlStatement::new(
                 "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
@@ -261,35 +266,35 @@ fn event_columns(
             statements.extend(made_by(args, before, after));
             statements
         }
-        "v1.UnitStarted" | "v2.UnitStarted" => vec![at(
+        Act::StartUnit(_) => vec![at(
             "place = ?, branch = ?",
             "units",
             "unit = ?",
             &["place", "branch"],
             &["unit"],
         )],
-        "v1.UnitMerged" | "v2.UnitMerged" => vec![at(
+        Act::MergeUnit(_) => vec![at(
             "revision = ?",
             "units",
             "unit = ?",
             &["revision"],
             &["unit"],
         )],
-        "v1.BoltClosed" => vec![at(
+        Act::CloseBolt(_) => vec![at(
             "branch = ?, revision = ?",
             "bolts",
             "bolt = ?",
             &["branch", "revision"],
             &["bolt"],
         )],
-        "v1.ElaborationProposed" => vec![at(
+        Act::ProposeElaboration(_) => vec![at(
             "place = ?, at = ?",
             "next_elaborations",
             "elaboration = ?",
             &["place", "at"],
             &["elaboration"],
         )],
-        "v1.ElaborationAnswered" => vec![SqlStatement::new(
+        Act::AnswerElaboration(_) => vec![SqlStatement::new(
             "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ? WHERE elaboration = ?",
             [
                 argument(args, "notes"),
@@ -298,14 +303,14 @@ fn event_columns(
                 argument(args, "elaboration"),
             ],
         )],
-        "v2.BoltPolicySet" => vec![at(
+        Act::SetPolicy(_) => vec![at(
             "policy_by = ?, policy_at = ?",
             "bolts",
             "bolt = ?",
             &["by", "at"],
             &["bolt"],
         )],
-        "v2.BoltApproved" => vec![SqlStatement::new(
+        Act::Approve(_) => vec![SqlStatement::new(
             "INSERT OR REPLACE INTO bolt_approvals (bolt, number, artifact, approver, at, signature) VALUES (?, ?, ?, ?, ?, ?)",
             [
                 argument(args, "bolt"),
@@ -316,13 +321,17 @@ fn event_columns(
                 argument(args, "signature"),
             ],
         )],
-        "v4.BoltOwned" | "v5.BoltUnowned" => vec![at(
+        Act::OwnBolt(_) | Act::UnownBolt(_) => vec![at(
             "branch = ?, at = ?",
             "bolt_owners",
             "bolt = ?",
             &["branch", "at"],
             &["bolt"],
         )],
-        _ => Vec::new(),
+        Act::AddUnit(_)
+        | Act::MoveBolt(_)
+        | Act::HoldBolt(_)
+        | Act::ReleaseBolt(_)
+        | Act::DropUnit(_) => Vec::new(),
     }
 }

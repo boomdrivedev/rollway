@@ -75,7 +75,7 @@ The paths of the component `rollway` SHALL hold each file that Rollway's flake b
 
 #### Scenario: The files that a version is made from
 
-- **WHEN** `nix:test` matches `flake.nix`, `flake.lock`, `nix/packages/rollway.nix`, `nix/packages/claude-plugin.nix`, `nix/packages/git-crates.nix`, `Cargo.toml`, `Cargo.lock`, `.prototools`, `crates/rollway/src/main.rs`, `crates/rollway/build.rs`, `crates/rollway/src/events/v1.rs`, `crates/rules/src/lib.rs`, `plugins/boomdrive/Cargo.toml`, `plugins/boomdrive/kinds/plan@1/kind.toml`, `plugins/claude-code/.claude-plugin/plugin.json` and `plugins/claude-code/skills/using-rollway/SKILL.md` against the paths of the tree's policy
+- **WHEN** `nix:test` matches `flake.nix`, `flake.lock`, `nix/packages/rollway.nix`, `nix/packages/claude-plugin.nix`, `nix/packages/git-crates.nix`, `Cargo.toml`, `Cargo.lock`, `.prototools`, `crates/rollway/src/main.rs`, `crates/rollway/build.rs`, `crates/rules/src/events/v1.rs`, `crates/rules/src/lib.rs`, `plugins/boomdrive/Cargo.toml`, `plugins/boomdrive/kinds/plan@1/kind.toml`, `plugins/claude-code/.claude-plugin/plugin.json` and `plugins/claude-code/skills/using-rollway/SKILL.md` against the paths of the tree's policy
 - **THEN** each lies under a path, and the case reports nothing
 
 #### Scenario: The files that no host takes

@@ -44,10 +44,10 @@ in
     # The cloud's schema of Rollway's store, byte for byte as boomdrive-cloud
     # holds it (a-released-schema-version-never-changes).
     "schema/**"
-    # The store's events as weir's generator prints them, which
-    # rollway:schema-generated holds byte for byte to what weir writes
+    # The store's events as weir's generator prints them into the rules,
+    # which rollway:schema-generated holds byte for byte to what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
-    "crates/rollway/src/events/**"
+    "crates/rules/src/events/**"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"

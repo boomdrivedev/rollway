@@ -10,12 +10,13 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use livestore_schema::Event as _;
 use rollway_rules::{judge, Act};
 use serde_json::{json, Value};
 
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
-use crate::events::Event;
+use crate::events::{v5, Event};
 use crate::sheet;
 use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
@@ -123,7 +124,7 @@ fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
         .filter_map(|unit| unit["bolt"].as_str())
         .collect();
     Event::read(
-        "v5.ProposalPartsSet",
+        v5::ProposalPartsSet::NAME,
         json!({
             "proposal": made["proposal"],
             "change": 0,

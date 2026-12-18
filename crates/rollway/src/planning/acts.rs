@@ -17,13 +17,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use livestore_schema::Event as _;
 use rollway_rules::{judge, Act, Part, Proposal, ProposedUnit, Standing};
 use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
 use super::brief::{Brief, ClaimIntent};
 use super::walk::{self, Questions};
-use crate::events::Event;
+use crate::events::{v1, v4, v5, Event};
 
 /// What the acts are composed against: the standing that the run read,
 /// how many events the store's log held, the moment in RFC 3339, and the
@@ -132,7 +133,7 @@ fn owned(
 ) -> Made<'static> {
     let owner = owner(brief, work, &bolt.name);
     Made::Event(
-        "v4.BoltOwned",
+        v4::BoltOwned::NAME,
         json!({
             "bolt": id,
             "repository": work.repository,
@@ -479,7 +480,7 @@ pub fn composed(
         let proposal = ids().map_err(Failed::Words)?;
         let questions: Vec<u32> = free.iter().flat_map(|work| questions_of(work)).collect();
         made.push(Made::Event(
-            "v1.ProposalMade",
+            v1::ProposalMade::NAME,
             json!({
                 "proposal": proposal,
                 "repositories": repositories,
@@ -534,7 +535,7 @@ pub fn composed(
         let mut questions = Vec::new();
         for (unit, asked) in placed_again(standing, proposal, &works) {
             made.push(Made::Event(
-                "v1.ProposalChanged",
+                v1::ProposalChanged::NAME,
                 json!({
                     "proposal": proposal.proposal,
                     "number": number,
@@ -566,7 +567,7 @@ pub fn composed(
     // Each due intent's next elaboration.
     for due in &walked.elaborations {
         made.push(Made::Event(
-            "v1.ElaborationProposed",
+            v1::ElaborationProposed::NAME,
             json!({
                 "elaboration": ids().map_err(Failed::Words)?,
                 "intent": due.intent,
@@ -586,7 +587,7 @@ pub fn composed(
         let (name, args, questions) = match made {
             Made::Event(name, args, questions) => (name, args, questions),
             Made::Parts(proposal, questions) => match parts_set(brief, &trial, &proposal, at) {
-                Some(args) => ("v5.ProposalPartsSet", args, questions),
+                Some(args) => (v5::ProposalPartsSet::NAME, args, questions),
                 None => continue,
             },
         };
@@ -698,7 +699,7 @@ fn joined_work<'a>(
     let repository = work.repository.as_str();
     let join = |change: Value, questions: Vec<u32>, number: &mut u64| {
         let changed = Made::Event(
-            "v1.ProposalChanged",
+            v1::ProposalChanged::NAME,
             json!({
                 "proposal": proposal.proposal,
                 "number": *number,
