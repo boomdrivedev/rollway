@@ -86,10 +86,12 @@ flake builds, or the plugins that a host takes at the tag, as
 `.config/timber.toml` declares to timber; a landing of the specs, the
 store's schema, the docs or the shell's tools alone makes none.
 
-At each push to `main`, the workflow `release` runs timber's publish
+At each push to `main`, the workflow `timber` runs timber's publish
 and then its follow by the one step of timber's own action,
 `boomdrivedev/timber-action@v1`, signed as `main`, the signer that
-`.config/timber.toml` lists. `v0.2.2`'s GitHub release holds its
+`.config/timber.toml` lists. `timber init actions` writes it from that
+policy. Beside it, `.github/workflows/` holds `sluice.yml` and
+`sluice-pr.yml`, sluice's pool, and no other workflow. `v0.2.2`'s GitHub release holds its
 binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
 `v0.2.2` carries no binary. A machine installs each version from the
 flake at its tag:
@@ -115,14 +117,13 @@ at its pin of Rollway, and the page loads it.
 ## Working here
 
 ```sh
-devenv shell -- moon run :#check-static   # what the gate requires
-devenv shell -- moon run :#check-fast     # the fast layer, tests among them
+sluice exec main   # the gate's checks, check-static and check-fast, tests among them
 ```
 
-The gate requires `check-static` alone, and `root:licenses` is among
-it: it reads the license of each crate that the workspace's build
-resolves with cargo-deny against `deny.toml`, and fails a crate with
-none or with one off the list.
+The gate requires `check-static` and `check-fast`, and `root:licenses`
+is among them: it reads the license of each crate that the workspace's
+build resolves with cargo-deny against `deny.toml`, and fails a crate
+with none or with one off the list.
 
 ## License
 
