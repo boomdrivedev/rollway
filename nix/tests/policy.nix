@@ -4,7 +4,7 @@
 # prefix v, whose paths hold each file that a version of Rollway is made
 # from and no file that no host takes, and the bump that cliff.toml's
 # [bump] gave (`a-version-belongs-to-a-declared-component`), and its
-# signer main, the workflow release on main, which the tree holds, with
+# signer main, the workflow timber on main, which the tree holds, with
 # the acceptance of a version on main's provenance
 # (`timber-signs-in-a-ci-job-by-its-workflow-identity`). Two functions,
 # `findings` and `signing`, give a line for each break, each naming its
@@ -170,11 +170,11 @@ let
     else
       [ ];
 
-  # The signer main's listing: the workflow release on main.
-  listing = "https://github.com/boomdrivedev/rollway/.github/workflows/release.yml@refs/heads/main";
+  # The signer main's listing: the workflow timber on main.
+  listing = "https://github.com/boomdrivedev/rollway/.github/workflows/timber.yml@refs/heads/main";
 
   # A line for each break of the versioning requirement "timber's policy
-  # lists the workflow release as its signer main" in `policy`, where the
+  # lists the workflow timber as its signer main" in `policy`, where the
   # tree holds the workflows named `workflows`
   # (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
   signing =
@@ -191,7 +191,7 @@ let
         else
           null;
     in
-    t.expect (main != null) "[signers.main] is not declared: no signer lists the workflow release"
+    t.expect (main != null) "[signers.main] is not declared: no signer lists the workflow timber"
     ++ lib.optionals (main != null) (
       t.expect (listed == listing) "[signers.main] workflow is ${json listed}, not ${json listing}"
       ++
@@ -345,7 +345,7 @@ in
   ]) treeWorkflows) "where the policy declares no [signers.main]";
 
   "A signer that lists ci.yml" = named [ "[signers.main]" "workflow" ] (signing (copy {
-    signers.main.workflow = lib.replaceStrings [ "release.yml" ] [ "ci.yml" ] listing;
+    signers.main.workflow = lib.replaceStrings [ "timber.yml" ] [ "ci.yml" ] listing;
   }) treeWorkflows) "where [signers.main] lists ci.yml";
 
   "A signer on the branch release" = named [ "[signers.main]" "workflow" ] (signing (copy {
@@ -361,7 +361,7 @@ in
   ]) treeWorkflows) "where the policy declares no [acceptance]";
 
   "No workflow at the signer's listing" =
-    named [ "[signers.main]" ".github/workflows/release.yml" ]
-      (signing policy (lib.remove "release.yml" treeWorkflows))
-      "where the tree holds no .github/workflows/release.yml";
+    named [ "[signers.main]" ".github/workflows/timber.yml" ]
+      (signing policy (lib.remove "timber.yml" treeWorkflows))
+      "where the tree holds no .github/workflows/timber.yml";
 }
