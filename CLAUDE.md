@@ -142,9 +142,11 @@ the policy lists it as the signer `main`
 (`timber-signs-in-a-ci-job-by-its-workflow-identity`). The pool's
 workflows run sluice's action at its release, by its full hash, and
 their sign jobs install the fix build `sluice-a70d071`
-(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`); no
-branch's gate trusts the pool's signer `forge`, so deneb runs each run
-of the gate. The flake at a
+(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
+main and each bolt trust the pool's signer `forge` beside deneb's
+`sessions`; deneb's signer and both branches name `macos-arm64` alone,
+which the pool has no runner for, so deneb runs `#check-static` and
+`#check-fast`, and the pool takes only a task of `linux-x64`. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
