@@ -139,7 +139,7 @@ Each system's `rollway-rules-wasm` SHALL give, as its `revision`, the `revision`
 
 ### Requirement: The module reads each proposal as its changes leave the plan
 
-The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON text of a list with one entry for each proposal of the standing, in the standing's order. Each entry SHALL hold the proposal's id as `proposal`, its last change as `changes`, 0 for a proposal with no change, and as `bolts` and `units` the bolts and units that the machine's build reads for the proposal at that change.
+The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON text of a list with one entry for each proposal of the standing, in the standing's order. Each entry SHALL hold the proposal's id as `proposal`, its `repositories` and its `state`, its last change as `changes`, 0 for a proposal with no change, and as `bolts` and `units` the bolts and units that the machine's build reads for the proposal at that change.
 
 #### Scenario: A changed proposal
 
@@ -150,6 +150,30 @@ The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON t
 
 - **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
 - **THEN** each gives JSON text of an empty list
+
+### Requirement: The module gives each proposal's repositories and state as the rules left them
+
+Each entry of the module's `proposed` SHALL hold as `repositories` the repositories that the standing holds for the proposal, in the standing's order, and SHALL derive none from the proposal's bolts and units. It SHALL hold as `state` where the proposal stands, `waiting`, `approved`, `sent-back` or `dropped`, as the rules left it at the last act that they took on it, and SHALL compute no state of its own.
+
+#### Scenario: A proposal that covers a repository it holds no work in
+
+- **WHEN** a JavaScript host gives the module's `proposed` a standing whose proposal covers two repositories, and whose bolts and units are all of one of them
+- **THEN** `proposed` gives JSON text whose entry holds both repositories as its `repositories`, in the standing's order
+
+#### Scenario: A proposal that lacks its repositories
+
+- **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing whose proposal lacks its `repositories`
+- **THEN** each throws an `Error` whose words say that the standing cannot be read, and name `repositories`
+
+#### Scenario: The state that each answer leaves
+
+- **WHEN** a JavaScript host gives the module's `proposed` the standing that the module's `judge` leaves at an answer to a proposal
+- **THEN** the entry's `state` is `waiting` after a yes of one part beside a part that waits, `approved` after the last yes of its parts, `dropped` after the drop of its last part, and `sent-back` after a send back of the whole proposal
+
+#### Scenario: A part sent back
+
+- **WHEN** a JavaScript host gives the module's `proposed` the standing that the module's `judge` leaves at a send back of one part of a proposal beside a part with a yes
+- **THEN** the entry's `state` is `waiting`, as the rules leave the proposal, and the module's `part_standings` gives that part as `sent-back`
 
 ### Requirement: The module reads where each part of each proposal stands
 

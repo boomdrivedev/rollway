@@ -7,6 +7,9 @@
 // insta snapshot holds after its header, or the error that the snapshot
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+// Beside the tables, `proposed` is held to the state that the module's
+// `judge` leaves a proposal in at each answer of the table of cases, and
+// to the repositories that the standing holds for a proposal.
 // The reader of custom sections is boom's customSections, in its
 // crates/judge/tests/wasm/examples.test.mjs at boomdrivedev/boom 82fa703d.
 // The machine's build writes the snapshots (tests/cases.rs and
@@ -269,5 +272,67 @@ test("the module's readings throw an Error for a standing that lacks its proposa
     const error = thrown(() => rules[reader](standing));
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toMatch(/^the standing cannot be read: missing field `proposals`/);
+  }
+});
+
+/** The state of each part of the entry `entry` of `part_standings`, in its order. */
+function partStates(entry) {
+  return entry.parts.map((part) => part.state);
+}
+
+// Each answer of the table of cases, judged by the module, leaves its
+// proposal in the state that the module's `proposed` gives of the standing
+// it leaves, with its parts as `part_standings` gives them. A part sent
+// back leaves its proposal waiting, since it waits on the planner and its
+// repositories stay in a waiting proposal
+// (a-proposal-takes-a-yes-for-each-owners-part;
+// a-repository-is-in-at-most-one-waiting-proposal).
+const answers = [
+  ["the-first-of-two-yeses.json", ["waiting", "waiting"], "waiting", ["approved", "waiting"]],
+  ["the-last-yes.json", ["approved", "waiting"], "approved", ["approved", "approved"]],
+  ["one-part-sent-back.json", ["approved", "waiting"], "waiting", ["approved", "sent-back"]],
+  ["each-part-dropped.json", ["dropped", "waiting"], "dropped", ["dropped", "dropped"]],
+  ["a-proposal-sent-back.json", ["waiting"], "sent-back", ["waiting"]],
+];
+
+describe("the module's proposed reading gives the state that each answer leaves", () => {
+  for (const [file, partsBefore, state, partsAfter] of answers) {
+    test(file, () => {
+      const { standing, act } = read(file);
+      const before = JSON.stringify(standing);
+      const [waiting] = JSON.parse(rules.proposed(before));
+      expect(waiting.state).toBe("waiting");
+      const [waitingParts] = JSON.parse(rules.part_standings(before));
+      expect(partStates(waitingParts)).toEqual(partsBefore);
+
+      const { taken } = JSON.parse(rules.judge(before, JSON.stringify(act)));
+      const after = JSON.stringify(taken);
+      const entries = JSON.parse(rules.proposed(after));
+      expect(entries).toHaveLength(1);
+      const [entry] = entries;
+      expect(entry.proposal).toBe(taken.proposals[0].proposal);
+      expect(entry.state).toBe(state);
+      const [parts] = JSON.parse(rules.part_standings(after));
+      expect(partStates(parts)).toEqual(partsAfter);
+    });
+  }
+});
+
+test("the module's proposed reading gives the repositories that the standing holds, and derives none", () => {
+  const standing = standingOf("a-proposal-that-covers-a-repository-it-holds-no-work-in.json");
+  const [proposal] = standing.proposals;
+  const [entry] = JSON.parse(rules.proposed(JSON.stringify(standing)));
+  expect(entry.repositories).toEqual(proposal.repositories);
+  const ofWork = new Set([...entry.bolts, ...entry.units].map((each) => each.repository));
+  expect(ofWork.size).toBeLessThan(proposal.repositories.length);
+});
+
+test("the module's readings throw an Error for a proposal that lacks its repositories", () => {
+  const standing = standingOf("a-standing-whose-proposal-lacks-its-repositories.json");
+  expect(JSON.parse(standing).proposals[0]).not.toHaveProperty("repositories");
+  for (const reader of readers) {
+    const error = thrown(() => rules[reader](standing));
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/^the standing cannot be read: missing field `repositories`/);
   }
 });

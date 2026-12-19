@@ -6,6 +6,10 @@ input_file: crates/rules/tests/readings/a-yes-beside-a-part-that-waits.json
 [
   {
     "proposal": "e0000000000000000000000000000001",
+    "repositories": [
+      "boomdrivedev/rollway"
+    ],
+    "state": "waiting",
     "changes": 0,
     "bolts": [
       {

@@ -1,8 +1,9 @@
 //! The judge's JSON form, one function of two texts, the standing and the
 //! act, which gives the verdict as text or words that say why a text
 //! cannot be read, and the JSON form of the two readings, each a function
-//! of the standing's text that gives every proposal as its changes leave
-//! it, or where each of its parts stands, as text or the same words. Both
+//! of the standing's text that gives every proposal with its repositories
+//! and its state as its changes leave it, or where each of its parts
+//! stands, as text or the same words. Both
 //! builds call them: the machine's through the tables of cases, and the
 //! WebAssembly module's through its exports.
 
@@ -14,7 +15,7 @@ use serde_json::error::Category;
 use crate::act::{Act, Unreadable};
 use crate::judge::verdict;
 use crate::plan::Standing;
-use crate::proposal::{PartStanding, Proposed};
+use crate::proposal::{PartStanding, ProposalState, Proposed};
 
 /// An event as the log holds it: its name, such as `v1.UnitAdded`, and its
 /// arguments.
@@ -40,11 +41,18 @@ pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
 }
 
 /// A proposal as its changes leave the plan, an entry of `proposed_json`:
-/// the proposal's id, its last change, and its bolts and units at that
-/// change.
+/// the proposal's id, the repositories that it covers and where it
+/// stands, each as the standing holds it, its last change, and its bolts
+/// and units at that change. The rules alone set its repositories, when it
+/// is made, and its state, at each answer to it or to one of its parts
+/// (a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one;
+/// a-proposal-takes-a-yes-for-each-owners-part), so a reader takes both
+/// from this entry and never from the standing's fields.
 #[derive(Serialize)]
 struct ProposedEntry<'a> {
     proposal: &'a str,
+    repositories: &'a [String],
+    state: ProposalState,
     changes: u64,
     #[serde(flatten)]
     proposed: Proposed,
@@ -63,8 +71,9 @@ struct PartStandingsEntry<'a> {
 /// Reads each proposal of the standing whose text is `standing` at its
 /// last change, 0 where it holds none, as its changes leave the plan. It
 /// gives the text of a list of one entry for each proposal, in the
-/// standing's order, `{ "proposal", "changes", "bolts", "units" }`, or the
-/// words that say why the text cannot be read.
+/// standing's order, `{ "proposal", "repositories", "state", "changes",
+/// "bolts", "units" }`, or the words that say why the text cannot be
+/// read.
 pub fn proposed_json(standing: &str) -> Result<String, String> {
     let standing = read_standing(standing)?;
     let entries: Vec<ProposedEntry> = standing
@@ -72,6 +81,8 @@ pub fn proposed_json(standing: &str) -> Result<String, String> {
         .iter()
         .map(|proposal| ProposedEntry {
             proposal: &proposal.proposal,
+            repositories: &proposal.repositories,
+            state: proposal.state,
             changes: proposal.last_change(),
             proposed: standing
                 .proposed(&proposal.proposal, proposal.last_change())

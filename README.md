@@ -41,8 +41,9 @@ The command line runs it for the machine, and it builds for
 `wasm32-unknown-unknown`, for the page and the cloud to run: a module
 built for size by `crates/rules/build-wasm.sh`, whose `judge` takes and
 gives JSON text, and which bun holds to the machine's answers. Beside
-`judge`, it gives `proposed`, every proposal of a standing as its
-changes leave the plan, and `part_standings`, where each part of each
+`judge`, it gives `proposed`, every proposal of a standing with its
+repositories and its state as its changes leave the plan, and
+`part_standings`, where each part of each
 proposal stands, each as JSON text, for a materializer that folds each
 event.
 
