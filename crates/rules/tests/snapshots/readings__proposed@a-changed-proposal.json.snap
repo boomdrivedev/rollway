@@ -6,6 +6,10 @@ input_file: crates/rules/tests/readings/a-changed-proposal.json
 [
   {
     "proposal": "e0000000000000000000000000000001",
+    "repositories": [
+      "boomdrivedev/rollway"
+    ],
+    "state": "waiting",
     "changes": 1,
     "bolts": [
       {

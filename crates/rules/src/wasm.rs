@@ -1,8 +1,8 @@
 //! The WebAssembly module's exports, for a JavaScript host through
 //! wasm-bindgen: the judge's JSON form, which gives the verdict, and the
-//! JSON form of the two readings beside it, which give each proposal as
-//! its changes leave the plan and where each of its parts stands, the
-//! code that the machine runs, in JSON text
+//! JSON form of the two readings beside it, which give each proposal with
+//! its repositories and its state as its changes leave the plan, and where
+//! each of its parts stands, the code that the machine runs, in JSON text
 //! (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 
 use wasm_bindgen::prelude::*;
@@ -18,8 +18,10 @@ pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
 
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
-/// of a list of one entry for each, `{ "proposal", "changes", "bolts",
-/// "units" }`. A materializer calls it once for each event that it folds
+/// of a list of one entry for each, `{ "proposal", "repositories",
+/// "state", "changes", "bolts", "units" }`: the repositories that it
+/// covers and where it stands, `waiting`, `approved`, `sent-back` or
+/// `dropped`, as the rules left them. A materializer calls it once for each event that it folds
 /// (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 /// Throws an `Error` whose words say why where the text cannot be read.
 #[wasm_bindgen]
