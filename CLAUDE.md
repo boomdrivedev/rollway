@@ -38,8 +38,9 @@ differ.
 
 **Specs.** A change, new behaviour designed as one, alters
 `openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
-and tasks, validated with `openspec validate --strict` and archived
-with `openspec archive`, so the spec reconciles. A fix or a chore that
+and tasks, validated with `sluice exec main -- openspec validate
+--strict` (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`)
+and archived with `openspec archive`, so the spec reconciles. A fix or a chore that
 changes what a spec states edits that spec's text in the same commit as
 the fix. It writes no OpenSpec change: no proposal, no design, no tasks
 and no archive. `root:specs` validates the spec it edits, as it
@@ -69,8 +70,11 @@ proposed until a person accepts it in Boom.
 ## Checks
 
 Every tool runs through the shell, one command at a time:
-`devenv shell -- <command>`. moon runs the checks, tagged by layer
-(`.moon/workspace.yml`). `.config/sluice.toml` requires `#check-static`
+`devenv shell -- <command>`, and every build, check and test through
+sluice, `sluice exec main -- <command>`, which runs it in devenv's
+environment
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
+runs the checks, tagged by layer (`.moon/workspace.yml`). `.config/sluice.toml` requires `#check-static`
 and `#check-fast` of every branch, for the projects a candidate affects.
 The person, 2026-12-18: "Agents shouldn't be running by hand. They need
 to be part of the merge sluice gate and then they could run by hand
@@ -92,9 +96,10 @@ on), `plugin` (`plugins/boomdrive`, Rollway's Boomdrive plugin, the
 package of the kind `rollway/plan`), `claude-code`
 (`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the
 flake) and `root`. A quick, narrow call, `cargo check`
-or one unit test, is fine to run directly. `devenv shell -- moon run
-:#check-static` runs the static layer, and `devenv shell -- moon run
-:#check-fast` the fast layer, outside sluice's bound.
+or one unit test, runs through sluice too, as `sluice exec main --
+cargo check`. `sluice exec main -- moon run :#check-static` runs the
+static layer, and `sluice exec main -- moon run :#check-fast` the fast
+layer (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 
 ## Commits
 
@@ -116,8 +121,9 @@ the license of each crate the workspace's build resolves with cargo-deny
 against `deny.toml`, and fails a crate with none or with one off its
 list (`a-tools-dependencies-leave-its-license-free`). It reads every
 target's crates, so a host's Cargo cache that lacks one fails it in the
-gate's sandbox, which reaches no network: run it once by hand,
-`devenv shell -- moon run root:licenses`, which fetches them.
+gate's sandbox, which reaches no network: run it once by hand through
+sluice, `sluice exec main -- moon run root:licenses`, which fetches
+them (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 
 ## Releases
 
