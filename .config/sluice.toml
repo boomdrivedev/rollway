@@ -37,8 +37,13 @@ linux-x64 = { os = "linux", arch = "x86_64" }
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 systems = ["macos-arm64"]
 
-# A bolt is gated as main is, and trusts the replays main trusts
+# A bolt is gated as main is, and trusts the replays main trusts. Its
+# checks require each output task that main's require, so a bolt's version
+# carries the files a version of main does; the person chose "Same checks
+# as main"
 # (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
+# main requires no output task: timber's one component, rollway, packs no
+# output (.config/timber.toml), so the two lists agree.
 [branches."bolt/*"]
 required = ["#check-static", "#check-fast"]
 systems = ["macos-arm64"]
@@ -51,9 +56,8 @@ remote = "origin"
 
 # main counts the runs deneb signs and the pool's, as sluice's and
 # boom's gates do. #check-static and #check-fast run on macos-arm64, which
-# the pool has no runner for, so they run on deneb: the pool names no
-# setup, so its machine holds none of their tools, and no pool's setup
-# installs Nix for them
+# the pool has no runner for, and [place] keeps them on the hosts, so they
+# run on deneb; the pool's setup, proto, installs no Nix
 # (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d`).
 # A task of linux-x64 alone, as a Linux archive, would go to the pool by
 # `systems_for`; Rollway's gate requires none. A replay counts only when a
@@ -85,3 +89,28 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 github = { workflow = ".github/workflows/sluice.yml" }
 signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04" }
+# The pool's machines take their tools from .prototools by proto, which
+# sluice's action installs from the release and digest that sluice's
+# setup crate holds, in place of [tests] toolchain
+# (`a-pool-names-the-setup-of-its-machines`). No check of Rollway's gate
+# builds a Nix package on the pool: [place] keeps the flake's tasks on the
+# hosts, so the pool names neither nix nor devenv
+# (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d`).
+setup = "proto"
+
+# Where each check may run, the branch's hosts or the pool: the person,
+# 2026-12-20, on design's card req_4f7e7eebcaf5432e8507, "Cheap on the
+# host; Linux and heavy tests on GitHub's pool"
+# (`a-policy-lists-where-a-check-may-run@45e88444965b`). Each project's
+# format, lint and typecheck, #check-static, and its tests and the tree's
+# fast checks, #check-fast, run on the hosts. The flake's tasks, nix:*,
+# stay on the hosts too, should a gate name one by its task, since the
+# pool's runner takes no Nix for a check. Rollway's gate requires no check
+# on linux-x64 and no heavy tier, so no key names the pool. A key names a
+# check as a run holds it, by its tag or its task, and the tasks under a
+# tag run where the tag does
+# (`every-policy-table-that-names-checks-matches-its-keys-one-way@b1fa6c4c16d4`).
+[place]
+"#check-static" = ["hosts"]
+"#check-fast" = ["hosts"]
+"nix:*" = ["hosts"]
