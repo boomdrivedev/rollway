@@ -31,4 +31,4 @@
 ## 7. The command line's tests and lint
 
 - [x] 7.1 Every test of the `rollway` package passes at 2ff550ef, with no snapshot of the package changed. Check: `devenv shell -- moon run rollway:test` passes.
-- [ ] 7.2 The files that the change touched pass clippy with `-D warnings`. Check: `devenv shell -- moon run rollway:lint` passes.
+- [x] 7.2 The files that the change touched pass clippy with `-D warnings`. Check: `devenv shell -- moon run rollway:lint` passes.
