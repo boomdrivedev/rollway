@@ -424,8 +424,10 @@ mod tests {
             .collect()
     }
 
-    /// An act written to the drive `local`: `stores/rollway_local/` of the
-    /// state folder holds the store, and the store holds the act's event.
+    /// An act written to the drive `local`, which no account's `host.toml`
+    /// names: `stores/rollway_local/` of the data folder holds the store,
+    /// the state folder holds none, and the store holds the act's event
+    /// (a-host-with-no-account-keeps-each-of-its-drives-on-the-host).
     #[test]
     fn the_local_drives_store() {
         kit::run(Setup::default(), |kit| async move {
@@ -433,7 +435,8 @@ mod tests {
             assert_eq!(store.id(), "rollway_local");
             let made = proposal(1, ROLLWAY);
             store.write(&made).await.unwrap();
-            assert!(kit.state().join("stores/rollway_local").is_dir());
+            assert!(kit.data().join("stores/rollway_local").is_dir());
+            assert!(!kit.state().join("stores/rollway_local").exists());
             assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
         });
     }
