@@ -23,38 +23,42 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
-# weir's crates at one revision of weir's main, 86909aa4, the landing of
-# `bolt/weir-signs-and-checks-a-persons-act`. weir-resident opens Rollway's
-# store for each drive, as every tool of the family opens its store
+# weir's crates at one revision of weir's main, 2ff550ef, weir v0.1.1, the
+# landing of `fix/main--a-drives-id-form-lives-in-a-crate-with-no-runtime`,
+# the first that holds weir-drive-id, which the planning brief checks a
+# drive's id through
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
+# weir-resident opens Rollway's store for each drive, as every tool of the
+# family opens its store
 # (a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key that the sync's tokens
 # are asked with (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # A member's answer signed on the host by their security key through
 # ssh-keygen, and the check of that signature, in the namespace `rollway`
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # The one check of each event against its version, which the generated
 # events call.
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # The check that the store's committed Rust is what weir's generator
 # writes from `schema/`, with no weir binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # The kind format, read and checked as flume reads a kind's package: the
 # plugin's test reads the package of rollway/plan through it.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "86909aa49389f25fa1438ba1ca1f2e6954c9fd28" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "2ff550efc6d0582cc4f3f97157f6a1ed9b80500d" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
-# the source and revision that weir's workspace names at the revision that
-# Rollway takes weir at, afterthought's livestore-contrib at fc59ceea, so
-# that a build holds one copy
+# the source and revision that weir's workspace names at 2ff550ef, the
+# revision that Rollway takes weir at, afterthought's livestore-contrib at
+# fc59ceea, so that a build holds one copy
 # (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 # The runtime that each read and each write of the store runs on, one
