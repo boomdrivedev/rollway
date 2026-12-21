@@ -26,7 +26,7 @@
 ## 6. The generated events and the plugin
 
 - [x] 6.1 `src/events/` stays what `weir-schema` at 2ff550ef writes from `schema/v1/`, byte for byte, with neither changed (design decision 7). Check: `devenv shell -- moon run rollway:schema-generated` passes.
-- [ ] 6.2 The plugin's test reads the package of `rollway/plan` through `weir-kinds` at 2ff550ef. Where the plugin's code or test changes, its commit cites the claims that `boom query --path weir:<file>` gives for each `weir-kinds` file that the plugin calls. Check: `devenv shell -- moon run plugin:test` passes.
+- [x] 6.2 The plugin's test reads the package of `rollway/plan` through `weir-kinds` at 2ff550ef. Where the plugin's code or test changes, its commit cites the claims that `boom query --path weir:<file>` gives for each `weir-kinds` file that the plugin calls. Check: `devenv shell -- moon run plugin:test` passes.
 
 ## 7. The command line's tests and lint
 
