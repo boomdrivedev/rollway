@@ -599,10 +599,13 @@ mod tests {
         });
     }
 
-    /// An act written to a drive that an account's `host.toml` names, while
-    /// the cloud does not answer: the write takes the act once its wait of
-    /// 30 seconds ends, and the host's copy holds its event, waiting to be
-    /// pushed.
+    /// An act written to a drive that an account's `host.toml` names with
+    /// `rollway` among its stores, while the cloud does not answer: the
+    /// write takes the act once its wait of 30 seconds ends, and the host's
+    /// copy holds its event, waiting to be pushed. The drive's new store
+    /// lies in `stores/rollway_d1/` of the state folder, and the data folder
+    /// holds none
+    /// (a-tool-opens-its-store-for-a-drive-through-weir-resident).
     #[test]
     fn a_write_while_the_cloud_does_not_answer() {
         kit::run(Setup::default(), |kit| async move {
@@ -621,6 +624,8 @@ mod tests {
             let started = Instant::now();
             synced.write(&made).await.unwrap();
             assert!(started.elapsed() >= PUSH_FOR, "{:?}", started.elapsed());
+            assert!(state.join("stores/rollway_d1").is_dir());
+            assert!(!data.join("stores/rollway_d1").exists());
 
             let copy = open::open(
                 &folders(&kit),
