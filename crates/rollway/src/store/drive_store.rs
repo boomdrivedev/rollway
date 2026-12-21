@@ -367,6 +367,7 @@ mod tests {
     use super::*;
     use crate::drive::local;
     use crate::store::open::tests::{accounts, attach, folders};
+    use crate::store::open::Build;
     use crate::store::tables::tests::{
         id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
     };
@@ -647,6 +648,48 @@ mod tests {
             let on_host = DriveStore::new(Some(data), Some(state), d1, None);
             let (standing, _) = on_host.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1);
+        });
+    }
+
+    /// A store of `local` that one build opened takes an act and shuts;
+    /// opened by another build, its tables give the plan that the store's
+    /// events give, the act's proposal among its proposals
+    /// (a-copy-names-its-build-by-the-default-of-an-empty-build-table,
+    /// every-copy-of-a-stores-tables-names-the-build-that-filled-them).
+    #[test]
+    fn tables_that_another_build_filled() {
+        kit::run(Setup::default(), |kit| async move {
+            let opened = |build: Build| {
+                let folders = folders(&kit);
+                let kit = kit.clone();
+                async move {
+                    open::open(
+                        &folders,
+                        build,
+                        &local(),
+                        None,
+                        kit.tasks().tracker(),
+                        kit.tasks().token().child_token(),
+                    )
+                    .await
+                    .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+                }
+            };
+            let made = proposal(1, ROLLWAY);
+            let first = opened(Build::new("one", "the first build")).await;
+            first.commit(vec![made.input().unwrap()]).await.unwrap();
+            first.shut().await.unwrap();
+            drop(first);
+
+            let second = opened(Build::new("two", "the second build")).await;
+            let standing = tables::standing(|sql, binds| query(&second, sql, binds)).unwrap();
+            second.shut().await.unwrap();
+            let proposals: Vec<&str> = standing
+                .proposals
+                .iter()
+                .map(|proposal| proposal.proposal.as_str())
+                .collect();
+            assert_eq!(proposals, [id(0xa1)], "{standing:?}");
         });
     }
 
