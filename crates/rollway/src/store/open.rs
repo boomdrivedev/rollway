@@ -326,6 +326,24 @@ pub(crate) mod tests {
         );
     }
 
+    /// The build that an opening gives is named `revision <revision>,
+    /// built by <build>`, the words that `rollway --version` prints after
+    /// `rollway`
+    /// (a-stores-build-is-a-digest-of-the-code-that-fills-its-tables,
+    /// a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+    #[test]
+    fn the_build_that_an_opening_gives() {
+        assert_eq!(
+            build().name(),
+            concat!(
+                "revision ",
+                env!("ROLLWAY_REVISION"),
+                ", built by ",
+                env!("ROLLWAY_BUILD")
+            )
+        );
+    }
+
     /// A drive that no account's `host.toml` names, and the drive `local`
     /// even where one names it, have no backend.
     #[test]
