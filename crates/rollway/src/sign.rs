@@ -6,16 +6,17 @@
 //! Rollway holds no code that makes or checks a signature: weir-sign's
 //! `ssh-keygen` signs, and its check reads no file and runs no program.
 //!
-//! Rollway's own part is the namespace, and the bytes that an answer signs:
-//! the RFC 8785 JSON of its event's arguments without `signature`. The
-//! signer is a seam: weir-sign's [`SshKeygen`], or keys made in software
-//! for the crate's unit tests.
+//! Rollway's own part is the namespace, the bytes that an answer signs,
+//! the RFC 8785 JSON of its event's arguments without `signature`, and the
+//! touch that a signature needs: weir-sign takes a plain key too, and
+//! answers whether a touch signed, and Rollway takes only a signature that
+//! a touch made. The signer is a seam: weir-sign's [`SshKeygen`], or keys
+//! made in software for the crate's unit tests.
 
 use serde_json::Value;
 
-pub use weir_sign::{
-    check_key_type, fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen,
-};
+use weir_sign::Touch;
+pub use weir_sign::{fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen};
 
 /// The namespace that every member's signature in Rollway is made in.
 pub const NAMESPACE: &str = "rollway";
@@ -32,13 +33,42 @@ pub fn signed_bytes(args: &Value) -> Result<Vec<u8>, String> {
     })
 }
 
+/// Takes `key` only where a touch signs with it, where weir-sign's
+/// `check_key_type` answers [`Touch::Yes`]: a key of a security key's type,
+/// a passkey's among them
+/// (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key,
+/// every-tool-takes-a-passkey-and-both-security-key-types). Refuses every
+/// other key, a plain key that weir-sign takes and a key of a type that
+/// weir-sign refuses, naming the key's type and the two types that a
+/// person's act takes.
+pub fn check_key_type(key: &PublicKey) -> Result<(), String> {
+    match weir_sign::check_key_type(key) {
+        Ok(Touch::Yes) => Ok(()),
+        Ok(Touch::No) | Err(_) => Err(no_touch(key)),
+    }
+}
+
 /// Verifies `signature`, an armored SSH signature, over `signed` by
-/// `public_key` with weir-sign's check in the namespace `rollway`, and says
-/// why where it does not.
+/// `public_key`: the key's type first, by [`check_key_type`], then
+/// weir-sign's check in the namespace `rollway`, and a touch that signed
+/// it; and says why where it does not
+/// (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 pub fn verify(public_key: &PublicKey, signed: &[u8], signature: &str) -> Result<(), String> {
-    weir_sign::verify(NAMESPACE, public_key, signed, signature)
-        .map(|_touch| ())
-        .map_err(|refusal| refusal.to_string())
+    check_key_type(public_key)?;
+    match weir_sign::verify(NAMESPACE, public_key, signed, signature) {
+        Ok(Touch::Yes) => Ok(()),
+        Ok(Touch::No) => Err(no_touch(public_key)),
+        Err(refusal) => Err(refusal.to_string()),
+    }
+}
+
+/// Why `key` signs no person's act in Rollway: its type signs with no
+/// touch, so no signature of it shows its person present.
+fn no_touch(key: &PublicKey) -> String {
+    format!(
+        "a key of type {} signs without showing its person present; a person's act takes sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com",
+        key.algorithm().as_str()
+    )
 }
 
 #[cfg(test)]
