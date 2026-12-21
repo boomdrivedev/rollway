@@ -301,6 +301,31 @@ pub(crate) mod tests {
         );
     }
 
+    /// Rollway's data folder is `rollway` under `XDG_DATA_HOME`, else under
+    /// `HOME`'s `.local/share`, an empty `XDG_DATA_HOME` passed over, as the
+    /// state folder's is
+    /// (a-history-that-only-its-host-holds-lives-in-the-data-folder).
+    #[test]
+    fn the_data_folder() {
+        assert_eq!(
+            data_folder(Some(Path::new("/d")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/d/rollway"))
+        );
+        assert_eq!(
+            data_folder(None, Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.local/share/rollway"))
+        );
+        assert_eq!(
+            data_folder(Some(Path::new("")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.local/share/rollway"))
+        );
+        assert_eq!(data_folder(None, None), None);
+        assert_eq!(
+            folder(Path::new("/d/rollway"), &local()),
+            Path::new("/d/rollway/stores/rollway_local")
+        );
+    }
+
     /// A drive that no account's `host.toml` names, and the drive `local`
     /// even where one names it, have no backend.
     #[test]
