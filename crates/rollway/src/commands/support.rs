@@ -1,7 +1,7 @@
 //! The host of the commands' unit tests: the drive `local`'s store in the
-//! kit's state folder, standard input that a test gives, a fixed clock,
-//! ids from a counter, and keys made in software; and the events that set
-//! a test's plan up.
+//! kit's data folder or state folder, standard input that a test gives, a
+//! fixed clock, ids from a counter, and keys made in software; and the
+//! events that set a test's plan up.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -11,9 +11,10 @@ use time::OffsetDateTime;
 use weir_resident::kit::Kit;
 
 use super::{Host, Vars};
+use crate::drive::local;
 use crate::events::Event;
 use crate::sign::{Key, Keys, SignError, Signer};
-use crate::store::open::{self, local};
+use crate::store::open::{self, tests::folders};
 use crate::store::DriveStore;
 
 pub(crate) use crate::store::tables::tests::{id, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE};
@@ -30,9 +31,14 @@ impl Keys for NoKeys {
     }
 }
 
-/// The drive `local`'s store in the kit's state folder.
+/// The drive `local`'s store in the kit's data folder or state folder.
 pub(crate) fn store(kit: &Kit) -> DriveStore {
-    DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
+    DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        None,
+    )
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
@@ -140,7 +146,8 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
     let event =
         Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
     let store = open::open(
-        kit.state(),
+        &folders(kit),
+        open::build(),
         &local(),
         None,
         kit.tasks().tracker(),
@@ -155,7 +162,8 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
 /// The name of each event of the drive `local`'s log, in its order.
 pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
     let store = open::open(
-        kit.state(),
+        &folders(kit),
+        open::build(),
         &local(),
         None,
         kit.tasks().tracker(),

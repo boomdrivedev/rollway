@@ -25,7 +25,7 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use super::open::{self, Accounts};
+use super::open::{self, Accounts, Folders};
 use super::query;
 use super::tables::{self, PassedOver, ProposalColumns};
 use crate::events::Event;
@@ -48,12 +48,13 @@ pub enum WriteError {
     Failed(String),
 }
 
-/// The store of one drive: in Rollway's state folder, synced through the
-/// account whose `host.toml` names the drive.
+/// The store of one drive: in Rollway's data folder or its state folder,
+/// whichever holds it, synced through the account whose `host.toml` names
+/// the drive.
 #[derive(Clone)]
 pub struct DriveStore {
-    /// Rollway's state folder, or why it is unknown.
-    state: Result<PathBuf, String>,
+    /// Rollway's data folder and state folder, or why one is unknown.
+    folders: Result<Folders, String>,
     drive: DriveId,
     accounts: Option<Accounts>,
     /// How long an opening tries again while another process holds the
@@ -162,14 +163,28 @@ impl Reading<'_> {
 }
 
 impl DriveStore {
-    /// The store of `drive` in the state folder `state`, or none where it is
-    /// unknown, synced where an account of `accounts` names the drive.
-    pub fn new(state: Option<PathBuf>, drive: DriveId, accounts: Option<Accounts>) -> DriveStore {
+    /// The store of `drive` in the data folder `data` or the state folder
+    /// `state`, each none where it is unknown, synced where an account of
+    /// `accounts` names the drive. A folder that is unknown refuses each
+    /// read and each write, naming it.
+    pub fn new(
+        data: Option<PathBuf>,
+        state: Option<PathBuf>,
+        drive: DriveId,
+        accounts: Option<Accounts>,
+    ) -> DriveStore {
+        let unknown = |folder: &str, variable: &str| {
+            format!(
+                "Rollway's {folder} folder is unknown: neither {variable} nor HOME names a folder"
+            )
+        };
+        let folders = match (data, state) {
+            (Some(data), Some(state)) => Ok(Folders { data, state }),
+            (None, _) => Err(unknown("data", "XDG_DATA_HOME")),
+            (_, None) => Err(unknown("state", "XDG_STATE_HOME")),
+        };
         DriveStore {
-            state: state.ok_or_else(|| {
-                "Rollway's state folder is unknown: neither XDG_STATE_HOME nor HOME names a folder"
-                    .to_string()
-            }),
+            folders,
             drive,
             accounts,
             held_for: weir_bounded::TRY_FOR,
@@ -177,14 +192,21 @@ impl DriveStore {
         }
     }
 
-    /// The store of `drive` on this host: in Rollway's state folder,
-    /// `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, synced
-    /// through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`, else
-    /// `~/.config/flume/accounts`.
+    /// The store of `drive` on this host: in Rollway's data folder,
+    /// `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or its state
+    /// folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`,
+    /// synced through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`,
+    /// else `~/.config/flume/accounts`.
     pub fn of_host(drive: DriveId) -> DriveStore {
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-        let (home, state, config) = (var("HOME"), var("XDG_STATE_HOME"), var("XDG_CONFIG_HOME"));
+        let home = var("HOME");
+        let (data, state, config) = (
+            var("XDG_DATA_HOME"),
+            var("XDG_STATE_HOME"),
+            var("XDG_CONFIG_HOME"),
+        );
         DriveStore::new(
+            open::data_folder(data.as_deref(), home.as_deref()),
             open::state_folder(state.as_deref(), home.as_deref()),
             drive,
             open::accounts_folder(config.as_deref(), home.as_deref())
@@ -208,10 +230,11 @@ impl DriveStore {
         open::store_id(&self.drive)
     }
 
-    /// Opens the store on the current runtime, trying again while another
-    /// process holds it, for up to `held_for`; why where it does not open.
+    /// Opens the store on the current runtime, with Rollway's build, trying
+    /// again while another process holds it, for up to `held_for`; why
+    /// where it does not open.
     async fn opened(&self) -> Result<Holding, String> {
-        let state = self.state.clone()?;
+        let folders = self.folders.clone()?;
         let attached = self
             .accounts
             .as_ref()
@@ -220,7 +243,8 @@ impl DriveStore {
         let started = Instant::now();
         let opened = loop {
             let tried = open::open(
-                &state,
+                &folders,
+                open::build(),
                 &self.drive,
                 attached.clone(),
                 &tasks,
@@ -341,8 +365,9 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::store::open::local;
-    use crate::store::open::tests::{accounts, attach};
+    use crate::drive::local;
+    use crate::store::open::tests::{accounts, attach, folders, ROLLWAYS};
+    use crate::store::open::Build;
     use crate::store::tables::tests::{
         id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
     };
@@ -359,16 +384,22 @@ mod tests {
         Event::read("v1.ProposalMade", args).unwrap()
     }
 
-    /// The drive `local`'s store in the kit's state folder.
+    /// The drive `local`'s store in the kit's data folder or state folder.
     fn local_store(kit: &Kit) -> DriveStore {
-        DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
+        DriveStore::new(
+            Some(kit.data().to_path_buf()),
+            Some(kit.state().to_path_buf()),
+            local(),
+            None,
+        )
     }
 
     /// The drive's store, opened apart from a `DriveStore`, as another
     /// process holds it.
     async fn held(kit: &Kit, drive: &DriveId) -> OpenStore {
         open::open(
-            kit.state(),
+            &folders(kit),
+            open::build(),
             drive,
             None,
             kit.tasks().tracker(),
@@ -394,8 +425,10 @@ mod tests {
             .collect()
     }
 
-    /// An act written to the drive `local`: `stores/rollway_local/` of the
-    /// state folder holds the store, and the store holds the act's event.
+    /// An act written to the drive `local`, which no account's `host.toml`
+    /// names: `stores/rollway_local/` of the data folder holds the store,
+    /// the state folder holds none, and the store holds the act's event
+    /// (a-host-with-no-account-keeps-each-of-its-drives-on-the-host).
     #[test]
     fn the_local_drives_store() {
         kit::run(Setup::default(), |kit| async move {
@@ -403,7 +436,8 @@ mod tests {
             assert_eq!(store.id(), "rollway_local");
             let made = proposal(1, ROLLWAY);
             store.write(&made).await.unwrap();
-            assert!(kit.state().join("stores/rollway_local").is_dir());
+            assert!(kit.data().join("stores/rollway_local").is_dir());
+            assert!(!kit.state().join("stores/rollway_local").exists());
             assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
         });
     }
@@ -566,26 +600,37 @@ mod tests {
         });
     }
 
-    /// An act written to a drive that an account's `host.toml` names, while
-    /// the cloud does not answer: the write takes the act once its wait of
-    /// 30 seconds ends, and the host's copy holds its event, waiting to be
-    /// pushed.
+    /// An act written to a drive that an account's `host.toml` names with
+    /// `rollway` among its stores, while the cloud does not answer: the
+    /// write takes the act once its wait of 30 seconds ends, and the host's
+    /// copy holds its event, waiting to be pushed. The drive's new store
+    /// lies in `stores/rollway_d1/` of the state folder, and the data folder
+    /// holds none
+    /// (a-tool-opens-its-store-for-a-drive-through-weir-resident).
     #[test]
     fn a_write_while_the_cloud_does_not_answer() {
         kit::run(Setup::default(), |kit| async move {
             assert_eq!(PUSH_FOR, Duration::from_secs(30));
             let accounts = accounts(&kit.state().join("accounts"));
-            attach(accounts.folder(), "a", &["d1"]);
+            attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             let d1 = DriveId::new("d1").unwrap();
-            let state = kit.state().join("state");
-            let synced = DriveStore::new(Some(state.clone()), d1.clone(), Some(accounts.clone()));
+            let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
+            let synced = DriveStore::new(
+                Some(data.clone()),
+                Some(state.clone()),
+                d1.clone(),
+                Some(accounts.clone()),
+            );
             let made = proposal(1, ROLLWAY);
             let started = Instant::now();
             synced.write(&made).await.unwrap();
             assert!(started.elapsed() >= PUSH_FOR, "{:?}", started.elapsed());
+            assert!(state.join("stores/rollway_d1").is_dir());
+            assert!(!data.join("stores/rollway_d1").exists());
 
             let copy = open::open(
-                &state,
+                &folders(&kit),
+                open::build(),
                 &d1,
                 accounts.attached(&d1),
                 kit.tasks().tracker(),
@@ -600,9 +645,91 @@ mod tests {
             assert_eq!(logged(&copy), names_of(&[&made]));
             copy.shut().await.unwrap();
             drop(copy);
-            let on_host = DriveStore::new(Some(state), d1, None);
+            let on_host = DriveStore::new(Some(data), Some(state), d1, None);
             let (standing, _) = on_host.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1);
+        });
+    }
+
+    /// A store of `local` that one build opened takes an act and shuts;
+    /// opened by another build, its tables give the plan that the store's
+    /// events give, the act's proposal among its proposals
+    /// (a-copy-names-its-build-by-the-default-of-an-empty-build-table,
+    /// every-copy-of-a-stores-tables-names-the-build-that-filled-them).
+    #[test]
+    fn tables_that_another_build_filled() {
+        kit::run(Setup::default(), |kit| async move {
+            let opened = |build: Build| {
+                let folders = folders(&kit);
+                let kit = kit.clone();
+                async move {
+                    open::open(
+                        &folders,
+                        build,
+                        &local(),
+                        None,
+                        kit.tasks().tracker(),
+                        kit.tasks().token().child_token(),
+                    )
+                    .await
+                    .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+                }
+            };
+            let made = proposal(1, ROLLWAY);
+            let first = opened(Build::new("one", "the first build")).await;
+            first.commit(vec![made.input().unwrap()]).await.unwrap();
+            first.shut().await.unwrap();
+            drop(first);
+
+            let second = opened(Build::new("two", "the second build")).await;
+            let standing = tables::standing(|sql, binds| query(&second, sql, binds)).unwrap();
+            second.shut().await.unwrap();
+            let proposals: Vec<&str> = standing
+                .proposals
+                .iter()
+                .map(|proposal| proposal.proposal.as_str())
+                .collect();
+            assert_eq!(proposals, [id(0xa1)], "{standing:?}");
+        });
+    }
+
+    /// The state folder holds `d1`'s store, opened synced, with an act's
+    /// event, and no account's `host.toml` names `d1`: a read of `d1` gives
+    /// the plan with that act, from the store in the state folder, and the
+    /// data folder holds no store of `d1`
+    /// (a-tool-opens-its-store-for-a-drive-through-weir-resident).
+    #[test]
+    fn a_store_that_the_state_folder_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
+            let d1 = DriveId::new("d1").unwrap();
+            let made = proposal(1, ROLLWAY);
+            let synced = open::open(
+                &folders(&kit),
+                open::build(),
+                &d1,
+                accounts.attached(&d1),
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(synced.folder(), kit.state().join("stores/rollway_d1"));
+            synced.commit(vec![made.input().unwrap()]).await.unwrap();
+            synced.shut().await.unwrap();
+            drop(synced);
+
+            let on_host = DriveStore::new(
+                Some(kit.data().to_path_buf()),
+                Some(kit.state().to_path_buf()),
+                d1,
+                None,
+            );
+            let (standing, _) = on_host.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert_eq!(standing.proposals[0].proposal, id(0xa1));
+            assert!(!kit.data().join("stores/rollway_d1").exists());
         });
     }
 }
