@@ -649,4 +649,44 @@ mod tests {
             assert_eq!(standing.proposals.len(), 1);
         });
     }
+
+    /// The state folder holds `d1`'s store, opened synced, with an act's
+    /// event, and no account's `host.toml` names `d1`: a read of `d1` gives
+    /// the plan with that act, from the store in the state folder, and the
+    /// data folder holds no store of `d1`
+    /// (a-tool-opens-its-store-for-a-drive-through-weir-resident).
+    #[test]
+    fn a_store_that_the_state_folder_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &["d1"]);
+            let d1 = DriveId::new("d1").unwrap();
+            let made = proposal(1, ROLLWAY);
+            let synced = open::open(
+                &folders(&kit),
+                open::build(),
+                &d1,
+                accounts.attached(&d1),
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(synced.folder(), kit.state().join("stores/rollway_d1"));
+            synced.commit(vec![made.input().unwrap()]).await.unwrap();
+            synced.shut().await.unwrap();
+            drop(synced);
+
+            let on_host = DriveStore::new(
+                Some(kit.data().to_path_buf()),
+                Some(kit.state().to_path_buf()),
+                d1,
+                None,
+            );
+            let (standing, _) = on_host.read().await.unwrap();
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert_eq!(standing.proposals[0].proposal, id(0xa1));
+            assert!(!kit.data().join("stores/rollway_d1").exists());
+        });
+    }
 }
