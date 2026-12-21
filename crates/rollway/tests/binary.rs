@@ -1,8 +1,9 @@
 //! The built `rollway`, run as a member or an agent runs it, with `HOME`,
-//! `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch folder: a draft
-//! proposed and read back, a proposal that the rules refuse, an answer
-//! refused for a key that is no security key, one planning run in a
-//! scratch git worktree, and the revision that `--version` names
+//! `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch
+//! folder: a draft proposed and read back, a proposal that the rules
+//! refuse, an answer refused for a key that is no security key, one
+//! planning run in a scratch git worktree, and the revision that
+//! `--version` names
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::io::Write as _;
@@ -21,6 +22,7 @@ fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rollway"))
         .args(arguments)
         .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
@@ -127,6 +129,7 @@ fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Outp
         .args(arguments)
         .current_dir(folder)
         .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")

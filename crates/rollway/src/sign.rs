@@ -37,6 +37,7 @@ pub fn signed_bytes(args: &Value) -> Result<Vec<u8>, String> {
 /// why where it does not.
 pub fn verify(public_key: &PublicKey, signed: &[u8], signature: &str) -> Result<(), String> {
     weir_sign::verify(NAMESPACE, public_key, signed, signature)
+        .map(|_touch| ())
         .map_err(|refusal| refusal.to_string())
 }
 

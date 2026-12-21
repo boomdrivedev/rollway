@@ -455,16 +455,16 @@ mod tests {
     }
 
     /// The planning host of a test: the worktree `folder`, each drive's
-    /// store in the kit's state folder, counting how many it made, the
-    /// tests' clock and ids from a counter from `0xe0`.
+    /// store in the kit's data folder or state folder, counting how many it
+    /// made, the tests' clock and ids from a counter from `0xe0`.
     fn planning(kit: &Kit, folder: &Path, made: Rc<Cell<u32>>) -> Planning {
-        let state = kit.state().to_path_buf();
+        let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
         let counter = Rc::new(Cell::new(0xe0u32));
         Planning {
             folder: folder.to_path_buf(),
             stores: Box::new(move |drive| {
                 made.set(made.get() + 1);
-                DriveStore::new(Some(state.clone()), drive, None)
+                DriveStore::new(Some(data.clone()), Some(state.clone()), drive, None)
             }),
             clock: Box::new(|| {
                 OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()
