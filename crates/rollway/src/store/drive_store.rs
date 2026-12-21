@@ -366,7 +366,7 @@ mod tests {
 
     use super::*;
     use crate::drive::local;
-    use crate::store::open::tests::{accounts, attach, folders};
+    use crate::store::open::tests::{accounts, attach, folders, ROLLWAYS};
     use crate::store::open::Build;
     use crate::store::tables::tests::{
         id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
@@ -612,7 +612,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             assert_eq!(PUSH_FOR, Duration::from_secs(30));
             let accounts = accounts(&kit.state().join("accounts"));
-            attach(accounts.folder(), "a", &["d1"]);
+            attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             let d1 = DriveId::new("d1").unwrap();
             let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
             let synced = DriveStore::new(
@@ -702,7 +702,7 @@ mod tests {
     fn a_store_that_the_state_folder_holds() {
         kit::run(Setup::default(), |kit| async move {
             let accounts = accounts(&kit.state().join("accounts"));
-            attach(accounts.folder(), "a", &["d1"]);
+            attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             let d1 = DriveId::new("d1").unwrap();
             let made = proposal(1, ROLLWAY);
             let synced = open::open(

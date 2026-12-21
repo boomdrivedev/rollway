@@ -133,10 +133,16 @@ impl Accounts {
         &self.folder
     }
 
-    /// The `host.toml` that names `drive`: the first of the accounts, in
-    /// the order of their folders' names, whose file reads and names it;
-    /// none where none names it, whatever the drive's id
-    /// (a-drive-is-the-same-with-or-without-the-cloud).
+    /// The `host.toml` through which `drive`'s store syncs: the first of
+    /// the accounts, in the order of their folders' names, whose file reads
+    /// and, as weir-attach's `Attachment::syncs` answers, names the drive
+    /// and lists `rollway` among its stores; none where none does, whatever
+    /// the drive's id
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+    /// a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it,
+    /// a-drive-is-the-same-with-or-without-the-cloud). weir-resident asks
+    /// the same of the file that it is given, so a file that names the
+    /// drive alone is passed over for one that lists the store.
     pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
             .ok()?
@@ -149,12 +155,13 @@ impl Accounts {
             .map(|folder| folder.join(HOST_TOML))
             .find(|path| {
                 matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
-                    if attachment.drives.iter().any(|named| named.id == drive.as_str()))
+                    if attachment.syncs(STORE, drive.as_str()))
             })
     }
 
     /// What attaches `drive`'s store to its object, where a `host.toml`
-    /// names it: none otherwise, and the store has no backend.
+    /// names it with `rollway` among its stores: none otherwise, and the
+    /// store has no backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
         let host_toml = self.naming(drive)?;
         let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
@@ -171,7 +178,8 @@ impl Accounts {
 /// or the state folder of `folders`, whichever holds it, through
 /// weir-resident on the current runtime, with the store's schema, as the
 /// cloud speaks it and with the build `build`, attached through `attached`
-/// where a `host.toml` names the drive, and with no backend otherwise.
+/// where a `host.toml` names the drive with `rollway` among its stores,
+/// and with no backend otherwise.
 /// weir makes a new store with no backend in the data folder, and a new
 /// synced one in the state folder
 /// (a-tool-opens-its-store-for-a-drive-through-weir-resident). Its end
@@ -205,6 +213,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::drive::{local, LOCAL};
 
+    /// The stores of a drive that holds Rollway's.
+    pub(crate) const ROLLWAYS: &[&str] = &[STORE];
+
     /// The kit's data folder and state folder, as Rollway's.
     pub(crate) fn folders(kit: &Kit) -> Folders {
         Folders {
@@ -233,9 +244,9 @@ pub(crate) mod tests {
     }
 
     /// Writes the account `account`'s `host.toml` in `accounts`, attaching
-    /// the host for `drives`, each with the store `rollway`, to the cloud at
-    /// an origin that refuses every connection.
-    pub(crate) fn attach(accounts: &Path, account: &str, drives: &[&str]) {
+    /// the host for `drives`, each with its stores, to the cloud at an
+    /// origin that refuses every connection.
+    pub(crate) fn attach(accounts: &Path, account: &str, drives: &[(&str, &[&str])]) {
         let folder = accounts.join(account);
         std::fs::create_dir_all(&folder).unwrap();
         let attachment = weir_attach::Attachment {
@@ -244,10 +255,10 @@ pub(crate) mod tests {
             cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
             drives: drives
                 .iter()
-                .map(|id| weir_attach::Drive {
+                .map(|(id, stores)| weir_attach::Drive {
                     id: (*id).to_string(),
                     name: None,
-                    stores: vec![STORE.to_string()],
+                    stores: stores.iter().map(|store| (*store).to_string()).collect(),
                 })
                 .collect(),
             tools: Default::default(),
@@ -344,38 +355,83 @@ pub(crate) mod tests {
         );
     }
 
-    /// A drive that no account's `host.toml` names, and the drive `local`
-    /// even where one names it, have no backend.
+    /// A drive that no account's `host.toml` names has no backend, and its
+    /// new store lies in the data folder.
     #[test]
     fn no_account_names_the_drive() {
         kit::run(Setup::default(), |kit| async move {
             let accounts = accounts(&kit.state().join("accounts"));
             let d1 = DriveId::new("d1").unwrap();
             assert_eq!(accounts.naming(&d1), None, "no account is attached yet");
-            attach(accounts.folder(), "a", &[LOCAL, "d2"]);
+            attach(accounts.folder(), "a", &[("d2", ROLLWAYS)]);
             std::fs::create_dir_all(accounts.folder().join("0")).unwrap();
             std::fs::write(accounts.folder().join("0").join(HOST_TOML), "not toml [").unwrap();
             assert_eq!(accounts.naming(&d1), None);
-            assert_eq!(accounts.naming(&local()), None);
 
             let store = opened(&kit, &d1, accounts.attached(&d1)).await;
             assert_eq!(store.id(), "rollway_d1");
-            assert_eq!(store.folder(), kit.state().join("stores/rollway_d1"));
+            assert_eq!(store.folder(), kit.data().join("stores/rollway_d1"));
             assert!(matches!(store.backend(), Backend::None));
             assert_eq!(store.health(), SyncHealth::NoBackend);
-            let local = opened(&kit, &local(), accounts.attached(&local())).await;
-            assert!(matches!(local.backend(), Backend::None));
+        });
+    }
+
+    /// One account's `host.toml` names the drive with the stores `timber`
+    /// alone, and another names it with no stores: the store has no
+    /// backend (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    #[test]
+    fn a_drive_whose_stores_leave_out_rollway() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &[("d1", &["timber"])]);
+            attach(accounts.folder(), "b", &[("d1", &[])]);
+            let d1 = DriveId::new("d1").unwrap();
+            assert_eq!(accounts.naming(&d1), None);
+            assert!(accounts.attached(&d1).is_none());
+
+            let store = opened(&kit, &d1, accounts.attached(&d1)).await;
+            assert!(matches!(store.backend(), Backend::None));
+            assert_eq!(store.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    /// An account's `host.toml` names the drive `local` with `rollway` among
+    /// its stores: the store of `local` syncs through that file, as any
+    /// drive's does (a-drive-is-the-same-with-or-without-the-cloud).
+    #[test]
+    fn the_drive_local_takes_the_same_rule() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &[(LOCAL, ROLLWAYS)]);
+            let named = accounts.folder().join("a").join(HOST_TOML);
+            assert_eq!(accounts.naming(&local()), Some(named.clone()));
+            let attached = accounts.attached(&local()).expect("a attaches local");
+            assert_eq!(attached.host_toml, named);
+
+            let store = opened(&kit, &local(), Some(attached)).await;
+            match store.backend() {
+                Backend::Cloud { origin, .. } => {
+                    assert_eq!(origin.to_string(), "http://127.0.0.1:9");
+                }
+                other => panic!("local's store has the backend {other:?}"),
+            }
+            assert_eq!(store.folder(), kit.state().join("stores/rollway_local"));
         });
     }
 
     /// The accounts `a` and `b` each hold a `host.toml` that names the
-    /// drive: the store syncs through `a`'s.
+    /// drive and lists `rollway` among its stores: the store syncs through
+    /// `a`'s.
     #[test]
     fn two_accounts_name_the_drive() {
         kit::run(Setup::default(), |kit| async move {
             let accounts = accounts(&kit.state().join("accounts"));
-            attach(accounts.folder(), "b", &["d1"]);
-            attach(accounts.folder(), "a", &["d2", "d1"]);
+            attach(accounts.folder(), "b", &[("d1", ROLLWAYS)]);
+            attach(
+                accounts.folder(),
+                "a",
+                &[("d2", ROLLWAYS), ("d1", ROLLWAYS)],
+            );
             let d1 = DriveId::new("d1").unwrap();
             let named = accounts.folder().join("a").join(HOST_TOML);
             assert_eq!(accounts.naming(&d1), Some(named.clone()));
