@@ -38,12 +38,12 @@ differ.
 
 **Specs.** A change, new behaviour designed as one, alters
 `openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
-and tasks, validated with `sluice exec main -- openspec validate
---strict` (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`)
+and tasks, validated with `sluice exec main -- check-openspec`
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`)
 and archived with `openspec archive`, so the spec reconciles. A fix or a chore that
 changes what a spec states edits that spec's text in the same commit as
 the fix. It writes no OpenSpec change: no proposal, no design, no tasks
-and no archive. `root:specs` validates the spec it edits, as it
+and no archive. `root:openspec` validates the spec it edits, as it
 validates every spec. The person, 2026-12-18: "It just seems ridiculous
 to write an OpenSpec change for what amounts to one tiny config version
 fix".
@@ -74,8 +74,9 @@ Every tool runs through the shell, one command at a time:
 sluice, `sluice exec main -- <command>`, which runs it in devenv's
 environment
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
-runs the checks, tagged by layer (`.moon/workspace.yml`). `.config/sluice.toml` requires `#check-static`
-and `#check-fast` of every branch, for the projects a candidate affects.
+runs the checks, tagged by layer (`.moon/workspace.yml`).
+`.config/sluice.toml` requires `#check-static`, `#check-fast` and
+`#check-openspec` of every branch, for the projects a candidate affects.
 The person, 2026-12-18: "Agents shouldn't be running by hand. They need
 to be part of the merge sluice gate and then they could run by hand
 using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
@@ -84,7 +85,8 @@ using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
 | tag | what | who requires it |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the one workflow, `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), the commits' messages (git-cliff), specs and open changes, each validated as it would archive | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the one workflow, `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main and `bolt/*` |
+| `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | main and `bolt/*` |
 
 Run the gate's layers through sluice, so the agents on this host take
 turns under its bound: once your work is committed, `sluice exec main`
@@ -98,8 +100,9 @@ package of the kind `rollway/plan`), `claude-code`
 flake) and `root`. A quick, narrow call, `cargo check`
 or one unit test, runs through sluice too, as `sluice exec main --
 cargo check`. `sluice exec main -- moon run :#check-static` runs the
-static layer, and `sluice exec main -- moon run :#check-fast` the fast
-layer (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
+static layer, `sluice exec main -- moon run :#check-fast` the fast
+layer, and `sluice exec main -- check-openspec` the check of the specs
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 
 ## Commits
 
@@ -145,7 +148,7 @@ action, `boomdrivedev/timber-action@v1`, and holds no step of its own;
 the policy lists it as the signer `main`
 (`timber-signs-in-a-ci-job-by-its-workflow-identity`). No policy
 names a pool: main and each bolt trust deneb's signer `sessions` alone, so
-deneb runs `#check-static` and `#check-fast`. The flake at a
+deneb runs `#check-static`, `#check-fast` and `#check-openspec`. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
