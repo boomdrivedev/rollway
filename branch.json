@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-plan-kind-sets-each-stages-window",
+  "log": "sluice/log@1",
+  "base": "0e2c0542b8cdb2ef2b9f9d7f97b61b017f81f2ec",
+  "verified": true,
+  "covered_by": {
+    "at": "0e2c0542b8cdb2ef2b9f9d7f97b61b017f81f2ec",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 23
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "0e2c0542b8cdb2ef2b9f9d7f97b61b017f81f2ec",
+  "made_from": "main",
+  "kept": "2026-12-22T10:39:49Z"
+}
