@@ -12,7 +12,7 @@
 
 ## 3. The WebAssembly module
 
-- [ ] 3.1 `crates/rules/build-wasm.sh <crate> <folder>` builds the module of the crate that it is given, and exits 2 with its usage on any other count of arguments. `crates/rules/test-wasm.sh` and the flake's package file give it `rollway-rules`. The bun helpers move to `crates/rules/tests/wasm/held.mjs`, with the word before a refusal as a parameter, and `cases.test.mjs` imports them. Verify: `sluice exec main -- sh crates/rules/test-wasm.sh`.
+- [x] 3.1 `crates/rules/build-wasm.sh <crate> <folder>` builds the module of the crate that it is given, and exits 2 with its usage on any other count of arguments. `crates/rules/test-wasm.sh` and the flake's package file give it `rollway-rules`. The bun helpers move to `crates/rules/tests/wasm/held.mjs`, with the word before a refusal as a parameter, and `cases.test.mjs` imports them. Verify: `sluice exec main -- sh crates/rules/test-wasm.sh`.
 - [ ] 3.2 `crates/brief/src/wasm.rs` exports `compose` and `read`, each JSON text in and out, throwing an `Error` with a refusal's words. `crates/brief/test-wasm.sh` builds the module with `crates/rules/build-wasm.sh rollway-brief`, and `crates/brief/tests/wasm/cases.test.mjs` holds each case of both tables to its snapshot, a statement of 16,384 letters to the bound's refusal, and the module to no custom section. `brief:test` runs both, with `/crates/rules/build-wasm.sh`, `/crates/rules/tests/wasm/held.mjs` and `/flake.lock` among its inputs. `brief:lint` lints the bun test with Biome, and `biome.json` and `treefmt.nix` name it. Verify: `sluice exec main -- sh crates/brief/test-wasm.sh`.
 
 ## 4. The flake's package
