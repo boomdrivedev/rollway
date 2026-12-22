@@ -32,5 +32,5 @@ runs. A check that runs no test does not pass its task: read the count.
 
 ## 6. The skill
 
-- [ ] 6.1 Say in `plugins/claude-code/skills/using-rollway/SKILL.md` what `rollway run` does, that it is refused on a drive with the cloud, that its answer names each unit that flume did not start, and that a planning run never runs it, each naming the claims it rests on. Check: `sluice exec main -- moon run claude-code:typecheck`.
-- [ ] 6.2 Give `rollway run` in the table of `README.md`, and leave the launch of the plan's units out of its "Not built yet". Check: `git grep -n "rollway run" -- README.md`.
+- [x] 6.1 Say in `plugins/claude-code/skills/using-rollway/SKILL.md` what `rollway run` does, that it is refused on a drive with the cloud, that its answer names each unit that flume did not start, and that a planning run never runs it, each naming the claims it rests on. Check: `sluice exec main -- moon run claude-code:typecheck`.
+- [x] 6.2 Give `rollway run` in the table of `README.md`, and leave the launch of the plan's units out of its "Not built yet". Check: `git grep -n "rollway run" -- README.md`.

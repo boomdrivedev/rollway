@@ -235,6 +235,36 @@ Claims:
 `every-approval-is-signed-with-its-approvers-passkey`,
 `an-approval-lets-through-only-the-artifact-it-names`.
 
+## How the plan's units run
+
+On a drive with no cloud, `rollway run` runs the plan's units through
+flume. One call is one pass:
+
+1. It reads the launches and ends that flume's store holds since the last
+   pass, and records each unit's start, merge and drop.
+2. It asks flume to run each unit whose turn has come. A unit's turn
+   comes once each unit that it waits for has merged, while its bolt is
+   open and not held.
+3. It reads flume's store again, and records each start.
+
+A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a chore
+from its repository's default branch. `--recipient <recipient>` names who
+flume wakes for the ends of the places. Without it, flume finds one.
+
+The answer names each unit started, merged and dropped. It names each
+unit that flume did not start, with flume's words, and the next pass asks
+for it again. It names each record that Rollway could not record, with
+why. Read those words before you run it again: a unit whose bolt's branch
+does not stand is not started until the branch stands.
+
+Rollway refuses `rollway run` on a drive with the cloud, where the
+cloud's broker runs the units. A planning run never runs it.
+
+Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
+`each-drive-has-one-broker-that-hands-its-work-to-its-machines`,
+`flume-never-names-a-bolt`, `a-reader-keeps-its-own-position`,
+`a-planning-launch-reads-the-drive-only-through-its-brief`.
+
 ## What a kind runs
 
 `rollway planning walk <brief>` and `rollway planning propose <brief>`
