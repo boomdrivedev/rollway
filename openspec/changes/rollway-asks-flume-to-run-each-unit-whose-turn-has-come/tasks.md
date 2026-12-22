@@ -7,7 +7,7 @@ runs. A check that runs no test does not pass its task: read the count.
 
 ## 1. The units whose turn has come
 
-- [ ] 1.1 Add `turns(&Standing)` to `crates/rules` and export it, giving each queued unit whose start the judge takes and whose bolt is not held, in the order of design 2. Add to `crates/rules/tests/properties.rs` the property `turns_are_the_starts_the_rules_take_outside_held_bolts`, over the generator's standings, and beside it the example `a_held_bolts_unit_has_no_turn`. Check: `sluice exec main -- moon run rules:test-files -- --test properties turn`.
+- [x] 1.1 Add `turns(&Standing)` to `crates/rules` and export it, giving each queued unit whose start the judge takes and whose bolt is not held, in the order of design 2. Add to `crates/rules/tests/properties.rs` the property `turns_are_the_starts_the_rules_take_outside_held_bolts`, over the generator's standings, and beside it the example `a_held_bolts_unit_has_no_turn`. Check: `sluice exec main -- moon run rules:test-files -- --test properties turn`.
 
 ## 2. What a pass reads from Rollway's store
 

@@ -4,9 +4,10 @@
 //! after each taken act, a refused move's or drop's offer, made in order,
 //! is taken with the refused change after it, the next elaborations keep
 //! their shape apart from the plan, a bolt set manual stays manual, each
-//! owner names a bolt, and a proposal that a part's answer approves or
-//! drops had a yes or a drop that stands of each of its parts. The crate's
-//! generator
+//! owner names a bolt, a proposal that a part's answer approves or drops
+//! had a yes or a drop that stands of each of its parts, and the units
+//! whose turn has come are the starts that the rules take outside held
+//! bolts. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -19,8 +20,8 @@ use rollway_rules::act::{
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, Act, Change, ElaborationState, OwnerSource, Part, PartState, Policy, Proposal,
-    ProposalState, ProposedBolt, Refusal, Rule, Standing, UnitState,
+    judge, turns, Act, Change, ElaborationState, OwnerSource, Part, PartState, Policy, Proposal,
+    ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -256,7 +257,61 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
         .map_err(|refused| format!("the change after the offer is refused: {refused:?}"))
 }
 
+/// Why the units that `turns` gives for `standing` are not its turns, if
+/// they are not: one whose start the rules refuse or whose bolt is held,
+/// one given twice or out of the order of the repositories' names, their
+/// lines and then their chores, or one left out whose start the rules take
+/// outside a held bolt.
+fn turns_out_of_shape(standing: &Standing) -> Option<String> {
+    let plan = &standing.plan;
+    let starts = |unit: &Unit| {
+        let start = Act::StartUnit(OnUnit {
+            unit: unit.id.clone(),
+        });
+        judge(&mut standing.clone(), &start).is_ok()
+    };
+    let held = |unit: &Unit| {
+        let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
+        bolt.is_some_and(|bolt| bolt.held)
+    };
+    let given = turns(standing);
+    for unit in &plan.units {
+        let times = given.iter().filter(|turn| turn.id == unit.id).count();
+        let due = starts(unit) && !held(unit);
+        if times != usize::from(due) {
+            return Some(format!(
+                "unit {} is given {times} times, and its turn has come: {due}",
+                unit.id
+            ));
+        }
+    }
+    let place = |unit: &&Unit| {
+        let line = &plan.lines.get(&unit.repository);
+        let at = unit.bolt.as_ref().map_or(usize::MAX, |bolt| {
+            line.and_then(|line| line.iter().position(|id| id == bolt))
+                .expect("a started unit's bolt is in its line")
+        });
+        let of = plan.units.iter().position(|each| each.id == unit.id);
+        (unit.repository.clone(), at, of)
+    };
+    if !given.iter().is_sorted_by_key(place) {
+        return Some(format!("the turns are out of order: {given:?}"));
+    }
+    None
+}
+
 proptest! {
+    /// After each act, the units whose turn has come are those whose start
+    /// the rules take and whose bolt is not held, each once and in order.
+    #[test]
+    fn turns_are_the_starts_the_rules_take_outside_held_bolts(events in generate::sequences()) {
+        drive(&events, |_, act, _, after| {
+            if let Some(why) = turns_out_of_shape(after) {
+                panic!("after {act:?}, {why}");
+            }
+        });
+    }
+
     /// A refused act names a rule of the rules' list, and the standing is
     /// equal to the standing before it.
     #[test]
@@ -399,6 +454,27 @@ fn a_hold_of_a_held_bolt_changes_nothing() {
     let refusal = judge(&mut standing, &hold).unwrap_err();
     assert_eq!(refusal.rule, Rule::BoltHeld);
     assert_eq!(standing, before);
+}
+
+/// The first unit of an open bolt has its turn, and the second, which waits
+/// for it, has none; once the bolt is held neither has, and the rules still
+/// take the first one's start.
+#[test]
+fn a_held_bolts_unit_has_no_turn() {
+    let (mut standing, units) = two_units_in_a_bolt();
+    let given = |standing: &Standing| -> Vec<String> {
+        turns(standing).iter().map(|unit| unit.id.clone()).collect()
+    };
+    assert_eq!(given(&standing), units[..1]);
+    let hold = Act::HoldBolt(OnBolt {
+        bolt: standing.plan.bolts[0].bolt.clone(),
+    });
+    judge(&mut standing, &hold).unwrap();
+    assert_eq!(given(&standing), Vec::<String>::new());
+    let start = Act::StartUnit(OnUnit {
+        unit: units[0].clone(),
+    });
+    judge(&mut standing, &start).unwrap();
 }
 
 /// A bolt set manual refuses `auto` under its rule, and stays manual.
