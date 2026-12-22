@@ -1,15 +1,15 @@
 //! The host of the commands' unit tests: the drive `local`'s store in the
 //! kit's state folder, standard input that a test gives, a fixed clock,
 //! ids from a counter, keys made in software, and a copy of the ledger
-//! that holds the keys that a test gives for their members; and the events
-//! that set a test's plan up.
+//! that holds the keys that a test gives for their members, and the kit's
+//! scripted child call; and the events that set a test's plan up.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
 use time::OffsetDateTime;
-use weir_resident::kit::Kit;
+use weir_resident::kit::{Kit, Scripted};
 
 use super::{Host, Vars};
 use crate::events::Event;
@@ -55,8 +55,9 @@ pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
-/// id from a counter from `0xe0`, no key, and a copy of the ledger that
-/// holds no key.
+/// id from a counter from `0xe0`, no key, a copy of the ledger that holds
+/// no key, and a child call with nothing scripted. A test that scripts it
+/// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
@@ -74,6 +75,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         }),
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
+        run: Box::new(Scripted::default()),
     }
 }
 

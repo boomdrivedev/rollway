@@ -15,6 +15,7 @@ use rollway_rules::{Bolt, Refusal, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
 use crate::sign::Keys;
@@ -27,6 +28,7 @@ pub mod planning;
 pub mod policy;
 pub mod proposals;
 pub mod propose;
+pub mod run;
 pub mod show;
 pub mod signing;
 #[cfg(test)]
@@ -49,6 +51,9 @@ pub struct Host {
     /// The reader of the host's copy of its account's ledger: the member
     /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
     pub ledger: Ledger,
+    /// The one call through which a command runs a program of the host
+    /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+    pub run: Box<dyn Run>,
 }
 
 /// The variables that a command reads, each none where it is unset or
