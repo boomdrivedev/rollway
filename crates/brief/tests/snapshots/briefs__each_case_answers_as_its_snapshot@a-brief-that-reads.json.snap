@@ -1,7 +1,7 @@
 ---
-source: crates/rollway/tests/briefs.rs
+source: crates/brief/tests/briefs.rs
 expression: answer(&case)
-input_file: crates/rollway/tests/briefs/a-brief-that-reads.json
+input_file: crates/brief/tests/briefs/a-brief-that-reads.json
 ---
 {
   "drive": "local",

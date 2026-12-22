@@ -25,3 +25,6 @@ wasm-bindgen.workspace = true
 [dev-dependencies]
 insta.workspace = true
 proptest.workspace = true
+# A case's text keeps the order of its fields, as a JavaScript host writes
+# it, so that a refusal names the column that the case gives.
+serde_json = { workspace = true, features = ["preserve_order"] }

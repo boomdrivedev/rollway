@@ -8,11 +8,11 @@
   "files": {
     "includes": [
       "biome.json",
+      "crates/brief/tests/briefs/**",
       "crates/rules/tests/cases/**",
       "crates/rules/tests/readings/**",
       "crates/rules/tests/wasm/**",
       "crates/rollway/tests/answers/**",
-      "crates/rollway/tests/briefs/**",
       "crates/rollway/tests/drafts/**",
       "crates/rollway/tests/settings/**",
       "plugins/claude-code/**"

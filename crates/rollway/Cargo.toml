@@ -22,6 +22,10 @@ path = "src/main.rs"
 # the head of the host's copy and the store's materializers run in the
 # store's order (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
 rollway-rules = { path = "../rules" }
+# A planning run's brief: its composition from what is due, which an ask
+# launches a run with, and its reading by the run
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
+rollway-brief = { path = "../brief" }
 # The events' types, as weir's generator writes them, the standing that the
 # tables read back, and the check of each event against its version, which
 # the generated events call.

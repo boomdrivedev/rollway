@@ -1,6 +1,6 @@
 //! `rollway planning walk` and `rollway planning propose`: a planning run's
 //! two command stages, each on the brief that its launch gives as its
-//! parameters' file (a-planning-run-is-one-kind-whose-stages-climb-the-ladder;
+//! parameters' file (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
 //! a-planning-launch-reads-the-drive-only-through-its-brief). Each takes
 //! its drive from the brief alone, reads the drive's store once, and
 //! commits its one file in the folder that it runs in.
@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
+use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
@@ -17,7 +18,6 @@ use super::{moment, Answer, Outcome, Refused};
 use crate::events::{v1, v4, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Clash, Kind};
-use crate::planning::brief::{self, Brief};
 use crate::planning::commit::{self, ANSWERS, CLASHES, PROPOSED, QUESTIONS, SETTLED};
 use crate::planning::walk::{self, Questions};
 use crate::store::drive_store::WriteError;
@@ -43,7 +43,7 @@ fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refu
     let text = std::fs::read_to_string(file).map_err(|error| {
         Refused::Words(format!("the brief {} is not read: {error}", file.display()))
     })?;
-    let brief = brief::read(&text).map_err(Refused::Words)?;
+    let brief = rollway_brief::read(&text).map_err(Refused::Words)?;
     let drive = DriveId::new(&brief.drive)
         .map_err(|error| Refused::Words(format!("the brief's drive: {error}")))?;
     let store = (planning.stores)(drive);

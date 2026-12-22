@@ -1,6 +1,6 @@
 ---
-source: crates/rollway/tests/briefs.rs
+source: crates/brief/tests/briefs.rs
 expression: answer(&case)
-input_file: crates/rollway/tests/briefs/a-brief-that-is-not-json.json
+input_file: crates/brief/tests/briefs/a-brief-that-is-not-json.json
 ---
 refused: the brief is not JSON: EOF while parsing a value at line 1 column 33

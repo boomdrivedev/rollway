@@ -4,7 +4,6 @@
 //! (wrong-input-is-one-table-of-cases-for-each-input). A brief that is a
 //! string is read as it is, so that a case can hold text that is no JSON.
 
-use rollway::planning::brief;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -21,7 +20,7 @@ fn answer(case: &Case) -> String {
         Value::String(text) => text.clone(),
         brief => brief.to_string(),
     };
-    match brief::read(&text) {
+    match rollway_brief::read(&text) {
         Ok(brief) => serde_json::to_string_pretty(&brief).unwrap(),
         Err(words) => format!("refused: {words}"),
     }

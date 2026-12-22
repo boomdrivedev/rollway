@@ -14,12 +14,11 @@
 
 use std::collections::BTreeMap;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::error::Category;
 use serde_json::Value;
-use weir_resident::store::DriveId;
-
-use crate::draft::is_id;
+use weir_drive_id::DriveId;
 
 /// A brief that reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -113,7 +112,7 @@ struct Given {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GivenRepository {
+pub(crate) struct GivenRepository {
     repository: String,
     #[serde(default, deserialize_with = "there")]
     owner: Option<Value>,
@@ -141,7 +140,7 @@ struct GivenIntent {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GivenDueIntent {
+pub(crate) struct GivenDueIntent {
     intent: String,
     state: String,
     kind: String,
@@ -169,19 +168,9 @@ const WHYS: [&str; 5] = [
 
 /// The brief that `text` gives, or why it does not read, naming the field.
 pub fn read(text: &str) -> Result<Brief, String> {
-    let given: Given = serde_json::from_str(text).map_err(|error| match error.classify() {
-        Category::Data => format!("the brief does not read: {error}"),
-        Category::Io | Category::Syntax | Category::Eof => {
-            format!("the brief is not JSON: {error}")
-        }
-    })?;
-    if given.repositories.is_empty() && given.intents.is_empty() {
-        return Err(
-            "the brief gives no repository and no intent: a planning run plans one or the other"
-                .to_owned(),
-        );
-    }
-    DriveId::new(&given.drive).map_err(|error| format!("the brief's drive: {error}"))?;
+    let given: Given = parsed("the brief", text)?;
+    is_due(&given.repositories, &given.intents)?;
+    is_drive(&given.drive)?;
     if let Some(place) = &given.place {
         if !is_id(place) {
             return Err(format!(
@@ -189,79 +178,18 @@ pub fn read(text: &str) -> Result<Brief, String> {
             ));
         }
     }
-    if given.kinds.is_empty() {
-        return Err(
-            "the brief's kinds name no kind: it gives the one or more kinds that a unit may name"
-                .to_owned(),
-        );
-    }
-    for (at, kind) in given.kinds.iter().enumerate() {
-        is_kind(&format!("kinds[{at}]"), kind)?;
-    }
+    are_kinds(&given.kinds)?;
 
-    let mut named: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut named: BTreeMap<String, usize> = BTreeMap::new();
     let mut repositories = Vec::new();
-    for (at, given) in given.repositories.iter().enumerate() {
-        let field = format!("repositories[{at}]");
-        is_repository(&format!("{field}.repository"), &given.repository)?;
-        if let Some(first) = named.insert(&given.repository, at) {
+    for (at, given) in given.repositories.into_iter().enumerate() {
+        if let Some(first) = named.insert(given.repository.clone(), at) {
             return Err(format!(
-                "the brief names the repository {} twice, at repositories[{first}] and {field}",
+                "the brief names the repository {} twice, at repositories[{first}] and repositories[{at}]",
                 given.repository
             ));
         }
-        let owner = member(
-            &format!("{field}.owner"),
-            given.owner.as_ref(),
-            "the member whom the drive names for the repository's new bolts",
-        )?;
-        for (at, reason) in given.reasons.iter().enumerate() {
-            is_reason(&format!("{field}.reasons[{at}]"), reason)?;
-        }
-        let mut claims = Vec::new();
-        for (at, claim) in given.claims.iter().enumerate() {
-            let field = format!("{field}.claims[{at}]");
-            is_record(&format!("{field}.claim"), &claim.claim, "a claim")?;
-            let mut intents = Vec::new();
-            for (at, intent) in claim.intents.iter().enumerate() {
-                let field = format!("{field}.intents[{at}]");
-                is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
-                intents.push(ClaimIntent {
-                    intent: intent.intent.clone(),
-                    state: state(&format!("{field}.state"), &intent.state)?,
-                    owner: member(
-                        &format!("{field}.owner"),
-                        intent.owner.as_ref(),
-                        "the member who owns the intent",
-                    )?,
-                });
-            }
-            claims.push(Claim {
-                claim: claim.claim.clone(),
-                statement: claim.statement.clone(),
-                held: claim.held,
-                intents,
-            });
-        }
-        repositories.push(Repository {
-            repository: given.repository.clone(),
-            owner,
-            reasons: given.reasons.clone(),
-            claims,
-        });
-    }
-
-    let mut intents = Vec::new();
-    for (at, intent) in given.intents.iter().enumerate() {
-        let field = format!("intents[{at}]");
-        is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
-        let state = state(&format!("{field}.state"), &intent.state)?;
-        is_kind(&format!("{field}.kind"), &intent.kind)?;
-        intents.push(DueIntent {
-            intent: intent.intent.clone(),
-            state,
-            kind: intent.kind.clone(),
-        });
+        repositories.push(repository(at, given)?);
     }
 
     Ok(Brief {
@@ -269,8 +197,127 @@ pub fn read(text: &str) -> Result<Brief, String> {
         place: given.place,
         kinds: given.kinds,
         repositories,
+        intents: due_intents(given.intents)?,
+    })
+}
+
+/// What `text`, which `what` names, gives as JSON in the form of `T`.
+pub(crate) fn parsed<T: DeserializeOwned>(what: &str, text: &str) -> Result<T, String> {
+    serde_json::from_str(text).map_err(|error| match error.classify() {
+        Category::Data => format!("{what} does not read: {error}"),
+        Category::Io | Category::Syntax | Category::Eof => {
+            format!("{what} is not JSON: {error}")
+        }
+    })
+}
+
+/// That a repository or an intent is due.
+pub(crate) fn is_due(
+    repositories: &[GivenRepository],
+    intents: &[GivenDueIntent],
+) -> Result<(), String> {
+    if repositories.is_empty() && intents.is_empty() {
+        return Err(
+            "the brief gives no repository and no intent: a planning run plans one or the other"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// That `drive` is a drive's id, by weir's one form of it.
+pub(crate) fn is_drive(drive: &str) -> Result<(), String> {
+    DriveId::new(drive)
+        .map(|_| ())
+        .map_err(|error| format!("the brief's drive: {error}"))
+}
+
+/// That `kinds` names one kind or more, each in a kind's form.
+pub(crate) fn are_kinds(kinds: &[String]) -> Result<(), String> {
+    if kinds.is_empty() {
+        return Err(
+            "the brief's kinds name no kind: it gives the one or more kinds that a unit may name"
+                .to_owned(),
+        );
+    }
+    for (at, kind) in kinds.iter().enumerate() {
+        is_kind(&format!("kinds[{at}]"), kind)?;
+    }
+    Ok(())
+}
+
+/// The due repository that `given`, the entry `at` of `repositories`,
+/// gives, each of its fields checked.
+pub(crate) fn repository(at: usize, given: GivenRepository) -> Result<Repository, String> {
+    let field = format!("repositories[{at}]");
+    is_repository(&format!("{field}.repository"), &given.repository)?;
+    let owner = member(
+        &format!("{field}.owner"),
+        given.owner.as_ref(),
+        "the member whom the drive names for the repository's new bolts",
+    )?;
+    for (at, reason) in given.reasons.iter().enumerate() {
+        is_reason(&format!("{field}.reasons[{at}]"), reason)?;
+    }
+    let mut claims = Vec::new();
+    for (at, given) in given.claims.into_iter().enumerate() {
+        claims.push(claim(&format!("{field}.claims[{at}]"), given)?);
+    }
+    Ok(Repository {
+        repository: given.repository,
+        owner,
+        reasons: given.reasons,
+        claims,
+    })
+}
+
+/// The claim that `given`, the field `field`, gives, each of its fields
+/// checked.
+fn claim(field: &str, given: GivenClaim) -> Result<Claim, String> {
+    is_record(&format!("{field}.claim"), &given.claim, "a claim")?;
+    let mut intents = Vec::new();
+    for (at, intent) in given.intents.into_iter().enumerate() {
+        let field = format!("{field}.intents[{at}]");
+        is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
+        intents.push(ClaimIntent {
+            state: state(&format!("{field}.state"), &intent.state)?,
+            owner: member(
+                &format!("{field}.owner"),
+                intent.owner.as_ref(),
+                "the member who owns the intent",
+            )?,
+            intent: intent.intent,
+        });
+    }
+    Ok(Claim {
+        claim: given.claim,
+        statement: given.statement,
+        held: given.held,
         intents,
     })
+}
+
+/// The due intents that `given`, the field `intents`, gives, each of their
+/// fields checked.
+pub(crate) fn due_intents(given: Vec<GivenDueIntent>) -> Result<Vec<DueIntent>, String> {
+    let mut intents = Vec::new();
+    for (at, intent) in given.into_iter().enumerate() {
+        let field = format!("intents[{at}]");
+        is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
+        let state = state(&format!("{field}.state"), &intent.state)?;
+        is_kind(&format!("{field}.kind"), &intent.kind)?;
+        intents.push(DueIntent {
+            intent: intent.intent,
+            state,
+            kind: intent.kind,
+        });
+    }
+    Ok(intents)
+}
+
+/// Whether `text` is an id: 32 lowercase hexadecimal digits.
+fn is_id(text: &str) -> bool {
+    text.len() == 32 && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
 /// The member that `given`, the field `field`, names: version 4's

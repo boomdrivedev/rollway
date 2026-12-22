@@ -2458,6 +2458,7 @@ dependencies = [
  "livestore-schema",
  "p256",
  "proptest",
+ "rollway-brief",
  "rollway-rules",
  "serde",
  "serde_json",

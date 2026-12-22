@@ -242,5 +242,5 @@ are the stages of the flume kind `rollway/plan`. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
 
-Claims: `a-planning-run-is-one-kind-whose-stages-climb-the-ladder`,
+Claims: `a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets`,
 `a-planning-run-takes-booms-part-of-its-brief-from-its-launch`.
