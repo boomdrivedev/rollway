@@ -22,7 +22,7 @@
 
 ## 5. The run's place from flume
 
-- [ ] 5.1 `Planning` holds the value of `FLUME_PLACE_ID`, which `main` reads, an empty one passed over, and `briefed` takes it as the brief's place where the brief names none. It refuses a value of another form naming the variable, before a store is made. Unit tests in `commands/planning.rs`, named with the prefix `the_runs_place`, prove the three scenarios: the proposal names the place that flume gives, a brief's own place stands, and `a/b` is refused with no store opened. Verify: `sluice exec main -- moon run rollway:test-files -- --lib the_runs_place`.
+- [x] 5.1 `Planning` holds the value of `FLUME_PLACE_ID`, which `main` reads, an empty one passed over, and `briefed` takes it as the brief's place where the brief names none. It refuses a value of another form naming the variable, before a store is made. Unit tests in `commands/planning.rs`, named with the prefix `the_runs_place`, prove the three scenarios: the proposal names the place that flume gives, a brief's own place stands, and `a/b` is refused with no store opened. Verify: `sluice exec main -- moon run rollway:test-files -- --lib the_runs_place`.
 
 ## 6. The ask
 

@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use rollway::commands::answer::Answering as Given;
-use rollway::commands::planning::Planning;
+use rollway::commands::planning::{Planning, FLUME_PLACE_ID};
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
@@ -228,7 +228,8 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
 }
 
 /// Runs a planning run's `step` in the current folder, the place's tree,
-/// on the store of the drive that its brief names.
+/// on the store of the drive that its brief names, with the place's id that
+/// flume gives the run.
 fn planning(step: Step) -> Outcome {
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
@@ -238,6 +239,7 @@ fn planning(step: Step) -> Outcome {
         clock: Box::new(commands::now),
         ids: Box::new(commands::random_id),
         git: PathBuf::from("git"),
+        place: std::env::var_os(FLUME_PLACE_ID).map(|place| place.to_string_lossy().into_owned()),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
