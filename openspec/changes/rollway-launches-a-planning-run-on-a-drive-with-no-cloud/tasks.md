@@ -17,8 +17,8 @@
 
 ## 4. The flake's package
 
-- [ ] 4.1 `nix/packages/rollway-wasm.nix`, in place of `rollway-rules-wasm.nix`, builds the module of the crate that it is given, and `flake.nix` gives `rollway-rules-wasm` and `rollway-brief-wasm` with it for each system. `nix/tests/lib.nix` lists `rollway-brief-wasm` among the packages. Verify: `sluice exec main -- moon run nix:typecheck`.
-- [ ] 4.2 The four cases of `nix/tests/packages.nix` on the WebAssembly rules hold for both packages: rollway's revision, the build by `crates/rules/build-wasm.sh` on the package's own crate, `Cargo.lock`'s wasm-bindgen and the shell's wasm-opt. Verify: `sluice exec main -- moon run nix:test`.
+- [x] 4.1 `nix/packages/rollway-wasm.nix`, in place of `rollway-rules-wasm.nix`, builds the module of the crate that it is given, and `flake.nix` gives `rollway-rules-wasm` and `rollway-brief-wasm` with it for each system. `nix/tests/lib.nix` lists `rollway-brief-wasm` among the packages. Verify: `sluice exec main -- moon run nix:typecheck`.
+- [x] 4.2 The four cases of `nix/tests/packages.nix` on the WebAssembly rules hold for both packages: rollway's revision, the build by `crates/rules/build-wasm.sh` on the package's own crate, `Cargo.lock`'s wasm-bindgen and the shell's wasm-opt. Verify: `sluice exec main -- moon run nix:test`.
 
 ## 5. The run's place from flume
 
