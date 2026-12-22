@@ -51,8 +51,7 @@ pub fn signer<'a>(
         .keys
         .signer(&key)
         .map_err(|error| Refused::Words(error.to_string()))?;
-    sign::check_key_type(signer.public_key())
-        .map_err(|refusal| Refused::Words(refusal.to_string()))?;
+    sign::check_key_type(signer.public_key()).map_err(Refused::Words)?;
     Ok(signer)
 }
 

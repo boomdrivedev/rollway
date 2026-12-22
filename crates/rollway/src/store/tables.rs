@@ -1174,10 +1174,11 @@ pub(crate) mod tests {
     use rollway_rules::Rule;
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
-    use weir_resident::store::{OpenStore, Opening, LOCAL};
+    use weir_resident::store::{OpenStore, Opening};
 
     use super::*;
     use crate::events::{self, Event};
+    use crate::store::open::{build, folders, LOCAL};
     use crate::store::{materialize, query, spoken, MAKERS, SPOKEN, STORE};
 
     pub(crate) const ROLLWAY: &str = "boomdrivedev/rollway";
@@ -1196,7 +1197,14 @@ pub(crate) mod tests {
     /// folder with its schema and as the cloud speaks it.
     async fn opened(kit: &Kit) -> OpenStore {
         weir_resident::store::open(
-            Opening::new(kit.state(), STORE, LOCAL, materialize::schema(), spoken()),
+            Opening::new(
+                &folders(kit.state()),
+                STORE,
+                LOCAL,
+                materialize::schema(),
+                spoken(),
+                build(),
+            ),
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
         )

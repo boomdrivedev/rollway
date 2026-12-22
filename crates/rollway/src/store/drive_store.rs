@@ -62,7 +62,7 @@ pub enum WriteError {
 }
 
 /// The store of one drive: in Rollway's state folder, synced through the
-/// account whose `host.toml` names the drive.
+/// account whose `host.toml` names the drive and lists the store.
 #[derive(Clone)]
 pub struct DriveStore {
     /// Rollway's state folder, or why it is unknown.
@@ -239,7 +239,8 @@ impl Reading<'_> {
 
 impl DriveStore {
     /// The store of `drive` in the state folder `state`, or none where it is
-    /// unknown, synced where an account of `accounts` names the drive.
+    /// unknown, synced where an account of `accounts` names the drive and
+    /// lists the store.
     pub fn new(state: Option<PathBuf>, drive: DriveId, accounts: Option<Accounts>) -> DriveStore {
         DriveStore {
             state: state.ok_or_else(|| {
@@ -438,7 +439,7 @@ mod tests {
 
     use super::*;
     use crate::store::open::local;
-    use crate::store::open::tests::{accounts, attach};
+    use crate::store::open::tests::{accounts, attach, attach_as_written, UNLISTED};
     use crate::store::tables::tests::{
         bolt_owned, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
     };
@@ -732,6 +733,28 @@ mod tests {
             drop(holder);
             assert_eq!(names(&kit, &local()).await, Vec::<String>::new());
         });
+    }
+
+    /// An act written to a drive that an account's `host.toml` names with
+    /// Rollway's store not among the drive's stores: the write takes the act
+    /// and waits for no push, and a read gives it.
+    #[test]
+    fn a_write_where_host_toml_lists_no_store() {
+        for stores in UNLISTED {
+            kit::run(Setup::default(), move |kit| async move {
+                let accounts = accounts(&kit.state().join("accounts"));
+                attach_as_written(accounts.folder(), "a", "d1", stores);
+                let d1 = DriveId::new("d1").unwrap();
+                assert!(accounts.attached(&d1).is_some(), "{stores:?}");
+                let state = kit.state().join("state");
+                let store = DriveStore::new(Some(state), d1, Some(accounts));
+                let started = Instant::now();
+                store.write(&proposal(1, ROLLWAY)).await.unwrap();
+                assert!(started.elapsed() < PUSH_FOR, "{stores:?}");
+                let (standing, _) = store.read().await.unwrap();
+                assert_eq!(standing.proposals.len(), 1, "{stores:?}");
+            });
+        }
     }
 
     /// An act written to a drive that an account's `host.toml` names, while

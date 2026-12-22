@@ -33,6 +33,15 @@ The store SHALL have the cloud's backend where an account's `host.toml` names it
 - **WHEN** the accounts `a` and `b` each hold a `host.toml` that names the drive
 - **THEN** the store syncs through `a`'s `host.toml`
 
+### Requirement: A store that host.toml does not list stays on the host
+
+The store SHALL sync only where the `host.toml` that names its drive lists `rollway` among the drive's `stores`. Where the drive's `stores` does not list `rollway`, or is not given, the store SHALL have no backend, and SHALL open, take each act and be read as any other, on the host alone.
+
+#### Scenario: The drive lists no store of Rollway's
+
+- **WHEN** an act is written to a drive that an account's `host.toml` names with no `stores`, with `stores = []`, or with `stores = ["timber"]`
+- **THEN** the store takes the act with no backend and waits for no push, and a read gives the act
+
 ### Requirement: The store's events are versions 1, 2, 4 and 5 of the published schema for Rollway
 
 The store's events SHALL be versions 1, 2, 4 and 5 of Rollway's schema as boomdrive-cloud defines them and `boomdrivedev/schemas` publishes them, each version with its shared definitions, held in `schema/v1/`, `schema/v2/`, `schema/v4/` and `schema/v5/` byte for byte as the published copy holds them. The Rust that reads and writes the events SHALL be what weir's generator writes from `schema/` into Rollway's rules, which the command line takes from them.

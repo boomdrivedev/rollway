@@ -6,16 +6,16 @@
 //! Rollway holds no code that makes or checks a signature: weir-sign's
 //! `ssh-keygen` signs, and its check reads no file and runs no program.
 //!
-//! Rollway's own part is the namespace, and the bytes that an answer signs:
-//! the RFC 8785 JSON of its event's arguments without `signature`. The
-//! signer is a seam: weir-sign's [`SshKeygen`], or keys made in software
-//! for the crate's unit tests.
+//! Rollway's own part is the namespace, the refusal of a key that signs
+//! with no touch, which weir-sign takes for other tools, and the bytes that
+//! an answer signs: the RFC 8785 JSON of its event's arguments without
+//! `signature`. The signer is a seam: weir-sign's [`SshKeygen`], or keys
+//! made in software for the crate's unit tests.
 
 use serde_json::Value;
 
-pub use weir_sign::{
-    check_key_type, fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen,
-};
+pub use weir_sign::{fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen};
+use weir_sign::{Touch, TYPES};
 
 /// The namespace that every member's signature in Rollway is made in.
 pub const NAMESPACE: &str = "rollway";
@@ -32,11 +32,28 @@ pub fn signed_bytes(args: &Value) -> Result<Vec<u8>, String> {
     })
 }
 
+/// Refuses a key that no touch signs with, naming its type, by weir-sign's
+/// answer for that type: only a security key or a passkey signs an answer,
+/// so a plain `ssh-ed25519` key is refused as a key of any other type is.
+pub fn check_key_type(public_key: &PublicKey) -> Result<(), String> {
+    match weir_sign::check_key_type(public_key) {
+        Ok(Touch::Yes) => Ok(()),
+        Ok(Touch::No) | Err(_) => Err(format!(
+            "a key of type {} signs without showing its person present; a person's act takes {} or {}",
+            public_key.algorithm().as_str(),
+            TYPES[0],
+            TYPES[1]
+        )),
+    }
+}
+
 /// Verifies `signature`, an armored SSH signature, over `signed` by
-/// `public_key` with weir-sign's check in the namespace `rollway`, and says
-/// why where it does not.
+/// `public_key`, a key that a touch signs with, with weir-sign's check in
+/// the namespace `rollway`, and says why where it does not.
 pub fn verify(public_key: &PublicKey, signed: &[u8], signature: &str) -> Result<(), String> {
+    check_key_type(public_key)?;
     weir_sign::verify(NAMESPACE, public_key, signed, signature)
+        .map(|_| ())
         .map_err(|refusal| refusal.to_string())
 }
 

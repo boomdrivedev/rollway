@@ -14,9 +14,10 @@
 //! give the same ones.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use livestore_schema::{MaterializeContext, MaterializeError, Schema, SqlStatement, SqlValue};
+use livestore_schema::{
+    MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue,
+};
 use rollway_rules::{judge, Act, Standing, Unreadable};
 use serde_json::Value;
 
@@ -24,8 +25,9 @@ use super::tables;
 use crate::events::{v1, v2, v4, v5};
 
 /// The store's LiveStore schema: the tables of [`tables::tables`], and the
-/// materializer of each event.
-pub fn schema() -> Arc<Schema> {
+/// materializer of each event, not yet built, as weir adds its table of the
+/// tool's build to it at the opening and builds it.
+pub fn schema() -> SchemaBuilder {
     let mut builder = Schema::builder();
     for table in tables::tables() {
         builder = builder.table(table);
@@ -53,7 +55,6 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v5::ProposalPartsSet, _>(|_, context| judged(context))
         .materialize::<v5::PartAnswered, _>(|_, context| judged(context))
         .materialize::<v5::BoltUnowned, _>(|_, context| judged(context))
-        .build()
 }
 
 /// The statements of an event: it reads the standing through

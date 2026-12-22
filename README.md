@@ -52,8 +52,9 @@ event.
 through weir-resident with the events of `schema/`, versions 1, 2, 4
 and 5.
 It syncs with its object in the cloud while an account's `host.toml`
-in flume's accounts names the drive, and the drive `local` never
-syncs. A command opens the store only to read it or to write it, and
+in flume's accounts names the drive and lists `rollway` among the
+drive's `stores`, and stays on the host otherwise. The drive `local`
+never syncs. A command opens the store only to read it or to write it, and
 never while a key waits for its touch.
 
 **The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
