@@ -1,18 +1,18 @@
 # planning-kind Specification
 
 ## Purpose
-The kind `rollway/plan@1`, which Rollway's Boomdrive plugin holds as a package that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway.
+The kind `rollway/plan`, which Rollway's Boomdrive plugin holds as a package for each version, `rollway/plan@1` and `rollway/plan@2`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway.
 
 ## Requirements
 
-### Requirement: The plugin holds one package of the planning kind
+### Requirement: The plugin holds a package for each version of the planning kind
 
-Rollway's Boomdrive plugin SHALL hold the package `kinds/plan@1/`, whose `kind.toml` declares one statechart kind, `plan`, at version 1, that does not land, and whose every part lies inside the package, so that flume reads it from the plugin's kinds folder as `rollway/plan@1`.
+Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` and `kinds/plan@2/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each from the plugin's kinds folder as `rollway/plan@1` or `rollway/plan@2`. Each other requirement here holds for both versions, except where it names one.
 
-#### Scenario: The package read as flume reads it
+#### Scenario: Each package read as flume reads it
 
-- **WHEN** the package `plugins/boomdrive/kinds/plan@1/` is read through weir's kinds crate as the identity `rollway/plan@1`
-- **THEN** it reads as one statechart kind `plan` at version 1 that does not land, and names no part outside the package
+- **WHEN** the packages `plugins/boomdrive/kinds/plan@1/` and `plugins/boomdrive/kinds/plan@2/` are read through weir's kinds crate as the identities `rollway/plan@1` and `rollway/plan@2`
+- **THEN** each reads as one statechart kind `plan` at its version that does not land, and names no part outside its package
 
 ### Requirement: The run starts with code that walks its brief
 
@@ -49,6 +49,15 @@ The kind's region `main` SHALL start at the command stage `walk`, whose command 
 
 - **WHEN** the package's statechart is read
 - **THEN** `main.settle` is a state of the machine `stage` with one agent whose `model` is `opus`, its prompt `prompts/settle.md` inside the package, its deliverable `committed:.rollway-planning/settled.json`, and its `passed` end going to `propose`
+
+### Requirement: Each agent stage sets its own compaction window
+
+From version 2, each agent stage SHALL set Claude Code's `autoCompactWindow` for itself alone, in its agent's `programs.claude.settings`. A stage that judges, compares or talks with a person SHALL set 600000, and a stage that builds SHALL set 400000. `answer` and `settle` each judge, and the kind has no stage that builds. Version 1 SHALL set no window.
+
+#### Scenario: The window of each agent stage
+
+- **WHEN** the statechart of each package is read
+- **THEN** in `rollway/plan@2` the agent of `main.answer` and the agent of `main.settle` each give `programs.claude.settings.autoCompactWindow` as 600000, and in `rollway/plan@1` neither gives `programs`
 
 ### Requirement: The run ends at a final state that lands nothing
 

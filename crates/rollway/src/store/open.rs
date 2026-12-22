@@ -266,6 +266,22 @@ pub(crate) mod tests {
         weir_attach::write_attachment(&folder.join(HOST_TOML), &attachment).unwrap();
     }
 
+    /// Each way that a drive's table of `host.toml` leaves Rollway's store
+    /// out: no `stores`, as a host attached before weir wrote the key has it,
+    /// an empty list, and a list of another tool's store alone.
+    pub(crate) const UNLISTED: [&str; 3] = ["", "stores = []\n", "stores = [\"timber\"]\n"];
+
+    /// Writes the account `account`'s `host.toml` in `accounts` as text, its
+    /// one drive `drive`, whose table holds `stores` as its last lines.
+    pub(crate) fn attach_as_written(accounts: &Path, account: &str, drive: &str, stores: &str) {
+        let folder = accounts.join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = format!(
+            "format = \"weir-attachment/1\"\nhost_id = \"hst-21fe31dfa154a261626bf854046fd227\"\naccount_id = \"{account}\"\ncloud_origin = \"http://127.0.0.1:9\"\n\n[[drives]]\nid = \"{drive}\"\n{stores}"
+        );
+        std::fs::write(folder.join(HOST_TOML), text).unwrap();
+    }
+
     async fn opened(kit: &Kit, drive: &DriveId, attached: Option<Attached>) -> OpenStore {
         open(
             &folders(kit),
@@ -416,6 +432,45 @@ pub(crate) mod tests {
                 other => panic!("local's store has the backend {other:?}"),
             }
             assert_eq!(store.folder(), kit.state().join("stores/rollway_local"));
+        });
+    }
+
+    /// A `host.toml` whose drive holds `stores`, and one whose drive holds
+    /// none, are each read. The store syncs through the file where `stores`
+    /// lists `rollway`, and opens in the same folder with no backend where it
+    /// does not.
+    #[test]
+    fn a_drives_stores_are_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts(&kit.state().join("accounts"));
+            let d1 = DriveId::new("d1").unwrap();
+            let named = accounts.folder().join("a").join(HOST_TOML);
+
+            attach_as_written(
+                accounts.folder(),
+                "a",
+                "d1",
+                "stores = [\"rollway\", \"timber\"]\n",
+            );
+            assert_eq!(accounts.naming(&d1), Some(named.clone()));
+            let store = opened(&kit, &d1, accounts.attached(&d1)).await;
+            assert!(matches!(store.backend(), Backend::Cloud { .. }));
+            let folder = store.folder().to_path_buf();
+            store.shut().await.unwrap();
+
+            for stores in UNLISTED {
+                attach_as_written(accounts.folder(), "a", "d1", stores);
+                assert!(
+                    matches!(weir_attach::read_attachment(&named), Ok(Some(_))),
+                    "{stores:?}"
+                );
+                assert_eq!(accounts.naming(&d1), None, "{stores:?}");
+                let store = opened(&kit, &d1, accounts.attached(&d1)).await;
+                assert!(matches!(store.backend(), Backend::None), "{stores:?}");
+                assert_eq!(store.health(), SyncHealth::NoBackend, "{stores:?}");
+                assert_eq!(store.folder(), folder, "{stores:?}");
+                store.shut().await.unwrap();
+            }
         });
     }
 

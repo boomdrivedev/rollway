@@ -1,5 +1,7 @@
 //! `rollway proposals`: the proposals that wait, or with `--all` every
-//! proposal, each answered one with its answer.
+//! proposal, each answered one with its answer, and each with its parts,
+//! each with its owner and its state
+//! (a-proposal-takes-a-yes-for-each-owners-part).
 
 use serde_json::json;
 
@@ -10,7 +12,7 @@ use crate::store::tables::ProposalColumns;
 /// The proposals of the host's store that wait, or every one where `all`,
 /// in the order of their ids: each with its id, its state, the
 /// repositories that it covers, how many units it adds, changes, moves and
-/// drops, and why it is due.
+/// drops, why it is due, and its parts.
 pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
     let (standing, columns) = host
         .store
@@ -98,7 +100,7 @@ mod tests {
             assert_eq!(
                 listed.text,
                 format!(
-                    "{waiting}   waiting   {}   adds 2, changes 0, moves 0, drops 0   due: asked, the move of the drive from crew\n",
+                    "{waiting}   waiting   {}   adds 2, changes 0, moves 0, drops 0   due: asked, the move of the drive from crew   parts: no owner waiting\n",
                     support::ROLLWAY
                 )
             );
@@ -128,6 +130,86 @@ mod tests {
                 all.text.contains(&format!("{answered}   approved")),
                 "{}",
                 all.text
+            );
+        });
+    }
+
+    /// A waiting proposal of member A's part, approved, and member B's
+    /// part, sent back: the list gives its parts as A approved and B sent
+    /// back, and its JSON gives `parts` as A `approved` and B `sent-back`.
+    #[test]
+    fn a_proposal_of_two_parts() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (ada, sam) = (
+                "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+                "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a",
+            );
+            let (proposal, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &proposal,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&id(0xc1), Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(
+                &host,
+                "v5.ProposalPartsSet",
+                json!({
+                    "proposal": proposal,
+                    "change": 0,
+                    "parts": [
+                        {"owner": ada, "intents": [], "bolts": [bolt], "units": [id(0xc1)]},
+                        {"owner": sam, "intents": [], "bolts": [bolt], "units": [id(0xc2)]},
+                    ],
+                    "at": AT,
+                }),
+            )
+            .await;
+            for (owner, answer, units) in [
+                (
+                    ada,
+                    "approved",
+                    json!([{"unit": id(0xc1), "claims": [support::CLAIM]}]),
+                ),
+                (sam, "sent-back", json!([])),
+            ] {
+                support::write(
+                    &host,
+                    "v5.PartAnswered",
+                    json!({
+                        "proposal": proposal,
+                        "owner": owner,
+                        "answer": answer,
+                        "changes": 0,
+                        "units": units,
+                        "notes": "",
+                        "signature": SIGNATURE,
+                        "at": AT,
+                    }),
+                )
+                .await;
+            }
+
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert!(
+                listed
+                    .text
+                    .ends_with(&format!("   parts: {ada} approved, {sam} sent back\n")),
+                "{}",
+                listed.text
+            );
+            let json = proposals(&mut host, false).await.unwrap().json;
+            assert_eq!(
+                json["proposals"][0]["parts"],
+                json!([
+                    {"owner": ada, "state": "approved"},
+                    {"owner": sam, "state": "sent-back"},
+                ])
             );
         });
     }

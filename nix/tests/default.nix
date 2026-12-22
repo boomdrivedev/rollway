@@ -4,8 +4,14 @@
 # shell's JSON of their store paths, the trees of Cargo.lock's git sources
 # from ROLLWAY_GIT_TREES, its JSON of theirs, and sluice's check of the git
 # crates from ROLLWAY_GIT_CRATES_CHECK. Each case is a list of what fails,
-# empty where it holds, so one failing case never stops the rest. A
-# check's result is one line for each failure, `nix: <case>: <what>`.
+# empty where it holds, so one failing case never stops the rest. The
+# test's cases read timber's policy for Rollway, .config/timber.toml, too
+# (a-version-belongs-to-a-declared-component), the workflows, the scripts
+# and the root's tasks, which make no version and no tag, the folder of
+# workflows, which holds sluice's pool and timber's one workflow, and the
+# workflow timber, which publishes each landing through timber's action
+# (every-merge-and-each-deploy-runs-one-timber-workflow). A check's result
+# is one line for each failure, `nix: <case>: <what>`.
 # boom's nix/tests/default.nix at boomdrivedev/boom 1cff1b1d, for
 # Rollway's cases.
 let
@@ -33,5 +39,9 @@ let
 in
 {
   typecheck = lines [ ./typecheck.nix ];
-  test = lines [ ./packages.nix ];
+  test = lines [
+    ./packages.nix
+    ./policy.nix
+    ./release.nix
+  ];
 }

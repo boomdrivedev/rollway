@@ -4,10 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::act::Answer;
 use crate::plan::{present, NewUnit};
 
 /// A proposal: the repositories that it covers, its bolts and units as it
-/// was made, each change to it in its order, and where it stands.
+/// was made, each change to it in its order, where it stands, each set of
+/// its parts and each part's newest answer
+/// (a-proposal-takes-a-yes-for-each-owners-part).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
     pub proposal: String,
@@ -16,6 +19,83 @@ pub struct Proposal {
     pub units: Vec<ProposedUnit>,
     pub changes: Vec<NumberedChange>,
     pub state: ProposalState,
+    /// Each parts set that the rules took, one for each change, in the
+    /// order of the changes. Absent from a standing written before the
+    /// rules held parts, and left out of the text where it holds none, so
+    /// that such a standing reads and writes as it did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartsSet>,
+    /// Each part's newest answer, in the order that the rules took them.
+    /// Absent and left out where none, as `parts` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<PartAnswer>,
+}
+
+/// A proposal's parts as of one of its changes: version 5's
+/// `ProposalPartsSet` without its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartsSet {
+    /// The change that the parts follow, or 0 for the proposal as made.
+    pub change: u64,
+    pub parts: Vec<Part>,
+}
+
+/// One part of a proposal as a parts set names it: version 5's `part`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    /// The owner of the intents its work comes from, by their id, or none.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    /// The intents its work comes from, each by its version. The rules
+    /// read them and judge none, since they know no intent's owner.
+    pub intents: Vec<String>,
+    pub bolts: Vec<String>,
+    pub units: Vec<String>,
+}
+
+/// A part's newest answer: the owner that names the part, what it
+/// answered and the last change that it read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartAnswer {
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub answer: Answer,
+    pub changes: u64,
+}
+
+/// One part of a proposal as one of its changes leaves it: its owner, its
+/// intents, each bolt that one of its units is in, in the order of their
+/// ids, and its units as the proposal leaves them, in the order of their
+/// ids (a-unit-is-in-the-part-of-each-owner-of-its-intents).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalPart {
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub intents: Vec<String>,
+    pub bolts: Vec<ProposedBolt>,
+    pub units: Vec<ProposedUnit>,
+}
+
+/// Where a part stands at its proposal's last change: it waits until its
+/// newest answer stands (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PartState {
+    Waiting,
+    Approved,
+    /// Sent back, which waits on the planner.
+    SentBack,
+    Dropped,
+}
+
+/// A part of a proposal with where it stands, its newest answer, and
+/// whether that answer stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartStanding {
+    pub part: ProposalPart,
+    pub state: PartState,
+    pub answer: Option<PartAnswer>,
+    pub stands: bool,
 }
 
 /// Where a proposal stands: it waits until a member answers it.
@@ -179,5 +259,18 @@ impl Proposal {
             unit.waits.sort();
         }
         self.changes.sort_by_key(|change| change.number);
+        self.parts.sort_by_key(|set| set.change);
+    }
+
+    /// The newest answer of the part of `owner`, if it was answered.
+    pub fn answer_of(&self, owner: Option<&str>) -> Option<&PartAnswer> {
+        self.answers
+            .iter()
+            .find(|answer| answer.owner.as_deref() == owner)
+    }
+
+    /// Whether a parts set or a part's answer was taken for it.
+    pub fn has_parts(&self) -> bool {
+        !self.parts.is_empty() || !self.answers.is_empty()
     }
 }

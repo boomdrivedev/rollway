@@ -1,6 +1,7 @@
-//! `rollway:schema-generated`: fails naming each file of the store's
-//! `src/events/` that is not what weir's generator writes from `schema/`
-//! now. It runs no test and writes nothing.
+//! `rollway:schema-generated`: fails naming each file of the store's events,
+//! the rules' `src/events/`, that is not what
+//! `weir schema gen schema --rust crates/rules/src/events` writes from
+//! `schema/` now. It runs no test and writes nothing.
 
 #[path = "schema-generated/check.rs"]
 mod check;
@@ -22,7 +23,7 @@ fn main() -> ExitCode {
                 eprintln!("schema-generated: {difference}");
             }
             eprintln!(
-                "schema-generated: rewrite it with `weir schema gen schema --rust crates/rollway/src/events`"
+                "schema-generated: rewrite it with `weir schema gen schema --rust crates/rules/src/events`"
             );
             ExitCode::FAILURE
         }

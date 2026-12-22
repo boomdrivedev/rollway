@@ -11,20 +11,24 @@
 
 use std::path::PathBuf;
 
-use rollway_rules::{Refusal, Standing};
+use rollway_rules::{Bolt, Refusal, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::ledger::Ledger;
 use crate::sign::Keys;
 use crate::store::DriveStore;
 
 pub mod answer;
+pub mod approval;
 pub mod plan;
 pub mod planning;
+pub mod policy;
 pub mod proposals;
 pub mod propose;
 pub mod show;
+pub mod signing;
 #[cfg(test)]
 pub(crate) mod support;
 
@@ -42,6 +46,9 @@ pub struct Host {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
     pub keys: Box<dyn Keys>,
+    /// The reader of the host's copy of its account's ledger: the member
+    /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
+    pub ledger: Ledger,
 }
 
 /// The variables that a command reads, each none where it is unset or
@@ -205,6 +212,60 @@ pub fn named(standing: &Standing, given: &str) -> Result<String, Refused> {
             several.len(),
             several.join(", ")
         ))),
+    }
+}
+
+/// The bolt of `standing` that `given` names: the bolt of the plan whose id
+/// it is, else the open bolt whose name it is, of `repository` where one is
+/// given. A bolt's name is its own only among the open bolts of its
+/// repository
+/// (an-open-bolt-and-a-unit-in-work-have-their-own-name-in-their-repository).
+/// Refused naming `given` where it names no bolt, and naming each
+/// repository where open bolts of several share the name and no
+/// repository is given.
+pub fn bolt_named(
+    standing: &Standing,
+    given: &str,
+    repository: Option<&str>,
+) -> Result<Bolt, Refused> {
+    let of = |bolt: &Bolt| repository.is_none_or(|repository| bolt.repository == repository);
+    if let Some(bolt) = standing.plan.bolt(given) {
+        return if of(bolt) {
+            Ok(bolt.clone())
+        } else {
+            Err(Refused::Words(format!(
+                "bolt {given} ({}) is of {}, not of {}",
+                bolt.name,
+                bolt.repository,
+                repository.unwrap_or_default()
+            )))
+        };
+    }
+    let named: Vec<&Bolt> = standing
+        .plan
+        .bolts
+        .iter()
+        .filter(|bolt| bolt.is_open() && bolt.name == given && of(bolt))
+        .collect();
+    match named.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(Refused::Words(match repository {
+            Some(repository) => {
+                format!("{given:?} names no bolt of the plan and no open bolt of {repository}")
+            }
+            None => format!("{given:?} names no bolt of the plan and no open bolt"),
+        })),
+        several => {
+            let mut repositories: Vec<&str> = several
+                .iter()
+                .map(|bolt| bolt.repository.as_str())
+                .collect();
+            repositories.sort_unstable();
+            Err(Refused::Words(format!(
+                "{given:?} names an open bolt of each of {}: give --repository",
+                repositories.join(" and ")
+            )))
+        }
     }
 }
 

@@ -16,16 +16,41 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.ProposalChanged`, and its `args`. The rules SHALL read the arguments that they judge, and SHALL judge an event alike whatever its other arguments hold, such as its signature, its place and its time.
+The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v1.ProposalChanged`, `v2.BoltApproved`, `v4.BoltOwned` or `v5.PartAnswered`, and its `args`. The rules SHALL read the arguments that they judge. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its branch, its time and a unit run's `seq`.
 
 #### Scenario: A change with its signature and its time
 
 - **WHEN** a change to a waiting proposal is judged once with its `signature`, `place` and `at` and once without them
 - **THEN** the two verdicts are equal
 
+#### Scenario: An approval with its signature and its time
+
+- **WHEN** an approval of a manual bolt is judged once with its `signature` and `at` and once without them
+- **THEN** the two verdicts are equal, and each takes the approval
+
+#### Scenario: A bolt's owner with another branch and time
+
+- **WHEN** a `v4.BoltOwned` of an open bolt is judged once with one `branch` and `at`, and once with another `branch` and `at`
+- **THEN** the two verdicts are equal
+
+#### Scenario: The module judges a bolt's owner
+
+- **WHEN** a JavaScript host gives the module's `judge` a plan with an open bolt and the JSON text of a `v4.BoltOwned` of that bolt
+- **THEN** `judge` gives JSON text whose verdict takes the act, with the bolt's owner in the standing that it gives
+
+#### Scenario: A part's answer with its notes, signature and time
+
+- **WHEN** a `v5.PartAnswered` of a waiting proposal's one part is judged once with one `notes`, `signature` and `at`, and once with others
+- **THEN** the two verdicts are equal
+
+#### Scenario: The module judges a part's answer
+
+- **WHEN** a JavaScript host gives the module's `judge` a standing whose waiting proposal has two parts, and the JSON text of a yes of one of them
+- **THEN** `judge` gives JSON text whose verdict takes the act, with the part's yes in the standing that it gives and the plan as it stood
+
 ### Requirement: Text that the rules cannot read is refused with its reason
 
-The rules SHALL refuse text that is not JSON, an event that is no act on the plan or a proposal, and an act or a plan that lacks a field the rules read, each with words that say why. The module SHALL throw an `Error` with those words, and the machine's build SHALL give them as an error.
+The rules SHALL refuse text that is not JSON, an event that is no act on the plan or a proposal, and an act or a plan that lacks a field the rules read, each with words that say why. Each reading SHALL refuse a standing that it cannot read in the same way. The module SHALL throw an `Error` with those words, and the machine's build SHALL give them as an error.
 
 #### Scenario: An event of no act
 
@@ -37,11 +62,138 @@ The rules SHALL refuse text that is not JSON, an event that is no act on the pla
 - **WHEN** the module's `judge` is given a `v1.ElaborationProposed` event and a standing with no next elaboration
 - **THEN** it gives JSON text whose verdict takes the act, with the elaboration waiting in the standing that it gives
 
+#### Scenario: A standing that the readings cannot read
+
+- **WHEN** the module's `proposed` and its `part_standings` are each given a standing that lacks its `proposals`
+- **THEN** each throws an `Error` whose words say that the standing cannot be read, and name the field that it lacks
+
 ### Requirement: The module answers each case as the machine's build does
 
-Each case of the rules' table of cases SHALL be judged by the machine's build, whose answer its snapshot holds, and by the WebAssembly module, built in release, whose answer SHALL equal the snapshot's.
+Each case of the rules' table of cases SHALL be judged by the machine's build, whose answer its snapshot holds, and by the WebAssembly module, built for size by `crates/rules/build-wasm.sh` as the flake's `rollway-rules-wasm` builds it, whose answer SHALL equal the snapshot's.
 
 #### Scenario: Each case in both builds
 
-- **WHEN** the module judges each case of the table in bun
+- **WHEN** the module that `crates/rules/build-wasm.sh` builds for size judges each case of the table in bun
 - **THEN** each answer equals the answer that the case's snapshot holds
+
+### Requirement: The flake gives the rules as WebAssembly
+
+The flake SHALL give `rollway-rules-wasm` for `aarch64-darwin`, `aarch64-linux` and `x86_64-linux`: the rules' WebAssembly module and its bindings for a JavaScript host, built from the tree that the flake is evaluated at by `crates/rules/build-wasm.sh`, the one script that the module's test builds the module with. The package SHALL give no version.
+
+#### Scenario: Every system's module
+
+- **WHEN** `nix:typecheck` evaluates the flake against no store
+- **THEN** each of the three systems gives `rollway-rules-wasm` as a derivation that evaluates
+
+#### Scenario: The module's one script
+
+- **WHEN** `nix:test` evaluates the flake against no store
+- **THEN** each system's `rollway-rules-wasm` builds the module by running `crates/rules/build-wasm.sh`
+
+### Requirement: The module is at rollway's revision
+
+Each system's `rollway-rules-wasm` SHALL give, as its `revision`, the `revision` that its system's `rollway` gives: the commit that the flake is evaluated at, the dirty revision of a tree with changes, or `unknown` for a tree that git does not hold.
+
+#### Scenario: A commit
+
+- **WHEN** `nix:test` evaluates the flake with a source whose `rev` is a commit
+- **THEN** each system's `rollway-rules-wasm` gives that commit as its `revision`, the commit that `rollway` gives
+
+#### Scenario: A tree with changes
+
+- **WHEN** `nix:test` evaluates the flake with a source whose `dirtyRev` is a commit with `-dirty` after it
+- **THEN** each system's `rollway-rules-wasm` gives that dirty revision as its `revision`, the dirty revision that `rollway` gives
+
+#### Scenario: A tree that git does not hold
+
+- **WHEN** `nix:test` evaluates the flake with a source that carries neither `rev` nor `dirtyRev`
+- **THEN** each system's `rollway-rules-wasm` gives `unknown` as its `revision`, as `rollway` does
+
+### Requirement: The module's package builds with the shell's wasm-bindgen and wasm-opt
+
+`rollway-rules-wasm` SHALL build with the wasm-bindgen CLI at the version that `Cargo.lock` locks for the crate wasm-bindgen, and with the wasm-opt of the binaryen release that the devenv shell asserts. So `rules:test` and the flake's package build the module with one wasm-bindgen and one wasm-opt.
+
+#### Scenario: Cargo.lock's wasm-bindgen
+
+- **WHEN** `nix:test` evaluates the flake against no store
+- **THEN** each system's `rollway-rules-wasm` builds with the wasm-bindgen CLI whose version is the one that `Cargo.lock` locks for wasm-bindgen
+
+#### Scenario: The shell's wasm-opt
+
+- **WHEN** `nix:test` evaluates the flake against no store
+- **THEN** each system's `rollway-rules-wasm` builds with the binaryen whose release `devenv.nix` asserts
+
+### Requirement: The module is built for size
+
+`crates/rules/build-wasm.sh` SHALL build the module optimised for size and with no debug data, and SHALL run wasm-opt for size over the module that wasm-bindgen writes. The module SHALL hold no custom section: no debug data, no names, no producers and no target features. The command line's build SHALL stay optimised for speed.
+
+#### Scenario: No custom section
+
+- **WHEN** `rules:test` builds the module with `crates/rules/build-wasm.sh` and bun reads the module's bytes
+- **THEN** the module holds no custom section
+
+#### Scenario: A module that holds a custom section
+
+- **WHEN** `rules:test` reads, in bun, a module that holds one custom section named `name`
+- **THEN** the reader of custom sections finds that section, so a module that holds one fails the test
+
+### Requirement: The module reads each proposal as its changes leave the plan
+
+The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON text of a list with one entry for each proposal of the standing, in the standing's order. Each entry SHALL hold the proposal's id as `proposal`, its `repositories` and its `state`, its last change as `changes`, 0 for a proposal with no change, and as `bolts` and `units` the bolts and units that the machine's build reads for the proposal at that change.
+
+#### Scenario: A changed proposal
+
+- **WHEN** a JavaScript host gives the module's `proposed` a standing whose one proposal has one change, the rename of one of its units
+- **THEN** `proposed` gives JSON text of one entry, which names the proposal, holds 1 as its `changes` and holds that unit under its new name
+
+#### Scenario: A standing with no proposal
+
+- **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
+- **THEN** each gives JSON text of an empty list
+
+### Requirement: The module gives each proposal's repositories and state as the rules left them
+
+Each entry of the module's `proposed` SHALL hold as `repositories` the repositories that the standing holds for the proposal, in the standing's order, and SHALL derive none from the proposal's bolts and units. It SHALL hold as `state` where the proposal stands, `waiting`, `approved`, `sent-back` or `dropped`, as the rules left it at the last act that they took on it, and SHALL compute no state of its own.
+
+#### Scenario: A proposal that covers a repository it holds no work in
+
+- **WHEN** a JavaScript host gives the module's `proposed` a standing whose proposal covers two repositories, and whose bolts and units are all of one of them
+- **THEN** `proposed` gives JSON text whose entry holds both repositories as its `repositories`, in the standing's order
+
+#### Scenario: A proposal that lacks its repositories
+
+- **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing whose proposal lacks its `repositories`
+- **THEN** each throws an `Error` whose words say that the standing cannot be read, and name `repositories`
+
+#### Scenario: The state that each answer leaves
+
+- **WHEN** a JavaScript host gives the module's `proposed` the standing that the module's `judge` leaves at an answer to a proposal
+- **THEN** the entry's `state` is `waiting` after a yes of one part beside a part that waits, `approved` after the last yes of its parts, `dropped` after the drop of its last part, and `sent-back` after a send back of the whole proposal
+
+#### Scenario: A part sent back
+
+- **WHEN** a JavaScript host gives the module's `proposed` the standing that the module's `judge` leaves at a send back of one part of a proposal beside a part with a yes
+- **THEN** the entry's `state` is `waiting`, as the rules leave the proposal, and the module's `part_standings` gives that part as `sent-back`
+
+### Requirement: The module reads where each part of each proposal stands
+
+The module's `part_standings` SHALL take a standing as JSON text and SHALL give JSON text of a list with one entry for each proposal of the standing, in the standing's order. Each entry SHALL hold the proposal's id as `proposal`, its last change as `changes`, and as `parts` each part at that change with its state, its newest answer and whether that answer stands, as the machine's build reads them.
+
+#### Scenario: A yes beside a part that waits
+
+- **WHEN** a JavaScript host gives the module's `part_standings` a standing whose waiting proposal has two parts, one of them with a yes
+- **THEN** `part_standings` gives JSON text whose one entry holds that part as approved with its yes standing, and the other part waiting with no answer
+
+#### Scenario: A yes that no longer stands
+
+- **WHEN** a JavaScript host gives the module's `part_standings` a standing whose waiting proposal has a part with a yes, followed by a change to that part's unit
+- **THEN** `part_standings` gives JSON text whose entry holds that part waiting, with its yes as its newest answer and the answer not standing
+
+### Requirement: The module reads each case of the readings as the machine's build does
+
+Each case of the rules' table of the readings' cases SHALL be read by both readings of the machine's build, whose two answers the case's two snapshots hold, and by the WebAssembly module's `proposed` and `part_standings`, built for size by `crates/rules/build-wasm.sh`, whose answers SHALL equal the snapshots'.
+
+#### Scenario: Each reading's case in both builds
+
+- **WHEN** the module that `crates/rules/build-wasm.sh` builds for size reads each case of the readings' table in bun
+- **THEN** the answer of `proposed` and the answer of `part_standings` each equal the answer that the case's snapshot of that reading holds

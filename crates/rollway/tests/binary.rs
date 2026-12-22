@@ -177,6 +177,7 @@ fn a_planning_run_end_to_end() {
         "kinds": ["change", "chore"],
         "repositories": [{
             "repository": ROLLWAY,
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "reasons": [{"why": "not-holding", "link": claim}],
             "claims": [{
                 "claim": claim,

@@ -47,5 +47,25 @@ input_file: crates/rollway/tests/answers/a-settled-answer-in-place-of-a-clashing
         }
       ]
     }
+  },
+  {
+    "name": "v5.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": [
+            "b0000000000000000000000000000001"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000001"
+          ]
+        }
+      ],
+      "proposal": "00000000000000000000000000000002"
+    }
   }
 ]

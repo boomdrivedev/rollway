@@ -1,5 +1,4 @@
-# Each entry is negated among root:format's inputs (moon.yml), so moon
-# hashes nothing git ignores: an entry added here is added there.
+# Each entry is negated among root:format's inputs in moon.yml too.
 
 .devenv/
 .devenv.flake.nix
@@ -9,5 +8,4 @@ devenv.local.nix
 /result
 .DS_Store
 
-# cargo's build directory
 /target
