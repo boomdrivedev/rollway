@@ -17,18 +17,26 @@
 
 use proptest::prelude::*;
 use rollway::events::Event;
+use rollway::store::open::{build, folders, LOCAL};
 use rollway::store::tables::{self, PassedOver};
 use rollway::store::{materialize, query, spoken, STORE};
 use rollway_rules::generate::{self, Seed};
 use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
-use weir_resident::store::{OpenStore, Opening, LOCAL};
+use weir_resident::store::{OpenStore, Opening};
 
 /// Rollway's store for the drive `local`, in the kit's state folder.
 async fn opened(kit: &Kit) -> OpenStore {
     weir_resident::store::open(
-        Opening::new(kit.state(), STORE, LOCAL, materialize::schema(), spoken()),
+        Opening::new(
+            &folders(kit.state()),
+            STORE,
+            LOCAL,
+            materialize::schema(),
+            spoken(),
+            build(),
+        ),
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
     )
