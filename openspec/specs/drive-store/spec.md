@@ -19,9 +19,9 @@ Rollway SHALL keep each drive's proposals, bolts, units and chores, with their o
 - **WHEN** Rollway's state folder is found with `XDG_STATE_HOME` set to `/s`, and then with `XDG_STATE_HOME` unset and `HOME` set to `/h`
 - **THEN** the first is `/s/rollway`, and the second is `/h/.local/state/rollway`
 
-### Requirement: The store syncs while an account's host.toml names its drive and lists the store
+### Requirement: The store syncs while an account's host.toml names its drive
 
-The store SHALL have the cloud's backend where an account's `host.toml` names its drive: the first account, in the order of its folder's name under `$XDG_CONFIG_HOME/flume/accounts/`, else `~/.config/flume/accounts/`, whose file reads and names the drive, and only where that file lists `rollway` among the drive's `stores`. The store SHALL have no backend for the drive `local`, for a drive that no account names, or for a drive whose `stores` does not list `rollway` or is not given. A store with no backend SHALL open, take each act and be read as any other, on the host alone.
+The store SHALL have the cloud's backend where an account's `host.toml` names its drive: the first account, in the order of its folder's name under `$XDG_CONFIG_HOME/flume/accounts/`, else `~/.config/flume/accounts/`, whose file reads and names the drive. The store SHALL have no backend for the drive `local`, or for a drive that no account names.
 
 #### Scenario: No account names the drive
 
@@ -32,6 +32,10 @@ The store SHALL have the cloud's backend where an account's `host.toml` names it
 
 - **WHEN** the accounts `a` and `b` each hold a `host.toml` that names the drive
 - **THEN** the store syncs through `a`'s `host.toml`
+
+### Requirement: A store that host.toml does not list stays on the host
+
+The store SHALL sync only where the `host.toml` that names its drive lists `rollway` among the drive's `stores`. Where the drive's `stores` does not list `rollway`, or is not given, the store SHALL have no backend, and SHALL open, take each act and be read as any other, on the host alone.
 
 #### Scenario: The drive lists no store of Rollway's
 
