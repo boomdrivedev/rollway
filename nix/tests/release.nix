@@ -124,10 +124,19 @@ let
     "timber.yml"
   ];
 
-  # The lines of timber.yml's one step: timber's action, given the
-  # registry, the drive and the credentials.
-  step = [
-    "      - uses: boomdrivedev/timber-action@v1"
+  # Whether `line` starts timber.yml's one step: timber's action, named by
+  # its major version, or by the full hash of its fix build's commit where
+  # that version is stuck, and by no other ref
+  # (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@d0b19605ecdb`).
+  # timber check owns this rule
+  # (`each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it@adeff1638602`):
+  # this is a copy, which goes once timber check refuses the other refs.
+  uses =
+    line: builtins.match "      - uses: boomdrivedev/timber-action@(v1|[0-9a-f]{40})" line != null;
+
+  # The lines of the step after its first: the registry, the drive and
+  # the credentials it is given.
+  given = [
     "        with:"
     "          registry: \${{ vars.TIMBER_REGISTRY }}"
     "          drive: \${{ vars.TIMBER_DRIVE }}"
@@ -173,8 +182,8 @@ let
         "${file}: `jobs.timber.permissions` is ${json granted}, not contents, deployments, id-token and packages: write"
     ++ t.expect (lib.elem "      cancel-in-progress: false" concurrency) "${file}: `jobs.timber.concurrency` is ${json concurrency}, where none of its runs is cancelled"
     ++
-      t.expect (steps == step)
-        "${file}: `jobs.timber.steps` are ${json steps}, not timber-action@v1 alone given the registry, the drive and the credentials"
+      t.expect (steps != [ ] && uses (lib.head steps) && lib.tail steps == given)
+        "${file}: `jobs.timber.steps` are ${json steps}, not timber-action alone, at v1 or a commit's full hash, given the registry, the drive and the credentials"
     ++ lib.concatLists (
       lib.imap1 (
         n: line:
@@ -185,8 +194,9 @@ let
     );
 
   # A line for each break of the spec versioning's requirements "The tree
-  # makes no version and no tag" and "The workflow timber publishes each
-  # landing through timber's action" in `tree`.
+  # makes no version and no tag", "The workflow timber publishes each
+  # landing through timber's action" and "The workflow timber names
+  # timber's action at its major version or its fix build" in `tree`.
   findings =
     tree:
     let
@@ -223,6 +233,22 @@ let
       tree.workflows
       // {
         "timber.yml" = lib.replaceStrings [ from ] [ to ] treeTimber;
+      }
+    );
+  # A copy of the tree whose timber.yml's step names timber's action at
+  # `ref`, whatever ref the tree's names.
+  at =
+    ref:
+    holding (
+      tree.workflows
+      // {
+        "timber.yml" = lib.concatMapStringsSep "\n" (
+          line:
+          if lib.hasPrefix "      - uses: boomdrivedev/timber-action@" line then
+            "      - uses: boomdrivedev/timber-action@${ref}"
+          else
+            line
+        ) (lib.splitString "\n" treeTimber);
       }
     );
   # A copy of the tree whose timber.yml ends with `lines`.
@@ -338,9 +364,32 @@ in
       (replacing "cancel-in-progress: false" "cancel-in-progress: true")
       "where the job timber's runs cancel each other";
 
+  "The action at its major version" = findings (at "v1");
+
+  "The action at a commit's full hash" =
+    let
+      hash = "0123456789abcdef0123456789abcdef01234567";
+      copy = at hash;
+    in
+    t.expect (lib.hasInfix "timber-action@${hash}\n"
+      copy.workflows."timber.yml"
+    ) "the case plants no full hash"
+    ++ findings copy;
+
   "Another ref of the action" =
-    named [ "timber.yml" "`jobs.timber.steps`" ] (replacing "timber-action@v1" "timber-action@v1.0.2")
-      "where the step uses boomdrivedev/timber-action@v1.0.2";
+    lib.concatMap
+      (
+        ref:
+        named [
+          "timber.yml"
+          "`jobs.timber.steps`"
+        ] (at ref) "where the step uses boomdrivedev/timber-action@${ref}"
+      )
+      [
+        "v1.0.2"
+        "main"
+        "80a7b3a"
+      ];
 
   "A step with no credentials" =
     named [ "timber.yml" "`jobs.timber.steps`" ]
