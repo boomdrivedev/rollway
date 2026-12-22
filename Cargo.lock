@@ -2485,6 +2485,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rollway-brief"
+version = "0.0.0"
+dependencies = [
+ "insta",
+ "proptest",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "weir-drive-id",
+]
+
+[[package]]
 name = "rollway-rules"
 version = "0.0.0"
 dependencies = [

@@ -1,11 +1,19 @@
-# Rollway's crates: the command line, and its rules, which build for the
+# Rollway's crates: the command line, its rules, which build for the
 # machine and for the browser
-# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), and its
-# Boomdrive plugin, which holds the package of the kind rollway/plan. Each
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), the planning
+# brief's composition and reading, which build for the machine and for the
+# cloud
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run),
+# and its Boomdrive plugin, which holds the package of the kind rollway/plan. Each
 # is a moon project of its own (each-part-is-a-moon-project).
 [workspace]
 resolver = "2"
-members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
+members = [
+  "crates/brief",
+  "crates/rollway",
+  "crates/rules",
+  "plugins/boomdrive",
+]
 
 # No manifest names Rollway's version: git-cliff names it in timber's
 # publish, and timber tags the landed commit. Cargo records 0.0.0 in
@@ -53,6 +61,14 @@ weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f
 # The kind format, read and checked as flume reads a kind's package: the
 # plugin's test reads the package of rollway/plan through it.
 weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# The one form of a drive's id and its refusal, in a crate of no runtime
+# that builds for wasm32-unknown-unknown, which the brief's reader checks a
+# drive with
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
+weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# The bindings of each of Rollway's WebAssembly modules for a JavaScript
+# host. The wasm-bindgen CLI that devenv.nix pins is this release.
+wasm-bindgen = "=0.2.127"
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that

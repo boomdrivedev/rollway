@@ -1,0 +1,27 @@
+[package]
+name = "rollway-brief"
+edition.workspace = true
+license.workspace = true
+description = "A planning run's brief: the one library that composes it from what is due and reads it, for the command line and, built as WebAssembly, for the cloud."
+publish = false
+
+# An rlib for the command line, and a cdylib for the cloud's build.
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+# What is due and the brief are JSON text in both builds, and the brief's
+# drive is checked by weir's one form of a drive's id.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+weir-drive-id.workspace = true
+
+# The WebAssembly module's bindings for a JavaScript host.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+
+# insta holds the answers of the two tables of cases, one snapshot for each
+# case of a folder (`glob`), and proptest runs the composition's property.
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true
