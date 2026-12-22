@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-claim-of-another-form.json
+---
+refused: the brief's repositories[0].claims[0].claim "members-sign-every-act" is not a claim by its version: a name in kebab case, `@` and 12 lowercase hexadecimal digits

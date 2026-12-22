@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/an-intent-of-another-form.json
+---
+refused: the brief's repositories[0].claims[0].intents[0].intent "A-Drive@5e6f7a8b9c0d" is not an intent by its version: a name in kebab case, `@` and 12 lowercase hexadecimal digits

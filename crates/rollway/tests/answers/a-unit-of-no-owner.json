@@ -1,0 +1,69 @@
+{
+  "brief": {
+    "drive": "local",
+    "place": "0af7651916cd43dd8448eb211c80319c",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "members-sign-every-act@0c1d2e3f4a5b"
+          }
+        ],
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      }
+    ],
+    "intents": []
+  },
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": []
+  },
+  "questions": {
+    "drive": "local",
+    "point": 41,
+    "questions": [
+      {
+        "question": 1,
+        "repository": "boomdrivedev/rollway",
+        "ask": "place",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "bolts": [],
+        "units": [],
+        "kinds": ["change", "chore"]
+      }
+    ],
+    "elaborations": [],
+    "unplanned": [],
+    "in_flight": []
+  },
+  "answers": {
+    "answers": [
+      {
+        "question": 1,
+        "unit": "sign-each-act",
+        "bolt": null,
+        "goal": null,
+        "kind": "chore",
+        "words": "Make sign-each-act hold.",
+        "points": 1,
+        "waits": []
+      }
+    ]
+  }
+}

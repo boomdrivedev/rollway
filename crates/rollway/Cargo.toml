@@ -1,9 +1,12 @@
 [package]
 name = "rollway"
-version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Rollway, the family's planning tool: the command line on each host, with its own store for each drive."
 publish = false
+# The revision the binary was built from and its build, which `--version`
+# names (build.rs).
+build = "build.rs"
 
 # The store of each drive, which the commands and the tests reach.
 [lib]
@@ -29,7 +32,7 @@ weir-instance.workspace = true
 # event from and the store's tables and materializers are written in.
 livestore-schema.workspace = true
 # The store's opening through weir, and the host's attachment to the cloud
-# whose host.toml names the drives whose stores sync.
+# whose host.toml names the drives and lists the stores of each that sync.
 weir-resident.workspace = true
 weir-attach.workspace = true
 # The family's limit for a try, the longest that an opening waits for a
@@ -41,9 +44,10 @@ tokio.workspace = true
 tokio-util.workspace = true
 # The command line's arguments.
 clap.workspace = true
-# A member's signature of an answer, its key and its check, and the RFC
-# 8785 JSON that it is made over.
-ssh-key.workspace = true
+# A member's signature of an answer, made by their security key and
+# checked in the namespace `rollway`, through weir's signing crate, and the
+# RFC 8785 JSON that it is made over.
+weir-sign.workspace = true
 serde_json_canonicalizer.workspace = true
 # Rollway's settings.
 toml.workspace = true
@@ -77,8 +81,9 @@ proptest.workspace = true
 # (wrong-input-is-one-table-of-cases-for-each-input).
 insta.workspace = true
 # The signer in software of the unit tests, a security key made at random
-# when a test runs, and the keys of other types that are refused, at the
-# versions that ssh-key takes so that one build holds one copy
-# (no-credential-in-the-repository).
+# when a test runs, and the keys of other types that are refused, written
+# as SSH signatures by ssh-key, at the versions that weir-sign takes so that
+# one build holds one copy (no-credential-in-the-repository).
+ssh-key.workspace = true
 ed25519-dalek = "2"
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }

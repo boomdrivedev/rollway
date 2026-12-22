@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-wait-that-names-nothing.json
+---
+clashes: [
+  {
+    "clash": "name-unknown",
+    "questions": [
+      1
+    ],
+    "words": "the unit sign-each-act of boomdrivedev/rollway, of question 1, waits for sign-the-key, which is no unit of boomdrivedev/rollway's answers and no queued or started unit of boomdrivedev/rollway"
+  }
+]

@@ -1,39 +1,91 @@
-//! `rollway plan`: each repository's line of open bolts, with their units,
-//! and its chores, as the host's copy holds them, then each act on a bolt
-//! or a unit that the store passed over
-//! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//! `rollway plan`: each repository's line of open bolts, each with its
+//! owner and its units, and its chores, as the host's copy holds them, then
+//! each act on no proposal that the store passed over. A
+//! unit takes its bolt's owner, and Rollway records no owner of a chore
+//! (work-takes-the-owner-of-the-intent-it-comes-from;
+//! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
+//! `auto`, `manual` or its branch's, and the artifact of its newest
+//! approval with each approver of that artifact: the head that an approval
+//! names is the one that lands
+//! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
+//! an-approval-lets-through-only-the-artifact-it-names;
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
 use std::collections::BTreeSet;
 
-use rollway_rules::{Plan, Unit, UnitState};
+use rollway_rules::{Bolt, OwnerSource, Plan, Policy, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
 use super::{Answer, Host, Outcome, Refused};
 use crate::passed;
-use crate::store::tables::PassedOver;
+use crate::store::tables::{ApprovalColumns, PassedOver};
 
 /// The plan of the host's store: each repository with an open bolt or a
 /// chore in work, by its name; its open bolts in the order of its line,
-/// each with its units; and its queued and started chores; then each act on
-/// a bolt or a unit that the store passed over, in the store's order.
+/// each with its policy, its approved artifact and its units; and its
+/// queued and started chores; then each act on no proposal that the store
+/// passed over, in the store's order.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, over, client) = host
+    let (standing, approvals, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
+                reading.approvals()?,
                 reading.passed_over()?,
                 reading.client().to_owned(),
             ))
         })
         .await
         .map_err(Refused::Words)?;
-    Ok(drawn(&standing.plan, &over, &client))
+    Ok(drawn(&standing, &approvals, &over, &client))
 }
 
-/// The answer that draws `plan`, with the acts of `over` on a bolt or a
-/// unit, as read by the copy whose client id is `client`.
-pub fn drawn(plan: &Plan, over: &[PassedOver], client: &str) -> Answer {
+/// The owner of the bolt `bolt` that `standing` holds, as JSON: the
+/// member, or null for none, where it came from and its intent; null where
+/// Rollway recorded no owner of the bolt.
+pub(crate) fn owner_json(standing: &Standing, bolt: &str) -> Value {
+    standing.owner(bolt).map_or(Value::Null, |owner| {
+        json!({
+            "member": owner.owner,
+            "from": owner.from,
+            "intent": owner.intent,
+        })
+    })
+}
+
+/// The owner of the bolt `bolt` of `repository` that `standing` holds, in
+/// words, as the line under the bolt gives it.
+pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> String {
+    let Some(owner) = standing.owner(bolt) else {
+        return "owner: not recorded".to_owned();
+    };
+    let intent = owner.intent.as_deref().unwrap_or("its intent");
+    match (&owner.owner, owner.from) {
+        (Some(member), OwnerSource::Drive) => {
+            format!("owner: {member}, the drive's member for {repository}")
+        }
+        (Some(member), OwnerSource::Intent) => format!("owner: {member}, the owner of {intent}"),
+        (Some(member), OwnerSource::Plan) => format!("owner: {member}, named by the plan"),
+        (None, OwnerSource::Drive) => {
+            format!("owner: none, as the drive's choice for {repository}")
+        }
+        (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
+        (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
+        (_, OwnerSource::Left) => "owner: none, as its owner left the account".to_owned(),
+    }
+}
+
+/// The answer that draws the plan of `standing`, with each bolt's owner
+/// and its approvals of `approvals`, and the acts of `over` on no
+/// proposal, as read by the copy whose client id is `client`.
+pub fn drawn(
+    standing: &Standing,
+    approvals: &[ApprovalColumns],
+    over: &[PassedOver],
+    client: &str,
+) -> Answer {
+    let plan = &standing.plan;
     let mut repositories: BTreeSet<&str> = plan
         .lines
         .iter()
@@ -53,16 +105,49 @@ pub fn drawn(plan: &Plan, over: &[PassedOver], client: &str) -> Answer {
         for bolt in line(plan, repository) {
             let units = units_of(plan, &bolt.bolt);
             let held = if bolt.held { "   held" } else { "" };
-            text.push_str(&format!("  bolt {}   open{held}\n", bolt.name));
+            let policy = policy_words(bolt);
+            let approved = approved(approvals, &bolt.bolt);
+            let approved_words = approved
+                .as_ref()
+                .map_or_else(String::new, |(artifact, of)| {
+                    let approvers: Vec<&str> =
+                        of.iter().map(|each| each.approver.as_str()).collect();
+                    format!(
+                        "   approved at {} by {}",
+                        &artifact[..artifact.len().min(7)],
+                        approvers.join(", ")
+                    )
+                });
+            text.push_str(&format!(
+                "  bolt {}   open{held}   {policy}{approved_words}\n",
+                bolt.name
+            ));
             text.push_str(&format!("    goal: {}\n", bolt.goal));
+            text.push_str(&format!(
+                "    {}\n",
+                owner_words(standing, &bolt.bolt, &bolt.repository)
+            ));
             let rows: Vec<Vec<String>> = units.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
+            let owner = owner_json(standing, &bolt.bolt);
             bolts.push(json!({
                 "bolt": bolt.bolt,
                 "name": bolt.name,
                 "goal": bolt.goal,
                 "held": bolt.held,
-                "units": units.iter().map(|unit| unit_json(plan, unit)).collect::<Vec<_>>(),
+                "policy": bolt.policy,
+                "approved": approved.map(|(artifact, of)| json!({
+                    "artifact": artifact,
+                    "approvers": of
+                        .iter()
+                        .map(|each| json!({"approver": each.approver, "at": each.at}))
+                        .collect::<Vec<_>>(),
+                })),
+                "owner": owner,
+                "units": units
+                    .iter()
+                    .map(|unit| unit_json(plan, unit, &owner))
+                    .collect::<Vec<_>>(),
             }));
         }
         let chores = chores(plan, Some(repository));
@@ -74,7 +159,10 @@ pub fn drawn(plan: &Plan, over: &[PassedOver], client: &str) -> Answer {
         listed.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "chores": chores.iter().map(|unit| unit_json(plan, unit)).collect::<Vec<_>>(),
+            "chores": chores
+                .iter()
+                .map(|unit| unit_json(plan, unit, &Value::Null))
+                .collect::<Vec<_>>(),
         }));
     }
     if listed.is_empty() {
@@ -90,6 +178,33 @@ pub fn drawn(plan: &Plan, over: &[PassedOver], client: &str) -> Answer {
         text,
         json: json!({ "repositories": listed, "passed_over": section.json }),
     }
+}
+
+/// A bolt's promotion policy, in words: `auto`, `manual`, or its branch's
+/// where no act set one.
+fn policy_words(bolt: &Bolt) -> &'static str {
+    match bolt.policy {
+        Some(Policy::Auto) => "auto",
+        Some(Policy::Manual) => "manual",
+        None => "the branch's policy",
+    }
+}
+
+/// The artifact of the newest approval of `bolt`, with each approval of
+/// that artifact in the store's order; none where no approval names the
+/// bolt.
+fn approved<'a>(
+    approvals: &'a [ApprovalColumns],
+    bolt: &str,
+) -> Option<(String, Vec<&'a ApprovalColumns>)> {
+    let of: Vec<&ApprovalColumns> = approvals.iter().filter(|each| each.bolt == bolt).collect();
+    let newest = of.iter().max_by_key(|each| each.number)?.artifact.clone();
+    let mut named: Vec<&ApprovalColumns> = of
+        .into_iter()
+        .filter(|each| each.artifact == newest)
+        .collect();
+    named.sort_by_key(|each| each.number);
+    Some((newest, named))
 }
 
 /// The open bolts of `repository`, in the order of its line.
@@ -176,8 +291,8 @@ fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
 }
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
-/// name.
-fn unit_json(plan: &Plan, unit: &Unit) -> Value {
+/// name, with `owner`, its bolt's, or null for a chore.
+fn unit_json(plan: &Plan, unit: &Unit, owner: &Value) -> Value {
     let waits: Vec<Value> = unit
         .waits
         .iter()
@@ -192,6 +307,7 @@ fn unit_json(plan: &Plan, unit: &Unit) -> Value {
         "state": state_words(unit.state),
         "claims": unit.claims,
         "waits": waits,
+        "owner": owner,
     })
 }
 
@@ -238,10 +354,37 @@ mod tests {
     use crate::commands::printed;
     use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, ROLLWAY};
 
+    /// A member, by their id.
+    const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+    /// An intent, by its version.
+    const INTENT: &str = "rollways-work-has-one-owner@3c1d9e0a7b52";
+
+    /// The arguments of `v4.BoltOwned` of the bolt `bolt` named `name` of
+    /// `ROLLWAY`: `owner`, from `from`, naming `intent`.
+    fn bolt_owned(
+        bolt: &str,
+        name: &str,
+        owner: Option<&str>,
+        from: &str,
+        intent: Option<&str>,
+    ) -> Value {
+        json!({
+            "bolt": bolt,
+            "repository": ROLLWAY,
+            "branch": format!("bolt/{name}"),
+            "owner": owner,
+            "from": from,
+            "intent": intent,
+            "at": AT,
+        })
+    }
+
     /// The repository's line holds the open bolts A and B in that order, B
-    /// held, though B's id comes first, and a chore of the repository is
-    /// queued: the plan gives A, then B marked held, each with its units,
-    /// and the chore under the repository's chores.
+    /// held, though B's id comes first, A owned by a member as the drive's
+    /// member for the repository, and a chore of the repository is queued:
+    /// the plan gives A with its owner, then B marked held with no owner
+    /// recorded, each under its branch's policy and with its units, and the
+    /// chore under the repository's chores.
     #[test]
     fn two_open_bolts_and_a_chore() {
         kit::run(Setup::default(), |kit| async move {
@@ -270,18 +413,22 @@ mod tests {
             support::write(&host, "v1.BoltMoved", moved).await;
             let hold = json!({"bolt": b, "by": "member-7f3a", "at": AT});
             support::write(&host, "v1.BoltHeld", hold).await;
+            let owned = bolt_owned(&a, "bolt-a", Some(ADA), "drive", None);
+            support::write(&host, "v4.BoltOwned", owned).await;
 
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
                 answer.text,
                 format!(
                     "{ROLLWAY}\n\
-                     \x20 bolt bolt-a   open\n\
+                     \x20 bolt bolt-a   open   the branch's policy\n\
                      \x20   goal: The goal of bolt-a.\n\
+                     \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
                      \x20   first    change   3 pts   queued\n\
                      \x20   second   change   3 pts   queued   waits for first\n\
-                     \x20 bolt bolt-b   open   held\n\
+                     \x20 bolt bolt-b   open   held   the branch's policy\n\
                      \x20   goal: The goal of bolt-b.\n\
+                     \x20   owner: not recorded\n\
                      \x20   third   change   3 pts   queued\n\
                      \x20 chores\n\
                      \x20   tidy-up   chore   1 pt   queued\n"
@@ -289,14 +436,22 @@ mod tests {
             );
             let repository = &answer.json["repositories"][0];
             assert_eq!(repository["bolts"][0]["name"], "bolt-a");
+            assert_eq!(
+                repository["bolts"][0]["owner"],
+                json!({"member": ADA, "from": "drive", "intent": null})
+            );
             assert_eq!(repository["bolts"][1]["name"], "bolt-b");
             assert_eq!(repository["bolts"][1]["held"], true);
+            assert_eq!(repository["bolts"][1]["owner"], Value::Null);
             assert_eq!(repository["chores"][0]["name"], "tidy-up");
+            assert_eq!(repository["chores"][0]["owner"], Value::Null);
         });
     }
 
-    /// `rollway --json plan` of a plan with one open bolt exits 0, and
-    /// standard output holds one JSON value that names the bolt.
+    /// `rollway --json plan` of a plan with one open bolt, with no policy,
+    /// no approval and no owner that Rollway recorded, exits 0, and standard
+    /// output holds one JSON value that names the bolt, its `policy`,
+    /// `approved` and `owner` null, and no owner for its unit.
     #[test]
     fn the_plan_as_json() {
         kit::run(Setup::default(), |kit| async move {
@@ -322,6 +477,9 @@ mod tests {
                         "name": "the-bolt",
                         "goal": "The goal of the-bolt.",
                         "held": false,
+                        "policy": null,
+                        "approved": null,
+                        "owner": null,
                         "units": [{
                             "id": first,
                             "name": "first",
@@ -331,6 +489,7 @@ mod tests {
                             "state": "queued",
                             "claims": [support::CLAIM],
                             "waits": [],
+                            "owner": null,
                         }],
                     }],
                     "chores": [],
@@ -367,8 +526,9 @@ mod tests {
                 answer.text,
                 format!(
                     "{ROLLWAY}\n\
-                     \x20 bolt the-bolt   open   held\n\
+                     \x20 bolt the-bolt   open   held   the branch's policy\n\
                      \x20   goal: The goal of the-bolt.\n\
+                     \x20   owner: not recorded\n\
                      \x20   first   change   3 pts   queued\n\
                      \n\
                      passed over\n\
@@ -461,6 +621,211 @@ mod tests {
             let printed = printed(&plan(&mut host).await, true);
             let value: Value = serde_json::from_str(&printed.stdout).unwrap();
             assert_eq!(value["passed_over"], json!([]));
+        });
+    }
+
+    /// The open bolt A is manual and approved at one head by `member-7f3a`,
+    /// then at the same head by `member-91c2`, and the open bolt B has no
+    /// policy: the text gives A manual, approved at the head's short id by
+    /// both, and B under its branch's policy; the JSON gives A's `policy`
+    /// `manual` and `approved` with the full artifact and both approvers,
+    /// and B's `policy` and `approved` null.
+    #[test]
+    fn a_manual_bolt_approved_at_its_head() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (a, b) = (id(0xb1), id(0xb2));
+            let head = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&a, "bolt-a"), made_bolt(&b, "bolt-b")],
+                &[
+                    unit(&id(0xc1), Some(&a), "first", &[]),
+                    unit(&id(0xc2), Some(&b), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(
+                &host,
+                "v2.BoltPolicySet",
+                json!({"bolt": a, "policy": "manual", "by": "member-7f3a", "at": AT}),
+            )
+            .await;
+            let times = ["2026-12-12T09:30:00Z", "2026-12-12T09:40:00Z"];
+            for (approver, at) in ["member-7f3a", "member-91c2"].into_iter().zip(times) {
+                support::write(
+                    &host,
+                    "v2.BoltApproved",
+                    json!({
+                        "bolt": a,
+                        "artifact": head,
+                        "approver": approver,
+                        "at": at,
+                        "signature": support::SIGNATURE,
+                    }),
+                )
+                .await;
+            }
+
+            let answer = plan(&mut host).await.unwrap();
+            let lines: Vec<&str> = answer
+                .text
+                .lines()
+                .filter(|line| line.starts_with("  bolt "))
+                .collect();
+            assert_eq!(
+                lines,
+                [
+                    "  bolt bolt-a   open   manual   approved at 4e1f0a2 by member-7f3a, member-91c2",
+                    "  bolt bolt-b   open   the branch's policy",
+                ]
+            );
+            let printed = printed(&plan(&mut host).await, true);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let bolts = &value["repositories"][0]["bolts"];
+            assert_eq!(bolts[0]["policy"], "manual");
+            assert_eq!(
+                bolts[0]["approved"],
+                json!({
+                    "artifact": head,
+                    "approvers": [
+                        {"approver": "member-7f3a", "at": times[0]},
+                        {"approver": "member-91c2", "at": times[1]},
+                    ],
+                })
+            );
+            assert_eq!(bolts[1]["policy"], Value::Null);
+            assert_eq!(bolts[1]["approved"], Value::Null);
+        });
+    }
+
+    /// `rollway --json plan`, where an open bolt's owner is a member from
+    /// `intent`, naming the intent: the bolt gives the member, `intent` and
+    /// the intent as its owner, and each of its units the same owner.
+    #[test]
+    fn a_bolt_that_a_member_owns() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&first, Some(&bolt), "first", &[]),
+                    unit(&second, Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
+            support::write(&host, "v4.BoltOwned", owned).await;
+
+            let printed = printed(&plan(&mut host).await, true);
+            assert_eq!(printed.exit, 0, "{printed:?}");
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let owner = json!({"member": ADA, "from": "intent", "intent": INTENT});
+            let drawn = &value["repositories"][0]["bolts"][0];
+            assert_eq!(drawn["owner"], owner);
+            let units = drawn["units"].as_array().unwrap();
+            assert_eq!(units.len(), 2);
+            for unit in units {
+                assert_eq!(unit["owner"], owner, "{unit}");
+            }
+        });
+    }
+
+    /// `rollway plan`, where one open bolt has no owner, from the drive,
+    /// and the standing holds no owner of another: the first gives no
+    /// owner, as the drive's choice for its repository, and the second that
+    /// Rollway recorded no owner for it.
+    #[test]
+    fn a_bolt_with_no_owner_and_a_bolt_with_none_recorded() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (a, b) = (id(0xb1), id(0xb2));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&a, "bolt-a"), made_bolt(&b, "bolt-b")],
+                &[
+                    unit(&id(0xc1), Some(&a), "first", &[]),
+                    unit(&id(0xc2), Some(&b), "second", &[]),
+                ],
+            )
+            .await;
+            let owned = bolt_owned(&a, "bolt-a", None, "drive", None);
+            support::write(&host, "v4.BoltOwned", owned).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            assert_eq!(
+                answer.text,
+                format!(
+                    "{ROLLWAY}\n\
+                     \x20 bolt bolt-a   open   the branch's policy\n\
+                     \x20   goal: The goal of bolt-a.\n\
+                     \x20   owner: none, as the drive's choice for {ROLLWAY}\n\
+                     \x20   first   change   3 pts   queued\n\
+                     \x20 bolt bolt-b   open   the branch's policy\n\
+                     \x20   goal: The goal of bolt-b.\n\
+                     \x20   owner: not recorded\n\
+                     \x20   second   change   3 pts   queued\n"
+                )
+            );
+            let bolts = &answer.json["repositories"][0]["bolts"];
+            assert_eq!(
+                bolts[0]["owner"],
+                json!({"member": null, "from": "drive", "intent": null})
+            );
+            assert_eq!(bolts[1]["owner"], Value::Null);
+        });
+    }
+
+    /// `rollway plan`, then `rollway --json plan`, where an open bolt's
+    /// owner, a member from `intent`, left the account, so that a
+    /// `v5.BoltUnowned` left it with no owner: the text gives the bolt no
+    /// owner, as its owner left the account, and the JSON gives its owner's
+    /// `member` null and `from` `left`.
+    #[test]
+    fn a_bolt_whose_owner_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
+            support::write(&host, "v4.BoltOwned", owned).await;
+            let unowned = json!({
+                "bolt": bolt,
+                "repository": ROLLWAY,
+                "branch": "bolt/the-bolt",
+                "member": ADA,
+                "entry": format!("sha256:{}", "4d".repeat(32)),
+                "units": [{"unit": id(0xc1), "name": "first"}],
+                "at": support::AT,
+            });
+            support::write(&host, "v5.BoltUnowned", unowned).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            assert!(
+                answer
+                    .text
+                    .contains("    owner: none, as its owner left the account\n"),
+                "{}",
+                answer.text
+            );
+            let printed = printed(&plan(&mut host).await, true);
+            assert_eq!(printed.exit, 0, "{printed:?}");
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let owner = json!({"member": null, "from": "left", "intent": null});
+            let drawn = &value["repositories"][0]["bolts"][0];
+            assert_eq!(drawn["owner"], owner);
+            assert_eq!(drawn["units"][0]["owner"], owner);
         });
     }
 

@@ -1,0 +1,111 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/units-of-two-owners-in-one-bolt.json
+---
+[
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "00000000000000000000000000000001",
+          "goal": "Each act is signed.",
+          "name": "acts-are-signed",
+          "new": true,
+          "repository": "boomdrivedev/rollway"
+        }
+      ],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 41,
+      "proposal": "00000000000000000000000000000004",
+      "reasons": [
+        {
+          "link": "members-sign-every-act@0c1d2e3f4a5b",
+          "why": "not-holding"
+        }
+      ],
+      "repositories": [
+        "boomdrivedev/rollway"
+      ],
+      "units": [
+        {
+          "bolt": "00000000000000000000000000000001",
+          "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000002",
+          "kind": "change",
+          "name": "sign-each-act",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Make sign-each-act hold."
+        },
+        {
+          "bolt": "00000000000000000000000000000001",
+          "claims": [
+            "a-store-keeps-each-claim@2b3c4d5e6f70"
+          ],
+          "does": "add",
+          "id": "00000000000000000000000000000003",
+          "kind": "change",
+          "name": "keep-each-claim",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Make keep-each-claim hold."
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4.BoltOwned",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolt": "00000000000000000000000000000001",
+      "branch": "bolt/acts-are-signed",
+      "from": "intent",
+      "intent": null,
+      "owner": null,
+      "repository": "boomdrivedev/rollway"
+    }
+  },
+  {
+    "name": "v5.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": [
+            "00000000000000000000000000000001"
+          ],
+          "intents": [
+            "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+            "every-act-is-trusted@6f7a8b9c0d1e"
+          ],
+          "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+          "units": [
+            "00000000000000000000000000000002"
+          ]
+        },
+        {
+          "bolts": [
+            "00000000000000000000000000000001"
+          ],
+          "intents": [
+            "rollways-work-has-one-owner@3c1d9e0a7b52"
+          ],
+          "owner": "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a",
+          "units": [
+            "00000000000000000000000000000003"
+          ]
+        }
+      ],
+      "proposal": "00000000000000000000000000000004"
+    }
+  }
+]

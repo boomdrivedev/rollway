@@ -1,31 +1,45 @@
 //! The store's property: whatever sequence of acts is committed to a
-//! store, each in turn and whether the rules take it or not, the plan and
-//! the proposals that its tables give after each event are those that the
-//! rules alone give over the same events in the same order, passing over
-//! each that they refuse, and `passed_over` holds the refused events, each
-//! with the store's client id and what its arguments name
+//! store, each in turn and whether the rules take it or not, the plan, the
+//! proposals with their parts and each part's newest answer, the next
+//! elaborations and the bolts' owners that its tables give after each
+//! event are those that the rules alone give over the same events in the
+//! same order, passing over each that they refuse, and `passed_over` holds
+//! the refused events, each with the store's client id and what its
+//! arguments name
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order,
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
-//! rules' own generator's. Each commit passes weir's check of the schema,
-//! so a generated event that version 1 does not take fails the test. Each
-//! case opens a store, so the property runs 32 cases. An example test
-//! beside it shows a reader the property.
+//! rules' own generator's, elaborations' acts, bolts' policies and
+//! approvals, unit runs of either version, owners' acts, parts sets,
+//! parts' answers and bolts left with no owner among them.
+//! Each commit passes weir's check of the schema, so a generated event that
+//! its version does not take fails the test. Each case opens a store, so
+//! the property runs 32 cases. Example tests beside it show a reader the
+//! property.
 
+use livestore_schema::Event as _;
 use proptest::prelude::*;
-use rollway::events::Event;
+use rollway::events::{v1, v2, v4, v5, Event};
+use rollway::store::open::{build, folders, LOCAL};
 use rollway::store::tables::{self, PassedOver};
 use rollway::store::{materialize, query, spoken, STORE};
 use rollway_rules::generate::{self, Seed};
-use rollway_rules::{judge, Act, Standing};
+use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
-use weir_resident::store::{OpenStore, Opening, LOCAL};
+use weir_resident::store::{OpenStore, Opening};
 
 /// Rollway's store for the drive `local`, in the kit's state folder.
 async fn opened(kit: &Kit) -> OpenStore {
     weir_resident::store::open(
-        Opening::new(kit.state(), STORE, LOCAL, materialize::schema(), spoken()),
+        Opening::new(
+            &folders(kit.state()),
+            STORE,
+            LOCAL,
+            materialize::schema(),
+            spoken(),
+            build(),
+        ),
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
     )
@@ -57,8 +71,8 @@ fn row(
     // The proposal, the bolt, the unit, the place, the member and the
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
-        "v1.ProposalMade" => [Some("/proposal"), None, None, Some("/place"), None, None],
-        "v1.ProposalChanged" => [
+        v1::ProposalMade::NAME => [Some("/proposal"), None, None, Some("/place"), None, None],
+        v1::ProposalChanged::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -66,7 +80,7 @@ fn row(
             None,
             Some("/signature"),
         ],
-        "v1.ProposalAnswered" => [
+        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -74,7 +88,7 @@ fn row(
             None,
             Some("/signature"),
         ],
-        "v1.UnitAdded" => [
+        v1::UnitAdded::NAME => [
             None,
             Some("/unit/bolt"),
             Some("/unit/id"),
@@ -82,7 +96,7 @@ fn row(
             None,
             Some("/signature"),
         ],
-        "v1.BoltMoved" => [
+        v1::BoltMoved::NAME => [
             None,
             Some("/bolt"),
             None,
@@ -90,13 +104,31 @@ fn row(
             None,
             Some("/signature"),
         ],
-        "v1.BoltHeld" | "v1.BoltReleased" => [None, Some("/bolt"), None, None, Some("/by"), None],
-        "v1.BoltClosed" => [None, Some("/bolt"), None, None, None, None],
-        "v1.UnitStarted" | "v1.UnitDropped" => {
-            [None, None, Some("/unit"), Some("/place"), None, None]
+        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
+            [None, Some("/bolt"), None, None, Some("/by"), None]
         }
-        "v1.UnitMerged" => [None, None, Some("/unit"), None, None, None],
-        other => panic!("{other} is no event of the plan"),
+        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
+            [None, Some("/bolt"), None, None, None, None]
+        }
+        v1::UnitStarted::NAME
+        | v2::UnitStarted::NAME
+        | v1::UnitDropped::NAME
+        | v2::UnitDropped::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
+        v1::UnitMerged::NAME | v2::UnitMerged::NAME => {
+            [None, None, Some("/unit"), None, None, None]
+        }
+        v5::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
+        v2::BoltApproved::NAME => [
+            None,
+            Some("/bolt"),
+            None,
+            None,
+            Some("/approver"),
+            Some("/signature"),
+        ],
+        v1::ElaborationProposed::NAME => [None, None, None, Some("/place"), None, None],
+        v1::ElaborationAnswered::NAME => [None, None, None, None, None, Some("/signature")],
+        other => panic!("{other} is no event of the store"),
     };
     PassedOver {
         number,
@@ -138,6 +170,22 @@ impl Judged {
     }
 }
 
+/// Each proposal of `standing` by its id, with its parts sets and each
+/// part's newest answer.
+fn parts_and_answers(standing: &Standing) -> Vec<(String, Vec<PartsSet>, Vec<PartAnswer>)> {
+    standing
+        .proposals
+        .iter()
+        .map(|proposal| {
+            (
+                proposal.proposal.clone(),
+                proposal.parts.clone(),
+                proposal.answers.clone(),
+            )
+        })
+        .collect()
+}
+
 /// Commits each of `events` in turn to a new store, with no judge at the
 /// head, and holds after each event that the tables give what the rules
 /// alone give.
@@ -153,7 +201,7 @@ fn held_in_a_store(events: Vec<generate::Event>) {
             let input = Event::read(&event.name, event.args.clone())
                 .and_then(|read| read.input())
                 .unwrap_or_else(|refused| {
-                    panic!("version 1 does not take {}: {refused}", event.name)
+                    panic!("its version does not take {}: {refused}", event.name)
                 });
             store
                 .commit(vec![input])
@@ -163,6 +211,17 @@ fn held_in_a_store(events: Vec<generate::Event>) {
 
             let read = |sql: &str, binds: &[_]| query(&store, sql, binds);
             let standing = tables::standing(read).unwrap();
+            assert_eq!(
+                standing.owners, judged.standing.owners,
+                "the owners after event {number}, {}",
+                event.name
+            );
+            assert_eq!(
+                parts_and_answers(&standing),
+                parts_and_answers(&judged.standing),
+                "the parts and answers after event {number}, {}",
+                event.name
+            );
             assert_eq!(
                 standing, judged.standing,
                 "after event {number}, {}",
@@ -181,8 +240,10 @@ fn held_in_a_store(events: Vec<generate::Event>) {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
-    /// After each event of any sequence, the tables give the plan, the
-    /// proposals and the passed-over events that the rules alone give.
+    /// After each event of any sequence, the tables give the plan with each
+    /// bolt's policy and approvals, the proposals with their parts and
+    /// answers, the next elaborations, the owners and the passed-over
+    /// events that the rules alone give.
     #[test]
     fn the_tables_hold_what_the_rules_leave(events in generate::sequences()) {
         held_in_a_store(events);
@@ -229,7 +290,7 @@ fn a_proposal_worked_and_one_refused() {
             ..Seed::default()
         },
         Seed {
-            kind: 0xe4,
+            kind: 0xe7,
             a: 1,
             ..Seed::default()
         },
@@ -258,5 +319,224 @@ fn a_proposal_worked_and_one_refused() {
         judged.refused[0].proposal,
         text_at(&events[5].args, Some("/proposal"))
     );
+    held_in_a_store(events);
+}
+
+/// A next elaboration proposed, a second of its intent at another version
+/// refused under `intent-waits`, a yes to the first, and then a new one of
+/// the intent taken: the tables hold the next elaborations that the rules
+/// leave after each, and the refused one is passed over.
+#[test]
+fn an_elaboration_answered_and_one_refused() {
+    let propose = |b, d| Seed {
+        kind: 12,
+        b,
+        c: 1,
+        d,
+        ..Seed::default()
+    };
+    let seeds = [
+        propose(0, 0),
+        propose(1, 1),
+        Seed {
+            kind: 13,
+            c: 1,
+            ..Seed::default()
+        },
+        propose(1, 1),
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ElaborationProposed",
+            "v1.ElaborationProposed",
+            "v1.ElaborationAnswered",
+            "v1.ElaborationProposed",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 2);
+    assert_eq!(judged.refused[0].rule, "intent-waits");
+    assert_eq!(judged.standing.elaborations.len(), 2);
+    held_in_a_store(events);
+}
+
+/// A proposal and its yes, the bolt set manual, approved at one head, and
+/// then set auto, refused under `bolt-manual`: the tables hold the bolt's
+/// policy and its approval that the rules leave after each, and the refused
+/// policy is passed over.
+#[test]
+fn a_bolt_set_manual_approved_and_kept_manual() {
+    let on_the_bolt = |kind, b| Seed {
+        kind,
+        b,
+        c: 1,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 0,
+            c: 1,
+            ..Seed::default()
+        },
+        Seed {
+            kind: 4,
+            b: 1,
+            c: 1,
+            d: 1,
+            ..Seed::default()
+        },
+        on_the_bolt(14, 1),
+        on_the_bolt(15, 0),
+        on_the_bolt(14, 0),
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ProposalMade",
+            "v1.ProposalAnswered",
+            "v2.BoltPolicySet",
+            "v2.BoltApproved",
+            "v2.BoltPolicySet",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 5);
+    assert_eq!(judged.refused[0].rule, "bolt-manual");
+    let bolt = &judged.standing.plan.bolts[0];
+    assert_eq!(bolt.policy, Some(rollway_rules::Policy::Manual));
+    assert_eq!(bolt.approvals.len(), 1, "{bolt:?}");
+    held_in_a_store(events);
+}
+
+/// A proposal, its bolt's owner set, an owner set under the other
+/// repository, refused under `bolt-of-another-repository`, and the yes:
+/// the tables hold the owner that the rules leave after each, and the
+/// refused owner is passed over.
+#[test]
+fn a_bolts_owner_set_and_one_refused() {
+    let own = |d| Seed {
+        kind: 16,
+        b: 1,
+        c: 1,
+        d,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 0,
+            ..Seed::default()
+        },
+        own(1),
+        own(8),
+        Seed {
+            kind: 4,
+            b: 1,
+            c: 1,
+            d: 1,
+            ..Seed::default()
+        },
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ProposalMade",
+            "v4.BoltOwned",
+            "v4.BoltOwned",
+            "v1.ProposalAnswered",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 3);
+    assert_eq!(judged.refused[0].rule, "bolt-of-another-repository");
+    assert_eq!(judged.standing.owners.len(), 1);
+    assert!(judged
+        .standing
+        .plan
+        .bolt(&judged.standing.owners[0].bolt)
+        .is_some());
+    held_in_a_store(events);
+}
+
+/// A proposal of two units, its parts set with one part of each of two
+/// members, the second member's yes, a yes of the first that names no
+/// unit, refused under `answer-units-differ`, the first's yes, which
+/// approves it, and its bolt then left with no owner: the tables hold the
+/// parts, the answers and the owner that the rules leave after each, and
+/// the refused answer is passed over.
+#[test]
+fn a_proposals_parts_answered_and_one_refused() {
+    let part = |d| Seed {
+        kind: 18,
+        c: 2,
+        d,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 0,
+            c: 1,
+            ..Seed::default()
+        },
+        Seed {
+            kind: 17,
+            c: 2,
+            ..Seed::default()
+        },
+        part(1),
+        part(0),
+        part(2),
+        Seed {
+            kind: 19,
+            b: 1,
+            c: 1,
+            d: 1,
+            ..Seed::default()
+        },
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ProposalMade",
+            "v5.ProposalPartsSet",
+            "v5.PartAnswered",
+            "v5.PartAnswered",
+            "v5.PartAnswered",
+            "v5.BoltUnowned",
+        ]
+    );
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 4);
+    assert_eq!(judged.refused[0].rule, "answer-units-differ");
+    let proposal = &judged.standing.proposals[0];
+    assert_eq!(proposal.state, ProposalState::Approved);
+    assert_eq!(proposal.parts[0].parts.len(), 2, "{proposal:?}");
+    assert_eq!(proposal.answers.len(), 2, "{proposal:?}");
+    assert_eq!(judged.standing.owners.len(), 1);
+    assert_eq!(judged.standing.owners[0].from, OwnerSource::Left);
     held_in_a_store(events);
 }

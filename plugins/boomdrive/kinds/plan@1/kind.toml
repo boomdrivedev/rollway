@@ -1,0 +1,59 @@
+# The kind rollway/plan: a planning run, whose stages climb the ladder from
+# code to a small model to a larger model
+# (a-planning-run-is-one-kind-whose-stages-climb-the-ladder). Its first
+# stage, `rollway planning walk`, walks the brief that the launch gives as
+# its parameters and the drive's plan, and commits one short question for
+# each thing touched. A small model answers them, and `rollway planning
+# propose` checks the answers and writes each act into Rollway's store.
+# Where the answers clash, it commits the clashes and fails, which takes
+# the run, once, to a larger model that settles them
+# (a-planning-runs-code-writes-each-act-and-a-clash-reaches-the-larger-model).
+# Each agent stage names its model, and the drive's settings for the kind
+# set another. The run lands nothing: its branch holds its files alone.
+
+[kinds.plan]
+title = "A planning run"
+version = 1
+lands = false
+
+[kinds.plan.regions.main]
+initial = "walk"
+
+[kinds.plan.regions.main.states.walk]
+machine = "command"
+params = { command = ["rollway", "planning", "walk", "{{params}}"] }
+transitions = [{ when = { final = "passed" }, to = "answer" }]
+
+[kinds.plan.regions.main.states.answer]
+machine = "stage"
+params = { agents = [
+  { model = "haiku", mode = "full" },
+], deliverables = [
+  "committed:.rollway-planning/answers.json",
+], prompt = "prompts/answer.md" }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.propose]
+machine = "command"
+params = { command = [
+  "rollway",
+  "planning",
+  "propose",
+  "{{params}}",
+], max_send_backs = 1 }
+transitions = [
+  { when = { final = "passed" }, to = "done" },
+  { when = { final = "failed" }, to = "settle" },
+]
+
+[kinds.plan.regions.main.states.settle]
+machine = "stage"
+params = { agents = [
+  { model = "opus", mode = "full" },
+], deliverables = [
+  "committed:.rollway-planning/settled.json",
+], prompt = "prompts/settle.md" }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.done]
+final = true

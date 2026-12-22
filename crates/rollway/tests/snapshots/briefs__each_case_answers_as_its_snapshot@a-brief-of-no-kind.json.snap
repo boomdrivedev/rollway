@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-brief-of-no-kind.json
+---
+refused: the brief's kinds name no kind: it gives the one or more kinds that a unit may name

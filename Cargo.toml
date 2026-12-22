@@ -1,15 +1,21 @@
 # Rollway's crates: the command line, and its rules, which build for the
 # machine and for the browser
-# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci). Each is a moon
-# project of its own (each-part-is-a-moon-project).
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), and its
+# Boomdrive plugin, which holds the package of the kind rollway/plan. Each
+# is a moon project of its own (each-part-is-a-moon-project).
 [workspace]
 resolver = "2"
-members = ["crates/rollway", "crates/rules"]
+members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
 
-# main names 0.0.0 (main-names-version-0-0-0).
+# No manifest names Rollway's version: git-cliff names it in timber's
+# publish, and timber tags the landed commit. Cargo records 0.0.0 in
+# Cargo.lock for a crate whose manifest names none, and nothing reads it
+# as Rollway's version (no-file-of-a-tree-carries-a-version).
 [workspace.package]
-version = "0.0.0"
 edition = "2021"
+# Each user takes Rollway under one of the two licenses, LICENSE-MIT or
+# LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
+license = "MIT OR Apache-2.0"
 
 # Each crate takes a dependency by name from here, at one version for the
 # workspace.
@@ -18,26 +24,35 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
-# weir's crates at one revision of weir's main, 8bbaccff, the landing of
-# `bolt/a-stable-store-format-never-changes`. weir-resident opens Rollway's
-# store for each drive, as every tool of the family opens its store
+# weir's crates at one revision of weir's main, d9d6029e, weir v0.2.2,
+# whose weir-attach reads the stores of each drive in host.toml.
+# weir-resident opens Rollway's store for each drive, as every tool of the
+# family opens its store
 # (a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
-# the drives whose stores sync, and the host's key that the sync's tokens
-# are asked with (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+# the drives and lists the stores of each that sync, and the host's key
+# that the sync's tokens are asked with
+# (a-hosts-attachment-lies-in-flumes-configuration-folder).
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# A member's answer signed on the host by their security key through
+# ssh-keygen, and the check of that signature, in the namespace `rollway`
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The one check of each event against its version, which the generated
 # events call.
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The check that the store's committed Rust is what weir's generator
 # writes from `schema/`, with no weir binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "8bbaccff2b3c6ca5a5a0a570ebd45794c8fc8e86" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# The kind format, read and checked as flume reads a kind's package: the
+# plugin's test reads the package of rollway/plan through it.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -55,8 +70,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tempfile = "3"
 # The command line's arguments, at Boom's version.
 clap = { version = "4.6.8", features = ["derive"] }
-# A member's SSH signature, its key and its check, at Boom's version, with
-# the two curves of a security key.
+# The SSH signatures that the unit tests' keys made in software write, at
+# the version weir-sign takes, with the two curves of a security key.
 ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
 # The RFC 8785 JSON of an answer's arguments, which its signature is made
 # over, at Boom's version.
@@ -67,3 +82,21 @@ toml = "1"
 time = { version = "0.3", features = ["formatting"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
+
+# The WebAssembly rules' build, which crates/rules/build-wasm.sh builds
+# with (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
+# boom's profile wasm at boomdrivedev/boom 82fa703d
+# (booms-webassembly-judge-is-built-for-size): the release profile,
+# optimised for size, with link-time optimisation in one codegen unit and
+# no debug data. It strips the debug data alone and keeps the symbols, as
+# a module stripped of its symbols loses the section that names the
+# features of WebAssembly that rustc used, which wasm-opt reads and then
+# strips. The command line's own build, the release profile, is built for
+# speed.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
+strip = "debuginfo"

@@ -9,18 +9,24 @@
 //! sheet names an answer's signer
 //! (a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom).
 
+use livestore_schema::Event as _;
 use rollway_rules::Plan;
 use serde_json::{json, Value};
 
+use crate::events::{v1, v5};
 use crate::sign;
 use crate::store::tables::PassedOver;
 
-/// The events that are acts on a proposal; every other event of the plan
-/// is an act on a bolt or a unit.
-pub const ON_PROPOSALS: [&str; 3] = [
-    "v1.ProposalMade",
-    "v1.ProposalChanged",
-    "v1.ProposalAnswered",
+/// The events that are acts on a proposal or its parts, each by its
+/// generated name; the plan gives every other event. A test holds them to
+/// the names that the rules read as those acts
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub const ON_PROPOSALS: [&str; 5] = [
+    v1::ProposalMade::NAME,
+    v1::ProposalChanged::NAME,
+    v1::ProposalAnswered::NAME,
+    v5::ProposalPartsSet::NAME,
+    v5::PartAnswered::NAME,
 ];
 
 /// Whether `act` is an act on a proposal.
@@ -192,6 +198,8 @@ mod tests {
                 goal: "The drive plans in Rollway.".into(),
                 state: BoltState::Open,
                 held: true,
+                policy: None,
+                approvals: Vec::new(),
             }],
             ..Plan::default()
         }

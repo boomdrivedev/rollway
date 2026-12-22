@@ -1,0 +1,1296 @@
+//! `rollway planning walk` and `rollway planning propose`: a planning run's
+//! two command stages, each on the brief that its launch gives as its
+//! parameters' file (a-planning-run-is-one-kind-whose-stages-climb-the-ladder;
+//! a-planning-launch-reads-the-drive-only-through-its-brief). Each takes
+//! its drive from the brief alone, reads the drive's store once, and
+//! commits its one file in the folder that it runs in.
+
+use std::path::{Path, PathBuf};
+
+use livestore_schema::Event as _;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::OffsetDateTime;
+use weir_resident::store::DriveId;
+
+use super::{moment, Answer, Outcome, Refused};
+use crate::events::{v1, v4, v5, Event};
+use crate::planning::acts::{self, Against, Composed, Failed};
+use crate::planning::answers::{self, Clash, Kind};
+use crate::planning::brief::{self, Brief};
+use crate::planning::commit::{self, ANSWERS, CLASHES, PROPOSED, QUESTIONS, SETTLED};
+use crate::planning::walk::{self, Questions};
+use crate::store::drive_store::WriteError;
+use crate::store::DriveStore;
+
+/// What a planning command reads from the host beside its brief.
+pub struct Planning {
+    /// The folder that the command runs in, the place's tree.
+    pub folder: PathBuf,
+    /// The store of the drive that a brief names, made once the brief
+    /// reads.
+    pub stores: Box<dyn Fn(DriveId) -> DriveStore>,
+    /// The clock: the moment now, in UTC.
+    pub clock: Box<dyn Fn() -> OffsetDateTime>,
+    /// The source of the ids that Rollway gives.
+    pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// The git that commits a run's file.
+    pub git: PathBuf,
+}
+
+/// The brief of the file `file`, and the store of the drive that it names.
+fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refused> {
+    let text = std::fs::read_to_string(file).map_err(|error| {
+        Refused::Words(format!("the brief {} is not read: {error}", file.display()))
+    })?;
+    let brief = brief::read(&text).map_err(Refused::Words)?;
+    let drive = DriveId::new(&brief.drive)
+        .map_err(|error| Refused::Words(format!("the brief's drive: {error}")))?;
+    let store = (planning.stores)(drive);
+    Ok((brief, store))
+}
+
+/// `count` of `one`, with its plural where it is not 1.
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// Walks the brief of the file `file` over the plan that its drive's store
+/// holds, and commits the questions, the next elaborations, the claims
+/// unplanned and the units in flight to `.rollway-planning/questions.json`.
+pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
+    let (brief, store) = briefed(planning, file)?;
+    let (standing, count, answers) = store
+        .reading(|reading| {
+            Ok((
+                reading.standing()?,
+                reading.count()?,
+                reading.part_answers()?,
+            ))
+        })
+        .await
+        .map_err(Refused::Words)?;
+    let walked = walk::walk(&brief, &standing, count, &answers);
+    let asked = counted(walked.questions.len(), "question", "questions");
+    let committed = commit::committed(
+        &planning.git,
+        &planning.folder,
+        QUESTIONS,
+        &walked,
+        &format!("ask {asked} of the plan"),
+    )
+    .map_err(Refused::Words)?;
+
+    let mut text = String::new();
+    let mut repositories = Vec::new();
+    for repository in &brief.repositories {
+        let name = &repository.repository;
+        let asked = walked
+            .questions
+            .iter()
+            .filter(|question| question.repository == *name)
+            .count();
+        text.push_str(&format!(
+            "asked {} of {name}\n",
+            counted(asked, "question", "questions")
+        ));
+        repositories.push(json!({"repository": name, "questions": asked}));
+    }
+    for due in &walked.elaborations {
+        text.push_str(&format!(
+            "next elaboration of {}, run as {}\n",
+            due.intent, due.kind
+        ));
+    }
+    for unplanned in &walked.unplanned {
+        text.push_str(&format!(
+            "unplanned in {}: {}, as {}\n",
+            unplanned.repository, unplanned.claim, unplanned.why
+        ));
+    }
+    for unit in &walked.in_flight {
+        text.push_str(&format!(
+            "in flight in {}: unit {} names {}, not {}\n",
+            unit.repository, unit.unit, unit.names, unit.claim
+        ));
+    }
+    text.push_str(&format!("committed {committed}\n"));
+    Ok(Answer {
+        text,
+        json: json!({
+            "repositories": repositories,
+            "elaborations": walked.elaborations,
+            "unplanned": walked.unplanned,
+            "in_flight": walked.in_flight,
+            "committed": committed,
+        }),
+    })
+}
+
+/// What a run proposed or wrote: the proposal, each change joined to a
+/// waiting proposal, each new bolt's owner, each proposal's parts set, and
+/// each next elaboration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposed {
+    /// The proposal made, by its id, or none.
+    pub proposal: Option<String>,
+    /// Each change joined to a waiting proposal.
+    pub changes: Vec<Joined>,
+    /// Each new bolt's owner set.
+    #[serde(default)]
+    pub owners: Vec<ProposedOwner>,
+    /// Each parts set, by its proposal and the change that it follows.
+    #[serde(default)]
+    pub parts: Vec<ProposedParts>,
+    /// Each next elaboration proposed.
+    pub elaborations: Vec<ProposedElaboration>,
+}
+
+/// A new bolt's owner set: the bolt, the member or none, where it came
+/// from, and its intent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedOwner {
+    pub bolt: String,
+    pub owner: Option<String>,
+    pub from: String,
+    pub intent: Option<String>,
+}
+
+/// A change joined to a waiting proposal, by the proposal and its number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Joined {
+    pub proposal: String,
+    pub number: u64,
+}
+
+/// A proposal's parts set, by the proposal and the change that it follows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedParts {
+    pub proposal: String,
+    pub change: u64,
+}
+
+/// A next elaboration proposed, with its intent and its kind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedElaboration {
+    pub elaboration: String,
+    pub intent: String,
+    pub kind: String,
+}
+
+impl Proposed {
+    /// Takes the written event `event` into what was proposed.
+    fn take(&mut self, event: &Event) {
+        let args = event.args();
+        let text = |field: &str| args[field].as_str().unwrap_or_default().to_owned();
+        match event.name() {
+            v1::ProposalMade::NAME => self.proposal = Some(text("proposal")),
+            v1::ProposalChanged::NAME => self.changes.push(Joined {
+                proposal: text("proposal"),
+                number: args["number"].as_u64().unwrap_or_default(),
+            }),
+            v5::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
+                proposal: text("proposal"),
+                change: args["change"].as_u64().unwrap_or_default(),
+            }),
+            v4::BoltOwned::NAME => self.owners.push(ProposedOwner {
+                bolt: text("bolt"),
+                owner: args["owner"].as_str().map(str::to_owned),
+                from: text("from"),
+                intent: args["intent"].as_str().map(str::to_owned),
+            }),
+            v1::ElaborationProposed::NAME => self.elaborations.push(ProposedElaboration {
+                elaboration: text("elaboration"),
+                intent: text("intent"),
+                kind: text("kind"),
+            }),
+            _ => {}
+        }
+    }
+
+    /// What was proposed, in words.
+    fn words(&self) -> String {
+        let mut parts = Vec::new();
+        if self.proposal.is_some() {
+            parts.push("1 proposal".to_owned());
+        }
+        if !self.changes.is_empty() {
+            parts.push(counted(
+                self.changes.len(),
+                "joined change",
+                "joined changes",
+            ));
+        }
+        if !self.owners.is_empty() {
+            parts.push(counted(self.owners.len(), "bolt's owner", "bolts' owners"));
+        }
+        if !self.parts.is_empty() {
+            parts.push(counted(self.parts.len(), "parts set", "parts sets"));
+        }
+        if !self.elaborations.is_empty() {
+            parts.push(counted(
+                self.elaborations.len(),
+                "next elaboration",
+                "next elaborations",
+            ));
+        }
+        match parts.as_slice() {
+            [] => "nothing".to_owned(),
+            [one] => one.clone(),
+            [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        }
+    }
+}
+
+/// What `clashes.json` holds: each clash, and what the run wrote before a
+/// refusal by the store.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clashed {
+    pub clashes: Vec<Clash>,
+    pub written: Proposed,
+}
+
+/// A run's proposal composed against the drive's store as one read gave
+/// it: the acts to write, or the clashes.
+pub struct Composition {
+    store: DriveStore,
+    composed: Result<Vec<Composed>, Vec<Clash>>,
+}
+
+/// Reads the brief of the file `file`, the walk's questions, the answers
+/// and the settled answers of the run's folder, and the store of the
+/// brief's drive once, and composes and judges the acts that the answers
+/// give.
+pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition, Refused> {
+    let (brief, store) = briefed(planning, file)?;
+    let folder = &planning.folder;
+    let read = |name: &str| commit::read(folder, name).map_err(Refused::Words);
+    let walked: Questions = match read(QUESTIONS)? {
+        None => {
+            return Err(Refused::Words(format!(
+                "{} is not there: the walk commits it before the run proposes",
+                commit::path(QUESTIONS)
+            )));
+        }
+        Some(text) => serde_json::from_str(&text).map_err(|error| {
+            Refused::Words(format!(
+                "{} does not read: {error}",
+                commit::path(QUESTIONS)
+            ))
+        })?,
+    };
+    if walked.drive != brief.drive {
+        return Err(Refused::Words(format!(
+            "{} is of the drive {}, and the brief names {}",
+            commit::path(QUESTIONS),
+            walked.drive,
+            brief.drive
+        )));
+    }
+    let answers = read(ANSWERS)?;
+    let settled = read(SETTLED)?;
+    let (standing, count) = store
+        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+        .await
+        .map_err(Refused::Words)?;
+    let composed = match answers::checked(
+        &brief,
+        &walked,
+        answers.as_deref(),
+        settled.as_deref(),
+        &standing,
+    ) {
+        Err(clashes) => Err(clashes),
+        Ok(checked) => {
+            let at = moment((planning.clock)());
+            let against = Against {
+                standing: &standing,
+                count,
+                at: &at,
+                ids: &mut *planning.ids,
+            };
+            match acts::composed(&brief, &walked, &checked, against) {
+                Ok(composed) => Ok(composed),
+                Err(Failed::Clashes(clashes)) => Err(clashes),
+                Err(Failed::Words(words)) => return Err(Refused::Words(words)),
+            }
+        }
+    };
+    Ok(Composition { store, composed })
+}
+
+/// The writes of `composed`, in order: the acts of each write that the
+/// composition gives them, so that a new proposal, its bolts' owners and
+/// its parts set are one write, all of one waiting proposal's joined
+/// changes, their bolts' owners and its parts set are one write, and each
+/// next elaboration a write of its own
+/// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
+/// a-unit-is-in-the-part-of-each-owner-of-its-intents).
+fn writes(composed: &[Composed]) -> Vec<&[Composed]> {
+    let mut writes: Vec<&[Composed]> = Vec::new();
+    let mut start = 0;
+    for (at, act) in composed.iter().enumerate() {
+        if at > start && act.write != composed[start].write {
+            writes.push(&composed[start..at]);
+            start = at;
+        }
+    }
+    if start < composed.len() {
+        writes.push(&composed[start..]);
+    }
+    writes
+}
+
+/// Writes the acts of `composition` through the drive's store, each write
+/// judged again at the head and committed whole, and commits
+/// `proposed.json`; or, where the answers clash or the store refuses an
+/// act, commits `clashes.json`, naming the refused act and what the run
+/// wrote before it, and exits 3.
+pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome {
+    let mut written = Proposed::default();
+    let clashes = match composition.composed {
+        Err(clashes) => clashes,
+        Ok(composed) => {
+            let mut refused = Vec::new();
+            for acts in writes(&composed) {
+                let events: Vec<Event> = acts.iter().map(|act| act.event.clone()).collect();
+                match composition.store.write_all(&events).await {
+                    Ok(()) => {
+                        for event in &events {
+                            written.take(event);
+                        }
+                    }
+                    Err(WriteError::Refused { event, refusal }) => {
+                        let act = &acts[event];
+                        refused.push(Clash {
+                            clash: Kind::Refused,
+                            questions: act.questions.clone(),
+                            act: Some(act.event.name().to_owned()),
+                            rule: Some(acts::rule_word(&refusal)),
+                            words: format!("the store refuses it at its head: {}", refusal.words),
+                        });
+                        break;
+                    }
+                    Err(WriteError::Failed(words)) => {
+                        return Err(Refused::Words(format!(
+                            "{} is not written: {words}; the run wrote {} before it",
+                            events[0].name(),
+                            written.words()
+                        )));
+                    }
+                }
+            }
+            refused
+        }
+    };
+    if clashes.is_empty() {
+        let committed = commit::committed(
+            &planning.git,
+            &planning.folder,
+            PROPOSED,
+            &written,
+            &format!("propose {}", written.words()),
+        )
+        .map_err(Refused::Words)?;
+        let mut text = String::new();
+        if let Some(proposal) = &written.proposal {
+            text.push_str(&format!("proposal {proposal} is made\n"));
+        }
+        for joined in &written.changes {
+            text.push_str(&format!(
+                "change {} of proposal {} is made\n",
+                joined.number, joined.proposal
+            ));
+        }
+        for owner in &written.owners {
+            match &owner.owner {
+                Some(member) => text.push_str(&format!(
+                    "bolt {} is owned by {member}, from {}\n",
+                    owner.bolt, owner.from
+                )),
+                None => text.push_str(&format!(
+                    "bolt {} has no owner, from {}\n",
+                    owner.bolt, owner.from
+                )),
+            }
+        }
+        for set in &written.parts {
+            text.push_str(&format!(
+                "the parts of proposal {} are set at change {}\n",
+                set.proposal, set.change
+            ));
+        }
+        for elaboration in &written.elaborations {
+            text.push_str(&format!(
+                "next elaboration {} of {} waits, to run as {}\n",
+                elaboration.elaboration, elaboration.intent, elaboration.kind
+            ));
+        }
+        text.push_str(&format!("committed {committed}\n"));
+        let mut json = json!(written);
+        json["committed"] = json!(committed);
+        return Ok(Answer { text, json });
+    }
+    let clashed = Clashed { clashes, written };
+    let committed = commit::committed(
+        &planning.git,
+        &planning.folder,
+        CLASHES,
+        &clashed,
+        &format!(
+            "name {} of the answers",
+            counted(clashed.clashes.len(), "clash", "clashes")
+        ),
+    )
+    .map_err(Refused::Words)?;
+    let mut text =
+        format!("rollway: the answers clash, as {committed} names for the larger model:\n");
+    for clash in &clashed.clashes {
+        let kind = serde_json::to_value(clash.clash).unwrap_or_default();
+        let questions: Vec<String> = clash.questions.iter().map(u32::to_string).collect();
+        text.push_str(&format!(
+            "  {} (questions {}): {}\n",
+            kind.as_str().unwrap_or_default(),
+            if questions.is_empty() {
+                "none".to_owned()
+            } else {
+                questions.join(", ")
+            },
+            clash.words
+        ));
+    }
+    if clashed.written != Proposed::default() {
+        text.push_str(&format!(
+            "the run wrote {} before the store refused an act\n",
+            clashed.written.words()
+        ));
+    }
+    let mut json = json!(clashed);
+    json["committed"] = json!(committed);
+    Err(Refused::Clashes(Answer { text, json }))
+}
+
+/// Proposes from the answers to the walk's questions of the brief of the
+/// file `file`: the acts composed and judged against one read of the
+/// drive's store, then each written at the head, and `proposed.json`
+/// committed with exit 0; or `clashes.json` committed with exit 3.
+pub async fn propose(planning: &mut Planning, file: &Path) -> Outcome {
+    let composition = compose(planning, file).await?;
+    write(planning, composition).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::process::Command;
+    use std::rc::Rc;
+
+    use serde_json::Value;
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::*;
+    use crate::commands::printed;
+    use crate::commands::support::{self, NOW};
+
+    const ROLLWAY: &str = "boomdrivedev/rollway";
+    const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";
+    const TRUSTS: &str = "a-drive-trusts-its-acts@5e6f7a8b9c0d";
+    /// The member who owns `TRUSTS`.
+    const SAM: &str = "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a";
+
+    /// Runs `git` with `args` in `folder`, and gives what it printed.
+    fn git(folder: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// A scratch git worktree in the kit's state folder, with one commit,
+    /// whose own settings name its committer and sign nothing.
+    fn worktree(kit: &Kit) -> PathBuf {
+        let folder = kit.state().join("place");
+        std::fs::create_dir_all(&folder).unwrap();
+        git(&folder, &["init", "--quiet", "--initial-branch=plan"]);
+        for (key, value) in [
+            ("user.name", "Rollway's tests"),
+            ("user.email", "tests@rollway.invalid"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&folder, &["config", key, value]);
+        }
+        git(
+            &folder,
+            &["commit", "--quiet", "--allow-empty", "-m", "chore: start"],
+        );
+        folder
+    }
+
+    /// How many commits the worktree's branch holds.
+    fn commits(folder: &Path) -> u32 {
+        git(folder, &["rev-list", "--count", "HEAD"])
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    /// The files of the branch's last commit.
+    fn last_files(folder: &Path) -> Vec<String> {
+        git(folder, &["show", "--name-only", "--format=", "HEAD"])
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The planning host of a test: the worktree `folder`, each drive's
+    /// store in the kit's state folder, counting how many it made, the
+    /// tests' clock and ids from a counter from `0xe0`.
+    fn planning(kit: &Kit, folder: &Path, made: Rc<Cell<u32>>) -> Planning {
+        let state = kit.state().to_path_buf();
+        let counter = Rc::new(Cell::new(0xe0u32));
+        Planning {
+            folder: folder.to_path_buf(),
+            stores: Box::new(move |drive| {
+                made.set(made.get() + 1);
+                DriveStore::new(Some(state.clone()), drive, None)
+            }),
+            clock: Box::new(|| {
+                OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()
+            }),
+            ids: Box::new(move || {
+                let n = counter.get();
+                counter.set(n + 1);
+                Ok(format!("{n:032x}"))
+            }),
+            git: PathBuf::from("git"),
+        }
+    }
+
+    /// A brief of the drive `local` with one due repository, `ROLLWAY`,
+    /// whose new bolts the drive gives to no member, with one claim that no
+    /// unit names, which serves `TRUSTS`, that `SAM` owns, and one intent
+    /// due.
+    fn brief() -> Value {
+        json!({
+            "drive": "local",
+            "place": support::PLACE,
+            "kinds": ["change", "chore"],
+            "repositories": [{
+                "repository": ROLLWAY,
+                "owner": null,
+                "reasons": [{"why": "not-holding", "link": SIGNS}],
+                "claims": [{
+                    "claim": SIGNS,
+                    "statement": "Each act of a member is signed by their key.",
+                    "held": false,
+                    "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": SAM}],
+                }],
+            }],
+            "intents": [{"intent": TRUSTS, "state": "in-progress", "kind": "research"}],
+        })
+    }
+
+    /// Writes `brief` as the launch's parameters' file in the kit's state
+    /// folder, beside the worktree.
+    fn params(kit: &Kit, brief: &Value) -> PathBuf {
+        let file = kit.state().join("params.json");
+        std::fs::write(&file, brief.to_string()).unwrap();
+        file
+    }
+
+    /// The walk in a git worktree on a brief with one due repository: one
+    /// new commit, which holds `.rollway-planning/questions.json` alone,
+    /// the questions that it holds, and exit 0.
+    #[test]
+    fn the_questions_committed() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let made = Rc::new(Cell::new(0));
+            let mut host = planning(&kit, &folder, made.clone());
+            let file = params(&kit, &brief());
+            let outcome = walk(&mut host, &file).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            assert_eq!(
+                shown.stdout,
+                format!(
+                    "asked 1 question of {ROLLWAY}\n\
+                     next elaboration of {TRUSTS}, run as research\n\
+                     committed .rollway-planning/questions.json\n"
+                )
+            );
+            assert_eq!(made.get(), 1);
+            assert_eq!(commits(&folder), 2);
+            assert_eq!(last_files(&folder), [".rollway-planning/questions.json"]);
+            let subject = git(&folder, &["log", "-1", "--format=%s"]);
+            assert_eq!(
+                subject.trim(),
+                "chore(planning): ask 1 question of the plan"
+            );
+            let questions: Questions = serde_json::from_str(
+                &std::fs::read_to_string(folder.join(".rollway-planning/questions.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(questions.drive, "local");
+            assert_eq!(questions.questions.len(), 1);
+            assert_eq!(questions.questions[0].claim, SIGNS);
+            assert_eq!(questions.elaborations.len(), 1);
+            assert_eq!(git(&folder, &["status", "--porcelain"]), "");
+        });
+    }
+
+    /// A brief that names no drive: exit 1 naming `drive`, no store made,
+    /// and no new commit.
+    #[test]
+    fn a_brief_that_names_no_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let made = Rc::new(Cell::new(0));
+            let mut host = planning(&kit, &folder, made.clone());
+            let mut nameless = brief();
+            nameless.as_object_mut().unwrap().remove("drive");
+            let file = params(&kit, &nameless);
+            let outcome = walk(&mut host, &file).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 1);
+            assert!(shown.stderr.contains("`drive`"), "{}", shown.stderr);
+            assert_eq!(made.get(), 0);
+            assert_eq!(commits(&folder), 1);
+            assert!(!folder.join(".rollway-planning").exists());
+        });
+    }
+
+    const BOOM: &str = "boomdrivedev/boom";
+    const KEEPS: &str = "a-store-keeps-each-claim@2b3c4d5e6f70";
+
+    /// A brief of the drive `local` with `repositories` due and `intents`.
+    fn brief_of(repositories: Vec<Value>, intents: Vec<Value>) -> Value {
+        json!({
+            "drive": "local",
+            "place": support::PLACE,
+            "kinds": ["change", "chore"],
+            "repositories": repositories,
+            "intents": intents,
+        })
+    }
+
+    /// A due repository with one reason and `claims`, each of no intent.
+    fn due(repository: &str, claims: &[&str]) -> Value {
+        let claims: Vec<Value> = claims
+            .iter()
+            .map(|claim| {
+                json!({
+                    "claim": claim,
+                    "statement": format!("The words of {claim}."),
+                    "held": false,
+                    "intents": [],
+                })
+            })
+            .collect();
+        json!({
+            "repository": repository,
+            "owner": null,
+            "reasons": [{"why": "asked", "link": null}],
+            "claims": claims,
+        })
+    }
+
+    /// A place answer to `question`: the unit `unit` in the new bolt
+    /// `bolt` with `goal`.
+    fn placed(question: u32, unit: &str, bolt: &str, goal: &str) -> Value {
+        json!({
+            "question": question,
+            "unit": unit,
+            "bolt": bolt,
+            "goal": goal,
+            "kind": "change",
+            "words": format!("Make {unit} hold."),
+            "points": 3,
+            "waits": [],
+        })
+    }
+
+    /// Commits `answers` as the small model's answers, as the stage
+    /// `answer` does.
+    fn answered(folder: &Path, answers: Vec<Value>) {
+        let file = folder.join(".rollway-planning/answers.json");
+        std::fs::write(file, json!({"answers": answers}).to_string()).unwrap();
+        git(folder, &["add", "--", ".rollway-planning/answers.json"]);
+        git(
+            folder,
+            &[
+                "commit",
+                "--quiet",
+                "-m",
+                "chore(planning): answer the questions",
+                "--",
+                ".rollway-planning/answers.json",
+            ],
+        );
+    }
+
+    /// The JSON of the run's file `file` of `folder`.
+    fn run_file(folder: &Path, file: &str) -> Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(folder.join(".rollway-planning").join(file)).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// `rollway planning propose` on answers that give one new bolt two
+    /// goals: one new commit, of `.rollway-planning/clashes.json` alone,
+    /// naming the bolt; the store holds the events that it held; exit 3.
+    #[test]
+    fn a_clash_committed() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let file = params(&kit, &brief_of(vec![due(ROLLWAY, &[SIGNS, KEEPS])], vec![]));
+            walk(&mut host, &file).await.unwrap();
+            answered(
+                &folder,
+                vec![
+                    placed(1, "sign-each-act", "acts-are-kept", "Each act is signed."),
+                    placed(2, "keep-each-claim", "acts-are-kept", "Each claim is kept."),
+                ],
+            );
+            let before = commits(&folder);
+            let outcome = propose(&mut host, &file).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 3, "{shown:?}");
+            assert!(shown.stderr.contains("bolt-differs"), "{}", shown.stderr);
+            assert_eq!(commits(&folder), before + 1);
+            assert_eq!(last_files(&folder), [".rollway-planning/clashes.json"]);
+            let clashed = run_file(&folder, "clashes.json");
+            assert_eq!(clashed["clashes"][0]["clash"], "bolt-differs");
+            assert_eq!(clashed["clashes"][0]["questions"], json!([1, 2]));
+            let words = clashed["clashes"][0]["words"].as_str().unwrap();
+            assert!(words.contains("acts-are-kept"), "{words}");
+            assert_eq!(clashed["written"]["proposal"], Value::Null);
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// `rollway planning propose` on answers that clash nowhere: one new
+    /// commit, of `.rollway-planning/proposed.json` alone, naming the
+    /// proposal that the store holds, its new bolt's owner, `SAM` from
+    /// `TRUSTS`, on the bolt's branch, and its parts set at change 0, with
+    /// `SAM`'s part, each written with it in one write, and the next
+    /// elaboration; exit 0.
+    #[test]
+    fn a_run_that_proposes() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let file = params(&kit, &brief());
+            walk(&mut host, &file).await.unwrap();
+            answered(
+                &folder,
+                vec![placed(
+                    1,
+                    "sign-each-act",
+                    "acts-are-signed",
+                    "Each act is signed.",
+                )],
+            );
+            let before = commits(&folder);
+            let composition = compose(&mut host, &file).await.unwrap();
+            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+                .iter()
+                .map(|acts| acts.iter().map(|act| act.event.name()).collect())
+                .collect();
+            assert_eq!(
+                grouped,
+                [
+                    vec!["v1.ProposalMade", "v4.BoltOwned", "v5.ProposalPartsSet"],
+                    vec!["v1.ElaborationProposed"],
+                ]
+            );
+            let outcome = write(&mut host, composition).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            assert_eq!(commits(&folder), before + 1);
+            assert_eq!(last_files(&folder), [".rollway-planning/proposed.json"]);
+            assert_eq!(
+                support::logged(&kit).await,
+                [
+                    "v1.ProposalMade",
+                    "v4.BoltOwned",
+                    "v5.ProposalPartsSet",
+                    "v1.ElaborationProposed"
+                ]
+            );
+            let (standing, _) = support::store(&kit).read().await.unwrap();
+            let proposal = &standing.proposals[0];
+            assert!(proposal.waits());
+            assert_eq!(proposal.repositories, [ROLLWAY]);
+            assert_eq!(proposal.units[0].claims, [SIGNS]);
+            let bolt = proposal.bolts[0].bolt.clone();
+            let owned = support::store(&kit)
+                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", &bolt))
+                .await
+                .unwrap()
+                .expect("the bolt's owner is logged");
+            assert_eq!(owned["repository"], ROLLWAY);
+            assert_eq!(owned["branch"], "bolt/acts-are-signed");
+            assert_eq!(owned["owner"], SAM);
+            assert_eq!(owned["from"], "intent");
+            assert_eq!(owned["intent"], TRUSTS);
+            assert_eq!(owned["at"], NOW);
+            assert_eq!(
+                standing.owners,
+                [rollway_rules::Owner {
+                    bolt: bolt.clone(),
+                    owner: Some(SAM.to_owned()),
+                    from: rollway_rules::OwnerSource::Intent,
+                    intent: Some(TRUSTS.to_owned()),
+                }]
+            );
+            let unit = proposal.units[0].id.clone();
+            assert_eq!(
+                proposal.parts,
+                [rollway_rules::PartsSet {
+                    change: 0,
+                    parts: vec![rollway_rules::Part {
+                        owner: Some(SAM.to_owned()),
+                        intents: vec![TRUSTS.to_owned()],
+                        bolts: vec![bolt.clone()],
+                        units: vec![unit],
+                    }],
+                }]
+            );
+            let set = support::store(&kit)
+                .reading(|reading| {
+                    reading.event(v5::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
+                })
+                .await
+                .unwrap()
+                .expect("the parts set is logged");
+            assert_eq!(set["change"], 0);
+            assert_eq!(set["at"], NOW);
+            let proposed = run_file(&folder, "proposed.json");
+            assert_eq!(proposed["proposal"], json!(proposal.proposal));
+            assert_eq!(
+                proposed["owners"],
+                json!([{"bolt": bolt, "owner": SAM, "from": "intent", "intent": TRUSTS}])
+            );
+            assert_eq!(
+                proposed["parts"],
+                json!([{"proposal": proposal.proposal, "change": 0}])
+            );
+            assert_eq!(
+                proposed["elaborations"][0]["elaboration"],
+                json!(standing.elaborations[0].elaboration)
+            );
+            assert_eq!(
+                shown.stdout,
+                format!(
+                    "proposal {} is made\n\
+                     bolt {bolt} is owned by {SAM}, from intent\n\
+                     the parts of proposal {} are set at change 0\n\
+                     next elaboration {} of {TRUSTS} waits, to run as research\n\
+                     committed .rollway-planning/proposed.json\n",
+                    proposal.proposal, proposal.proposal, standing.elaborations[0].elaboration
+                )
+            );
+            let subject = git(&folder, &["log", "-1", "--format=%s"]);
+            assert_eq!(
+                subject.trim(),
+                "chore(planning): propose 1 proposal, 1 bolt's owner, 1 parts set and 1 next elaboration"
+            );
+        });
+    }
+
+    /// A waiting proposal of `ROLLWAY` that holds one change, and answers
+    /// that put a claim of `ROLLWAY` in a new bolt: the store holds the
+    /// change numbered 2, which makes the new bolt, then the bolt's owner,
+    /// the change numbered 3, which adds the unit in it, and the proposal's
+    /// parts set at change 3, all in one write; `proposed.json` names each;
+    /// exit 0.
+    #[test]
+    fn a_new_bolt_that_joins_a_waiting_proposal() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let (first, bolt, unit) = (support::id(0xa1), support::id(0xb1), support::id(0xc1));
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &first,
+                    &[support::made_bolt(&bolt, "the-bolt")],
+                    &[support::unit(&unit, Some(&bolt), "first", &[])],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v1.ProposalChanged",
+                json!({
+                    "proposal": first,
+                    "number": 1,
+                    "change": {"act": "points", "unit": unit, "points": 5},
+                    "place": support::PLACE,
+                    "signature": null,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let file = params(&kit, &brief_of(vec![due(ROLLWAY, &[SIGNS])], vec![]));
+            walk(&mut host, &file).await.unwrap();
+            answered(
+                &folder,
+                vec![placed(
+                    1,
+                    "sign-each-act",
+                    "acts-are-signed",
+                    "Each act is signed.",
+                )],
+            );
+            let composition = compose(&mut host, &file).await.unwrap();
+            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+                .iter()
+                .map(|acts| acts.iter().map(|act| act.event.name()).collect())
+                .collect();
+            assert_eq!(
+                grouped,
+                [vec![
+                    "v1.ProposalChanged",
+                    "v4.BoltOwned",
+                    "v1.ProposalChanged",
+                    "v5.ProposalPartsSet",
+                ]]
+            );
+            let outcome = write(&mut host, composition).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            assert_eq!(
+                support::logged(&kit).await,
+                [
+                    "v1.ProposalMade",
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v4.BoltOwned",
+                    "v1.ProposalChanged",
+                    "v5.ProposalPartsSet",
+                ]
+            );
+            let (standing, _) = support::store(&kit).read().await.unwrap();
+            let changes = &standing.proposal(&first).unwrap().changes;
+            let numbers: Vec<u64> = changes.iter().map(|change| change.number).collect();
+            assert_eq!(numbers, [1, 2, 3]);
+            let rollway_rules::Change::NewBolt { bolt: made, .. } = &changes[1].change else {
+                panic!("change 2 makes no bolt: {changes:?}");
+            };
+            let rollway_rules::Change::Add { unit: added } = &changes[2].change else {
+                panic!("change 3 adds no unit: {changes:?}");
+            };
+            assert_eq!(added.bolt.as_ref(), Some(made));
+            let owned = support::store(&kit)
+                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", made))
+                .await
+                .unwrap()
+                .expect("the bolt's owner is logged");
+            assert_eq!(owned["branch"], "bolt/acts-are-signed");
+            assert_eq!(owned["owner"], Value::Null);
+            assert_eq!(owned["from"], "intent");
+            let proposed = run_file(&folder, "proposed.json");
+            assert_eq!(proposed["proposal"], Value::Null);
+            assert_eq!(
+                proposed["changes"],
+                json!([{"proposal": first, "number": 2}, {"proposal": first, "number": 3}])
+            );
+            assert_eq!(
+                proposed["owners"],
+                json!([{"bolt": made, "owner": null, "from": "intent", "intent": null}])
+            );
+            assert_eq!(proposed["parts"], json!([{"proposal": first, "change": 3}]));
+            let sets = &standing.proposal(&first).unwrap().parts;
+            assert_eq!(sets.len(), 1, "{sets:?}");
+            assert_eq!(sets[0].change, 3);
+            let mut units: Vec<&str> = sets[0]
+                .parts
+                .iter()
+                .flat_map(|part| part.units.iter().map(String::as_str))
+                .collect();
+            units.sort_unstable();
+            let mut touched = vec![unit.as_str(), added.id.as_str()];
+            touched.sort_unstable();
+            assert_eq!(units, touched);
+        });
+    }
+
+    /// A waiting proposal of `ROLLWAY` whose one part, `ADA`'s, adds a
+    /// unit that makes hold `SIGNS` in a new bolt and is sent back with
+    /// notes, beside an open bolt of the plan: the walk asks where the
+    /// claim's unit goes, giving `ADA`, the unit's name and the notes, and
+    /// on answers that place it in the open bolt, the run writes the drop of
+    /// the sent-back unit, the new unit added in the open bolt and the
+    /// proposal's parts set in one write, and `ADA`'s part then waits on a
+    /// member.
+    #[test]
+    fn a_sent_back_part_placed_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let ada = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+            let notes = "Make it a unit of the parser's bolt.";
+            let (open, kept) = (support::id(0xa0), support::id(0xc1));
+            let (proposal, bolt, sent) = (support::id(0xa1), support::id(0xb9), support::id(0xc9));
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &open,
+                    &[support::made_bolt(&support::id(0xb1), "a-member-signs")],
+                    &[support::unit(
+                        &kept,
+                        Some(&support::id(0xb1)),
+                        "keep-each-act",
+                        &[],
+                    )],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v1.ProposalAnswered",
+                json!({
+                    "proposal": open,
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": kept, "claims": [support::CLAIM]}],
+                    "notes": "",
+                    "signature": support::SIGNATURE,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let mut added = support::unit(&sent, Some(&bolt), "sign-each-act", &[]);
+            added["claims"] = json!([SIGNS]);
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &proposal,
+                    &[support::made_bolt(&bolt, "acts-are-signed")],
+                    &[added],
+                ),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v5.ProposalPartsSet",
+                json!({
+                    "proposal": proposal,
+                    "change": 0,
+                    "parts": [{"owner": ada, "intents": [TRUSTS], "bolts": [bolt], "units": [sent]}],
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v5.PartAnswered",
+                json!({
+                    "proposal": proposal,
+                    "owner": ada,
+                    "answer": "sent-back",
+                    "changes": 0,
+                    "units": [],
+                    "notes": notes,
+                    "signature": support::SIGNATURE,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            let repository = json!({
+                "repository": ROLLWAY,
+                "owner": null,
+                "reasons": [{"why": "proposal-back", "link": null}],
+                "claims": [{
+                    "claim": SIGNS,
+                    "statement": "Each act of a member is signed by their key.",
+                    "held": false,
+                    "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": ada}],
+                }],
+            });
+            let file = params(&kit, &brief_of(vec![repository], vec![]));
+            walk(&mut host, &file).await.unwrap();
+            let questions = run_file(&folder, "questions.json");
+            assert_eq!(questions["questions"][0]["ask"], "place");
+            assert_eq!(
+                questions["questions"][0]["back"],
+                json!([{"owner": ada, "units": ["sign-each-act"], "notes": notes}])
+            );
+            answered(
+                &folder,
+                vec![json!({
+                    "question": 1,
+                    "unit": "sign-each-act",
+                    "bolt": "a-member-signs",
+                    "goal": null,
+                    "kind": "change",
+                    "words": "Make sign-each-act hold in the bolt of the signing.",
+                    "points": 3,
+                    "waits": [],
+                })],
+            );
+            let composition = compose(&mut host, &file).await.unwrap();
+            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+                .iter()
+                .map(|acts| acts.iter().map(|act| act.event.name()).collect())
+                .collect();
+            assert_eq!(
+                grouped,
+                [vec![
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v5.ProposalPartsSet",
+                ]]
+            );
+            let outcome = write(&mut host, composition).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            let (standing, passed) = support::store(&kit).read().await.unwrap();
+            assert_eq!(passed, []);
+            let held = standing.proposal(&proposal).unwrap();
+            assert!(held.waits());
+            let changes: Vec<&rollway_rules::Change> =
+                held.changes.iter().map(|change| &change.change).collect();
+            assert_eq!(changes.len(), 2, "{changes:?}");
+            assert_eq!(
+                changes[0],
+                &rollway_rules::Change::Drop { unit: sent.clone() }
+            );
+            let rollway_rules::Change::Add { unit: placed } = changes[1] else {
+                panic!("change 2 adds no unit: {changes:?}");
+            };
+            assert_eq!(placed.bolt.as_deref(), Some(support::id(0xb1).as_str()));
+            let parts = standing.part_standings(&proposal, 2).unwrap();
+            assert_eq!(parts.len(), 1, "{parts:?}");
+            assert_eq!(parts[0].part.owner.as_deref(), Some(ada));
+            assert_eq!(parts[0].state, rollway_rules::PartState::Waiting);
+            let units: Vec<&str> = parts[0]
+                .part
+                .units
+                .iter()
+                .map(|unit| unit.id.as_str())
+                .collect();
+            assert_eq!(units, [placed.id.as_str()]);
+        });
+    }
+
+    /// A run whose acts are a proposal for `BOOM` and a change joined to
+    /// the proposal of `ROLLWAY` that waits, where, between the run's read
+    /// of the store and its writes, a member sends that proposal back and
+    /// another agent's proposal of `ROLLWAY` is committed: the store takes
+    /// the first write, the proposal with its bolt's owner and its parts
+    /// set, and refuses the joined change under `proposal-not-waiting`, and
+    /// the run commits that clash, naming the proposal that it wrote, and
+    /// exits 3.
+    #[test]
+    fn a_second_act_that_the_store_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let (first, second) = (support::id(0xa1), support::id(0xa2));
+            let (bolt, other) = (support::id(0xb1), support::id(0xb2));
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &first,
+                    &[support::made_bolt(&bolt, "the-bolt")],
+                    &[support::unit(&support::id(0xc1), Some(&bolt), "first", &[])],
+                ),
+            )
+            .await;
+            let file = params(
+                &kit,
+                &brief_of(vec![due(BOOM, &[KEEPS]), due(ROLLWAY, &[SIGNS])], vec![]),
+            );
+            walk(&mut host, &file).await.unwrap();
+            answered(
+                &folder,
+                vec![
+                    placed(
+                        1,
+                        "keep-each-claim",
+                        "claims-are-kept",
+                        "Each claim is kept.",
+                    ),
+                    placed(2, "sign-each-act", "acts-are-signed", "Each act is signed."),
+                ],
+            );
+            let composition = compose(&mut host, &file).await.unwrap();
+
+            support::commit(
+                &kit,
+                "v1.ProposalAnswered",
+                json!({
+                    "proposal": first,
+                    "answer": "sent-back",
+                    "changes": 0,
+                    "units": [],
+                    "notes": "",
+                    "signature": support::SIGNATURE,
+                    "at": support::AT,
+                }),
+            )
+            .await;
+            support::commit(
+                &kit,
+                "v1.ProposalMade",
+                support::proposal_made(
+                    &second,
+                    &[support::made_bolt(&other, "the-other-bolt")],
+                    &[support::unit(
+                        &support::id(0xc2),
+                        Some(&other),
+                        "second",
+                        &[],
+                    )],
+                ),
+            )
+            .await;
+
+            let before = commits(&folder);
+            let outcome = write(&mut host, composition).await;
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 3, "{shown:?}");
+            assert_eq!(commits(&folder), before + 1);
+            assert_eq!(last_files(&folder), [".rollway-planning/clashes.json"]);
+            let clashed = run_file(&folder, "clashes.json");
+            let clash = &clashed["clashes"][0];
+            assert_eq!(clash["clash"], "refused");
+            assert_eq!(clash["act"], "v1.ProposalChanged");
+            assert_eq!(clash["rule"], "proposal-not-waiting");
+            assert_eq!(clash["questions"], json!([2]));
+            assert_eq!(
+                support::logged(&kit).await,
+                [
+                    "v1.ProposalMade",
+                    "v1.ProposalAnswered",
+                    "v1.ProposalMade",
+                    "v1.ProposalMade",
+                    "v4.BoltOwned",
+                    "v5.ProposalPartsSet",
+                ]
+            );
+            let (standing, _) = support::store(&kit).read().await.unwrap();
+            let written = clashed["written"]["proposal"].as_str().unwrap();
+            let made = standing.proposal(written).unwrap();
+            assert_eq!(made.repositories, [BOOM]);
+            assert!(made.waits());
+        });
+    }
+}
