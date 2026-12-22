@@ -120,17 +120,31 @@ The paths of the component `rollway` SHALL hold each file that Rollway's flake b
 
 ### Requirement: The workflow timber publishes each landing through timber's action
 
-`.github/workflows/timber.yml` SHALL be what `timber init actions` writes, with the one `registry` input that timber-action's current major requires: one job, `timber`, run on a push to `main` and on no pull request, whose one step is `boomdrivedev/timber-action@v1`, given the registry, the drive and the credentials, and no step that runs a command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+`.github/workflows/timber.yml` SHALL be what `timber init actions` writes, with the one `registry` input that timber-action's current major requires: one job, `timber`, run on a push to `main` and on no pull request, whose one step is `boomdrivedev/timber-action`, given the registry, the drive and the credentials, and no step that runs a command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 #### Scenario: The workflow as it lands
 
 - **WHEN** `nix:test` reads `.github/workflows/timber.yml` line by line
-- **THEN** it runs on a push to `main` and on no pull request, its own permissions are `{}`, its one job `timber` is granted `contents: write`, `deployments: write`, `id-token: write` and `packages: write`, with `cancel-in-progress: false`, its one step uses `boomdrivedev/timber-action@v1` with `registry: ${{ vars.TIMBER_REGISTRY }}`, `drive: ${{ vars.TIMBER_DRIVE }}` and `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, no line holds `run:`, and the case reports nothing
+- **THEN** it runs on a push to `main` and on no pull request, its own permissions are `{}`, its one job `timber` is granted `contents: write`, `deployments: write`, `id-token: write` and `packages: write`, with `cancel-in-progress: false`, its one step uses `boomdrivedev/timber-action` with `registry: ${{ vars.TIMBER_REGISTRY }}`, `drive: ${{ vars.TIMBER_DRIVE }}` and `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, no line holds `run:`, and the case reports nothing
 
 #### Scenario: A workflow with another event, job or step
 
-- **WHEN** the case reads, each in place of the tree's `timber.yml`, one that runs on `pull_request` too, one whose own permissions are `contents: write`, one with a second job `build`, one whose job `timber` is not granted `id-token: write`, one with `cancel-in-progress: true`, one whose step uses `boomdrivedev/timber-action@v1.0.2`, one whose step is given no credentials, and one with a second step `run: timber publish "$GITHUB_SHA"`
+- **WHEN** the case reads, each in place of the tree's `timber.yml`, one that runs on `pull_request` too, one whose own permissions are `contents: write`, one with a second job `build`, one whose job `timber` is not granted `id-token: write`, one with `cancel-in-progress: true`, one whose step is given no credentials, and one with a second step `run: timber publish "$GITHUB_SHA"`
 - **THEN** it reports a line for each, naming `timber.yml` and the break
+
+### Requirement: The workflow timber names timber's action at its major version or its fix build
+
+The one step of `.github/workflows/timber.yml` SHALL name `boomdrivedev/timber-action` by its major version, `@v1`, or, in a workflow that a stuck version stops, by the full hash of its fix build's commit (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@d0b19605ecdb`).
+
+#### Scenario: The major version, or a commit's full hash
+
+- **WHEN** `nix:test` reads, each in place of the tree's `timber.yml`, one whose step uses `boomdrivedev/timber-action@v1`, and one whose step names the action by a commit's full hash of 40 hexadecimal digits
+- **THEN** the case reports nothing
+
+#### Scenario: Another ref
+
+- **WHEN** the case reads, each in place of the tree's `timber.yml`, one whose step uses `boomdrivedev/timber-action@v1.0.2`, one whose step names the branch `@main`, and one whose step names a commit's short hash, `@80a7b3a`
+- **THEN** it reports a line for each, naming `timber.yml` and its steps
 
 ### Requirement: timber's policy lists the workflow timber as its signer main
 
