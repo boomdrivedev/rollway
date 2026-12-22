@@ -82,7 +82,7 @@ tokio = { version = "1", features = ["rt", "time"] }
 # The tasks that a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
-# Scratch folders for the store's tests.
+# The file of an ask's brief, and scratch folders for the store's tests.
 tempfile = "3"
 # The command line's arguments, at Boom's version.
 clap = { version = "4.6.8", features = ["derive"] }
@@ -99,8 +99,9 @@ time = { version = "0.3", features = ["formatting"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 
-# The WebAssembly rules' build, which crates/rules/build-wasm.sh builds
-# with (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
+# The build of each of Rollway's WebAssembly modules, the rules' and the
+# brief's, which crates/rules/build-wasm.sh builds with
+# (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
 # boom's profile wasm at boomdrivedev/boom 82fa703d
 # (booms-webassembly-judge-is-built-for-size): the release profile,
 # optimised for size, with link-time optimisation in one codegen unit and

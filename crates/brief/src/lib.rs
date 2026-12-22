@@ -11,4 +11,6 @@ mod read;
 mod wasm;
 
 pub use compose::{compose, BOUND};
-pub use read::{read, Brief, Claim, ClaimIntent, DueIntent, IntentState, Reason, Repository};
+pub use read::{
+    is_repository, read, Brief, Claim, ClaimIntent, DueIntent, IntentState, Reason, Repository,
+};

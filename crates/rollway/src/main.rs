@@ -9,13 +9,16 @@ use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use rollway::commands::answer::Answering as Given;
+use rollway::commands::ask::{Asked, Asking};
 use rollway::commands::planning::{Planning, FLUME_PLACE_ID};
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
 use rollway::sign::SshKeygen;
-use rollway::store::DriveStore;
+use rollway::store::{open, DriveStore};
 use rollway_rules::Policy;
+use weir_resident::children::Direct;
+use weir_resident::store::DriveId;
 
 /// What `--version` says: the revision the binary was built from and the
 /// build that made it, never its version
@@ -52,6 +55,24 @@ enum Command {
         place: Option<String>,
         /// The draft's file, else standard input
         draft: Option<PathBuf>,
+    },
+    /// Ask for work in one repository: launch a planning run, through
+    /// flume, for the claims to make hold there
+    Ask {
+        /// The repository, as owner/name
+        repository: String,
+        /// Each decision or invariant that Boom accepts for the repository,
+        /// by its name, or by its version, name@version
+        #[arg(required = true)]
+        claims: Vec<String>,
+        /// The folder of the repository, else the host's clone of it that
+        /// flume knows
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// A kind that a unit may name, given again for each, else change
+        /// and chore
+        #[arg(long = "kind")]
+        kinds: Vec<String>,
     },
     /// The proposals that wait
     Proposals {
@@ -208,6 +229,25 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
     };
     let variable = std::env::var(ROLLWAY_DRIVE).ok();
     let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
+    let command = match command {
+        Command::Ask {
+            repository,
+            claims,
+            folder,
+            kinds,
+        } => {
+            return ask(
+                drive,
+                &Asked {
+                    repository,
+                    claims,
+                    folder,
+                    kinds,
+                },
+            )
+        }
+        command => command,
+    };
     let mut host = Host {
         store: DriveStore::of_host(drive),
         stdin: Box::new(|| {
@@ -225,6 +265,35 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         .build()
         .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
     runtime.block_on(dispatch(&mut host, command))
+}
+
+/// Asks for the work that `asked` names on `drive`, through the `boom` and
+/// the `flume` on `PATH`, each a child whose record lies in Rollway's state
+/// folder, made where it does not stand
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call). An
+/// ask opens no store.
+fn ask(drive: DriveId, asked: &Asked) -> Outcome {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref())
+        .ok_or_else(|| {
+            Refused::Words(
+                "no state folder for the ask: neither XDG_STATE_HOME nor HOME is set".to_owned(),
+            )
+        })?;
+    let run = std::fs::create_dir_all(&state)
+        .and_then(|()| Direct::new(&state))
+        .map_err(|error| {
+            Refused::Words(format!(
+                "the state folder {} takes no record of a child: {error}",
+                state.display()
+            ))
+        })?;
+    let mut asking = Asking {
+        drive,
+        run: Box::new(run),
+        ids: Box::new(commands::random_id),
+    };
+    commands::ask::ask(&mut asking, asked)
 }
 
 /// Runs a planning run's `step` in the current folder, the place's tree,
@@ -310,6 +379,7 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
             )
             .await
         }
+        Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),
@@ -374,6 +444,31 @@ mod tests {
                 "--key",
                 "/h/.ssh/id_ed25519_sk",
             ],
+        ] {
+            assert!(!parses(args), "{args:?} parses");
+        }
+    }
+
+    /// `ask` takes a repository, then one claim or more, a folder, and a
+    /// kind each time that `--kind` is given; it refuses an ask with no
+    /// claim, and one of nothing.
+    #[test]
+    fn ask_takes_a_repository_and_claims() {
+        let repository = "boomdrivedev/trial-repo";
+        for args in [
+            &["ask", repository, "a-claim"][..],
+            &["ask", repository, "a-claim@3a91c0d2e8f4", "another"],
+            &["ask", repository, "a-claim", "--folder", "/clones/trial"],
+            &[
+                "ask", repository, "a-claim", "--kind", "change", "--kind", "fix",
+            ],
+        ] {
+            assert!(parses(args), "{args:?} does not parse");
+        }
+        for args in [
+            &["ask", repository][..],
+            &["ask", repository, "--kind", "change"],
+            &["ask"],
         ] {
             assert!(!parses(args), "{args:?} parses");
         }

@@ -250,7 +250,12 @@ pub(crate) fn are_kinds(kinds: &[String]) -> Result<(), String> {
 /// gives, each of its fields checked.
 pub(crate) fn repository(at: usize, given: GivenRepository) -> Result<Repository, String> {
     let field = format!("repositories[{at}]");
-    is_repository(&format!("{field}.repository"), &given.repository)?;
+    if !is_repository(&given.repository) {
+        return Err(format!(
+            "the brief's {field}.repository {:?} is not a repository: owner/name on its forge",
+            given.repository
+        ));
+    }
     let owner = member(
         &format!("{field}.owner"),
         given.owner.as_ref(),
@@ -347,25 +352,19 @@ fn is_kind(field: &str, kind: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// That `repository`, the field `field`, is a repository: version 1's
-/// `repository`, `owner/name` on its forge.
-fn is_repository(field: &str, repository: &str) -> Result<(), String> {
+/// Whether `repository` is a repository: version 1's `repository`,
+/// `owner/name` on its forge.
+pub fn is_repository(repository: &str) -> bool {
     let part = |text: &str| {
         !text.is_empty()
             && text
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     };
-    let formed = repository.len() <= 200
+    repository.len() <= 200
         && repository.split_once('/').is_some_and(|(owner, name)| {
             part(owner) && owner.starts_with(|c: char| c.is_ascii_alphanumeric()) && part(name)
-        });
-    if !formed {
-        return Err(format!(
-            "the brief's {field} {repository:?} is not a repository: owner/name on its forge"
-        ));
-    }
-    Ok(())
+        })
 }
 
 /// That `record`, the field `field`, is a record of Boom's by its version:
