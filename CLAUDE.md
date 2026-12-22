@@ -83,8 +83,8 @@ using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, and cargo-deny's read of each crate's license | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the workflows, sluice's pool and timber's one, and the workflow `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), specs and open changes, each validated as it would archive | main and `bolt/*` |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt, clippy and cargo check, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings), type check and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the one workflow, `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), the commits' messages (git-cliff), specs and open changes, each validated as it would archive | main and `bolt/*` |
 
 Run the gate's layers through sluice, so the agents on this host take
 turns under its bound: once your work is committed, `sluice exec main`
@@ -106,7 +106,7 @@ layer (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 Stage by pathspec and commit the paths you wrote: `git add <paths>`, then
 `git commit -m "<subject>" -- <paths>`. Never `-a`, never `add .`.
 Conventional Commits subjects, scope the part of the tree touched; the
-commit-msg hook refuses any other.
+gate's `root:commits` refuses any other.
 
 ## License
 
@@ -136,23 +136,16 @@ of the notes (`no-file-of-a-tree-carries-a-version`).
 output, `rollway`, with the paths that version it, what the flake builds
 from and the plugins a host takes at the tag, the prefix `v` and its
 bump (`a-version-belongs-to-a-declared-component`).
-`.github/workflows/` holds three files: `sluice.yml` and
-`sluice-pr.yml`, sluice's pool, and `timber.yml`, timber's one workflow
-(`sluice-runs-in-a-workflow-by-its-own-action`,
-`every-merge-and-each-deploy-runs-one-timber-workflow`). `timber init
+`.github/workflows/` holds one file, `timber.yml`, timber's one workflow
+(`every-merge-and-each-deploy-runs-one-timber-workflow`). `timber init
 actions` writes `timber.yml` from the policy, and its one line by hand
 is the `registry` that timber-action's current major requires. It
 publishes each landing and follows it by the one step of timber's own
 action, `boomdrivedev/timber-action@v1`, and holds no step of its own;
 the policy lists it as the signer `main`
-(`timber-signs-in-a-ci-job-by-its-workflow-identity`). The pool's
-workflows run sluice's action at its release, by its full hash, and
-their sign jobs install the fix build `sluice-a70d071`
-(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
-main and each bolt trust the pool's signer `forge` beside deneb's
-`sessions`; deneb's signer and both branches name `macos-arm64` alone,
-which the pool has no runner for, so deneb runs `#check-static` and
-`#check-fast`, and the pool takes only a task of `linux-x64`. The flake at a
+(`timber-signs-in-a-ci-job-by-its-workflow-identity`). No policy
+names a pool: main and each bolt trust deneb's signer `sessions` alone, so
+deneb runs `#check-static` and `#check-fast`. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
