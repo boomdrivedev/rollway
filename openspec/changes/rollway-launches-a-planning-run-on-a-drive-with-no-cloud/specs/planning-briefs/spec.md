@@ -1,0 +1,136 @@
+## Purpose
+
+The composition of a planning run's brief from what is due: one crate that a host runs natively and that the cloud runs as a WebAssembly module, so that one ask gives one brief wherever it is made.
+
+## ADDED Requirements
+
+### Requirement: The composition takes what is due and gives the brief as JSON text
+
+The composition SHALL take what is due as JSON text: the `drive`, the `kinds` that a unit may name, the due `repositories` and the due `intents`, each in the brief's own form. It SHALL give the brief as JSON text with the run's `place` null, holding each repository, reason, claim and intent that it was given, in the order given.
+
+#### Scenario: An ask of one repository
+
+- **WHEN** what is due is one repository with no owner, the reason `asked` with no link, and two claims that name no intent, each with `held` false
+- **THEN** the composition gives a brief of that repository, reason and claims, with `place` null
+
+#### Scenario: Each brief that is composed reads
+
+- **WHEN** any due repositories, reasons, claims and intents in the brief's forms compose
+- **THEN** the reader of a brief reads the text, and gives each repository, reason, claim and intent that was given, each once
+
+### Requirement: What is due is refused in words that name its field
+
+The composition SHALL refuse what is due where it is not JSON, holds a field that it does not take, lacks one, gives a field in another form than the brief's, or gives no repository and no intent. The words SHALL name the field as the caller gave it, at its place in the caller's lists.
+
+#### Scenario: Each kind of refusal of what is due
+
+- **WHEN** each case of the composition's table of cases is composed
+- **THEN** each answer, the brief or the refusal's words, equals its snapshot
+
+#### Scenario: A place given
+
+- **WHEN** what is due gives a `place`
+- **THEN** it is refused with words that name `place`
+
+#### Scenario: A claim of another form in a repeated repository
+
+- **WHEN** what is due gives one repository at `repositories[0]` and again at `repositories[1]`, whose first claim has no version
+- **THEN** it is refused with words that name `repositories[1].claims[0].claim`
+
+### Requirement: One repository due for several reasons is one entry
+
+Where what is due gives one repository more than once, the brief SHALL hold it once, at its first place, with the reasons and the claims of each entry. A reason given twice with one link SHALL stand once. Entries of one repository that give different owners SHALL be refused with words that name the repository.
+
+#### Scenario: A repository due for two reasons
+
+- **WHEN** what is due gives one repository twice, with the reasons `asked` and `signal`, one owner and a claim of its own in each
+- **THEN** the brief holds the repository once, with both reasons and both claims
+
+#### Scenario: A repository with two owners
+
+- **WHEN** what is due gives one repository twice, once with a member as its owner and once with null
+- **THEN** it is refused with words that name the repository
+
+### Requirement: One claim due for several reasons is one entry
+
+Where what is due gives one claim more than once in a repository, the brief SHALL hold it there once, with `held` true where any entry gives true.
+
+#### Scenario: A claim that is asked for and that held before
+
+- **WHEN** one repository gives one claim at one version twice, once with `held` false and once with `held` true
+- **THEN** the brief holds the claim once in that repository, with `held` true
+
+#### Scenario: One claim in two repositories
+
+- **WHEN** two repositories each give one claim at one version, the first with `held` true and the second with `held` false
+- **THEN** the brief holds the claim in each repository, with that repository's own `held`
+
+### Requirement: A claim or an intent that is given two ways is refused
+
+The composition SHALL refuse one claim given anywhere in what is due at two versions, or at one version with two statements or two lists of intents, and one intent given twice among the due intents. The words SHALL name the claim or the intent, and both of its places.
+
+#### Scenario: Two versions of one claim
+
+- **WHEN** two repositories give one claim at two versions
+- **THEN** it is refused with words that name both versions and both places
+
+#### Scenario: One version with two statements
+
+- **WHEN** one claim is given twice at one version with two statements
+- **THEN** it is refused with words that name the claim and both places
+
+#### Scenario: An intent due twice
+
+- **WHEN** the due intents give one intent twice
+- **THEN** it is refused with words that name the intent and both places
+
+### Requirement: A brief fits a launch's parameters
+
+The composition SHALL refuse a brief whose text is longer than 16,384 code points, the most that a launch's parameters hold, with words that give the brief's length and the bound.
+
+#### Scenario: A brief at the bound and one past it
+
+- **WHEN** what is due composes to a text of 16,384 code points, letters of more than one byte among them, and then to a text of 16,385
+- **THEN** the first gives the brief, and the second is refused with words that give 16,385 and 16,384
+
+### Requirement: The WebAssembly module composes and reads a brief as JSON text
+
+The crate SHALL build as a WebAssembly module for a JavaScript host. Its `compose` SHALL take what is due as JSON text and give the brief's text, for the caller to give as a launch's parameters as it is. Its `read` SHALL take a brief's text and give the brief that it reads as JSON text. Each SHALL throw an `Error` whose message is the refusal's words.
+
+#### Scenario: Each case in both builds
+
+- **WHEN** the module that the script builds for size takes, in bun, each case of the composition's table through `compose` and each case of the brief's table through `read`
+- **THEN** each answer equals what the case's snapshot of the machine's build holds, a refusal thrown as an `Error` with its words
+
+#### Scenario: A brief past the bound in the module
+
+- **WHEN** a JavaScript host gives `compose` what is due with one statement of 16,384 letters
+- **THEN** it throws an `Error` whose words give the bound
+
+### Requirement: One script builds each of Rollway's modules for size
+
+`crates/rules/build-wasm.sh` SHALL take the name of the crate that it builds and the folder that it writes, and SHALL be the one recipe of the module of Rollway's rules and of the brief's module. The brief's module SHALL hold no custom section.
+
+#### Scenario: No custom section in the brief's module
+
+- **WHEN** `brief:test` builds the module with `crates/rules/build-wasm.sh` and bun reads its bytes
+- **THEN** the module holds no custom section
+
+#### Scenario: The rules' module by the same script
+
+- **WHEN** `rules:test` builds the rules' module with the script, naming `rollway-rules`
+- **THEN** the module answers each case of the rules' tables as its snapshot holds
+
+### Requirement: The flake gives the brief's module
+
+The flake SHALL give `rollway-brief-wasm` for `aarch64-darwin`, `aarch64-linux` and `x86_64-linux`: the module and its bindings for a JavaScript host, `rollway_brief_bg.wasm` and `rollway_brief.js`, built by `crates/rules/build-wasm.sh` with the wasm-bindgen and the wasm-opt that `rollway-rules-wasm` builds with. It SHALL give no version, and as its `revision` the one that its system's `rollway` gives.
+
+#### Scenario: Every system's brief module
+
+- **WHEN** `nix:typecheck` evaluates the flake against no store
+- **THEN** each of the three systems gives `rollway-brief-wasm` as a derivation that evaluates
+
+#### Scenario: The brief module's build and revision
+
+- **WHEN** `nix:test` evaluates the flake with a source whose `rev` is a commit
+- **THEN** each system's `rollway-brief-wasm` gives that commit as its `revision`, and builds by running `crates/rules/build-wasm.sh` on `rollway-brief`, with the wasm-bindgen that `Cargo.lock` locks and the binaryen that `devenv.nix` asserts
