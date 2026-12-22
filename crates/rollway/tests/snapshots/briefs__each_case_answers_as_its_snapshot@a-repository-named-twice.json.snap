@@ -1,0 +1,6 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-repository-named-twice.json
+---
+refused: the brief names the repository boomdrivedev/rollway twice, at repositories[0] and repositories[2]

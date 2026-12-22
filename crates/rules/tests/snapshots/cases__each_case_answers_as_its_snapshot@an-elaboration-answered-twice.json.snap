@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-answered-twice.json
+---
+{
+  "refused": {
+    "rule": "elaboration-not-waiting",
+    "words": "elaboration c0000000000000000000000000000001 of members-sign-every-act@5e6f7a8b9c0d is approved, not waiting",
+    "offer": []
+  }
+}

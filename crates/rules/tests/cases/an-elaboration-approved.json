@@ -1,0 +1,39 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "intent": "members-sign-every-act@5e6f7a8b9c0d",
+        "kind": "elaboration",
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ElaborationAnswered",
+    "args": {
+      "elaboration": "c0000000000000000000000000000001",
+      "answer": "approved",
+      "notes": "Run it as research first.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-11T09:05:00Z"
+    }
+  }
+}

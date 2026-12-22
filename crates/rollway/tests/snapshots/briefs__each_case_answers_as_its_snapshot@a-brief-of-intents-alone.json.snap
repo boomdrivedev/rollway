@@ -1,0 +1,21 @@
+---
+source: crates/rollway/tests/briefs.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/briefs/a-brief-of-intents-alone.json
+---
+{
+  "drive": "local",
+  "place": null,
+  "kinds": [
+    "change",
+    "chore"
+  ],
+  "repositories": [],
+  "intents": [
+    {
+      "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+      "state": "in-progress",
+      "kind": "research"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-bolt-that-names-nothing.json
+---
+clashes: [
+  {
+    "clash": "name-unknown",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 puts the unit sign-each-act of boomdrivedev/rollway in the bolt the-drive-page, with no goal, which is no open bolt of boomdrivedev/rollway and no new bolt of its answers"
+  }
+]

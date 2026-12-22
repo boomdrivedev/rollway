@@ -13,9 +13,10 @@ fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The folder that weir writes Rollway's events into: `src/events/`.
+/// The folder that weir writes Rollway's events into: the rules'
+/// `src/events/`, which the command line takes from them.
 pub fn generated() -> PathBuf {
-    crate_dir().join("src/events")
+    crate_dir().join("../rules/src/events")
 }
 
 /// The store's schema, `schema/` at the repository's root.

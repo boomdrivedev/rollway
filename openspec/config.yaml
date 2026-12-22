@@ -19,33 +19,38 @@ context: |
   Rules: Rollway's rules and decisions are claims in Boom, and this
   repository keeps none of its own. The claims that bind a file are
   `boom query --path rollway:<file>`. An artifact that rests on a claim
-  names it and never restates it. A new rule or decision is proposed to
-  Boom as a claim, or as a new version of the claim that covers it.
+  names it and never restates it. A new rule or decision that guides
+  other work in its scope (the whole system, a context or this
+  repository) is proposed to Boom as a claim, or as a new version of the
+  claim that covers it; what one change builds stays in its OpenSpec
+  change (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
 
   Stack: Rust in a cargo workspace; devenv for the shell, moon (through
   proto) for the checks and treefmt for formatting. Every tool runs
   through the shell, one command at a time: devenv shell -- <command>.
   Each check is a moon task tagged with its layer; CLAUDE.md names the
   layers. sluice gates every merge into a bolt and onto main on the tasks
-  tagged check-static alone, each project's format, lint and typecheck,
-  for the projects a candidate affects: no test runs in a gate, and the
-  layer check-fast is run by hand. treefmt fails on a tracked file no
+  tagged check-static, each project's format, lint and typecheck, those
+  tagged check-fast, the tests among them, and the one tagged
+  check-openspec, for the projects a candidate affects; no slow tier is
+  in any gate. An agent runs the
+  gate's layers with sluice exec. treefmt fails on a tracked file no
   formatter claims and no exclude names (treefmt.nix).
 
   Commits: stage by pathspec and commit the paths you wrote, git add
   <paths>, then git commit -m "<subject>" -- <paths>; never -a, never
   add . Conventional Commits subjects, scoped to the part of the tree
-  touched; the commit-msg hook refuses any other.
+  touched; the gate's root:commits refuses any other.
 
 rules:
   specs:
     - "A spec changes only through a delta in the change that builds it, and each scenario is one a moon task proves. A scenario no existing check proves is a check this change adds, in its tasks; never a step done by hand."
-    - "Before you commit a change's specs, run the repository's check of each open change as it would archive (`moon run root:changes` in the shell) and fix each requirement it refuses. A requirement, as the archive writes it, holds 500 characters or less."
+    - "Before you commit a change's specs, run `sluice exec main -- check-openspec` and fix each requirement that it refuses. A requirement, as the archive writes it, holds 500 characters or less."
   design:
-    - "Name each claim in Boom that this design relies on, as `boom query --path rollway:<file>` gives the claims of each file the change touches. Where the design departs from a claim, name the claim and say why. A rule or decision that the design makes is proposed to Boom as a claim."
+    - "Name each claim in Boom that this design relies on, as `boom query --path rollway:<file>` gives the claims of each file the change touches. Where the design departs from a claim, name the claim and say why. A rule or decision that the design makes and that guides other work in its scope (the whole system, a context or this repository) is proposed to Boom as a claim; what one change builds stays in its OpenSpec change (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work)."
   tasks:
     - "Each task says what must be true and names the moon task that proves it, run as `devenv shell -- moon run <project>:<task>`. No task is a step done by hand, a deploy or work after the landing."
-    - "A task that edits a spec names `moon run root:changes` as its check."
+    - "A task that edits a spec names `check-openspec`, run through sluice (`sluice exec main -- check-openspec`), as its check."
     - "A task that adds a crate adds it to the workspace's `members` and as a moon project of its own in .moon/workspace.yml, with its language declared and a task per check, format, lint, typecheck and test, each tagged check-fast, the format, lint and typecheck tagged check-static too, each declaring its inputs, /devenv.nix, /devenv.lock and /.prototools among them (each-part-is-a-moon-project, one-task-per-check)."
     - "A task that adds a tool pins its version in devenv.nix or .prototools, never a range, and runs it from there in every task (tools-at-their-pinned-versions)."
     - "A task that adds a file type has treefmt.nix claim it with a formatter or name it in an exclude, with its reason, in the same task (each-tracked-file-has-a-formatter)."

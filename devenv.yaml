@@ -6,8 +6,14 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
-  git-hooks:
-    url: github:cachix/git-hooks.nix
+  # Gives check-openspec, which root:openspec runs.
+  plugin-openspec:
+    url: github:boomdrivedev/plugin-openspec/v0.1.0
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # Read for nix/git-trees.nix and nix/tests/git-crates.nix alone, sluice's check
+  # of the git crates' hashes.
+  sluice:
+    url: github:boomdrivedev/sluice/v0.125.0
+    flake: false

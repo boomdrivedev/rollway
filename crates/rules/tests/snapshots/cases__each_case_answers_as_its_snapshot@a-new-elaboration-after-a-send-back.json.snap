@@ -1,0 +1,42 @@
+---
+source: crates/rules/tests/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-new-elaboration-after-a-send-back.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": [
+          "b0000000000000000000000000000001"
+        ]
+      }
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "intent": "members-sign-every-act@5e6f7a8b9c0d",
+        "kind": "elaboration",
+        "state": "sent-back"
+      },
+      {
+        "elaboration": "c0000000000000000000000000000002",
+        "intent": "members-sign-every-act@0a1b2c3d4e5f",
+        "kind": "elaboration",
+        "state": "waiting"
+      }
+    ]
+  }
+}

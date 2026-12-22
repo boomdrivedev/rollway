@@ -1,0 +1,148 @@
+{
+  "brief": {
+    "drive": "local",
+    "place": "0af7651916cd43dd8448eb211c80319c",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "proposal-back",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key.",
+            "held": false,
+            "intents": [
+              {
+                "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+                "state": "in-progress",
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "intents": []
+  },
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "a-member-signs",
+          "goal": "A member signs each answer.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [
+          {
+            "bolt": "b0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "name": "acts-are-signed",
+            "goal": "Each act is signed.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "000000000000000000000000000000c9",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000009",
+            "name": "sign-each-act",
+            "kind": "change",
+            "words": "Make sign-each-act hold.",
+            "points": 3,
+            "claims": ["members-sign-every-act@0c1d2e3f4a5b"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "waiting",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+                "intents": ["a-drive-trusts-its-acts@5e6f7a8b9c0d"],
+                "bolts": ["b0000000000000000000000000000009"],
+                "units": ["000000000000000000000000000000c9"]
+              }
+            ]
+          }
+        ],
+        "answers": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "answer": "sent-back",
+            "changes": 0
+          }
+        ]
+      }
+    ]
+  },
+  "questions": {
+    "drive": "local",
+    "point": 41,
+    "questions": [
+      {
+        "question": 1,
+        "repository": "boomdrivedev/rollway",
+        "ask": "place",
+        "claim": "members-sign-every-act@0c1d2e3f4a5b",
+        "statement": "Each act of a member is signed by their key.",
+        "bolts": [
+          {
+            "name": "a-member-signs",
+            "goal": "A member signs each answer."
+          }
+        ],
+        "units": [],
+        "kinds": ["change", "chore"],
+        "back": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "units": ["sign-each-act"],
+            "notes": "Make it a unit of the parser's bolt."
+          }
+        ]
+      }
+    ],
+    "elaborations": [],
+    "unplanned": [],
+    "in_flight": []
+  },
+  "answers": {
+    "answers": [
+      {
+        "question": 1,
+        "unit": "sign-each-act",
+        "bolt": "a-member-signs",
+        "goal": null,
+        "kind": "change",
+        "words": "Make sign-each-act hold in the bolt of the signing.",
+        "points": 3,
+        "waits": []
+      }
+    ]
+  }
+}

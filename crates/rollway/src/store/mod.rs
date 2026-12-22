@@ -16,27 +16,31 @@ pub mod tables;
 
 pub use drive_store::DriveStore;
 
-use livestore_schema::SqlValue;
+use livestore_schema::{Event as _, SqlValue};
 use serde_json::Value;
 use weir_resident::check::Spoken;
 use weir_resident::store::OpenStore;
 
-use crate::events;
+use crate::events::{self, v1};
 
 /// The store's name: a drive's store is `rollway_<drive>`.
 pub const STORE: &str = "rollway";
 
 /// The versions of Rollway's store that the cloud speaks, each one of
-/// [`events::VERSIONS`]. Version 1 is written here by hand until Rollway
-/// pins the cloud's published copy, whose marks then give it
+/// [`events::VERSIONS`]: versions 1 and 2, which `boomdrivedev/schemas`
+/// marks stable at the copy that `schema/` holds, version 4, which carries
+/// a bolt's owner, and version 5, which carries a proposal's parts, each
+/// part's answer and a bolt left with no owner. They are written here by
+/// hand until Rollway pins the published copy, whose marks then give them
 /// (each-tool-offers-only-schema-versions-the-cloud-speaks).
-pub const SPOKEN: &[u32] = &[1];
+pub const SPOKEN: &[u32] = &[1, 2, 4, 5];
 
-/// Each event that names its maker, `v<N>.<Name>`, with the field that
-/// names it, as the cloud names them for Rollway's store: a bolt's hold and
-/// its release, each by `by`
-/// (an-event-that-names-its-maker-is-pushed-by-its-maker).
-pub const MAKERS: &[(&str, &str)] = &[("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")];
+/// Each event that names its maker, by its generated name, with the field
+/// that names it, as the cloud names them for Rollway's store: a bolt's hold
+/// and its release, each by `by`. The cloud names no maker of version 2's
+/// events, and a bolt's owner and each event of version 5, which Rollway
+/// writes, name none (an-event-that-names-its-maker-is-pushed-by-its-maker).
+pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltReleased::NAME, "by")];
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would

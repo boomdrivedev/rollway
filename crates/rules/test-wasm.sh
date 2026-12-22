@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds Rollway's rules as WebAssembly, with the module's one recipe
-# (build-wasm.sh), into wasm/rollway-rules of the target directory, and
-# holds the module to the table of cases in bun
+# Builds Rollway's rules as WebAssembly, for size, with the module's one
+# recipe (build-wasm.sh), into wasm/rollway-rules of the target directory,
+# and holds the module to the table of cases in bun
 # (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)

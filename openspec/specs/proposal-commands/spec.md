@@ -7,12 +7,12 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 ### Requirement: An agent proposes from a draft
 
-`rollway propose` SHALL read a draft, JSON, from the file that it names, else from standard input. It SHALL write one `v1.ProposalMade` that the draft gives, judged by Rollway's rules at the head of the host's copy, and SHALL answer the proposal's id and its sheet.
+`rollway propose` SHALL read a draft, JSON, from the file that it names, else from standard input. It SHALL write one `v1.ProposalMade` that the draft gives, and its `v5.ProposalPartsSet` at change 0 with one part of no owner that holds every unit and each bolt that holds a unit, in one write, judged by Rollway's rules at the head of the host's copy. It SHALL answer the proposal's id and its sheet.
 
 #### Scenario: A draft across two repositories
 
 - **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a chore in `boomdrivedev/flume`, on standard input
-- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the chore in no bolt, each added, and the answer names the proposal's id
+- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the chore in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three units, and the answer names the proposal's id
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
@@ -53,12 +53,17 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 
 ### Requirement: The proposals that wait are listed
 
-`rollway proposals` SHALL list each proposal that waits, each with its id, the repositories that it covers, how many units it adds, changes, moves and drops, and why it is due. Given `--all`, it SHALL list every proposal, each answered one with its answer.
+`rollway proposals` SHALL list each proposal that waits, each with its id, the repositories that it covers, how many units it adds, changes, moves and drops, why it is due, and each of its parts with its owner and its state. Given `--all`, it SHALL list every proposal, each answered one with its answer.
 
 #### Scenario: A proposal answered and one that waits
 
 - **WHEN** the store holds an approved proposal and a waiting one, and the proposals are listed, then listed with `--all`
 - **THEN** the first list gives the waiting proposal alone, and the second gives both, the approved one marked approved
+
+#### Scenario: A proposal of two parts
+
+- **WHEN** a waiting proposal has member A's part, approved, and member B's part, sent back, and `rollway proposals` is run, then `rollway --json proposals`
+- **THEN** the text gives the proposal's parts as A approved and B sent back, and the JSON gives its `parts` as A with the state `approved` and B with the state `sent-back`
 
 ### Requirement: A command names a proposal by its id or a prefix of it
 
@@ -92,9 +97,32 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 - **WHEN** a waiting proposal's change moves a queued unit of the open bolt A to a new bolt B, and the proposal is shown
 - **THEN** the unit stands under B, marked moved, naming A as the bolt that it came from
 
+### Requirement: The sheet gives each bolt's owner
+
+`rollway show` SHALL give each bolt that the sheet draws, new or open, with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, the sheet SHALL say that Rollway recorded none.
+
+#### Scenario: A new bolt and an open bolt
+
+- **WHEN** a proposal that makes a bolt owned by member A from `drive`, and that adds a unit to an open bolt with no owner recorded, is shown
+- **THEN** the sheet gives the new bolt with A as its owner, from the drive's member for its repository, and the open bolt with no owner recorded
+
+### Requirement: The sheet gives each part of the proposal
+
+`rollway show` SHALL give each part of the proposal at its last change, or at the change that its last answer read once it is answered: its owner, its intents, its bolts and units by name, its state, and its newest answer with whether it stands. A proposal that a whole answer answered SHALL draw no part.
+
+#### Scenario: A proposal of two parts and a bolt in both
+
+- **WHEN** a waiting proposal whose one new bolt holds a unit of member A's part and a unit of member B's part, A's part approved, is shown
+- **THEN** the sheet gives A's part, approved, and B's part, waiting, each with its intents, the bolt and its own unit by name
+
+#### Scenario: An answer that no longer stands
+
+- **WHEN** a waiting proposal whose member A's part was approved at change 0, and whose change 1 then set the points of A's unit, is shown
+- **THEN** the sheet gives A's part waiting, with its yes at change 0 marked as no longer standing
+
 ### Requirement: The list of proposals gives the acts passed over on proposals
 
-`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, a `v1.ProposalMade`, `v1.ProposalChanged` or `v1.ProposalAnswered`, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
+`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, a `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` or `v5.PartAnswered`, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
 
 #### Scenario: A proposal made on two hosts
 
@@ -114,6 +142,11 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 - **WHEN** a waiting proposal's two `v1.ProposalChanged` numbered 1 are in the store's order, each from its own host, and the proposal is shown
 - **THEN** the sheet gives the first among its changes, and the second among its acts passed over under `change-out-of-order`, with the client id of the copy that took it
+
+#### Scenario: A part's answer passed over
+
+- **WHEN** the store passed over a `v5.PartAnswered` of member A's part of a waiting proposal, taken on another host, and the proposal is shown
+- **THEN** the sheet gives A's part waiting with no answer, and that answer among its acts passed over, with its rule and the client id of the copy that took it
 
 ### Requirement: A proposal that the store never took is shown by its acts passed over
 

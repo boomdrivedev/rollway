@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-question-with-no-answer.json
+---
+clashes: [
+  {
+    "clash": "unanswered",
+    "questions": [
+      2
+    ],
+    "words": "question 2 has no answer"
+  }
+]

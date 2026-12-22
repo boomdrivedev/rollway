@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/readings.rs
+expression: "answer(rollway_rules::proposed_json(&standing))"
+input_file: crates/rules/tests/readings/a-standing-with-no-proposal.json
+---
+[]

@@ -2,4 +2,4 @@
 source: crates/rollway/src/sign.rs
 expression: answer
 ---
-refused: a key of type ssh-ed25519 signs without showing its member present; an answer is signed by sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com
+refused: a key of type ssh-ed25519 signs without showing its person present; a person's act takes sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com

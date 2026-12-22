@@ -1,0 +1,14 @@
+---
+source: crates/rollway/tests/answers.rs
+expression: answer(&case)
+input_file: crates/rollway/tests/answers/a-wait-on-a-unit-of-another-repository.json
+---
+clashes: [
+  {
+    "clash": "other-repository",
+    "questions": [
+      1
+    ],
+    "words": "the unit sign-each-act of boomdrivedev/rollway, of question 1, waits for keep-the-store, which is a unit of boomdrivedev/boom"
+  }
+]
