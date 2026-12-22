@@ -164,6 +164,21 @@ impl Accounts {
             })
     }
 
+    /// The `host.toml` that attaches `drive`'s store of Rollway to the
+    /// cloud: the one that names the drive, where the drive lists the store
+    /// among those that sync; none otherwise.
+    pub fn syncing(&self, drive: &DriveId) -> Option<PathBuf> {
+        let host_toml = self.naming(drive)?;
+        let attachment = weir_attach::read_attachment(&host_toml).ok()??;
+        attachment
+            .drives
+            .iter()
+            .any(|named| {
+                named.id == drive.as_str() && named.stores.iter().any(|store| store == STORE)
+            })
+            .then_some(host_toml)
+    }
+
     /// What attaches `drive`'s store to its object, where a `host.toml`
     /// names the drive: none otherwise, and the store has no backend. weir
     /// reads from that file at the opening whether the drive lists the store,
