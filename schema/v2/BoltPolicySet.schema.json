@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A bolt's policy set",
+  "description": "A member or an agent set a bolt's promotion policy, with no signature. The host that wrote the event gives who set it. A bolt with no such event takes its branch's policy.",
+  "x-permission": "rollway.plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bolt", "policy", "by", "at"],
+  "properties": {
+    "bolt": { "$ref": "shared.schema.json#/$defs/id" },
+    "policy": { "$ref": "shared.schema.json#/$defs/policy" },
+    "by": {
+      "description": "Who set it: a member's id, or the id of the place whose agent set it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "at": { "description": "When it was set.", "$ref": "shared.schema.json#/$defs/time" }
+  },
+  "examples": [
+    {
+      "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+      "policy": "manual",
+      "by": "member-7f3a",
+      "at": "2026-12-12T09:00:00Z"
+    },
+    {
+      "bolt": "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e",
+      "policy": "manual",
+      "by": "0af7651916cd43dd8448eb211c80319c",
+      "at": "2026-12-12T09:05:00Z"
+    }
+  ]
+}

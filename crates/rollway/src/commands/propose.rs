@@ -1,15 +1,22 @@
 //! `rollway propose`: an agent's proposal from a draft, read from a file or
 //! standard input, resolved against the host's copy and written as one
-//! `v1.ProposalMade`, judged by the rules at the head
+//! `v1.ProposalMade` and its `v5.ProposalPartsSet` in one write, judged by
+//! the rules at the head
 //! (an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name).
+//! A draft names no intent, so its proposal has one part of no owner, which
+//! holds every unit and each bolt that holds a unit
+//! (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use livestore_schema::Event as _;
 use rollway_rules::{judge, Act};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
+use crate::events::{v5, Event};
 use crate::sheet;
 use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
@@ -44,11 +51,13 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
         },
     )
     .map_err(Refused::Words)?;
+    let mut events = vec![event.clone()];
+    events.extend(parts_set(&event.args(), &at).map_err(Refused::Words)?);
     host.store
-        .write(&event)
+        .write_all(&events)
         .await
         .map_err(|error| match error {
-            WriteError::Refused(refusal) => Refused::Rules(refusal),
+            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
 
@@ -76,10 +85,14 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
     let mut after = standing;
-    let drawn = Act::from_event(event.name(), args)
-        .ok()
-        .and_then(|act| judge(&mut after, &act).ok())
-        .and_then(|()| sheet::drawn(&after, &id, &columns, None));
+    let taken = events.iter().all(|event| {
+        Act::from_event(event.name(), event.args())
+            .ok()
+            .is_some_and(|act| judge(&mut after, &act).is_ok())
+    });
+    let drawn = taken
+        .then(|| sheet::drawn(&after, &id, &columns, None, &[]))
+        .flatten();
     let made = format!("proposal {id} is made\n");
     Ok(match drawn {
         Some(sheet) => Answer {
@@ -91,6 +104,36 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             json: json!({"proposal": id, "sheet": null}),
         },
     })
+}
+
+/// The `v5.ProposalPartsSet` at change 0 of the proposal that the
+/// arguments `made` of its `v1.ProposalMade` make, at `at`: one part of no
+/// owner with no intent, every unit, and each bolt that holds a unit, each
+/// in the order of their ids; none where the proposal touches no unit.
+fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
+    let units = made["units"].as_array().map_or(&[][..], Vec::as_slice);
+    let ids: BTreeSet<&str> = units
+        .iter()
+        .filter_map(|unit| unit["id"].as_str())
+        .collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let bolts: BTreeSet<&str> = units
+        .iter()
+        .filter_map(|unit| unit["bolt"].as_str())
+        .collect();
+    Event::read(
+        v5::ProposalPartsSet::NAME,
+        json!({
+            "proposal": made["proposal"],
+            "change": 0,
+            "parts": [{"owner": null, "intents": [], "bolts": bolts, "units": ids}],
+            "at": at,
+        }),
+    )
+    .map(Some)
+    .map_err(|refused| format!("the proposal's parts are refused: {refused}"))
 }
 
 #[cfg(test)]
@@ -149,7 +192,9 @@ mod tests {
 
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
-    /// its two units in it and the chore in no bolt, each added, and the
+    /// its two units in it and the chore in no bolt, each added, then one
+    /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
+    /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
     #[test]
     fn a_draft_across_two_repositories() {
@@ -158,7 +203,10 @@ mod tests {
             let answer = propose(&mut host, None, None).await.unwrap();
             let made = id(0xe4);
             assert_eq!(answer.json["proposal"], json!(made));
-            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+            assert_eq!(
+                support::logged(&kit).await,
+                ["v1.ProposalMade", "v5.ProposalPartsSet"]
+            );
             let (standing, _) = host.store.read().await.unwrap();
             let proposal = standing.proposal(&made).unwrap();
             assert_eq!(proposal.repositories, [FLUME, ROLLWAY]);
@@ -178,6 +226,20 @@ mod tests {
                     ("move-to-the-next-parser", &None, rollway_rules::Does::Add),
                 ]
             );
+            let mut ids: Vec<String> = proposal.units.iter().map(|unit| unit.id.clone()).collect();
+            ids.sort();
+            assert_eq!(
+                proposal.parts,
+                [rollway_rules::PartsSet {
+                    change: 0,
+                    parts: vec![rollway_rules::Part {
+                        owner: None,
+                        intents: Vec::new(),
+                        bolts: bolt.iter().cloned().collect(),
+                        units: ids,
+                    }],
+                }]
+            );
             assert_eq!(
                 answer.text,
                 format!(
@@ -192,8 +254,16 @@ mod tests {
                      \x20   + move-to-the-next-parser   chore   1 pt\n\
                      {ROLLWAY}\n\
                      \x20 bolt a-drive-plans-in-rollway   new\n\
+                     \x20   owner: not recorded\n\
                      \x20   + rollways-commands   change   5 pts   a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1\n\
                      \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
+                     \n\
+                     parts:\n\
+                     \x20 the part of no owner   waiting\n\
+                     \x20   intents: none\n\
+                     \x20   bolts: a-drive-plans-in-rollway\n\
+                     \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
+                     \x20   answer: none\n\
                      \n\
                      changes: none\n"
                 )

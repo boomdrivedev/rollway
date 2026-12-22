@@ -1,0 +1,5 @@
+{
+  "home": "/h",
+  "xdg_config_home": null,
+  "text": "member = \"member-7f3a\"\n\n[key]\npath = \"~/.ssh/id_ed25519_sk\"\n"
+}

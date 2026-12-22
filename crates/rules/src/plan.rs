@@ -1,6 +1,6 @@
 //! The plan of a drive, its bolts and units with the line of each
-//! repository's open bolts, and the standing, the plan, its proposals and
-//! the intents' next elaborations as they stand (plan;
+//! repository's open bolts, and the standing, the plan, its proposals, the
+//! intents' next elaborations and the bolts' owners as they stand (plan;
 //! planning-objects-are-fixed-in-code).
 
 use std::collections::BTreeMap;
@@ -9,8 +9,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::proposal::Proposal;
 
-/// The plan, its proposals and the intents' next elaborations as they
-/// stand: what the judge takes with an act, and what a taken act leaves.
+/// The plan, its proposals, the intents' next elaborations and the bolts'
+/// owners as they stand: what the judge takes with an act, and what a
+/// taken act leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {
     pub plan: Plan,
@@ -20,6 +21,42 @@ pub struct Standing {
     /// that such a standing reads and writes as it did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elaborations: Vec<Elaboration>,
+    /// The owner of each bolt whose owner was set, in the order of the
+    /// bolts' ids. Absent from a standing written before the rules held
+    /// owners, and left out of the text of one that holds none, as
+    /// `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<Owner>,
+}
+
+/// A bolt's owner: a member or none, where it came from, and the intent
+/// whose owner it took (an-item-has-one-owner-or-none;
+/// work-takes-the-owner-of-the-intent-it-comes-from). It is the bolt's by
+/// the bolt's id, before and after a yes makes the bolt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    pub bolt: String,
+    /// The member, by their id, or none.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub from: OwnerSource,
+    /// The intent whose owner the bolt took, or none.
+    #[serde(deserialize_with = "present")]
+    pub intent: Option<String>,
+}
+
+/// Where a bolt's owner came from: the member whom the drive names for new
+/// bolts in the bolt's repository, the owner of an intent that the bolt
+/// comes from, the member that a proposal named or its answerer chose, or
+/// none because its owner left the Account
+/// (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnerSource {
+    Drive,
+    Intent,
+    Plan,
+    Left,
 }
 
 /// An intent's next elaboration, which Rollway proposes and holds for a
@@ -55,7 +92,7 @@ pub struct Plan {
 }
 
 /// A bolt of one repository: open or closed, and held or not while it is
-/// open.
+/// open, with its promotion policy and each approval of one of its heads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bolt {
     pub bolt: String,
@@ -64,6 +101,39 @@ pub struct Bolt {
     pub goal: String,
     pub state: BoltState,
     pub held: bool,
+    /// Its promotion policy, or none where no act set one, so that it
+    /// takes its branch's
+    /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+    /// Absent from a standing written before the rules held policies, and
+    /// left out of the text where none, so that such a standing reads and
+    /// writes as it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<Policy>,
+    /// Each approval of one of its heads, in the order taken. Absent from
+    /// a standing written before the rules held approvals, and left out of
+    /// the text where empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvals: Vec<Approval>,
+}
+
+/// A bolt's promotion policy: `auto` lands it once its required checks
+/// pass, and `manual` also waits for an approval of its head
+/// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Policy {
+    Auto,
+    Manual,
+}
+
+/// An approval of one head of a bolt: the artifact that it lets through,
+/// a full commit id, and its approver, by their member id. The rules read
+/// neither its signature nor its time
+/// (an-approval-lets-through-only-the-artifact-it-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approval {
+    pub artifact: String,
+    pub approver: String,
 }
 
 /// Where a bolt stands: open until it closes.
@@ -258,6 +328,11 @@ impl Standing {
             .find(|proposal| proposal.proposal == id)
     }
 
+    /// The owner set on the bolt whose id is `id`, if one was set.
+    pub fn owner(&self, id: &str) -> Option<&Owner> {
+        self.owners.iter().find(|owner| owner.bolt == id)
+    }
+
     /// The next elaboration whose id is `id`.
     pub fn elaboration(&self, id: &str) -> Option<&Elaboration> {
         self.elaborations
@@ -289,5 +364,6 @@ impl Standing {
         }
         self.elaborations
             .sort_by(|a, b| a.elaboration.cmp(&b.elaboration));
+        self.owners.sort_by(|a, b| a.bolt.cmp(&b.bolt));
     }
 }

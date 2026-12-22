@@ -124,3 +124,128 @@ A unit's points SHALL be one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89. The rules 
 
 - **WHEN** a member adds a unit of 4 points, or of 0 points
 - **THEN** the rules refuse each under the rule that points are off the scale
+
+### Requirement: An open bolt's promotion policy is set, and a manual bolt keeps its policy
+
+The rules SHALL set the promotion policy, `auto` or `manual`, of an open bolt. A bolt that no policy names SHALL take its branch's policy, which the rules do not hold. The rules SHALL refuse a policy of a bolt that is not open, every policy of a bolt whose policy is manual, and `auto` for a bolt whose policy is auto.
+
+#### Scenario: A bolt set manual
+
+- **WHEN** a policy of `manual` for an open bolt that no policy names is judged
+- **THEN** the rules take it, and give the plan with that bolt manual and every other bolt, unit and proposal as it stood
+
+#### Scenario: A manual bolt set back to auto
+
+- **WHEN** a policy of `auto` for a bolt whose policy is manual is judged
+- **THEN** the rules refuse it under the rule that a bolt is manual
+
+#### Scenario: An auto bolt set auto again
+
+- **WHEN** a policy of `auto` for a bolt whose policy is auto is judged
+- **THEN** the rules refuse it under the rule that a policy is unchanged
+
+#### Scenario: A policy of a closed bolt
+
+- **WHEN** a policy of `manual` for a bolt that has closed is judged
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+#### Scenario: A manual bolt stays manual
+
+- **WHEN** any sequence of acts is judged from an empty plan, each against what the acts before it left
+- **THEN** each bolt whose policy a taken act set to manual is manual after each later act that the rules take
+
+### Requirement: An approval names one artifact of an open bolt whose policy is not auto
+
+The rules SHALL take an approval of an open bolt whose policy is manual or that no policy names, and SHALL keep each approval on its bolt, with its artifact and its approver, in the order taken. The rules SHALL refuse an approval of a bolt that is not open, and of a bolt whose policy is auto. The rules SHALL judge an approval alike whatever its signature holds.
+
+#### Scenario: A manual bolt approved
+
+- **WHEN** an approval of one artifact of an open bolt whose policy is manual is judged
+- **THEN** the rules take it, and give the plan with that approval on the bolt and every other bolt, unit and proposal as it stood
+
+#### Scenario: Two approvers of one head
+
+- **WHEN** two approvals of one artifact of a manual bolt, by two approvers, are judged in turn
+- **THEN** the rules take each, and the bolt holds both approvals in that order
+
+#### Scenario: A bolt that no policy names approved
+
+- **WHEN** an approval of an open bolt that no policy names is judged
+- **THEN** the rules take it
+
+#### Scenario: An auto bolt approved
+
+- **WHEN** an approval of a bolt whose policy is auto is judged
+- **THEN** the rules refuse it under the rule that a bolt is auto
+
+#### Scenario: A closed bolt approved
+
+- **WHEN** an approval of a bolt that has closed is judged
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+### Requirement: A unit's run of version 2 is judged as version 1's
+
+The rules SHALL judge `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped` as the same runs of version 1, whatever their `seq` holds.
+
+#### Scenario: A start of each version
+
+- **WHEN** a `v1.UnitStarted` and a `v2.UnitStarted` of one queued unit, the second with its `seq`, are each judged against the same plan
+- **THEN** the two verdicts are equal
+
+### Requirement: A bolt's owner is set on an open bolt or on a bolt that a waiting proposal makes
+
+The rules SHALL take a bolt's owner set only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold the bolt's owner, which is a member or none, where the owner came from, and its intent, in place of any owner before. The rules SHALL take the owner whatever member it names.
+
+#### Scenario: An owner set on a bolt that a waiting proposal makes
+
+- **WHEN** a proposal that makes a bolt waits, and the bolt's owner is set to a member from `intent`, naming the intent
+- **THEN** the rules take it, and the standing holds that member as the bolt's owner, from `intent`, with the intent
+
+#### Scenario: The owner stays once the yes makes the bolt
+
+- **WHEN** a bolt that a waiting proposal makes has an owner, and a member approves the proposal
+- **THEN** the rules take the yes, and the standing holds the open bolt's owner as it was set
+
+#### Scenario: A bolt owned again
+
+- **WHEN** an open bolt's owner is a member from `intent`, and its owner is then set to no member from `drive`
+- **THEN** the rules take it, and the standing holds no owner for the bolt, from `drive`, with no intent
+
+#### Scenario: An owner set on a closed bolt
+
+- **WHEN** the owner of a bolt that has closed is set
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+#### Scenario: An owner set on a bolt that no waiting proposal makes
+
+- **WHEN** the owner of a bolt is set, and the bolt is neither in the plan nor in a waiting proposal, because its proposal was sent back
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+#### Scenario: An owner set under another repository
+
+- **WHEN** the owner of an open bolt of one repository is set by an event that names another repository
+- **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+#### Scenario: Each owner names a bolt
+
+- **WHEN** any sequence of acts is judged from an empty plan, each against what the acts before it left
+- **THEN** after each act that the rules take, each owner that the standing holds names a bolt of the plan or a bolt that a proposal makes
+
+### Requirement: A bolt is left with no owner when its owner leaves
+
+The rules SHALL take a bolt left with no owner, `v5.BoltUnowned`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
+
+#### Scenario: An open bolt whose owner left
+
+- **WHEN** an open bolt's owner is member A from `intent`, and the bolt is left with no owner because A left
+- **THEN** the rules take it, and the standing holds no owner for the bolt, from `left`, with no intent
+
+#### Scenario: A closed bolt whose owner left
+
+- **WHEN** a bolt that has closed is left with no owner
+- **THEN** the rules refuse it under the rule that a bolt is not open
+
+#### Scenario: A bolt left with no owner under another repository
+
+- **WHEN** an open bolt of one repository is left with no owner by an event that names another repository
+- **THEN** the rules refuse it under the rule that a bolt is of another repository

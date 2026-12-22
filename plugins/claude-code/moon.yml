@@ -1,0 +1,25 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: 'bash'
+layer: 'application'
+
+tasks:
+  format:
+    command: 'biome format .'
+    inputs: ['.claude-plugin/**/*', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools']
+    tags: [check-fast, check-static]
+  lint:
+    command: 'biome lint .'
+    inputs: ['.claude-plugin/**/*', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools']
+    tags: [check-fast, check-static]
+  # Over a scratch copy whose manifest names a version, since the tree's names
+  # none.
+  typecheck:
+    command: 'bash ../validate.sh .'
+    inputs: ['.claude-plugin/**/*', 'skills/**/*', '/plugins/claude.sh', '/plugins/validate.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
+    tags: [check-fast, check-static]
+  # The skill is found by its path; none of its words is read.
+  test:
+    script: 'bash tests/skills.sh'
+    inputs: ['skills/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
+    tags: [check-fast]

@@ -3,41 +3,142 @@
 Rollway is the Boomdrive family's planning tool. It turns the claims
 that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive: a planning run puts each
-proposed change to the plan to a member, the member approves it, sends
-it back or drops it, and Rollway records the yes, signed by the
-member's key, linking each unit to the claims that it makes hold. It
+proposed change to the plan to the members, in one part for each owner
+of the intents that its work comes from, a member approves each part,
+sends it back or drops it, and Rollway records each yes, signed by the
+member's key, linking each unit to the claims that it makes hold, and
+changes the plan once every part has a yes. It
 runs on each host as a command line, and in the cloud as its store's
 copy and the page's rules, with one library of rules for both, and
 never in a repository's CI. Boom's narrative
 `rollway-the-familys-planning-tool` explains the design, with the
-claims that it includes.
+claims that it includes, and the code follows those claims.
 
-**Status: designed, not built.** This repository holds the scaffold:
-the command line's crate and the rules' crate, with no behaviour yet.
-The code follows Rollway's claims in Boom.
+## What Rollway does
+
+`rollway` reads a drive's plan and its proposals, takes an agent's
+proposal, and records each member's signed answer. Each command takes
+its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
+`--json` it answers with one JSON object.
+
+| Command | What it does |
+|---|---|
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
+| `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
+| `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
+| `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
+| `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to one part of a waiting proposal, named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
+| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
+| `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
+| `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
+
+**The rules.** `rollway-rules` judges each act against the plan, its
+proposals, each intent's next elaboration and each bolt's owner as they
+stand. It takes
+the act whole, or it refuses it with the rule, its words and the
+changes that it offers, and the command writes nothing and exits 1.
+The command line runs it for the machine, and it builds for
+`wasm32-unknown-unknown`, for the page and the cloud to run: a module
+built for size by `crates/rules/build-wasm.sh`, whose `judge` takes and
+gives JSON text, and which bun holds to the machine's answers. Beside
+`judge`, it gives `proposed`, every proposal of a standing with its
+repositories and its state as its changes leave the plan, and
+`part_standings`, where each part of each
+proposal stands, each as JSON text, for a materializer that folds each
+event.
+
+**The store.** Each drive's plan is the store `rollway_<drive>`, in
+Rollway's data folder, `$XDG_DATA_HOME/rollway`, else
+`~/.local/share/rollway`, or its state folder, `$XDG_STATE_HOME/rollway`,
+else `~/.local/state/rollway`, whichever holds it: a new store that syncs
+is made in the state folder, and any other in the data folder. It is
+opened through weir-resident with the events of `schema/`, versions 1, 2,
+4 and 5.
+It syncs with its object in the cloud while an account's `host.toml`
+in flume's accounts names the drive and lists `rollway` among the
+drive's `stores`, and stays on the host otherwise. The drive `local`
+takes the same rule. A command opens the store only to read it or to write it, and
+never while a key waits for its touch.
+
+**The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
+`~/.config/rollway/config.toml`, names the member's security key and
+the program that gives its passphrase, and `--key` names another key.
+An approval of a bolt, and a policy that a member sets, name the member
+whom the host's copy of its account's ledger holds that key for. No
+tool of the family keeps that copy yet, so on a host today
+`rollway approve --bolt`, and `rollway bolt policy` with no
+`--place`, are refused before any key signs.
+
+## Not built yet
+
+- On a drive with no cloud, Rollway does not yet ask flume to run each
+  unit whose turn has come, nor write each unit's start, merge and
+  drop from the ends that it reads back
+  (`rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`).
+- Rollway does not yet launch a planning run on a drive with no cloud.
 
 ## Installing
 
-Each release is a tag, `v<x.y.z>`, with binaries for x86_64 and aarch64
-Linux and aarch64 macOS on its GitHub release, and Rollway's flake at
-the tag:
+A version of Rollway is the name that git-cliff gives a landing of main
+in timber's publish, and timber tags the commit that main landed. No
+file of the tree carries a version: the manifests name none, and
+`cliff.toml` is only the template of the notes. `rollway --version`
+names the revision the binary was built from and the build that made
+it, never a version.
+
+A landing makes a version of Rollway where it changes what Rollway's
+flake builds, or the plugins that a host takes at the tag, as
+`.config/timber.toml` declares to timber; a landing of the specs, the
+store's schema, the docs or the shell's tools alone makes none.
+
+At each push to `main`, the workflow `timber` runs timber's publish
+and then its follow by the one step of timber's own action,
+`boomdrivedev/timber-action@v1`, signed as `main`, the signer that
+`.config/timber.toml` lists. `timber init actions` writes it from that
+policy, and `.github/workflows/` holds no other. `v0.2.2`'s GitHub release holds its
+binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
+`v0.2.2` carries no binary. A machine installs each version from the
+flake at its tag:
 
 ```sh
-nix profile install github:boomdrivedev/rollway/v0.1.0
+nix profile install github:boomdrivedev/rollway/v0.2.2
 rollway --version   # rollway revision <commit>, built by <rustc> for <target>
 ```
 
-The binary names the revision that it was built from, never its
-version. The Boomdrive set takes Rollway from its flake at a release
-tag.
+The flake gives `rollway-claude-plugin` beside `rollway`, from one
+revision: Rollway's Claude Code plugin, whose skill
+`rollway:using-rollway` teaches an agent to read a drive's plan, to
+propose, and to leave each answer to a member. The Boomdrive set takes
+both from Rollway's flake at a release tag, and carries both to each
+host.
+
+The flake gives `rollway-rules-wasm` beside `rollway` and its plugin,
+from the same revision: Rollway's rules as a WebAssembly module and its
+bindings for a JavaScript host, built for size by the script that the
+module's test builds it with. The cloud builds it from Rollway's flake
+at its pin of Rollway, and the page loads it.
 
 ## Working here
 
 ```sh
-devenv shell -- moon run :#check-static   # what the gate requires
-devenv shell -- moon run :#check-fast     # the fast layer, tests among them
+sluice exec main   # the gate's checks, tests among them
 ```
+
+The gate requires `check-static`, `check-fast` and `check-openspec`.
+`check-openspec` runs plugin-openspec's program of that name over the
+specs and each open change. `root:licenses`, in the other two, reads the license of each crate that the workspace's
+build resolves with cargo-deny against `deny.toml`, and fails a crate
+with none or with one off the list.
 
 ## License
 
-MIT, see `LICENSE`.
+Rollway is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Copyright (c) 2026 MadSwan LLC.
+
+A contribution comes in under the same two licenses, with a Developer
+Certificate of Origin sign-off on each of its commits
+([CONTRIBUTING.md](CONTRIBUTING.md)).

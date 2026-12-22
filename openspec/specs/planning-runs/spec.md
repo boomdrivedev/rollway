@@ -116,12 +116,12 @@ The proposal SHALL leave a kept unit as it is, change an amended unit's words an
 
 ### Requirement: New work for a repository that waits joins its waiting proposal
 
-For a due repository that a waiting proposal covers, the run SHALL write its new work as changes to that proposal, each new bolt and then each new unit, numbered from one past the proposal's last change, each naming the brief's place and no signature.
+For a due repository that a waiting proposal covers, the run SHALL write its new work as changes to that proposal, each new bolt and then each new unit, numbered from one past the proposal's last change, each naming the brief's place and no signature. It SHALL write all of one proposal's changes, their new bolts' owners and the proposal's parts set after them in one write.
 
 #### Scenario: New work joins a waiting proposal
 
 - **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
-- **THEN** the store holds two new `v1.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it
+- **THEN** one commit of the store holds two new `v1.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it, with the bolt's owner, and then the proposal's parts set at change 3
 
 ### Requirement: The run proposes each due intent's next elaboration
 
@@ -149,3 +149,107 @@ The built `rollway` SHALL run a planning run's two commands in a git worktree on
 
 - **WHEN** the built `rollway` runs `planning walk` on a brief, answers are committed for its one question, and it runs `planning propose` on the same brief
 - **THEN** each exits 0, the branch holds the three files' commits, and `rollway --json proposals` on the brief's drive lists one proposal waiting
+
+### Requirement: A brief gives the owner of each intent and of each due repository's new bolts
+
+A brief SHALL give each intent that a claim serves with its owner: a member's id, or null for none. It SHALL give each due repository with the member whom the drive names for the repository's new bolts, or null where the drive names none. A brief that lacks an owner, or that gives an owner in another form than a member's id, SHALL be refused with words that name the field.
+
+#### Scenario: A brief with its owners
+
+- **WHEN** a brief gives an intent that a member owns, an intent with no owner, and a due repository whose new bolts the drive gives to a member
+- **THEN** the brief reads, with each owner as it gives it
+
+#### Scenario: An owner in another form
+
+- **WHEN** a brief gives an intent's owner as empty text, and another brief gives a due repository with no owner field
+- **THEN** each is refused with words that name the field, exit 1, and no store is opened
+
+### Requirement: Each new bolt takes the drive's member, else the one owner of its intents
+
+For each new bolt that the run proposes, the owner SHALL be the member whom the brief names for the bolt's repository, from `drive`. Where the brief names none, the owner SHALL be the one owner of the intents that the claims of the bolt's units serve, from `intent`, naming the first such intent. Where no such intent has an owner, or they have more than one owner, the bolt SHALL have no owner, from `intent`, naming no intent.
+
+#### Scenario: The drive's member
+
+- **WHEN** the brief names member A for the new bolts of a due repository, and the claim of a new bolt's unit serves an intent that member B owns
+- **THEN** the bolt's owner is A, from `drive`, naming no intent
+
+#### Scenario: The owner of the bolt's intents
+
+- **WHEN** the brief names no member for a due repository, and the claims of a new bolt's two units serve an intent that member B owns and an intent with no owner
+- **THEN** the bolt's owner is B, from `intent`, naming B's intent
+
+#### Scenario: Intents of two owners
+
+- **WHEN** the brief names no member for a due repository, and the claims of a new bolt's units serve an intent that member A owns and an intent that member B owns
+- **THEN** the bolt has no owner, from `intent`, naming no intent
+
+#### Scenario: A claim that serves no intent
+
+- **WHEN** the brief names no member for a due repository, and a new bolt's one unit makes hold a claim that serves no intent
+- **THEN** the bolt has no owner, from `intent`, naming no intent
+
+### Requirement: The run writes each new bolt's owner with the act that proposes the bolt
+
+The run SHALL write one `v4.BoltOwned` for each new bolt that it proposes, naming the bolt, its repository, its branch `bolt/<name>`, its owner, where the owner came from and its intent. It SHALL write it in the same commit as the `v1.ProposalMade` or the `v1.ProposalChanged` that proposes the bolt, after that event. The run SHALL set no owner of an open bolt. `.rollway-planning/proposed.json` SHALL name each owner that the run wrote.
+
+#### Scenario: A proposal with a new bolt
+
+- **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
+- **THEN** one commit of the store holds the `v1.ProposalMade` and then one `v4.BoltOwned` of the new bolt, on the branch `bolt/<the bolt's name>`, and `.rollway-planning/proposed.json` names both events
+
+#### Scenario: A new bolt that joins a waiting proposal
+
+- **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
+- **THEN** one commit of the store holds the `v1.ProposalChanged` numbered 2, which makes the new bolt, and then the bolt's `v4.BoltOwned`, and the change numbered 3 adds the unit in it
+
+#### Scenario: A unit in an open bolt
+
+- **WHEN** the answers put a claim of a due repository in an open bolt of the plan
+- **THEN** the run writes no `v4.BoltOwned`, and the open bolt keeps the owner that it had
+
+### Requirement: The run puts each unit in the part of each owner of its intents
+
+The run SHALL put each unit that it proposes in the part of each owner of the intents that the brief gives for the claims that the unit names. A unit whose intents have no owner, or that has no intent in the brief, SHALL be in the part of no owner. Each part SHALL name its intents of its owner or of no owner, and each bolt that its units are in.
+
+#### Scenario: Units of two owners in one bolt
+
+- **WHEN** the answers put two units in one new bolt, the first making hold a claim that serves member A's intent and an intent with no owner, the second a claim that serves member B's intent
+- **THEN** the parts are A's, with the first unit, A's intent, the intent with no owner and the bolt, and B's, with the second unit, B's intent and the bolt
+
+#### Scenario: A unit of two owners' intents
+
+- **WHEN** the answers give a unit that makes hold a claim that serves member A's intent and member B's intent
+- **THEN** the unit is in A's part and in B's part
+
+#### Scenario: A unit of no owner
+
+- **WHEN** the answers give a unit that makes hold a claim that serves no intent
+- **THEN** the unit is in the part of no owner
+
+### Requirement: The run writes a proposal's parts with the act that makes it or joins work to it
+
+The run SHALL write one `v5.ProposalPartsSet` for each proposal that it makes, at change 0, and for each waiting proposal that it joins work to, at the last change that it writes, in the same write as those acts and after them. A unit that the waiting proposal's newest parts set names SHALL keep its parts. `.rollway-planning/proposed.json` SHALL name each parts set that the run wrote.
+
+#### Scenario: A proposal with its parts
+
+- **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
+- **THEN** one commit of the store holds the `v1.ProposalMade`, the bolt's `v4.BoltOwned` and the proposal's `v5.ProposalPartsSet` at change 0, and `.rollway-planning/proposed.json` names each of them
+
+#### Scenario: Earlier units keep their parts
+
+- **WHEN** a waiting proposal's parts set puts its one unit in member A's part, and the answers join a unit of member B's intent to it
+- **THEN** the new parts set gives A's part with the earlier unit and B's part with the new unit
+
+### Requirement: A sent-back part's new units are placed again
+
+The walk SHALL take no claim as covered by a unit that a waiting proposal adds and that is in a part whose send back stands. Each claim that only such units covered SHALL ask where its unit goes, with each such part's owner, its units' names and the send back's notes. For each such claim that the answers place, the run SHALL drop each such unit that names it before it joins the new work.
+
+#### Scenario: The walk asks again with the notes
+
+- **WHEN** a waiting proposal's member A part, whose one unit makes hold a claim of a due repository, is sent back with the notes "Make it a unit of the parser's bolt.", and the walk runs
+- **THEN** the walk asks where the claim's unit goes, giving A, the unit's name and the notes
+
+#### Scenario: A sent-back part placed again
+
+- **WHEN** the answers place that claim in an open bolt of the plan, and `rollway planning propose` runs
+- **THEN** one commit of the store holds the drop of the sent-back unit, the new unit added in the open bolt, and the proposal's parts set, and A's part then waits on a member

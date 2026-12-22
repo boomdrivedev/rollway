@@ -2,8 +2,11 @@
 //! acts makes from an empty plan (a-rule-over-every-input-is-one-property-test):
 //! a refused act names a rule and changes nothing, the plan keeps its shape
 //! after each taken act, a refused move's or drop's offer, made in order,
-//! is taken with the refused change after it, and the next elaborations
-//! keep their shape apart from the plan. The crate's generator
+//! is taken with the refused change after it, the next elaborations keep
+//! their shape apart from the plan, a bolt set manual stays manual, each
+//! owner names a bolt, and a proposal that a part's answer approves or
+//! drops had a yes or a drop that stands of each of its parts. The crate's
+//! generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -11,12 +14,13 @@
 
 use proptest::prelude::*;
 use rollway_rules::act::{
-    Answer, AnswerElaboration, AnswerProposal, ChangeProposal, OnBolt, OnUnit, Propose,
-    ProposeElaboration,
+    Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, OnBolt, OnUnit, OwnBolt,
+    Propose, ProposeElaboration, SetParts, SetPolicy,
 };
-use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, REPOSITORIES};
+use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, Act, Change, ElaborationState, ProposedBolt, Refusal, Rule, Standing, UnitState,
+    judge, Act, Change, ElaborationState, OwnerSource, Part, PartState, Policy, Proposal,
+    ProposalState, ProposedBolt, Refusal, Rule, Standing, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -156,6 +160,57 @@ fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> 
     None
 }
 
+/// The first owner of `standing` that names neither a bolt of the plan
+/// nor a bolt that a proposal makes, as made or by a change, if one does.
+fn owner_of_no_bolt(standing: &Standing) -> Option<String> {
+    let made = |id: &str| {
+        standing.proposals.iter().any(|proposal| {
+            proposal
+                .bolts
+                .iter()
+                .any(|bolt| bolt.new && bolt.bolt == id)
+                || proposal.changes.iter().any(|numbered| {
+                    matches!(&numbered.change, Change::NewBolt { bolt, .. } if bolt == id)
+                })
+        })
+    };
+    standing
+        .owners
+        .iter()
+        .find(|owner| standing.plan.bolt(&owner.bolt).is_none() && !made(&owner.bolt))
+        .map(|owner| owner.bolt.clone())
+}
+
+/// Why the proposal that `act`, a part's answer, approved or dropped from
+/// `before` to `after` should not have ended, if it should not: a part of
+/// it, as the change that the answer read leaves it, with no yes or drop
+/// that stands there, read over the plan as it stood before the answer
+/// (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
+fn ended_with_a_part_waiting(before: &Standing, act: &Act, after: &Standing) -> Option<String> {
+    let Act::AnswerPart(answer) = act else {
+        return None;
+    };
+    let waited = before
+        .proposal(&answer.proposal)
+        .is_some_and(Proposal::waits);
+    let ended = after.proposal(&answer.proposal).is_some_and(|proposal| {
+        matches!(
+            proposal.state,
+            ProposalState::Approved | ProposalState::Dropped
+        )
+    });
+    if !(waited && ended) {
+        return None;
+    }
+    let mut read = after.clone();
+    read.plan = before.plan.clone();
+    let parts = read.part_standings(&answer.proposal, answer.changes)?;
+    parts
+        .into_iter()
+        .find(|part| !matches!(part.state, PartState::Approved | PartState::Dropped))
+        .map(|part| format!("the part of {:?} is {:?}", part.part.owner, part.state))
+}
+
 /// What the judge gave for one act.
 type Judged = Result<(), Refusal>;
 
@@ -241,6 +296,55 @@ proptest! {
         });
     }
 
+    /// After each act that the rules take, each bolt that a taken act set
+    /// manual is manual: no act sets a manual bolt back to auto
+    /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+    #[test]
+    fn a_manual_bolt_stays_manual(events in generate::sequences()) {
+        let mut manual: Vec<String> = Vec::new();
+        drive(&events, |_, act, judged, after| {
+            if judged.is_err() {
+                return;
+            }
+            if let Act::SetPolicy(set) = act {
+                if set.policy == Policy::Manual {
+                    manual.push(set.bolt.clone());
+                }
+            }
+            for bolt in &manual {
+                let policy = after.plan.bolt(bolt).and_then(|held| held.policy);
+                assert_eq!(policy, Some(Policy::Manual), "{act:?} leaves bolt {bolt} {policy:?}");
+            }
+        });
+    }
+
+    /// After each act that the rules take, each owner that the standing
+    /// holds names a bolt of the plan or a bolt that a proposal makes.
+    #[test]
+    fn each_owner_names_a_bolt(events in generate::sequences()) {
+        drive(&events, |_, act, judged, after| {
+            if judged.is_ok() {
+                if let Some(bolt) = owner_of_no_bolt(after) {
+                    panic!("{act:?} leaves an owner of bolt {bolt}, which is no bolt");
+                }
+            }
+        });
+    }
+
+    /// Each proposal that a part's answer approves or drops had, at the
+    /// change that the answer read, a yes or a drop that stands of each of
+    /// its parts (a-proposal-takes-a-yes-for-each-owners-part).
+    #[test]
+    fn a_proposal_ends_only_on_each_parts_answer(events in generate::sequences()) {
+        drive(&events, |before, act, judged, after| {
+            if judged.is_ok() {
+                if let Some(why) = ended_with_a_part_waiting(before, act, after) {
+                    panic!("{act:?} ends its proposal while {why}");
+                }
+            }
+        });
+    }
+
     /// A refused move's or drop's offer, made in order, is taken, and the
     /// refused change after it.
     #[test]
@@ -295,6 +399,23 @@ fn a_hold_of_a_held_bolt_changes_nothing() {
     let refusal = judge(&mut standing, &hold).unwrap_err();
     assert_eq!(refusal.rule, Rule::BoltHeld);
     assert_eq!(standing, before);
+}
+
+/// A bolt set manual refuses `auto` under its rule, and stays manual.
+#[test]
+fn a_manual_bolt_set_auto_stays_manual() {
+    let (mut standing, _) = two_units_in_a_bolt();
+    let bolt = standing.plan.bolts[0].bolt.clone();
+    let set = |policy| {
+        Act::SetPolicy(SetPolicy {
+            bolt: bolt.clone(),
+            policy,
+        })
+    };
+    judge(&mut standing, &set(Policy::Manual)).unwrap();
+    let refusal = judge(&mut standing, &set(Policy::Auto)).unwrap_err();
+    assert_eq!(refusal.rule, Rule::BoltManual);
+    assert_eq!(standing.plan.bolts[0].policy, Some(Policy::Manual));
 }
 
 /// A bolt's units started and merged in the order of their waits, and the
@@ -409,4 +530,118 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
         states,
         [ElaborationState::Approved, ElaborationState::Waiting]
     );
+}
+
+/// The owner of a bolt that a waiting proposal makes names it while the
+/// proposal waits and once the yes makes the bolt; the owner of a bolt
+/// that no proposal makes is refused, and leaves the owners as they were.
+#[test]
+fn an_owner_names_its_bolt_before_and_after_the_yes() {
+    let mut fresh = Fresh::default();
+    let seed = Seed {
+        kind: 0,
+        a: 0,
+        b: 0,
+        c: 0,
+        d: 0,
+    };
+    let mut standing = Standing::default();
+    let propose = read(&generate::event(&standing, &seed, &mut fresh));
+    judge(&mut standing, &propose).unwrap();
+    let proposal = standing.proposals[0].clone();
+    let bolt = proposal.bolts[0].bolt.clone();
+    let own = |bolt: &str| {
+        Act::OwnBolt(OwnBolt {
+            bolt: bolt.to_owned(),
+            repository: REPOSITORIES[0].to_owned(),
+            owner: Some(OWNERS[0].to_owned()),
+            from: OwnerSource::Intent,
+            intent: Some(format!("{}@5e6f7a8b9c0d", INTENTS[0])),
+        })
+    };
+    judge(&mut standing, &own(&bolt)).unwrap();
+    assert_eq!(owner_of_no_bolt(&standing), None);
+    let yes = Act::Answer(AnswerProposal {
+        proposal: proposal.proposal.clone(),
+        answer: Answer::Approved,
+        changes: 0,
+        units: standing.yes_units(&proposal.proposal, 0).unwrap(),
+    });
+    judge(&mut standing, &yes).unwrap();
+    assert!(standing.plan.bolt(&bolt).is_some());
+    assert_eq!(owner_of_no_bolt(&standing), None);
+    let before = standing.clone();
+    let refusal = judge(&mut standing, &own(&"b".repeat(32))).unwrap_err();
+    assert_eq!(refusal.rule, Rule::BoltNotOpen);
+    assert_eq!(standing, before);
+}
+
+/// A proposal of two units in a new bolt, each in the part of one member:
+/// the first part's yes leaves it waiting, a change to the first part's
+/// unit undoes that yes, and the second part's yes then still leaves it
+/// waiting; the first part's yes again ends it approved, with each part's
+/// yes standing, and the plan holds both units.
+#[test]
+fn a_proposal_ends_on_the_yes_of_its_last_part() {
+    let mut fresh = Fresh::default();
+    let seed = Seed {
+        kind: 0,
+        a: 0,
+        b: 0,
+        c: 1,
+        d: 0,
+    };
+    let mut standing = Standing::default();
+    let propose = read(&generate::event(&standing, &seed, &mut fresh));
+    judge(&mut standing, &propose).unwrap();
+    let proposal = standing.proposals[0].clone();
+    let bolt = proposal.bolts[0].bolt.clone();
+    let (first, second) = (proposal.units[0].id.clone(), proposal.units[1].id.clone());
+    let part = |owner: &str, unit: &str| Part {
+        owner: Some(owner.to_owned()),
+        intents: Vec::new(),
+        bolts: vec![bolt.clone()],
+        units: vec![unit.to_owned()],
+    };
+    let set = Act::SetParts(SetParts {
+        proposal: proposal.proposal.clone(),
+        change: 0,
+        parts: vec![part(OWNERS[0], &first), part(OWNERS[1], &second)],
+    });
+    judge(&mut standing, &set).unwrap();
+    let yes = |standing: &Standing, owner: &str, changes| {
+        Act::AnswerPart(AnswerPart {
+            proposal: proposal.proposal.clone(),
+            owner: Some(owner.to_owned()),
+            answer: Answer::Approved,
+            changes,
+            units: standing
+                .part_yes_units(&proposal.proposal, Some(owner), changes)
+                .unwrap(),
+        })
+    };
+    let points = Act::Change(ChangeProposal {
+        proposal: proposal.proposal.clone(),
+        number: 1,
+        change: Change::Points {
+            unit: first.clone(),
+            points: 8,
+        },
+    });
+    let first_yes = yes(&standing, OWNERS[0], 0);
+    for act in [first_yes, points] {
+        let before = standing.clone();
+        judge(&mut standing, &act).unwrap();
+        assert_eq!(ended_with_a_part_waiting(&before, &act, &standing), None);
+        assert!(standing.proposals[0].waits());
+    }
+    let second_yes = yes(&standing, OWNERS[1], 1);
+    judge(&mut standing, &second_yes).unwrap();
+    assert!(standing.proposals[0].waits());
+    let again = yes(&standing, OWNERS[0], 1);
+    let before = standing.clone();
+    judge(&mut standing, &again).unwrap();
+    assert_eq!(standing.proposals[0].state, ProposalState::Approved);
+    assert_eq!(ended_with_a_part_waiting(&before, &again, &standing), None);
+    assert!(standing.plan.unit(&first).is_some() && standing.plan.unit(&second).is_some());
 }

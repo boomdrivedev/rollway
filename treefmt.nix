@@ -26,8 +26,12 @@ in
     "*.md"
     # Written by cargo and devenv in their own layouts.
     "*.lock"
-    # The license's text, as the license gives it.
-    "LICENSE"
+    # Rollway's two licenses, each license's text as its steward gives it,
+    # with MadSwan LLC's copyright line in LICENSE-MIT
+    # (each-tool-is-licensed-mit-or-apache-2-0;
+    # each-tools-copyright-line-names-madswan-llc).
+    "LICENSE-MIT"
+    "LICENSE-APACHE"
     # Lists in gitignore syntax.
     ".gitignore"
     # Empty markers that keep OpenSpec's empty directories in the tree.
@@ -40,10 +44,10 @@ in
     # The cloud's schema of Rollway's store, byte for byte as boomdrive-cloud
     # holds it (a-released-schema-version-never-changes).
     "schema/**"
-    # The store's events as weir's generator prints them, which
-    # rollway:schema-generated holds byte for byte to what weir writes
+    # The store's events as weir's generator prints them into the rules,
+    # which rollway:schema-generated holds byte for byte to what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
-    "crates/rollway/src/events/**"
+    "crates/rules/src/events/**"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
@@ -70,12 +74,14 @@ in
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
 
-  # Biome lays out biome.json, the rules' table of cases and the test of
-  # their WebAssembly module, and the command line's tables of cases of a
-  # planning run's answers and brief, of a draft and of the settings, by
-  # the settings biome.json holds, the ones rules:format, rules:lint and
-  # rollway:format check by, so the two never differ. Biome is the package
-  # devenv.nix puts in the shell.
+  # Biome lays out biome.json, the rules' tables of cases, the judge's and
+  # the readings', and the test of their WebAssembly module, the command
+  # line's tables of cases of a planning run's answers and brief, of a
+  # draft and of the settings, and the Claude Code plugin's manifest, by
+  # the settings biome.json holds,
+  # the ones rules:format, rules:lint, rollway:format, claude-code:format
+  # and claude-code:lint check by, so the two never differ. Biome is the
+  # package devenv.nix puts in the shell.
   settings.formatter.biome = {
     command = "${pkgs.biome}/bin/biome";
     options = [
@@ -86,22 +92,26 @@ in
     includes = [
       "biome.json"
       "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway/tests/answers/*.json"
       "crates/rollway/tests/briefs/*.json"
       "crates/rollway/tests/drafts/*.json"
       "crates/rollway/tests/settings/*.json"
+      "plugins/claude-code/.claude-plugin/*.json"
     ];
   };
 
   # .prototools is TOML under a name with no extension.
   programs.taplo.enable = true;
   settings.formatter.taplo.includes = [ ".prototools" ];
-  # .versionrc is YAML under a name with no extension.
   programs.yamlfmt.enable = true;
-  settings.formatter.yamlfmt.includes = [ ".versionrc" ];
   programs.yamlfmt.settings.formatter = {
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # actionlint reads the keys and the expressions of each workflow of
+  # .github/workflows, which yamlfmt only lays out: a key, a permission or
+  # an expression that GitHub cannot read fails the format.
+  programs.actionlint.enable = true;
 }
