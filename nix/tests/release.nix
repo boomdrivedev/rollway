@@ -1,8 +1,6 @@
 # nix:test: the tree makes no version and no tag by a command of its own;
-# .github/workflows holds sluice.yml and sluice-pr.yml, the workflows of
-# sluice's pool, and timber.yml, timber's one workflow, and no other file
-# (`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`,
-# `every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
+# .github/workflows holds timber.yml, timber's one workflow, and no other
+# file (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
 # and timber.yml publishes each landing on main by the one step of
 # timber's own action, given the registry, the drive and the credentials,
 # in its one job
@@ -10,9 +8,7 @@
 # `a-versions-tag-names-the-commit-that-main-landed`). It reads each file
 # of .github/workflows, each .sh file of the tree outside its hidden
 # folders and target/, and the root's moon.yml, and timber.yml line by
-# line, as yamlfmt lays it out. `timber init actions` writes timber.yml,
-# and sluice's own setup writes the pool's two, so it reads no more of
-# those two than their names and that they make no version. One
+# line, as yamlfmt lays it out. `timber init actions` writes it. One
 # function, `findings`, gives a line for each break, naming the file; the
 # cases run it on the tree and on copies that each case breaks. GitHub
 # runs the workflows; this case holds what they say. flume's
@@ -118,11 +114,7 @@ let
     );
 
   # The workflows that .github/workflows holds, and no other.
-  expected = [
-    "sluice-pr.yml"
-    "sluice.yml"
-    "timber.yml"
-  ];
+  expected = [ "timber.yml" ];
 
   # Whether `line` starts timber.yml's one step: timber's action, named by
   # its major version, or by the full hash of its fix build's commit where
@@ -205,11 +197,11 @@ let
     in
     lib.concatMap (
       name:
-      t.expect (lib.elem name workflows) ".github/workflows/${name}: the tree holds no workflow ${name}, one of sluice.yml, sluice-pr.yml and timber.yml"
+      t.expect (lib.elem name workflows) ".github/workflows/${name}: the tree holds no workflow ${name}"
     ) expected
     ++ lib.concatMap (
       name:
-      t.expect (lib.elem name expected) ".github/workflows/${name}: a workflow beside sluice.yml, sluice-pr.yml and timber.yml, the three workflows of the tree"
+      t.expect (lib.elem name expected) ".github/workflows/${name}: a workflow beside timber.yml, the one workflow of the tree"
     ) workflows
     ++ lib.concatLists (lib.mapAttrsToList (name: tagging ".github/workflows/${name}") tree.workflows)
     ++ lib.concatLists (lib.mapAttrsToList tagging tree.scripts)
@@ -273,20 +265,12 @@ in
 {
   "The workflows, the scripts and the tasks have no finding" = findings tree;
 
-  "A fourth workflow" = named [ ".github/workflows/ci.yml" "beside sluice.yml" ] (holding (
+  "A second workflow" = named [ ".github/workflows/ci.yml" "beside timber.yml" ] (holding (
     tree.workflows
     // {
       "ci.yml" = "name: ci\n";
     }
   )) "where .github/workflows holds ci.yml";
-
-  "No pool workflows" =
-    let
-      copy = holding { "timber.yml" = treeTimber; };
-      what = "where .github/workflows holds timber.yml alone";
-    in
-    named [ ".github/workflows/sluice.yml" "holds no workflow" ] copy what
-    ++ named [ ".github/workflows/sluice-pr.yml" "holds no workflow" ] copy what;
 
   "No workflow of timber's" = named [ ".github/workflows/timber.yml" "holds no workflow" ] (holding (
     removeAttrs tree.workflows [ "timber.yml" ]
@@ -316,13 +300,6 @@ in
     "timber.yml"
     "names set-version"
   ] (appending "      - run: sh set-version.sh\n") "where timber.yml runs set-version.sh";
-
-  "A pool workflow that tags" = named [ "sluice.yml" "runs git tag" ] (holding (
-    tree.workflows
-    // {
-      "sluice.yml" = (tree.workflows."sluice.yml" or "") + "      - run: git tag \"$TAG\"\n";
-    }
-  )) "where sluice.yml runs git tag";
 
   "A script that tags" = named [ "release.sh" "runs git tag" ] (
     tree

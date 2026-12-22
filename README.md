@@ -92,8 +92,7 @@ At each push to `main`, the workflow `timber` runs timber's publish
 and then its follow by the one step of timber's own action,
 `boomdrivedev/timber-action@v1`, signed as `main`, the signer that
 `.config/timber.toml` lists. `timber init actions` writes it from that
-policy. Beside it, `.github/workflows/` holds `sluice.yml` and
-`sluice-pr.yml`, sluice's pool, and no other workflow. `v0.2.2`'s GitHub release holds its
+policy, and `.github/workflows/` holds no other. `v0.2.2`'s GitHub release holds its
 binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
 `v0.2.2` carries no binary. A machine installs each version from the
 flake at its tag:

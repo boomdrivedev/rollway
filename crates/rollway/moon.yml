@@ -1,19 +1,12 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The command line, rollway. Each check is one task, in the fast layer
-# (one-task-per-check).
 language: 'rust'
 layer: 'application'
 
-# rollway takes its rules from rollway-rules, so a change to the rules runs
-# rollway's checks too.
+# A change to the rules runs rollway's checks too.
 dependsOn: ['rules']
 
 tasks:
-  # The Rust by rustfmt, then the tables of cases of a planning run's brief
-  # and answers, of a draft and of the settings by Biome, with the settings
-  # /biome.json holds, which treefmt formats them by too
-  # (each-tracked-file-has-a-formatter).
   format:
     script: 'cargo fmt --check -p rollway && biome format crates/rollway/tests'
     inputs: ['/crates/rollway/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
@@ -29,32 +22,20 @@ tasks:
     inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The store's events, the rules' crates/rules/src/events/, are what weir's
-  # generator writes from schema/ now, file for file and byte for byte
-  # (each-stores-events-have-one-schema-and-one-generator). It builds and
-  # runs examples/schema-generated.rs, the one check of it, which the
-  # crate's unit test calls too. weir compares in memory, so it runs no
-  # test, writes nothing and reaches no network. It fails naming each file
-  # that differs, is missing or names no version. cargo takes the crates as
-  # Cargo.lock locks them (--locked). It builds the crate's library, a cargo
-  # build outside the static layer, so it is check-fast alone, and it builds in a
-  # target folder of its own.
+  # crates/rules/src/events/ is byte for byte what weir's generator writes from
+  # schema/. It compares in memory and writes nothing.
   schema-generated:
     command: 'cargo run --quiet --locked -p rollway --example schema-generated'
     inputs: ['/schema/**/*', '/crates/rules/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # A script, so it takes no argument after `--` and always runs the whole
-  # suite.
   test:
     script: 'cargo test -p rollway'
     inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # No layer, never cached and never run in CI: it runs the tests named
-  # after `--`, as `moon run rollway:test-files -- store::tables`, for a
-  # place at work, and is no check.
+  # The tests named after `--`, as `moon run rollway:test-files -- store::tables`.
   test-files:
     command: 'cargo test -p rollway'
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
