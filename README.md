@@ -118,11 +118,12 @@ at its pin of Rollway, and the page loads it.
 ## Working here
 
 ```sh
-sluice exec main   # the gate's checks, check-static and check-fast, tests among them
+sluice exec main   # the gate's checks, tests among them
 ```
 
-The gate requires `check-static` and `check-fast`, and `root:licenses`
-is among them: it reads the license of each crate that the workspace's
+The gate requires `check-static`, `check-fast` and `check-openspec`.
+`check-openspec` runs plugin-openspec's program of that name over the
+specs and each open change. `root:licenses`, in the other two, reads the license of each crate that the workspace's
 build resolves with cargo-deny against `deny.toml`, and fails a crate
 with none or with one off the list.
 
