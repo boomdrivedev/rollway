@@ -1,36 +1,5 @@
-# timber's policy for Rollway, which timber reads at a landed revision
-# of main (`the-policy-is-read-from-a-landed-revision`). timber's publish
-# names, tags and records each version of Rollway from it, and nothing of
-# Rollway's tree does (`no-file-of-a-tree-carries-a-version`): each
-# landing on main that changes the component is a version that git-cliff
-# names under the bump below and renders the notes of under cliff.toml,
-# and timber tags the landed commit
-# (`a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it`).
-# timber's one workflow, .github/workflows/timber.yml, which `timber init
-# actions` writes from this file, publishes each landing and then follows
-# it by the one step of timber's own action
-# (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`),
-# and signs as main below. The policy declares no installation and no
-# channel, so the follow moves nothing. nix:test's cases,
-# nix/tests/policy.nix, hold this file to the spec versioning, and its
-# signer to the workflow timber.
-
-# rollway, the one component (`a-version-belongs-to-a-declared-component`).
-# It packs no output: a host takes Rollway through its flake at a
-# version's tag, which builds rollway and its Claude Code plugin from that
-# tree (`rollway-is-released-as-millpond-is`,
-# `plugins-come-from-the-tools-flake`), so a version is a name and a tag.
-# Its paths are what Rollway's flake builds rollway and its plugin from:
-# the toolchain's pin, the workspace's manifest, its lock and its crates,
-# the flake under nix/, and the plugins, with the Boomdrive plugin's crate
-# and its kind. So each landing that changes what a version of Rollway is
-# made from, or what a host takes at its tag, moves its version, and a
-# landing of the specs, the store's schema, the docs or the shell's tools
-# alone makes none. A path names a folder whole where the flake reads a
-# folder, so a file that the flake comes to read in it needs no change
-# here. The prefix `v` carries on from Rollway's tags, `v0.1.0` to
-# `v0.2.2`, and timber's publish counts on from `v0.2.2`, which main
-# reaches.
+# rollway packs no output: a host takes it through its flake at the version's
+# tag. Its paths are what the flake builds rollway and its plugins from.
 [[component]]
 name = "rollway"
 outputs = []
@@ -46,23 +15,14 @@ paths = [
 ]
 prefix = "v"
 
-# Rollway's bump, which cliff.toml's [bump] gave each version up to
-# `v0.2.2`: a feature bumps the minor version, and while Rollway's major
-# version is 0, a breaking change does too, where timber's given rule
-# would make Rollway 1.0.0.
+# While Rollway's major version is 0, a breaking change bumps the minor version.
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
 
-# main, the job of the workflow timber on main, which signs each claim
-# and each move with its workflow identity: one workflow on one ref
-# (`timber-signs-in-a-ci-job-by-its-workflow-identity`). It signs the
-# provenance of each version that it publishes and each move that the
-# policy makes. nix:test holds the listing to the workflow's file.
 [signers.main]
 workflow = "https://github.com/boomdrivedev/rollway/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-# A version of Rollway is accepted on its provenance, signed by main.
 [acceptance]
 require = [{ kind = "provenance", signers = ["main"] }]

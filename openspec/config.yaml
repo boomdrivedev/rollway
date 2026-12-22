@@ -39,7 +39,7 @@ context: |
   Commits: stage by pathspec and commit the paths you wrote, git add
   <paths>, then git commit -m "<subject>" -- <paths>; never -a, never
   add . Conventional Commits subjects, scoped to the part of the tree
-  touched; the commit-msg hook refuses any other.
+  touched; the gate's root:commits refuses any other.
 
 rules:
   specs:

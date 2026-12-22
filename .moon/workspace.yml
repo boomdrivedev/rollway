@@ -1,18 +1,5 @@
-# moon runs Rollway's checks: one project per crate, one for the Claude
-# Code plugin, one for the flake, and the root, holding what spans the
-# tree (each-part-is-a-moon-project).
-# A branch's policy requires checks by tag, and every branch requires
-# both (.config/sluice.toml):
-#   check-static  each project's format, lint and typecheck tasks, which
-#                 run no test, and the root's read of each crate's
-#                 license (cargo-deny)
-#   check-fast    the crates' format, lint, type check and tests; the
-#                 flake's lint, type check and test; the root's format,
-#                 crates' licenses, specs and open changes
-# No task reads a Markdown file for its words (no-task-reads-markdown).
-# A task whose inputs are identical to a run that passed on this host, in
-# any worktree, replays from .moon/cache/outputs (a link into the git common
-# dir, made by devenv.nix) instead of running again.
+# Where a test task takes no argument after `--`, it is a script, so its replay
+# always stands for the whole suite. A narrowed run is its project's test-files.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:

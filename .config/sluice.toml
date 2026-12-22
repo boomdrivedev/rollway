@@ -1,72 +1,37 @@
-# sluice gates every merge onto main: the checks moon tags, in Rollway's
-# devenv shell, main on GitHub as the sluice app lands it. Every branch
-# requires the tasks tagged check-static, each project's format, lint and
-# typecheck, and those tagged check-fast, each crate's tests, the
-# plugin's test, the flake's cases and the specs and open changes, for the
-# projects a candidate affects. The fast layer is in the gate: the
-# person, 2026-12-18: "Agents shouldn't be running by hand. They need to
-# be part of the merge sluice gate and then they could run by hand using
-# `sluice exec`". So an agent runs the gate's layers before a submit with
-# `sluice exec`. No slow tier is in any gate of a boomdrive kit: the user,
-# 2026-12-03: "we do not want the slow tests running anywhere". Every
-# merge into a bolt is gated on main's checks too, and the bolt lands into
-# main by sluice.
 [tests]
 runner = "moon"
 toolchain = ["devenv", "print-dev-env"]
 
 [executor]
 kind = "sandbox"
-# Nothing the checks run reaches past the host.
 network = "localhost"
 
-# The systems a run says it ran on. deneb is macos-arm64, and its signer
-# claims that alone, as sluice's and boom's policies name it. The pool's
-# one system is linux-x64.
 [systems]
 macos-arm64 = { os = "macos", arch = "aarch64" }
-linux-x64 = { os = "linux", arch = "x86_64" }
 
-# deneb, where the sessions run and submit, signing as sessions with its
-# own key, as sluice's own policy names it, and of macos-arm64 alone.
-# Naming a signer keeps every branch with a remote on it, its state there
-# beside the branch, so the host that keeps main on origin takes main's
-# pull requests in
-# (a-branch-in-each-hosts-own-files-takes-no-pull-requests).
+# Naming a signer keeps every branch with a remote on it, its state there beside
+# the branch, so the host that keeps main on origin takes main's pull requests
+# in.
 [signers.sessions]
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 systems = ["macos-arm64"]
 
-# A bolt is gated as main is, and trusts the replays main trusts. Its
-# checks require each output task that main's require, so a bolt's version
-# carries the files a version of main does; the person chose "Same checks
-# as main"
-# (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
-# main requires no output task: timber's one component, rollway, packs no
-# output (.config/timber.toml), so the two lists agree.
+# A bolt requires each output task that main requires. Rollway packs no output,
+# so main requires none.
 [branches."bolt/*"]
-required = ["#check-static", "#check-fast"]
+require = ["#check-static", "#check-fast"]
 systems = ["macos-arm64"]
-trust = ["sessions", "forge"]
+trust = ["sessions"]
 parallel = 2
 batch = false
 flaky = "fail"
 timeout = "10m"
 remote = "origin"
 
-# main counts the runs deneb signs and the pool's, as sluice's and
-# boom's gates do. #check-static and #check-fast run on macos-arm64, which
-# the pool has no runner for, and [place] keeps them on the hosts, so they
-# run on deneb; the pool's setup, proto, installs no Nix
-# (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d`).
-# A task of linux-x64 alone, as a Linux archive, would go to the pool by
-# `systems_for`; Rollway's gate requires none. A replay counts only when a
-# run that deneb or the pool signed recorded a pass for its key: the cache
-# also holds what open shells ran.
 [branches.main]
-required = ["#check-static", "#check-fast"]
+require = ["#check-static", "#check-fast"]
 systems = ["macos-arm64"]
-trust = ["sessions", "forge"]
+trust = ["sessions"]
 parallel = 2
 batch = false
 flaky = "fail"
@@ -76,40 +41,6 @@ remote = "origin"
 [branches.main.pull_requests]
 reviews = 0
 
-# Rollway's Actions pool, on GitHub's runners: the workflow
-# .github/workflows/sluice.yml on main signs its runs by its own identity,
-# and each run of a pull request's head that .github/workflows/sluice-pr.yml
-# makes (`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`).
-# main and each bolt trust forge, and the pool takes only runs of its
-# system, linux-x64.
-[signers.forge]
-github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
-
-[pools.forge]
-github = { workflow = ".github/workflows/sluice.yml" }
-signer = "forge"
-runners = { linux-x64 = "ubuntu-24.04" }
-# The pool's machines take their tools from .prototools by proto, which
-# sluice's action installs from the release and digest that sluice's
-# setup crate holds, in place of [tests] toolchain
-# (`a-pool-names-the-setup-of-its-machines`). No check of Rollway's gate
-# builds a Nix package on the pool: [place] keeps the flake's tasks on the
-# hosts, so the pool names neither nix nor devenv
-# (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d`).
-setup = "proto"
-
-# Where each check may run, the branch's hosts or the pool: the person,
-# 2026-12-20, on design's card req_4f7e7eebcaf5432e8507, "Cheap on the
-# host; Linux and heavy tests on GitHub's pool"
-# (`a-policy-lists-where-a-check-may-run@45e88444965b`). Each project's
-# format, lint and typecheck, #check-static, and its tests and the tree's
-# fast checks, #check-fast, run on the hosts. The flake's tasks, nix:*,
-# stay on the hosts too, should a gate name one by its task, since the
-# pool's runner takes no Nix for a check. Rollway's gate requires no check
-# on linux-x64 and no heavy tier, so no key names the pool. A key names a
-# check as a run holds it, by its tag or its task, and the tasks under a
-# tag run where the tag does
-# (`every-policy-table-that-names-checks-matches-its-keys-one-way@b1fa6c4c16d4`).
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]

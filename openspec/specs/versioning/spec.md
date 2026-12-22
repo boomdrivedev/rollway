@@ -6,8 +6,8 @@ names one, nothing in the tree makes or tags one, `cliff.toml` gives the
 notes and names no output, and only git-cliff, in timber's publish,
 names a version (no-file-of-a-tree-carries-a-version;
 a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
-`.github/workflows/` holds sluice's pool and timber's one workflow, and
-the workflow `timber` publishes each landing.
+`.github/workflows/` holds timber's one workflow alone, and the workflow
+`timber` publishes each landing. The gate checks each commit's message.
 
 ## Requirements
 
@@ -27,30 +27,30 @@ No script, workflow or task of the tree SHALL reckon a version, write one into a
 #### Scenario: The workflows, the scripts and the tasks
 
 - **WHEN** `nix:test` reads each file of `.github/workflows/`, each `.sh` file of the tree outside its hidden folders, and the root's `moon.yml`
-- **THEN** no line of a workflow or a script but a comment runs git-cliff, `git tag`, a push of a `refs/tags/` ref or `gh release`, or names `set-version`, the root project has no task `versions` and no task `release`, and the case reports nothing
+- **THEN** no line of a workflow or a script but a comment runs git-cliff, `git tag`, a push of a `refs/tags/` ref or `gh release`, or names `set-version`, the root project has no task `versions` and no task `release`, its task `commits`, which runs git-cliff, names no version and writes no file, and the case reports nothing
 
 #### Scenario: A workflow, a script or a task that tags
 
-- **WHEN** the case reads, each in place of the tree's, `timber.yml` with the line `git tag "$TAG"`, the line `git push origin refs/tags/v1.0.0`, the line `gh release create "$TAG"`, the line `git-cliff --bump` or the line `sh set-version.sh`; `sluice.yml` with the line `git tag "$TAG"`; a script `release.sh` with the line `git tag "$TAG"`; and a root `moon.yml` with a task `release`
+- **WHEN** the case reads, each in place of the tree's, `timber.yml` with the line `git tag "$TAG"`, the line `git push origin refs/tags/v1.0.0`, the line `gh release create "$TAG"`, the line `git-cliff --bump` or the line `sh set-version.sh`; a script `release.sh` with the line `git tag "$TAG"`; and a root `moon.yml` with a task `release`
 - **THEN** it reports a line for each, naming the file and the break
 
-### Requirement: Rollway's workflows are sluice's pool and timber's one
+### Requirement: Rollway's one workflow is timber's
 
-`.github/workflows/` SHALL hold `sluice.yml` and `sluice-pr.yml`, the workflows of sluice's pool, and `timber.yml`, timber's one workflow, and no other file, and a case of `nix:test` SHALL name each file that is missing or beside them (`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`, `every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+`.github/workflows/` SHALL hold `timber.yml`, timber's one workflow, and no other file, and a case of `nix:test` SHALL name it where it is missing, and each file beside it (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
-#### Scenario: The workflows as they land
+#### Scenario: The workflow as it lands
 
 - **WHEN** `nix:test` reads the names of the files of `.github/workflows/`
-- **THEN** they are `sluice.yml`, `sluice-pr.yml` and `timber.yml`, and the case reports nothing
+- **THEN** `timber.yml` is the one file, and the case reports nothing
 
-#### Scenario: A fourth workflow, or a missing one
+#### Scenario: A second workflow, or none of timber's
 
-- **WHEN** the case reads, each in place of the tree's, the workflows with a fourth file `ci.yml`, the workflows with `timber.yml` alone, and the workflows with no `timber.yml`
-- **THEN** it reports a line for each, naming `ci.yml` beside the three, or each of `sluice.yml`, `sluice-pr.yml` and `timber.yml` that the folder does not hold
+- **WHEN** the case reads, each in place of the tree's, the workflows with a second file `ci.yml`, and the workflows with no `timber.yml`
+- **THEN** it reports a line for each, naming `ci.yml` beside `timber.yml`, or the `timber.yml` that the folder does not hold
 
 ### Requirement: cliff.toml is the template of Rollway's notes
 
-`cliff.toml` SHALL hold git-cliff's `[changelog]` and `[git]` tables: a group for each of breaking changes, features, fixes, performance, refactors and documentation, in that order, conventional commits alone, a `chore` skipped, each `Co-Authored-By` trailer taken out, and each commit's link to Rollway's repository. It SHALL hold no `[bump]` table and no `tag_pattern`.
+`cliff.toml` SHALL hold git-cliff's `[changelog]` and `[git]` tables: a group for each of breaking changes, features, fixes, performance, refactors and documentation, in that order, conventional commits alone, every other type skipped, a `chore` among them, each `Co-Authored-By` trailer taken out, and each commit's link to Rollway's repository. It SHALL hold no `[bump]` table and no `tag_pattern`.
 
 #### Scenario: The notes of the unreleased commits
 
@@ -61,6 +61,20 @@ No script, workflow or task of the tree SHALL reckon a version, write one into a
 
 - **WHEN** `cliff.toml` is read
 - **THEN** it holds no `[bump]` table and no `tag_pattern`
+
+### Requirement: The gate checks each commit's message
+
+`cliff.toml` SHALL set `require_conventional`, and its parsers SHALL skip a merge, a revert and the commit named `sluice candidate`, in which sluice joins a base and a submission. The task `root:commits`, tagged `check-static` and `check-fast`, SHALL run git-cliff over the commits since the last `v*` tag, and SHALL fail where one that no parser skips is not a conventional commit.
+
+#### Scenario: A conventional commit, a revert and sluice's candidate
+
+- **WHEN** the commits since the last `v*` tag are conventional, or `git revert` wrote them, or their message is `sluice candidate`
+- **THEN** `root:commits` passes
+
+#### Scenario: A commit that is not conventional
+
+- **WHEN** a commit since the last `v*` tag has the message `update`
+- **THEN** `root:commits` fails
 
 ### Requirement: Rollway takes no release commit
 
