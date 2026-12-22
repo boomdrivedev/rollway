@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-place-given.json
+---
+refused: what is due does not read: unknown field `place`, expected one of `drive`, `kinds`, `repositories`, `intents` at line 1 column 24

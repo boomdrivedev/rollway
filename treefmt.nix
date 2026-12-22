@@ -95,6 +95,7 @@ in
     includes = [
       "biome.json"
       "crates/brief/tests/briefs/*.json"
+      "crates/brief/tests/composed/*.json"
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"

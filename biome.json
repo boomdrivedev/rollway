@@ -9,6 +9,7 @@
     "includes": [
       "biome.json",
       "crates/brief/tests/briefs/**",
+      "crates/brief/tests/composed/**",
       "crates/rules/tests/cases/**",
       "crates/rules/tests/readings/**",
       "crates/rules/tests/wasm/**",

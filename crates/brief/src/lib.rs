@@ -4,6 +4,8 @@
 //!
 //! It does no I/O: its caller gives it JSON text and keeps what it gives.
 
+mod compose;
 mod read;
 
+pub use compose::{compose, BOUND};
 pub use read::{read, Brief, Claim, ClaimIntent, DueIntent, IntentState, Reason, Repository};

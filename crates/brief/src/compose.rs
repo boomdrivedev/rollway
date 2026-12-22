@@ -1,0 +1,220 @@
+//! The composition of a planning run's brief from what is due: each entry
+//! checked as its caller gave it, then joined, so that one repository, one
+//! reason and one claim due for several reasons is one entry of the brief
+//! (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
+//!
+//! Entries that disagree are refused, never settled by their order: they
+//! mean that the caller read two states.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use crate::read::{
+    are_kinds, due_intents, is_drive, is_due, parsed, repository, Brief, Claim, DueIntent,
+    GivenDueIntent, GivenRepository, Repository,
+};
+
+/// The most code points that a launch's parameters hold: the `maxLength`
+/// of `parameters` in version 7 of flume's `LaunchOffered`.
+pub const BOUND: usize = 16_384;
+
+/// What is due, as its text gives it: the brief's form with no place.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Due {
+    drive: String,
+    kinds: Vec<String>,
+    repositories: Vec<GivenRepository>,
+    intents: Vec<GivenDueIntent>,
+}
+
+/// The brief's compact JSON text, its place null, of what is due, whose
+/// JSON text is `due`: the brief's form with no place, in which a
+/// repository, a reason or a claim may stand several times. Refused in
+/// words that name the field at its place in the lists of `due`, or the
+/// brief's length where it is past [`BOUND`].
+pub fn compose(due: &str) -> Result<String, String> {
+    let due: Due = parsed("what is due", due)?;
+    is_due(&due.repositories, &due.intents)?;
+    is_drive(&due.drive)?;
+    are_kinds(&due.kinds)?;
+    let repositories = due
+        .repositories
+        .into_iter()
+        .enumerate()
+        .map(|(at, given)| repository(at, given))
+        .collect::<Result<Vec<_>, _>>()?;
+    let intents = due_intents(due.intents)?;
+    are_one_version_each(&repositories)?;
+    are_due_once(&intents)?;
+    let brief = Brief {
+        drive: due.drive,
+        place: None,
+        kinds: due.kinds,
+        repositories: joined(repositories)?,
+        intents,
+    };
+    let text = serde_json::to_string(&brief)
+        .map_err(|error| format!("the brief is not written as JSON: {error}"))?;
+    let length = text.chars().count();
+    if length > BOUND {
+        return Err(format!(
+            "the brief holds {length} characters, and a launch's parameters hold at most {BOUND}: ask for less in one launch"
+        ));
+    }
+    Ok(text)
+}
+
+/// The name of `record`, a record of Boom's by its version.
+fn name(record: &str) -> &str {
+    record.split_once('@').map_or(record, |(name, _)| name)
+}
+
+/// That `repositories` give each claim at one version, with one statement
+/// and one list of intents, wherever it stands: Boom accepts one version of
+/// a claim at a time in a drive.
+fn are_one_version_each(repositories: &[Repository]) -> Result<(), String> {
+    let mut given: BTreeMap<&str, (String, &Claim)> = BTreeMap::new();
+    for (at, repository) in repositories.iter().enumerate() {
+        for (nth, claim) in repository.claims.iter().enumerate() {
+            let place = format!("repositories[{at}].claims[{nth}]");
+            let Some((first, earlier)) = given.get(name(&claim.claim)) else {
+                given.insert(name(&claim.claim), (place, claim));
+                continue;
+            };
+            if earlier.claim != claim.claim {
+                return Err(format!(
+                    "what is due gives one claim at two versions, {} at {first} and {} at {place}",
+                    earlier.claim, claim.claim
+                ));
+            }
+            for (differs, what) in [
+                (earlier.statement != claim.statement, "statements"),
+                (earlier.intents != claim.intents, "lists of intents"),
+            ] {
+                if differs {
+                    return Err(format!(
+                        "what is due gives the claim {} two {what}, at {first} and {place}",
+                        claim.claim
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// That `intents` give each intent once, whatever its version.
+fn are_due_once(intents: &[DueIntent]) -> Result<(), String> {
+    let mut given: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+    for (at, due) in intents.iter().enumerate() {
+        if let Some((first, earlier)) = given.insert(name(&due.intent), (at, &due.intent)) {
+            return Err(format!(
+                "what is due gives one intent twice, {earlier} at intents[{first}] and {} at intents[{at}]",
+                due.intent
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `repositories`, each one once, at its first place, with the reasons and
+/// the claims of each of its entries. Refused where two entries of one
+/// repository give two owners.
+fn joined(repositories: Vec<Repository>) -> Result<Vec<Repository>, String> {
+    let mut joined: Vec<(usize, Repository)> = Vec::new();
+    for (at, given) in repositories.into_iter().enumerate() {
+        let named = joined
+            .iter()
+            .position(|(_, held)| held.repository == given.repository);
+        let into = match named {
+            Some(named) => {
+                let (first, held) = &joined[named];
+                if held.owner != given.owner {
+                    return Err(format!(
+                        "what is due gives the repository {} two owners, {} at repositories[{first}] and {} at repositories[{at}]",
+                        given.repository,
+                        owner(held),
+                        owner(&given)
+                    ));
+                }
+                named
+            }
+            None => {
+                joined.push((
+                    at,
+                    Repository {
+                        repository: given.repository,
+                        owner: given.owner,
+                        reasons: Vec::new(),
+                        claims: Vec::new(),
+                    },
+                ));
+                joined.len() - 1
+            }
+        };
+        let held = &mut joined[into].1;
+        for reason in given.reasons {
+            if !held.reasons.contains(&reason) {
+                held.reasons.push(reason);
+            }
+        }
+        for claim in given.claims {
+            match held.claims.iter_mut().find(|one| one.claim == claim.claim) {
+                Some(one) => one.held |= claim.held,
+                None => held.claims.push(claim),
+            }
+        }
+    }
+    Ok(joined.into_iter().map(|(_, one)| one).collect())
+}
+
+/// The owner of `repository` in words: the member's id, or none.
+fn owner(repository: &Repository) -> &str {
+    repository.owner.as_deref().unwrap_or("none")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// One ask of one claim whose words are `statement`, as what is due.
+    fn due(statement: &str) -> String {
+        json!({
+            "drive": "local",
+            "kinds": ["change", "chore"],
+            "repositories": [{
+                "repository": "boomdrivedev/trial-repo",
+                "owner": null,
+                "reasons": [{"why": "asked", "link": null}],
+                "claims": [{
+                    "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+                    "statement": statement,
+                    "held": false,
+                    "intents": [],
+                }],
+            }],
+            "intents": [],
+        })
+        .to_string()
+    }
+
+    /// A brief of 16,384 code points, whose statement is letters of two and
+    /// of four bytes, is taken, and of 16,385 is refused with both numbers:
+    /// the bound counts code points, never bytes.
+    #[test]
+    fn a_brief_at_the_bound_and_one_past_it() {
+        let around = compose(&due("")).unwrap().chars().count();
+        let statement: String = "é𝒷".chars().cycle().take(BOUND - around).collect();
+        let text = compose(&due(&statement)).unwrap();
+        assert_eq!(text.chars().count(), 16_384);
+        assert!(text.len() > 16_384);
+
+        let words = compose(&due(&(statement + "é"))).unwrap_err();
+        assert!(words.contains("16385"), "{words}");
+        assert!(words.contains("16384"), "{words}");
+    }
+}
