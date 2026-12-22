@@ -56,14 +56,14 @@ None.
 
 ## Impact
 
-- New: `crates/rollway/src/flume.rs` and `crates/rollway/src/commands/run.rs`,
-  with their unit tests.
+- New: `crates/rollway/src/flume.rs`, `crates/rollway/src/programs.rs` and
+  `crates/rollway/src/commands/run.rs`.
 - `crates/rules/src/plan.rs` and `tests/properties.rs`: the units whose
   turn has come.
 - `crates/rollway/src/store/drive_store.rs`: the read of the position and
   of each unit's run.
 - `crates/rollway/src/main.rs`, `commands/mod.rs`, `commands/support.rs`
   and `tests/binary.rs`.
-- `plugins/claude-code/skills/using-rollway/SKILL.md`.
+- `plugins/claude-code/skills/using-rollway/SKILL.md` and `README.md`.
 - The host needs a flume that answers `flume launches` and `flume clone`.
   No crate and no schema version is added.

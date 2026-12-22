@@ -13,10 +13,13 @@ See proposal.md, Why. What stands at the change's base:
   stays in the log (`store/materialize.rs`, `store/tables.rs`).
 - `DriveStore::reading` opens the store for one read, and `write_all`
   judges a list of events in order and commits all of them or none.
-- `Accounts::attached` says whether an account's `host.toml` attaches the
-  drive's store (`store/open.rs`).
+- `Accounts::naming` gives the account's `host.toml` that names a drive,
+  and that file lists the drive's stores that sync (`store/open.rs`).
 - A command takes what it reads from the host through `Host`, whose
   fields a unit test replaces (`commands/mod.rs`, `commands/support.rs`).
+- weir-resident's child call has the seam `Run`, which runs a call to its
+  end. `Direct` serves it in a process with no resident, and the kit's
+  `Scripted` answers each call by its program and its arguments.
 - `flume launches --drive <drive> --after <number> --json` gives each
   launch and end past a number, in the store's order, each with its number
   and its place. A launch gives `name`, `kind` as `<source>/<name>@<version>`,
@@ -44,6 +47,7 @@ The claims that this design rests on:
 | `a-rollway-command-opens-its-store-only-to-read-or-write-it@e272fd0fa0b3` | the store is shut while flume works |
 | `a-rule-two-tools-apply-has-one-owner@9141538ac2c2` | flume owns where a repository's folder is |
 | `a-reader-names-each-event-by-its-stores-generated-definition@0f28ed886071` | the position selects its events by their generated names |
+| `each-process-a-tool-starts-goes-through-weir-residents-child-call@b238a3f99eb0` | flume runs through the seam `Run`. The claim binds five tools and not yet Rollway, which follows the family's one design |
 | `one-live-place-for-each-repository-kind-and-name@96bd66e9aee7` | flume refuses a second live place of one unit |
 | `a-planning-launch-reads-the-drive-only-through-its-brief@ce11bd56bf31` | a planning run never runs `rollway run` |
 | `logic-is-tested-as-units-and-few-tests-run-the-binary@85a7e3da7f26` | the pass is tested with a fake flume, and one test runs the binary |
@@ -76,8 +80,9 @@ The claims that this design rests on:
    the standing, in memory (decision 4), and write the runs in one commit.
 3. Find the units whose turn has come in the standing that those runs
    leave (decision 2), and ask flume to run each (decision 3).
-4. Where flume took a launch, ask for the records past the first read's
-   `last`, turn them into runs over the same standing, and write them.
+4. Where the pass asked for a launch, ask for the records past the first
+   read's `last`, turn them into runs over the same standing, and write
+   them.
 
 The runs of step 2 are written before any launch, so a launch follows
 only from a plan that the store holds. A unit whose turn comes from an end
@@ -104,15 +109,28 @@ standing, so the rule of a start has one home.
 - Not taken: refusing a start in a held bolt in the judge. A place that
   started just before a hold is a fact, and the store must take it.
 
-### 3. flume is a seam of one call, and the launch names the branch
+### 3. flume runs through the family's child call, and the launch names the branch
 
-`crates/rollway/src/flume.rs` holds the arguments of the three commands
-and the reader of their JSON. `Host` gains `flume`, a function from a
-command's arguments to what the program printed on standard output and
-standard error. `main.rs` binds it to the program `flume` of the `PATH`,
-with standard input empty. The fake in `commands/support.rs` keeps each
-call's arguments and gives JSON in flume's own form, so the tests run the
-real arguments and the real reader.
+`Host` gains `run`, weir-resident's seam `Run`, through which a command
+runs each program of the host. `main.rs` binds it to `programs.rs`, which
+runs each call through `Direct` on Rollway's state folder, made where it
+does not stand, for the child's record. The unit tests bind it to the
+kit's `Scripted`. The program is `flume` of the `PATH`, with standard
+input empty.
+
+`crates/rollway/src/flume.rs` holds the arguments of `flume launches`,
+`flume clone` and `flume launch`, and the reader of each answer. It knows
+no unit, no bolt and no pass, so each command that asks flume calls it.
+What a unit's launch names, and its brief, are in `commands/run.rs`.
+
+Each of the two reads has the family's limit, `weir_bounded::TRY_FOR`. The
+launch has none: a launch that is killed partway can leave a place that
+the answer does not name.
+
+`Scripted` gives one answer for one list of arguments, so a test whose
+pass launches gives the first read a `last` past its position. The test
+that the store is shut runs `Scripted` behind a `Run` of its own, which
+opens the store at each call.
 
 A unit's launch is:
 
@@ -136,6 +154,8 @@ left out where empty. This is what
 briefs. The brief is words for the unit's agent, and flume reads no bolt
 from it.
 
+- Not taken: a field of `Host` for flume alone. Rollway would then have two
+  ways to start a program.
 - Not taken: `flume launch --mark <unit id>`. flume's launch record does
   not give the mark, so it would match nothing.
 - Not taken: finding a clone by Rollway's own rule of folders. flume owns
@@ -223,6 +243,9 @@ branch, are accepted claims already.
   plan keeps the unit's.
 - [The bolt `rollway-plans-a-drive-with-no-cloud` changes what attaches a
   drive's store] → The pass asks `Accounts` alone, so it follows.
+- [That bolt's change calls `flume clone` and `flume launch` too] → Whichever
+  merges second takes the first one's reading of both answers from
+  `flume.rs`, and its seam `run`, and leaves one of each.
 
 ## Migration Plan
 
