@@ -78,8 +78,9 @@ ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
 serde_json_canonicalizer = "=0.4.1"
 # Rollway's settings, which are TOML.
 toml = "1"
-# The moment of a proposal and of an answer, in RFC 3339.
-time = { version = "0.3", features = ["formatting"] }
+# The moment of a proposal and of an answer, written in RFC 3339, and the
+# moment of a launch, read from it.
+time = { version = "0.3", features = ["formatting", "parsing"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 

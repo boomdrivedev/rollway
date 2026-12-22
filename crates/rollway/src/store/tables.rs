@@ -1081,6 +1081,44 @@ pub fn proposal_columns<E: Display>(
     .collect()
 }
 
+/// A unit's own columns, which its row of `units` holds beside what the
+/// rules keep of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitColumns {
+    pub unit: String,
+    pub state: UnitState,
+    /// The proposal whose yes made it, or none where a member added it.
+    pub proposal: Option<String>,
+    /// The place that its start named.
+    pub place: Option<String>,
+    /// The branch that its start named.
+    pub branch: Option<String>,
+}
+
+/// Each unit's own columns, in the order of their ids, read through
+/// `query`.
+pub fn unit_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<UnitColumns>, String> {
+    let table = "units";
+    read(
+        &query,
+        table,
+        "SELECT unit, state, proposal, place, branch FROM units ORDER BY unit",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(UnitColumns {
+            unit: text_of(table, &row, "unit")?,
+            state: word_of::<UnitState>(table, &row, "state")?,
+            proposal: optional_of(table, &row, "proposal")?,
+            place: optional_of(table, &row, "place")?,
+            branch: optional_of(table, &row, "branch")?,
+        })
+    })
+    .collect()
+}
+
 /// An approval of one head of a bolt, as a row of `bolt_approvals` holds
 /// it.
 #[derive(Clone, Debug, PartialEq, Eq)]

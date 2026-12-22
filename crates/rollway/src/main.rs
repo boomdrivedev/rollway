@@ -4,7 +4,7 @@
 //! with what it reads from this host.
 
 use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
@@ -13,6 +13,7 @@ use rollway::commands::planning::Planning;
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
+use rollway::programs::Programs;
 use rollway::sign::SshKeygen;
 use rollway::store::DriveStore;
 use rollway_rules::Policy;
@@ -78,6 +79,15 @@ enum Command {
     /// Act on a bolt
     #[command(subcommand)]
     Bolt(OnBolt),
+    /// One pass over a drive with no cloud: record each launch and end of
+    /// the plan's units from flume's store, ask flume to run each unit whose
+    /// turn has come, and record each start
+    Run {
+        /// The recipient of each place's ends, a terminal's session or a
+        /// role's address, else the one that flume finds
+        #[arg(long)]
+        recipient: Option<String>,
+    },
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
     #[command(subcommand)]
@@ -208,8 +218,10 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
     };
     let variable = std::env::var(ROLLWAY_DRIVE).ok();
     let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
+    let store = DriveStore::of_host(drive);
+    let programs = Programs::new(store.state().map(Path::to_path_buf));
     let mut host = Host {
-        store: DriveStore::of_host(drive),
+        store,
         stdin: Box::new(|| {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).map(|_| text)
@@ -219,6 +231,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         ids: Box::new(commands::random_id),
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
+        run: Box::new(programs),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -308,6 +321,7 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
             )
             .await
         }
+        Command::Run { recipient } => commands::run::run(host, recipient.as_deref()).await,
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),

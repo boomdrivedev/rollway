@@ -30,6 +30,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to one part of a waiting proposal, named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
+| `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -68,10 +69,6 @@ tool of the family keeps that copy yet, so on a host today
 
 ## Not built yet
 
-- On a drive with no cloud, Rollway does not yet ask flume to run each
-  unit whose turn has come, nor write each unit's start, merge and
-  drop from the ends that it reads back
-  (`rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`).
 - Rollway does not yet launch a planning run on a drive with no cloud.
 
 ## Installing
