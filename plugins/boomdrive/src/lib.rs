@@ -1,8 +1,9 @@
 //! Rollway's Boomdrive plugin: the packages of its kinds, which flume reads
-//! from the plugin's kinds folder by the source `rollway`. It holds one,
-//! `kinds/plan@1`, the kind `rollway/plan@1`: a planning run whose stages
-//! climb the ladder from code to a small model to a larger model
-//! (a-planning-run-is-one-kind-whose-stages-climb-the-ladder).
+//! from the plugin's kinds folder by the source `rollway`. It holds each
+//! version of the kind `rollway/plan`, `kinds/plan@1` and `kinds/plan@2`: a
+//! planning run whose stages climb the ladder from code to a small model to
+//! a larger model
+//! (code-finds-a-cheap-model-answers-and-a-larger-model-takes-what-clashes).
 
 use std::path::{Path, PathBuf};
 
