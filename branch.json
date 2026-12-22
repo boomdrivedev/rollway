@@ -1,0 +1,18 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollways-checks-of-specs-and-format",
+  "log": "sluice/log@1",
+  "base": "4c14bbad626f731a3c49640da3ac4e889b82735b",
+  "verified": false,
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "4c14bbad626f731a3c49640da3ac4e889b82735b",
+  "made_from": "main",
+  "kept": "2026-12-22T16:42:46Z"
+}
