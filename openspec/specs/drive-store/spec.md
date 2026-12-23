@@ -44,7 +44,7 @@ The store SHALL sync only where the `host.toml` that names its drive lists `roll
 
 ### Requirement: The store's events are the published schema that Rollway pins
 
-The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, one folder for each version with its shared definitions, and `marks.json` beside them. The repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them (`a-tool-builds-each-schema-only-from-its-pinned-set`, `each-stores-events-have-one-schema-and-one-generator`).
+The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them.
 
 #### Scenario: The pinned copy and its Rust
 
