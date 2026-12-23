@@ -44,15 +44,13 @@ let
     "plugins/claude-code/skills/using-rollway/SKILL.md"
   ];
 
-  # The files that no host takes: the pages, the specs, the store's
-  # schema, the notes' template, the policy itself, the other files of
-  # .config, the shell's tools and the checks' configuration.
+  # The files that no host takes: the pages, the specs, the notes'
+  # template, the policy itself, the other files of .config, the shell's tools and the checks' configuration.
   noHost = [
     "README.md"
     "CLAUDE.md"
     "AGENTS.md"
     "openspec/config.yaml"
-    "schema/v1/UnitAdded.schema.json"
     "cliff.toml"
     ".config/timber.toml"
     ".config/sluice.toml"

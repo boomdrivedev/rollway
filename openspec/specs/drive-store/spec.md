@@ -57,23 +57,28 @@ The store SHALL sync only where the `host.toml` that names its drive lists `roll
 - **WHEN** an act is written to a drive that an account's `host.toml` names with no `stores`, with `stores = []`, or with `stores = ["timber"]`
 - **THEN** the store takes the act with no backend and waits for no push, and a read gives the act
 
-### Requirement: The store's events are versions 1, 2, 4 and 5 of the published schema for Rollway
+### Requirement: The store's events are the published schema that Rollway pins
 
-The store's events SHALL be versions 1, 2, 4 and 5 of Rollway's schema as boomdrive-cloud defines them and `boomdrivedev/schemas` publishes them, each version with its shared definitions, held in `schema/v1/`, `schema/v2/`, `schema/v4/` and `schema/v5/` byte for byte as the published copy holds them. The Rust that reads and writes the events SHALL be what weir's generator writes from `schema/` into Rollway's rules, which the command line takes from them.
+The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them.
+
+#### Scenario: The pinned copy and its Rust
+
+- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`
+- **THEN** `moon run rollway:schema-generated` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
 
 #### Scenario: A schema changed and its Rust not
 
-- **WHEN** a property is added to `schema/v1/UnitAdded.schema.json`, and its Rust is not written again
+- **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
 - **THEN** `moon run rollway:schema-generated` fails, naming the generated file that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** each example of each of the twenty-two events reads as the act of its event: the eleven of version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three unit runs as version 1's, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`
+- **THEN** `v3.RepositoriesPlanned`, which Rollway does not write, reads as no act, and each example of each of the other twenty-two events reads as the act of its event: the eleven of version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three unit runs as version 1's, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`
 
 ### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
 
-Rollway SHALL open each store speaking versions 1, 2, 4 and 5, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store, the event and its version, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store, the event and its version, and SHALL hold nothing of that commit.
 
 #### Scenario: A commit of another version
 
@@ -165,12 +170,17 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
-Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words.
+Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words, the client id of the copy that committed it, the proposal, bolt and unit that it names, and the place, the member and the signature that it gives.
 
 #### Scenario: Two hosts propose for one repository
 
 - **WHEN** the store's order holds two `v1.ProposalMade` for `boomdrivedev/rollway`, each made at the same head on its own host
-- **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`
+- **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`, with the client id of the second host's copy, the second proposal's id and its place
+
+#### Scenario: What an event passed over names
+
+- **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
+- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
 ### Requirement: A command holds the store only while it reads or writes it
 
@@ -225,7 +235,7 @@ Rollway SHALL open a drive's store with its build, the revision and the build th
 
 ### Requirement: Rollway names each event by the Rust that weir writes
 
-Rollway's rules and its command line SHALL take each event's name from the Rust that weir writes from `schema/`, and no expression of their code outside tests SHALL spell an event's name. Each reading of the store that selects events by name SHALL select each event that the rules read as its act, and a test SHALL hold each such selection to the Rust's list of names.
+Rollway's rules and its command line SHALL take each event's name from the Rust that weir writes from the pinned copy, and no expression of their code outside tests SHALL spell an event's name. Each reading of the store that selects events by name SHALL select each event that the rules read as its act, and a test SHALL hold each such selection to the Rust's list of names.
 
 #### Scenario: A unit's landing selects each merge
 

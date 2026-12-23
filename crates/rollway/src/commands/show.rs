@@ -1,19 +1,25 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
-//! of it, with each of its parts and its newest answer, and of one answered
+//! of it, with each of its parts and its newest answer, of one answered
 //! whole its answer, each answer's signature checked as the store's log
-//! holds it
+//! holds it, and the acts on it that the store passed over; or of a
+//! proposal that the store never took, its acts passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
 //! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
-//! a-proposal-takes-a-yes-for-each-owners-part).
+//! a-proposal-takes-a-yes-for-each-owners-part;
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+
+use std::collections::BTreeSet;
 
 use livestore_schema::Event as _;
+use rollway_rules::Standing;
 use serde_json::Value;
 
 use super::proposals::own;
 use super::{named, Host, Outcome, Refused};
 use crate::events::{v1, v5};
+use crate::passed;
 use crate::sheet;
-use crate::store::tables::PartAnswerColumns;
+use crate::store::tables::{PartAnswerColumns, PassedOver};
 
 /// The name of a whole proposal's answer, by its generated type, which the
 /// sheet selects. A test holds it to the one name that the rules read as a
@@ -26,13 +32,15 @@ pub(crate) const WHOLE_ANSWER: &str = v1::ProposalAnswered::NAME;
 /// answer (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const PART_ANSWER: &str = v5::PartAnswered::NAME;
 
-/// The sheet of the proposal that `given` names.
+/// The sheet of the proposal that `given` names, among the proposals of the
+/// standing and those that the store never took.
 pub async fn show(host: &mut Host, given: &str) -> Outcome {
     let read = host
         .store
         .reading(|reading| {
             let standing = reading.standing()?;
-            let id = match named(&standing, given) {
+            let over = reading.passed_over()?;
+            let id = match named(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -43,18 +51,59 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
                 }
                 _ => None,
             };
+            let over = on_proposal(over, &id);
+            let client = reading.client().to_owned();
             let parts_answered = newest_logged(
                 &reading.part_answers()?,
                 &reading.events(PART_ANSWER, "proposal", &id)?,
                 &id,
             );
-            Ok(Ok((standing, id, columns, answered, parts_answered)))
+            Ok(Ok((
+                standing,
+                id,
+                columns,
+                answered,
+                parts_answered,
+                over,
+                client,
+            )))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, answered, parts_answered) = read?;
-    sheet::drawn(&standing, &id, &columns, answered.as_ref(), &parts_answered)
-        .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
+    let (standing, id, columns, answered, parts_answered, over, client) = read?;
+    if standing.proposal(&id).is_none() {
+        return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
+    }
+    sheet::drawn(
+        &standing,
+        &id,
+        &columns,
+        answered.as_ref(),
+        &parts_answered,
+        &over,
+        &client,
+    )
+    .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
+}
+
+/// The ids of the proposals that an act of `over` names and `standing`
+/// does not hold, each once, in order: the proposals that the store never
+/// took.
+fn never_taken(standing: &Standing, over: &[PassedOver]) -> Vec<String> {
+    over.iter()
+        .filter_map(|act| act.proposal.as_deref())
+        .filter(|id| standing.proposal(id).is_none())
+        .map(str::to_owned)
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect()
+}
+
+/// The acts of `over` on the proposal `id`, in the store's order.
+fn on_proposal(over: Vec<PassedOver>, id: &str) -> Vec<PassedOver> {
+    over.into_iter()
+        .filter(|act| passed::on_a_proposal(act) && act.proposal.as_deref() == Some(id))
+        .collect()
 }
 
 /// The arguments, as `logged`, the store's log, holds them, of each part's
@@ -92,7 +141,8 @@ mod tests {
 
     use super::*;
     use crate::commands::answer::{answer, Answering};
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+    use crate::commands::printed;
+    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
     use crate::sign::{
         self,
         soft::{Made, SoftKey, SoftKeys},
@@ -106,7 +156,7 @@ mod tests {
     /// `ADA`'s intent, by its version.
     const INTENT: &str = "every-act-is-signed-with-a-passkey@4b6d8f0a2c1e";
     /// `SAM`'s intent, by its version.
-    const OTHER: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
+    const OTHER_INTENT: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
     /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
@@ -413,6 +463,215 @@ mod tests {
         });
     }
 
+    /// The arguments of the change numbered `number` to the proposal
+    /// `proposal`, which gives the unit `unit` `points`, by `place` or
+    /// signed by `signature`.
+    fn points_change(
+        proposal: &str,
+        number: u64,
+        unit: &str,
+        points: u32,
+        place: Option<&str>,
+        signature: Option<&str>,
+    ) -> Value {
+        json!({
+            "proposal": proposal,
+            "number": number,
+            "change": {"act": "points", "unit": unit, "points": points},
+            "place": place,
+            "signature": signature,
+            "at": AT,
+        })
+    }
+
+    /// A waiting proposal changed by a change numbered 1 here, and by
+    /// another numbered 1 on another host's copy, as a sync leaves them:
+    /// the sheet gives the first among its changes, and the second, after
+    /// them, among its acts passed over under `change-out-of-order`, with
+    /// the client id of the copy that took it.
+    #[test]
+    fn two_changes_numbered_1() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&first, Some(&bolt), "first", &[])],
+            )
+            .await;
+            let here = points_change(&made, 1, &first, 5, Some(PLACE), None);
+            support::write(&host, "v1.ProposalChanged", here).await;
+            let there = points_change(&made, 1, &first, 8, Some(PLACE), None);
+            support::commit_on(&kit, OTHER, "v1.ProposalChanged", there).await;
+
+            let sheet = show(&mut host, &made).await.unwrap();
+            let over = sheet.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            let words = over[0]["words"].as_str().unwrap();
+            assert!(words.contains(&made), "{words}");
+            assert!(
+                sheet.text.ends_with(&format!(
+                    "changes:\n  1   {{\"act\":\"points\",\"unit\":\"{first}\",\"points\":5}}\n\
+                     \n\
+                     passed over\n\
+                     \x20 3   v1.ProposalChanged   proposal {made}   by place {PLACE}   on host {OTHER}\n\
+                     \x20     change-out-of-order: {words}\n"
+                )),
+                "{}",
+                sheet.text
+            );
+            assert_eq!(sheet.json["changes"].as_array().unwrap().len(), 1);
+            assert_eq!(over[0]["number"], 3);
+            assert_eq!(over[0]["rule"], "change-out-of-order");
+            assert_eq!(over[0]["client"], OTHER);
+            assert_eq!(over[0]["this_host"], false);
+        });
+    }
+
+    /// `rollway --json show` of a waiting proposal whose second change
+    /// numbered 1, signed here by a member's key of the signer in software,
+    /// the store passed over: its `passed_over` gives that change with the
+    /// SHA-256 fingerprint of the key that its signature carries, no place
+    /// and no member, marked as an act of this host.
+    #[test]
+    fn a_signed_act_passed_over_names_its_key() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&first, Some(&bolt), "first", &[])],
+            )
+            .await;
+            let by_place = points_change(&made, 1, &first, 5, Some(PLACE), None);
+            support::write(&host, "v1.ProposalChanged", by_place).await;
+            let member = SoftKey::new(Made::SecurityKey);
+            let signature = member.sign_as(sign::NAMESPACE, HashAlg::Sha512, b"a change");
+            let signed = points_change(&made, 1, &first, 8, None, Some(&signature));
+            support::commit(&kit, "v1.ProposalChanged", signed).await;
+
+            let printed = printed(&show(&mut host, &made).await, true);
+            assert_eq!(printed.exit, 0);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let over = value["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            let fingerprint = sign::fingerprint(&member.public_key());
+            assert_eq!(over[0]["event"], "v1.ProposalChanged");
+            assert_eq!(over[0]["proposal"], json!(made));
+            assert_eq!(over[0]["key"], json!(fingerprint));
+            assert_eq!(over[0]["place"], Value::Null);
+            assert_eq!(over[0]["member"], Value::Null);
+            assert_eq!(over[0]["this_host"], true);
+            assert_eq!(over[0]["rule"], "change-out-of-order");
+            let text = show(&mut host, &made).await.unwrap().text;
+            assert!(
+                text.contains(&format!(
+                    "  3   v1.ProposalChanged   proposal {made}   by key {fingerprint}   on this host\n"
+                )),
+                "{text}"
+            );
+        });
+    }
+
+    /// Two proposals made for `boomdrivedev/rollway`, the second by another
+    /// place on another host's copy, as a sync leaves them, and the second
+    /// shown by a prefix of its id: it exits 0, and gives the second marked
+    /// passed over, with its making under `repository-waits`, its place and
+    /// the client id of the copy that took it.
+    #[test]
+    fn the_proposal_of_two_that_the_store_never_took() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xd2));
+            support::made(&host, &first, &[made_bolt(&id(0xb1), "one")], &[]).await;
+            let place = "5e884898da28047151d0e56f8dc62927";
+            let mut made = support::proposal_made(&second, &[made_bolt(&id(0xb2), "two")], &[]);
+            made["place"] = json!(place);
+            support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
+
+            let outcome = show(&mut host, &second[..31]).await;
+            let words = format!(
+                "proposal {second} covers {ROLLWAY}, which proposal {first} covers and which waits"
+            );
+            let text = printed(&outcome, false);
+            assert_eq!(text.exit, 0);
+            assert_eq!(text.stderr, "");
+            assert_eq!(
+                text.stdout,
+                format!(
+                    "proposal {second}   passed over, never taken\n\
+                     \n\
+                     passed over\n\
+                     \x20 2   v1.ProposalMade   proposal {second}   by place {place}   on host {OTHER}\n\
+                     \x20     repository-waits: {words}\n"
+                )
+            );
+            let as_json = printed(&outcome, true);
+            assert_eq!(as_json.exit, 0);
+            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            assert_eq!(
+                value,
+                json!({
+                    "proposal": second,
+                    "state": "passed-over",
+                    "passed_over": [{
+                        "number": 2,
+                        "event": "v1.ProposalMade",
+                        "proposal": second,
+                        "bolt": null,
+                        "unit": null,
+                        "place": place,
+                        "member": null,
+                        "key": null,
+                        "client": OTHER,
+                        "this_host": false,
+                        "rule": "repository-waits",
+                        "words": words,
+                    }],
+                })
+            );
+            let first_sheet = show(&mut host, &first).await.unwrap();
+            assert_eq!(first_sheet.json["state"], "waiting");
+            assert_eq!(first_sheet.json["passed_over"], json!([]));
+        });
+    }
+
+    /// `rollway show` given a prefix that a waiting proposal's id and the
+    /// id of a proposal that the store never took share: refused naming the
+    /// prefix and both ids; and an answer names only a proposal of the
+    /// standing, so the one never taken is no proposal to it.
+    #[test]
+    fn a_prefix_of_a_proposal_held_and_one_never_taken() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xa2));
+            support::made(&host, &first, &[made_bolt(&id(0xb1), "one")], &[]).await;
+            let made = support::proposal_made(&second, &[made_bolt(&id(0xb2), "two")], &[]);
+            support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
+
+            let prefix = &first[..31];
+            let refused = show(&mut host, prefix).await.unwrap_err();
+            let Refused::Words(words) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains(prefix), "{words}");
+            assert!(words.contains(&first) && words.contains(&second), "{words}");
+            assert!(words.contains("names 2 proposals"), "{words}");
+
+            let refused = answer(&mut host, Answering::Drop, &second, None, None, None)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&refused, Refused::Words(words) if words.contains("names no proposal")),
+                "{refused:?}"
+            );
+        });
+    }
+
     /// A proposal that a whole `v1.ProposalAnswered` answered draws as it
     /// did: no section of parts, and the answer after its changes.
     #[test]
@@ -454,7 +713,7 @@ mod tests {
             "change": 0,
             "parts": [
                 {"owner": ADA, "intents": [INTENT], "bolts": [bolt], "units": [id(0xc1)]},
-                {"owner": SAM, "intents": [OTHER], "bolts": [bolt], "units": [id(0xc2)]},
+                {"owner": SAM, "intents": [OTHER_INTENT], "bolts": [bolt], "units": [id(0xc2)]},
             ],
             "at": AT,
         })
@@ -513,7 +772,7 @@ mod tests {
             assert!(
                 sheet.text.contains(&format!(
                     "  the part of {SAM}   waiting\n\
-                     \x20   intents: {OTHER}\n\
+                     \x20   intents: {OTHER_INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: second\n\
                      \x20   answer: none\n"
@@ -532,6 +791,50 @@ mod tests {
             assert_eq!(parts[1]["state"], "waiting");
             assert_eq!(parts[1]["units"][0]["name"], "second");
             assert_eq!(parts[1]["answer"], Value::Null);
+        });
+    }
+
+    /// A waiting proposal of two parts whose `ADA` part another host's copy
+    /// approved naming no unit, as a sync leaves it: the sheet gives
+    /// `ADA`'s part waiting with no answer, and that answer among its acts
+    /// passed over under `answer-units-differ`, with the client id of the
+    /// copy that took it.
+    #[test]
+    fn a_parts_answer_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            support::made(
+                &host,
+                &made,
+                &[made_bolt(&bolt, "the-bolt")],
+                &[
+                    unit(&id(0xc1), Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[]),
+                ],
+            )
+            .await;
+            support::write(&host, v5::ProposalPartsSet::NAME, two_parts(&made, &bolt)).await;
+            let mut yes = ada_yes(&made, 0);
+            yes["units"] = json!([]);
+            support::commit_on(&kit, OTHER, PART_ANSWER, yes).await;
+
+            let sheet = show(&mut host, &made).await.unwrap();
+            assert_eq!(sheet.json["parts"][0]["state"], "waiting");
+            assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
+            let over = sheet.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0]["event"], PART_ANSWER);
+            assert_eq!(over[0]["proposal"], json!(made));
+            assert_eq!(over[0]["rule"], "answer-units-differ");
+            assert_eq!(over[0]["client"], OTHER);
+            assert!(
+                sheet.text.contains(&format!(
+                    "\npassed over\n  3   v5.PartAnswered   proposal {made}   by a signature that names no key   on host {OTHER}\n      answer-units-differ: "
+                )),
+                "{}",
+                sheet.text
+            );
         });
     }
 

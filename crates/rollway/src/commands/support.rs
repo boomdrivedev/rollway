@@ -1,15 +1,15 @@
 //! The host of the commands' unit tests: the drive `local`'s store in the
 //! kit's data folder or state folder, standard input that a test gives, a
-//! fixed clock, ids from a counter, keys made in software, and a copy of
-//! the ledger that holds the keys that a test gives for their members; and
-//! the events that set a test's plan up.
+//! fixed clock, ids from a counter, keys made in software, a copy of the
+//! ledger that holds the keys that a test gives for their members, and the
+//! kit's scripted child call; and the events that set a test's plan up.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
 use time::OffsetDateTime;
-use weir_resident::kit::Kit;
+use weir_resident::kit::{Kit, Scripted};
 
 use super::{Host, Vars};
 use crate::drive::local;
@@ -19,7 +19,9 @@ use crate::sign::{Key, Keys, PublicKey, SignError, Signer};
 use crate::store::open::{self, tests::folders};
 use crate::store::DriveStore;
 
-pub(crate) use crate::store::tables::tests::{id, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE};
+pub(crate) use crate::store::tables::tests::{
+    client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
+};
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
@@ -59,8 +61,9 @@ pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
-/// id from a counter from `0xe0`, no key, and a copy of the ledger that
-/// holds no key.
+/// id from a counter from `0xe0`, no key, a copy of the ledger that holds
+/// no key, and a child call with nothing scripted. A test that scripts it
+/// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
@@ -78,6 +81,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         }),
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
+        run: Box::new(Scripted::default()),
     }
 }
 
@@ -176,6 +180,22 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
     .unwrap_or_else(|error| panic!("the store did not open: {error}"));
     store.commit(vec![event.input().unwrap()]).await.unwrap();
     store.shut().await.unwrap();
+}
+
+/// Commits the event `name` with `args` with no judge from the copy whose
+/// client id is `client`, as a sync leaves another host's act in the
+/// store's order; and gives the client id of the host's own copy, which
+/// is the drive `local`'s copy again after.
+pub(crate) async fn commit_on(kit: &Kit, client: &str, name: &str, args: Value) -> String {
+    let folder = kit.data().join("stores/rollway_local");
+    if !folder.join(weir_resident::store::CLIENT_ID).is_file() {
+        logged(kit).await;
+    }
+    let this = client_of(kit.data());
+    client_is(kit.data(), client);
+    commit(kit, name, args).await;
+    client_is(kit.data(), &this);
+    this
 }
 
 /// The name of each event of the drive `local`'s log, in its order.
