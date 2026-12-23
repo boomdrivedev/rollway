@@ -24,6 +24,9 @@ in
     # specs are kept by their writers, and no task reads one for its words
     # or its form (no-task-reads-markdown).
     "*.md"
+    # A design's page, laid out by hand by its writer, as Markdown is: Biome
+    # here lays out JSON and JavaScript, and no formatter here lays out HTML.
+    "design/research/**/*.html"
     # Written by cargo and devenv in their own layouts.
     "*.lock"
     # Rollway's two licenses, each license's text as its steward gives it,
