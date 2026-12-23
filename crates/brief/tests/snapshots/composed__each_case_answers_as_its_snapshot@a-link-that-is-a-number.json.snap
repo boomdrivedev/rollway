@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-link-that-is-a-number.json
+---
+refused: what is due does not read at repositories[1].reasons[0].link: invalid type: integer `3`, expected a string at line 1 column 378

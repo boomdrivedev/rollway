@@ -30,6 +30,9 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# The place in the caller's lists of a field of what is due that does not
+# read, which serde_json's own words do not give.
+serde_path_to_error = "0.1.20"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
 # weir's crates at one revision of weir's main, d9d6029e, weir v0.2.2,

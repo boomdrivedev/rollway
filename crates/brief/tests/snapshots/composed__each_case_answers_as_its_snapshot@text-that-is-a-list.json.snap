@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/text-that-is-a-list.json
+---
+refused: what is due does not read: invalid length 0, expected struct Due with 4 elements at line 1 column 2

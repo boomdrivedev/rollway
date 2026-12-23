@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::read::{
-    are_kinds, due_intents, is_drive, is_due, parsed, repository, Brief, Claim, DueIntent,
+    are_kinds, due_intents, is_drive, is_due, repository, unread, Brief, Claim, DueIntent,
     GivenDueIntent, GivenRepository, Repository,
 };
 
@@ -35,7 +35,7 @@ struct Due {
 /// words that name the field at its place in the lists of `due`, or the
 /// brief's length where it is past [`BOUND`].
 pub fn compose(due: &str) -> Result<String, String> {
-    let due: Due = parsed("what is due", due)?;
+    let due = given(due)?;
     is_due(&due.repositories, &due.intents)?;
     is_drive(&due.drive)?;
     are_kinds(&due.kinds)?;
@@ -64,6 +64,41 @@ pub fn compose(due: &str) -> Result<String, String> {
         ));
     }
     Ok(text)
+}
+
+/// What is due as `text` gives it. A field of another type, one that is
+/// missing, one given twice and one that is not taken are each refused at
+/// their place in the lists of `text`.
+fn given(text: &str) -> Result<Due, String> {
+    let mut json = serde_json::Deserializer::from_str(text);
+    let due = serde_path_to_error::deserialize(&mut json)
+        .map_err(|error| unread("what is due", &place(&error), error.inner()))?;
+    json.end()
+        .map_err(|error| unread("what is due", "", &error))?;
+    Ok(due)
+}
+
+/// The place of the field that `error` refuses, as
+/// `repositories[1].claims[0].held`, or nothing where the whole text is
+/// refused. The path of a field that is missing or given twice stops at
+/// the object that holds it, so its name comes from the words of serde.
+fn place(error: &serde_path_to_error::Error<serde_json::Error>) -> String {
+    let path = error.path();
+    let object = if path.iter().len() == 0 {
+        String::new()
+    } else {
+        path.to_string()
+    };
+    let words = error.inner().to_string();
+    let field = ["missing field `", "duplicate field `"]
+        .iter()
+        .find_map(|start| words.strip_prefix(start)?.split_once('`'))
+        .map(|(field, _)| field);
+    match field {
+        Some(field) if object.is_empty() => field.to_owned(),
+        Some(field) => format!("{object}.{field}"),
+        None => object,
+    }
 }
 
 /// The name of `record`, a record of Boom's by its version.

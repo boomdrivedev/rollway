@@ -68,6 +68,10 @@ It gives compact JSON text of the same fields in the brief's order, with `"place
 
 The reader's checks of one repository, one claim and one due intent become functions that `read` and `compose` both call. `compose` runs them on each entry as the caller gave it, so a refusal names the caller's field, `repositories[1].claims[0].claim`, and not a place in a joined list that the caller never saw. Then it joins. `read` keeps its refusal of a repository named twice, and `compose` joins one in its place.
 
+A field of another type, one that is missing, one given twice and one that is not taken are refused as the text is read, before those checks. `compose` reads the text through `serde_path_to_error`, which gives the place in the caller's lists that serde_json's words lack: ``what is due does not read at repositories[1].claims[0].held: missing field `held` at line 1 column 584``. `read` keeps serde_json's words alone, as its snapshots hold them. The path that `serde_path_to_error` gives for a field that is missing or given twice stops at the object that holds it, so `compose` takes that field's name from serde's words, and the cases pin those words.
+
+- Not taken: a walk of the JSON by a table of the forms before serde reads it. The forms would stand twice.
+
 The joining rules are in the spec. Two are this design's own:
 
 - **Entries that disagree are refused.** Two owners for one repository, or two statements or two lists of intents for one version of a claim, mean that the caller read two states. A choice between them would be made by order, which `no-rule-gives-one-owners-work-to-another-by-the-order-of-its-intents` rules out for owners.

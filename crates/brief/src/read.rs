@@ -202,13 +202,20 @@ pub fn read(text: &str) -> Result<Brief, String> {
 }
 
 /// What `text`, which `what` names, gives as JSON in the form of `T`.
-pub(crate) fn parsed<T: DeserializeOwned>(what: &str, text: &str) -> Result<T, String> {
-    serde_json::from_str(text).map_err(|error| match error.classify() {
-        Category::Data => format!("{what} does not read: {error}"),
+fn parsed<T: DeserializeOwned>(what: &str, text: &str) -> Result<T, String> {
+    serde_json::from_str(text).map_err(|error| unread(what, "", &error))
+}
+
+/// Why `what` does not read, from serde_json's `error`: that it is not
+/// JSON, or what its field at `place` gives, where `place` is not empty.
+pub(crate) fn unread(what: &str, place: &str, error: &serde_json::Error) -> String {
+    match error.classify() {
+        Category::Data if place.is_empty() => format!("{what} does not read: {error}"),
+        Category::Data => format!("{what} does not read at {place}: {error}"),
         Category::Io | Category::Syntax | Category::Eof => {
             format!("{what} is not JSON: {error}")
         }
-    })
+    }
 }
 
 /// That a repository or an intent is due.

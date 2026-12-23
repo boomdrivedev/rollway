@@ -10,10 +10,13 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 
 # What is due and the brief are JSON text in both builds, and the brief's
-# drive is checked by weir's one form of a drive's id.
+# drive is checked by weir's one form of a drive's id. A field of what is
+# due that does not read is refused at its place, which serde_path_to_error
+# gives.
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 weir-drive-id.workspace = true
 
 # The WebAssembly module's bindings for a JavaScript host.

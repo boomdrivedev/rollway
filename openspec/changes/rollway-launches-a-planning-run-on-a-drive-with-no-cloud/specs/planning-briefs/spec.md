@@ -37,6 +37,21 @@ The composition SHALL refuse what is due where it is not JSON, holds a field tha
 - **WHEN** what is due gives one repository at `repositories[0]` and again at `repositories[1]`, whose first claim has no version
 - **THEN** it is refused with words that name `repositories[1].claims[0].claim`
 
+#### Scenario: A field of another type
+
+- **WHEN** the first claim of `repositories[1]` gives `held` as the string `no`
+- **THEN** it is refused with words that name `repositories[1].claims[0].held`
+
+#### Scenario: A nested field that is missing
+
+- **WHEN** the first claim of `repositories[1]` gives no `held`
+- **THEN** it is refused with words that name `repositories[1].claims[0].held`
+
+#### Scenario: A nested field that is not taken
+
+- **WHEN** the first claim of `repositories[1]` gives a field `x`
+- **THEN** it is refused with words that name `repositories[1].claims[0].x`
+
 ### Requirement: One repository due for several reasons is one entry
 
 Where what is due gives one repository more than once, the brief SHALL hold it once, at its first place, with the reasons and the claims of each entry. A reason given twice with one link SHALL stand once. Entries of one repository that give different owners SHALL be refused with words that name the repository.
