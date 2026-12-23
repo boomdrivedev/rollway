@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How milestones and channels order the work</title>
+<style>
+:root{--bg:#f7f6f2;--card:#fffefa;--line:#c9c7bf;--fg:#0e1116;--mut:#5d6370;--ok:#1f8a4c;--oks:#e3f1e8;--warn:#8a5a00;--warns:#f6ead2;--acc:#7d6110;--accs:#f0e7cc;--well:#eeece4}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1c1f25;--line:#3b404a;--fg:#eceae3;--mut:#a3a9b5;--ok:#6fcf97;--oks:#1c3327;--warn:#e2b45c;--warns:#3a2e17;--acc:#d9bb62;--accs:#38301a;--well:#22262d}}
+a{color:var(--acc)}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:940px;margin:0 auto;padding:40px 20px 80px}h1{font-size:30px;line-height:1.2;margin:0 0 8px}h2{font-size:21px;margin:44px 0 10px}h3{font-size:16px;margin:24px 0 6px}
+p{margin:0 0 12px;max-width:72ch}.mut{color:var(--mut)}code{font:.88em ui-monospace,monospace}pre{background:var(--well);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font:13px/1.5 ui-monospace,monospace}
+table{border-collapse:collapse;width:100%;font-size:14.5px}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600}.scroll{overflow-x:auto}
+.t{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12.5px;white-space:nowrap}.b{background:var(--oks);color:var(--ok)}.d{background:var(--accs);color:var(--acc)}.p{background:var(--warns);color:var(--warn)}
+.chain{display:grid;gap:0;margin:16px 0}.n{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 14px}.n small{color:var(--mut);display:block}
+.w{margin-left:26px;border-left:2px dashed var(--warn);padding:8px 0 8px 16px;color:var(--warn);font-size:14px}
+.ms{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin:14px 0}.ms h3{margin:0 0 2px}.ms ul{list-style:none;margin:10px 0 0;padding:0}.ms li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;padding:7px 0;border-top:1px solid var(--line)}.ms li>span:last-child{color:var(--mut);font-size:14px;text-align:right}
+@media(max-width:640px){.ms li{grid-template-columns:22px 1fr}.ms li>span:last-child{grid-column:2;text-align:left}}
+</style></head><body><main>
+<h1>How milestones and channels order the work</h1>
+<p class="mut">The research behind the narrative <code>how-milestones-and-waits-order-the-work-of-a-drive</code> in Boom, 2026-12-23. Where this page and Boom differ, Boom wins. The parts marked <span class="t p">proposed</span> have their answer there. The examples are generic.</p>
+
+<h2>The shape: a milestone, and a wait on where work runs</h2>
+<p>Most of what we order by hand is one sentence: <b>this can't start until that runs there</b>. Rollway can't hold it today. A unit waits only for a unit of its own bolt, or for one that merged.</p>
+<p>The proposal has two parts, and both name a <b>channel</b> or an <b>installation</b>.</p>
+<ul>
+<li>A <b>milestone</b> is a named list of targets, with a position in your order. A target is <b>an accepted claim</b> and the channel or installation where it must run. The milestone is reached once, when each target is met.</li>
+<li>A <b>wait on where work runs</b> belongs to a unit. It names <b>another unit</b> and the channel or installation where that unit's work must run before this one starts.</li>
+</ul>
+<p>A milestone never lists units or bolts. Rollway finds them through the claims that each unit already names.</p>
+<div class="scroll"><table>
+<tr><th></th><th>Intent</th><th>Milestone</th></tr>
+<tr><td>Says</td><td>how the world should be</td><td>what must run where, once</td></tr>
+<tr><td>Ends</td><td>only when a member marks it done</td><td>by itself, when its last target is met</td></tr>
+<tr><td>Kept in</td><td>Boom <span class="t b">built</span></td><td>Rollway <span class="t p">proposed</span></td></tr>
+<tr><td>Orders work</td><td>no</td><td>yes, that is its job</td></tr>
+</table></div>
+<p style="margin-top:12px">A milestone can take claims from several intents, and an intent can run through several milestones or none.</p>
+
+<h2>The data model</h2>
+<p>Gold boxes and gold lines are new. The rest is Rollway's plan as its code has it today, with Boom and timber beside it.</p>
+<div class="scroll"><svg viewBox="0 0 900 560" width="900" role="img" aria-label="A milestone has targets. A target names a claim in Boom and a place in timber. A unit already names claims, and its bolt lands as a version that timber puts on a place. A unit can wait on another unit at a place." style="font:14px system-ui,sans-serif;fill:var(--fg);max-width:none">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--mut)"/></marker><marker id="g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--acc)"/></marker></defs>
+<g fill="none" stroke="var(--line)" stroke-dasharray="4 4"><rect x="10" y="30" width="220" height="520" rx="8"/><rect x="260" y="30" width="380" height="520" rx="8"/><rect x="670" y="30" width="220" height="520" rx="8"/></g>
+<g style="fill:var(--mut)"><text x="10" y="20">Boom</text><text x="260" y="20">Rollway</text><text x="670" y="20">timber</text></g>
+<g fill="var(--card)" stroke="var(--mut)"><rect x="30" y="60" width="180" height="60" rx="6"/><rect x="30" y="195" width="180" height="76" rx="6"/><rect x="330" y="320" width="240" height="78" rx="6"/><rect x="330" y="460" width="240" height="70" rx="6"/><rect x="690" y="195" width="180" height="76" rx="6"/><rect x="690" y="460" width="180" height="70" rx="6"/></g>
+<g fill="var(--accs)" stroke="var(--acc)" stroke-width="1.5"><rect x="330" y="50" width="240" height="78" rx="6"/><rect x="330" y="195" width="240" height="76" rx="6"/></g>
+<g style="font-weight:600"><text x="44" y="84">Intent</text><text x="44" y="219">Claim</text><text x="344" y="74">Milestone</text><text x="344" y="219">Target</text><text x="344" y="344">Unit</text><text x="344" y="484">Bolt</text><text x="704" y="219">Runs on</text><text x="704" y="484">Version</text></g>
+<g style="fill:var(--mut);font-size:12.5px"><text x="44" y="104">a direction</text><text x="44" y="239">what must hold,</text><text x="44" y="256">by name and version</text><text x="344" y="94">name, position,</text><text x="344" y="111">when it was reached</text><text x="344" y="239">claim + where, or</text><text x="344" y="256">words + who ends it</text><text x="344" y="364">one repository, state,</text><text x="344" y="381">claims, waits</text><text x="344" y="504">one repository, name, state,</text><text x="344" y="520">its place in the line</text><text x="704" y="239">a channel or an</text><text x="704" y="256">installation</text><text x="704" y="504">made from the</text><text x="704" y="520">bolt's landing</text></g>
+<g fill="none" stroke="var(--mut)" stroke-width="1.5" marker-end="url(#a)"><path d="M120 195V122"/><path d="M330 358H120V273"/><path d="M450 398V458"/><path d="M570 495H688"/><path d="M780 460V273"/></g>
+<g fill="none" stroke="var(--acc)" stroke-width="2" marker-end="url(#g)"><path d="M450 128V193"/><path d="M330 233H212"/><path d="M570 233H688"/><path d="M570 350H730V273" stroke-dasharray="6 4"/></g>
+<g style="font-size:12.5px"><text x="128" y="162">serves</text><text x="136" y="349">names the claims</text><text x="136" y="376">it makes hold</text><text x="458" y="434">belongs to</text><text x="586" y="487">lands as</text><text x="790" y="370">runs on</text><text x="458" y="166">has one or more</text><text x="238" y="225">names</text><text x="580" y="225">at</text><text x="580" y="342">can wait on a unit at</text></g>
+</svg></div>
+<h3>What is stored, and what is worked out</h3>
+<div class="scroll"><table>
+<tr><th>Record</th><th>Stored</th><th>Worked out each time, never stored</th></tr>
+<tr><td><b>Milestone</b> <span class="t p">new</span></td><td>name, sentence, position, targets, when it was reached</td><td>its units and bolts, "1 of 2", what it waits on</td></tr>
+<tr><td><b>Target</b> <span class="t p">new</span></td><td>a claim by version, and a channel or an installation. Or words, and the member who ends it</td><td>met or not; "no work planned" when no unit names the claim</td></tr>
+<tr><td><b>Unit</b> <span class="t b">built</span></td><td>as today, with <code>claims</code>. <code>waits</code> gains an optional channel or installation, and a time <span class="t p">new</span></td><td>which milestones it serves</td></tr>
+<tr><td><b>Bolt</b> <span class="t b">built</span></td><td>as today, with no new field</td><td>its milestone: the first that one of its units serves, directly or through a wait</td></tr>
+</table></div>
+<pre># a milestone, generic
+[[milestones]]
+name    = "sign-in-by-code"
+says    = "A person signs in with a code"
+targets = [
+  { claim = "a-person-signs-in-with-a-code@1f0c", on = "client/stable" },
+  { claim = "the-api-gives-one-code-per-sign-in@77ab", on = "api/production" },
+  { words = "The sender's address is confirmed", by = "a member" }
+]</pre>
+<h3>How a target is met</h3>
+<ol>
+<li>Take each unit that names the claim, except the dropped ones. If there is none, say "no work planned".</li>
+<li>Each of them must have merged, and its bolt must have landed.</li>
+<li>The channel or installation must be at a version that holds each of those landings.</li>
+</ol>
+<p>Replanning can replace every unit and bolt, and the milestone doesn't change. Once it is reached, it stays reached.</p>
+<h3>What is still weak</h3>
+<ul>
+<li><b>It trusts the plan.</b> If the units that name a claim don't build all of it, the target is met too early. Only Boom judging the claim itself would fix that.</li>
+<li><b>A dropped unit.</b> When you drop a unit from a proposal and no other unit names its claim, the target says so before your yes. When other units still name it, code can't tell whether they are enough, so the target should name what was dropped.</li>
+<li><b>A new version of a claim.</b> A target names one version. When Boom accepts a newer one, the page should say so, and planning proposes the change.</li>
+</ul>
+
+<h3>A channel of another repository</h3>
+<p>A tool's change can be on the tool's beta, and not in the flake. The flake takes a version only when its own rule lets a bump move the pin. So the path is a graph, and each line of it is written down somewhere, or should be:</p>
+<div class="scroll"><table>
+<tr><th>Question</th><th>Who answers</th></tr>
+<tr><td>Which tool versions does this flake version hold?</td><td>Its <code>flake.lock</code> and <code>versions.json</code> <span class="t b">built</span></td></tr>
+<tr><td>What caused this version, and through which components?</td><td>The version's signed index <span class="t d">decided</span></td></tr>
+<tr><td>Will the flake take the next one by itself?</td><td>The channel that <code>.config/headwater.toml</code> names <span class="t d">decided</span>.</td></tr>
+<tr><td>What must happen before it is on stable?</td><td>The policy in <code>.config/timber.toml</code> <span class="t b">built</span></td></tr>
+</table></div>
+<p style="margin-top:12px">What has happened is read from versions. What comes next is worked out from the policies: moves by itself, needs a person, or has no rule and so never moves. Where a repository has no headwater file, the graph must say "unknown".</p>
+
+<h2>When a claim changes</h2>
+<ol>
+<li><b>Before your yes,</b> code lists each milestone and unit that names the version to be replaced. It needs no agent.</li>
+<li><b>After your yes,</b> planning says keep, amend, split or cancel for each unit <span class="t d">decided</span>. Keep and amend go ahead. A split or a cancel is a card for you.</li>
+<li><b>The target moves to the new version</b> with that answer <span class="t p">proposed here</span>. A milestone that was reached stays reached.</li>
+</ol>
+
+<h2>A wait across repositories</h2>
+<p>Signing in with a code, across three repositories. The dashed lines are the waits that Rollway can't write down today.</p>
+<div class="chain">
+<div class="n">The parser skips unknown fields<small>acme/parser</small></div>
+<div class="w">in a parser version on beta, for a day</div>
+<div class="n">The API gives sign-in codes<small>acme/api</small></div>
+<div class="w">runs on production</div>
+<div class="n">The client signs in by code<small>acme/client</small></div>
+</div>
+<pre># a proposal's draft, generic
+[[units]]
+name       = "the-client-signs-in-by-code"
+repository = "acme/client"
+waits = [
+  { unit = "the-client-reads-the-new-record" },                              # same bolt, as today
+  { unit = "the-api-gives-sign-in-codes", on = "api/production" },           # runs there
+  { unit = "the-parser-skips-unknown-fields", on = "parser/team", soak_time = "1d" } # and for a day
+]</pre>
+<p><b>Who reads it:</b> the rule that starts a unit. It starts the unit when the channel or installation is at a version that holds the work, and nobody has to remember to release it.</p>
+<p><b>What it stands on.</b> The cloud's Operation column already works this out for each landed bolt, and says "0.42.0 · on staging · production waits" <span class="t b">built</span>. The start rule would use the same reading. Two things matter:</p>
+<ul>
+<li>Rollway doesn't read timber's store, and the store stays timber's. The broker, or <code>rollway run</code> on a host, asks timber and hands the answer to Rollway's rules.</li>
+<li>timber's records must be on the machine that asks. A host whose timber store does not sync answers "not known".</li>
+</ul>
+
+<h2>Four kinds of milestone, in this shape</h2>
+<p>The shape was tested on the four milestones that the drive keeps by hand. Each one asks something else of it.</p>
+<div class="scroll"><table>
+<tr><th>Milestone</th><th>Its targets</th><th>What it says without asking an agent</th></tr>
+<tr><td>A set of tools is out for everyone</td><td>Claims on the set's beta and stable, and one target in words: "every main is green and fast"</td><td>Stable is behind, and waits for a yes</td></tr>
+<tr><td>A person signs in with a code</td><td>Claims on <code>client/stable</code> and <code>api/production</code></td><td>Everything stands behind one unit of another repository</td></tr>
+<tr><td>A member asks for work on the page</td><td>Claims on one installation</td><td>The button comes after the run that it starts</td></tr>
+<tr><td>The console opens with no account</td><td>One claim on the set's stable</td><td>No unit names the claim, so no work is planned</td></tr>
+</table></div>
+<h3>The order it gives</h3>
+<p>A bolt takes the position of the first milestone that it serves, directly or through a wait. Bolts that serve none come after. That sets the priority flume already starts work by <span class="t b">built</span>. Planning proposes the order in its proposal, and you change it there. One command moves a whole milestone, and a bolt that you moved yourself stays where you put it.</p>
+
+<h2>Where it fits badly</h2>
+<p>"Green and fast" is a measure, and it is true today and false tomorrow. No store holds it as something that runs somewhere. I see two honest ways: leave it out of the milestone, or let a milestone hold a target <b>in words</b> that a named member ends. The words also cover a key or an address that only you can give, which is the planner's fifth item. The cost is that someone types a status again, for those targets alone.</p>
+<p>I also expected to count claims that hold in each repository. That rule is decided, but I found no code in Boom that does it. So a milestone reads whether each unit that names the claim has landed, and where that version is. When Boom judges repositories, it can take that answer instead.</p>
+
+<h2>Holding stable for a milestone</h2>
+<div class="scroll"><table>
+<tr><th>Shape</th><th>What it takes</th><th>What it costs</th></tr>
+<tr><td><b>A. Each repository's stable waits</b></td><td>Stable's policy asks for a signed claim that the milestone is complete. The list of requirements has room for a new kind of claim, but none exists for this.</td><td>A channel moves in one line, so <b>a security fix that merges behind waits too</b>, for the slowest piece. One of the four milestones has pieces in twelve repositories. A milestone that waits for stable could then never be reached.</td></tr>
+<tr><td><b>B. Only the set waits</b> (recommended)</td><td>Nothing new. The flake's stable already waits for your yes, once each tool in it was on its own stable <span class="t d">decided</span>. Your card for that yes also shows which milestones the version completes.</td><td>People who install the set wait for your yes. A fix reaches them sooner only if you say yes to a set whose milestone isn't complete, and you can.</td></tr>
+<tr><td><b>C. Nothing waits</b></td><td>The milestone only shows what is on stable.</td><td>The card for your yes doesn't say what you are completing.</td></tr>
+</table></div>
+<p style="margin-top:12px">The reason to hold a tool's stable is usually that it breaks without its partner. The wait above handles that earlier: the piece that needs the partner doesn't start until the partner runs.</p>
+
+<h2>Where it is defined</h2>
+<p>Rollway's store, since a milestone spans repositories and a file belongs to one. The page and the command line write the same record.</p>
+<pre>$ rollway milestones
+1  the-set-is-out      0 of 3   waits: set/stable; "every main is green and fast"
+2  sign-in-by-code     0 of 2   waits: the-parser-skips-unknown-fields
+3  ask-for-work        0 of 3   waits: the-run-starts-from-an-ask
+4  local-console       0 of 1   no work planned
+
+$ rollway milestone move sign-in-by-code --before the-set-is-out
+$ rollway milestone show sign-in-by-code      # each target, its units, where each version is</pre>
+<p class="mut">Example output, not a reading. No such command exists.</p>
+<h3>The policies stay where they are</h3>
+<div class="scroll"><table>
+<tr><th>What</th><th>Lives in</th><th>Seen on one screen</th></tr>
+<tr><td>Checks before a merge</td><td>each repository's <code>.config/sluice.toml</code> <span class="t b">built</span></td><td rowspan="4">The Gates page: a row for each gate, a column for each repository. It only reads, and links to where each is changed. <span class="t d">decided</span>, not built</td></tr>
+<tr><td>Channels and installations</td><td>each repository's <code>.config/timber.toml</code> <span class="t b">built</span></td></tr>
+<tr><td>Which channel a pin follows</td><td><code>.config/headwater.toml</code> <span class="t d">decided</span>.</td></tr>
+<tr><td>A bolt set to manual</td><td>Rollway's store <span class="t b">built</span></td></tr>
+<tr><td>Milestones and waits</td><td>Rollway's store <span class="t p">proposed</span></td><td>A milestones page, drawn with the mockup's agent</td></tr>
+</table></div>
+<p style="margin-top:12px">So I would not build one screen that edits everything. For planning, the brief gains each repository's channels and installations with their policy, so an agent can write a wait that names a real channel.</p>
+
+<h2>Against the planner's list</h2>
+<div class="scroll"><table>
+<tr><th>What it orders by today</th><th>This shape</th></tr>
+<tr><td>Your word on what comes first</td><td>Answered: the milestones' order</td></tr>
+<tr><td>What must run somewhere first</td><td>Answered: a wait that names a channel or an installation</td></tr>
+<tr><td>What a version must carry (two pieces of another tool)</td><td>Answered: two waits on that tool's beta</td></tr>
+<tr><td>How long it ran first (one day)</td><td>Answered: <code>soak_time = "1d"</code>, by timber's own reading of a soak</td></tr>
+<tr><td>What only you can give</td><td>Only with a target in words</td></tr>
+<tr><td>Two bolts that change the same files</td><td>Left to the planner. It needs judgment about code</td></tr>
+<tr><td>Room on the computers</td><td>Left to flume. It decides what runs now, by the order this gives</td></tr>
+<tr><td>A hold's reason goes stale</td><td>Partly. A wait on where work runs ends by itself. A target in words still needs a person, and it holds no unit back by itself</td></tr>
+</table></div>
+
+<h2>What others do</h2>
+<div class="scroll"><table>
+<tr><th>Tool</th><th>Take</th><th>Leave</th></tr>
+<tr><td><a href="https://docs.kargo.io/user-guide/how-to-guides/working-with-stages">Kargo</a></td><td>A stage says where a version must have been, and for <a href="https://docs.kargo.io/user-guide/how-to-guides/verification">how long</a></td><td>One stage that takes several sources together, which is shape A's cost</td></tr>
+<tr><td><a href="https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Progressive-Syncs/">Argo CD</a>, Flux</td><td>The next step waits until the one before is healthy, not only applied</td><td>They order deploys, never the work before them</td></tr>
+<tr><td><a href="https://zuul-ci.org/docs/zuul/9.4.0/gating.html">Zuul</a></td><td>A change names a change in another repository that it depends on</td><td>It waits for a merge. Ours wait for a version to run</td></tr>
+<tr><td><a href="https://github.com/changesets/changesets">Changesets</a></td><td>Nothing</td><td>Linked versions tie packages of one repository to one number</td></tr>
+<tr><td><a href="https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/about-milestones">GitHub</a>, <a href="https://linear.app/docs/project-milestones">Linear</a></td><td>The word, and a short list in order</td><td>Progress by closed issues, due dates, and one repository or project</td></tr>
+</table></div>
+
+<h2>Left out until something needs it</h2>
+<ul>
+<li>Due dates and forecasts: none of our four has one.</li>
+<li>A milestone inside a milestone: the order is enough for four.</li>
+<li>A percent: "2 of 3" and what is left says more.</li>
+<li>Waits on another drive's versions.</li>
+</ul>
+</main></body></html>
