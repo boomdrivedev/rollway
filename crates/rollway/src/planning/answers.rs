@@ -9,11 +9,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rollway_brief::Brief;
 use rollway_rules::{Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::brief::Brief;
 use super::commit::{path, ANSWERS, SETTLED};
 use super::walk::{record_name, Ask, Question, Questions};
 

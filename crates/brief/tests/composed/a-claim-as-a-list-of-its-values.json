@@ -1,0 +1,57 @@
+{
+  "due": {
+    "drive": "local",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/trial-repo",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      },
+      {
+        "repository": "boomdrivedev/other-repo",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          [
+            "the-farewell-names-its-reader@5b02d1e3f9a6",
+            "The farewell names its reader.",
+            false,
+            [
+              {
+                "intent": "greet-each-reader@0c1d2e3f4a5b",
+                "state": "in-progress",
+                "owner": null
+              }
+            ]
+          ]
+        ]
+      }
+    ],
+    "intents": [
+      {
+        "intent": "part-from-each-reader@1d2e3f4a5b6c",
+        "state": "proposed",
+        "kind": "change"
+      }
+    ]
+  }
+}

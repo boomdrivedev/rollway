@@ -36,8 +36,10 @@ in
     ".gitignore"
     # Empty markers that keep OpenSpec's empty directories in the tree.
     "**/.gitkeep"
-    # insta's snapshots of the rules' table of cases, and of the command
-    # line's tables of cases and its signature's, as insta writes them.
+    # insta's snapshots of the brief's tables of cases, of the rules' and of
+    # the command line's tables of cases and its signature's, as insta writes
+    # them.
+    "crates/brief/tests/snapshots/*.snap"
     "crates/rules/tests/snapshots/*.snap"
     "crates/rollway/tests/snapshots/*.snap"
     "crates/rollway/src/snapshots/*.snap"
@@ -74,13 +76,14 @@ in
   settings.formatter.shfmt.pipeline = "shell";
   settings.formatter.shfmt.priority = 2;
 
-  # Biome lays out biome.json, the rules' tables of cases, the judge's and
-  # the readings', and the test of their WebAssembly module, the command
-  # line's tables of cases of a planning run's answers and brief, of a
-  # draft and of the settings, and the Claude Code plugin's manifest, by
-  # the settings biome.json holds,
-  # the ones rules:format, rules:lint, rollway:format, claude-code:format
-  # and claude-code:lint check by, so the two never differ. Biome is the
+  # Biome lays out biome.json, the brief's tables of cases and the test of
+  # its WebAssembly module, the rules' tables of cases, the judge's and the
+  # readings', and the test of their WebAssembly module, the command line's tables of cases of a planning
+  # run's answers, of a draft and of the settings, and the Claude Code
+  # plugin's manifest, by the settings biome.json holds, the ones
+  # brief:format, brief:lint, rules:format, rules:lint, rollway:format,
+  # claude-code:format and claude-code:lint check by, so the two never
+  # differ. Biome is the
   # package devenv.nix puts in the shell.
   settings.formatter.biome = {
     command = "${pkgs.biome}/bin/biome";
@@ -91,11 +94,13 @@ in
     ];
     includes = [
       "biome.json"
+      "crates/brief/tests/briefs/*.json"
+      "crates/brief/tests/composed/*.json"
+      "crates/brief/tests/wasm/*.mjs"
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway/tests/answers/*.json"
-      "crates/rollway/tests/briefs/*.json"
       "crates/rollway/tests/drafts/*.json"
       "crates/rollway/tests/settings/*.json"
       "plugins/claude-code/.claude-plugin/*.json"

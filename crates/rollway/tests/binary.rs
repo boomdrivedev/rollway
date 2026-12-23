@@ -2,12 +2,14 @@
 //! `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch
 //! folder: a draft proposed and read back, a proposal that the rules
 //! refuse, an answer refused for a key that is no security key, one
-//! planning run in a scratch git worktree, and the revision that
-//! `--version` names
+//! planning run in a scratch git worktree, an ask through programs in place
+//! of `boom` and `flume` whose parameters the walk then takes, and the
+//! revision that `--version` names
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::io::Write as _;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{json, Value};
@@ -26,6 +28,7 @@ fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
+        .env_remove("FLUME_PLACE_ID")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -123,7 +126,7 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 }
 
 /// Runs `program` with `arguments` in `folder`, with the variables of the
-/// scratch folder `home`, on no drive of the environment's.
+/// scratch folder `home`, on no drive and in no place of the environment's.
 fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Output {
     Command::new(program)
         .args(arguments)
@@ -133,6 +136,7 @@ fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Outp
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
+        .env_remove("FLUME_PLACE_ID")
         .output()
         .unwrap_or_else(|error| panic!("{program} does not run: {error}"))
 }
@@ -144,15 +148,9 @@ fn git(home: &Path, folder: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// The built `rollway` through one planning run in a scratch git worktree:
-/// the walk on a brief of one due repository with one claim, an answer to
-/// its one question committed as the small model commits it, then the
-/// proposal; each exits 0, the branch holds the three files' commits, and
-/// the brief's drive lists one proposal waiting.
-#[test]
-fn a_planning_run_end_to_end() {
-    let home = tempfile::TempDir::new().unwrap();
-    let home = home.path();
+/// A scratch git worktree in `home`, with one commit, whose own settings
+/// name its committer and sign nothing.
+fn worktree(home: &Path) -> PathBuf {
     let place = home.join("place");
     std::fs::create_dir_all(&place).unwrap();
     git(home, &place, &["init", "--quiet", "--initial-branch=plan"]);
@@ -168,6 +166,19 @@ fn a_planning_run_end_to_end() {
         &place,
         &["commit", "--quiet", "--allow-empty", "-m", "chore: start"],
     );
+    place
+}
+
+/// The built `rollway` through one planning run in a scratch git worktree:
+/// the walk on a brief of one due repository with one claim, an answer to
+/// its one question committed as the small model commits it, then the
+/// proposal; each exits 0, the branch holds the three files' commits, and
+/// the brief's drive lists one proposal waiting.
+#[test]
+fn a_planning_run_end_to_end() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+    let place = worktree(home);
 
     let claim = "members-sign-every-act@0c1d2e3f4a5b";
     let brief = home.join("params.json");
@@ -268,6 +279,119 @@ fn a_planning_run_end_to_end() {
     )
     .unwrap();
     assert_eq!(named["proposal"], proposals[0]["proposal"]);
+}
+
+/// Writes `script` as the program `name` of the folder `bin`.
+fn program(bin: &Path, name: &str, script: &str) {
+    let file = bin.join(name);
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// The built `rollway ask` for one claim, by its name alone, with programs
+/// first on `PATH` that answer as `boom` and `flume` do, the second keeping
+/// the file of `--params-file`; then the walk of the run on the file kept,
+/// with the place that flume gives it. Each exits 0, the ask makes no store,
+/// and the walk asks one question, of the claim asked.
+#[test]
+fn an_ask_end_to_end() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+    let place = worktree(home);
+    let name = "members-sign-every-act";
+    let claim = format!("{name}@0c1d2e3f4a5b");
+    let id = "7c1e09b47c1e09b47c1e09b47c1e09b4";
+
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let kept = home.join("params.json");
+    let answers = |file: &str, answer: Value| {
+        let file = home.join(file);
+        std::fs::write(&file, answer.to_string()).unwrap();
+        file.display().to_string()
+    };
+    let registered = answers(
+        "repositories.json",
+        json!({"repositories": [
+            {"name": "rollway", "remote": "github.com/boomdrivedev/rollway"},
+        ]}),
+    );
+    let standing = answers(
+        "claims.json",
+        json!({"claims": [{
+            "name": name,
+            "kind": "invariant",
+            "version": "0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key.",
+        }]}),
+    );
+    let cloned = answers("clone.json", json!({"clone": {"folder": place}}));
+    let launched = answers(
+        "launched.json",
+        json!({"launched": {"place": {
+            "place": place,
+            "store_id": id,
+            "identity": "rollway/plan@2",
+        }}}),
+    );
+    program(
+        &bin,
+        "boom",
+        &format!(
+            "#!/bin/sh\ncase $1 in\nrepo) cat '{registered}' ;;\nquery) cat '{standing}' ;;\n*) exit 2 ;;\nesac\n"
+        ),
+    );
+    program(
+        &bin,
+        "flume",
+        &format!(
+            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
+            kept.display()
+        ),
+    );
+    let mut path = vec![bin];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+
+    // `rollway` with `arguments` in the place, with the two programs first
+    // on `PATH`, and `FLUME_PLACE_ID` set to `flumes` or not there.
+    let run = |arguments: &[&str], flumes: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rollway"));
+        command
+            .args(arguments)
+            .current_dir(&place)
+            .env("HOME", home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("PATH", std::env::join_paths(&path).unwrap())
+            .env_remove("ROLLWAY_DRIVE")
+            .env_remove("FLUME_PLACE_ID");
+        if let Some(flumes) = flumes {
+            command.env("FLUME_PLACE_ID", flumes);
+        }
+        command.output().unwrap()
+    };
+
+    let asked = run(&["--json", "ask", ROLLWAY, name], None);
+    assert_eq!(asked.status.code(), Some(0), "{asked:?}");
+    let answer = printed(&asked);
+    assert_eq!(answer["claims"], json!([claim]));
+    assert_eq!(answer["kind"], "rollway/plan@2");
+    assert_eq!(answer["id"], id);
+    for folder in ["data", "state"] {
+        let stores = home.join(folder).join("rollway/stores");
+        assert!(!stores.exists(), "{} is made", stores.display());
+    }
+
+    let walked = run(&["planning", "walk", kept.to_str().unwrap()], Some(id));
+    assert_eq!(walked.status.code(), Some(0), "{walked:?}");
+    let questions: Value = serde_json::from_slice(
+        &std::fs::read(place.join(".rollway-planning/questions.json")).unwrap(),
+    )
+    .unwrap();
+    let questions = questions["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 1, "{questions:?}");
+    assert_eq!(questions[0]["claim"], json!(claim));
 }
 
 /// `--version` names the revision the binary was built from, this

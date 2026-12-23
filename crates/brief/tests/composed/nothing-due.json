@@ -1,0 +1,8 @@
+{
+  "due": {
+    "drive": "local",
+    "kinds": ["change", "chore"],
+    "repositories": [],
+    "intents": []
+  }
+}

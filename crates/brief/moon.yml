@@ -1,0 +1,33 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# The brief's crate builds for the machine and for the cloud.
+language: 'rust'
+layer: 'library'
+
+tasks:
+  format:
+    script: 'cargo fmt --check -p rollway-brief && biome format crates/brief/tests'
+    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    script: 'cargo clippy -p rollway-brief --all-targets --all-features -- -D warnings && cargo clippy -p rollway-brief --target wasm32-unknown-unknown -- -D warnings && biome lint crates/brief/tests/wasm'
+    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  typecheck:
+    script: 'cargo check -p rollway-brief --all-targets --all-features && cargo check -p rollway-brief --target wasm32-unknown-unknown'
+    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # The module's build is the rules' script, its bun test takes the rules' helpers,
+  # and /flake.lock locks the binaryen whose wasm-opt builds the module.
+  test:
+    script: 'cargo test -p rollway-brief && sh crates/brief/test-wasm.sh'
+    inputs: ['/crates/brief/**/*', '/crates/rules/build-wasm.sh', '/crates/rules/tests/wasm/held.mjs', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # The tests named after `--`, as `moon run brief:test-files -- --test briefs`.
+  test-files:
+    command: 'cargo test -p rollway-brief'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

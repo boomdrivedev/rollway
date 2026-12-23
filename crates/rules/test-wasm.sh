@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds Rollway's rules as WebAssembly, for size, with the module's one
-# recipe (build-wasm.sh), into wasm/rollway-rules of the target directory,
+# Builds Rollway's rules as WebAssembly, for size, with the one
+# recipe of Rollway's modules (build-wasm.sh), into wasm/rollway-rules of the target directory,
 # and holds the module to the table of cases in bun
 # (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 set -eu
@@ -9,5 +9,5 @@ cd "$root"
 
 target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
 module="$target/wasm/rollway-rules"
-sh crates/rules/build-wasm.sh "$module"
+sh crates/rules/build-wasm.sh rollway-rules "$module"
 ROLLWAY_RULES_WASM="$module" bun test crates/rules/tests/wasm

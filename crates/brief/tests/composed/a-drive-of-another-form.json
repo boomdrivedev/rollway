@@ -1,0 +1,27 @@
+{
+  "due": {
+    "drive": "a/b",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/trial-repo",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      }
+    ],
+    "intents": []
+  }
+}

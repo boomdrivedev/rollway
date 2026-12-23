@@ -1,6 +1,6 @@
 ---
 name: using-rollway
-description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, set a bolt's promotion policy with your place, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts, units or chores, or when it sets a bolt's policy.
+description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts, units or chores, when a member asks for work in a repository, or when it sets a bolt's policy.
 ---
 
 # Using Rollway
@@ -148,6 +148,39 @@ Claims:
 `a-units-points-are-a-fibonacci-number-from-1-to-89`,
 `a-repository-is-in-at-most-one-waiting-proposal`.
 
+## How to ask for work
+
+`rollway ask` launches a planning run for one repository. The run plans
+the work that makes the named claims hold there, and proposes it. Run it
+only when a member asks for the work. Never ask for work of your own:
+propose it from a draft.
+
+```sh
+rollway ask <owner/name> <claim>...
+```
+
+- `<claim>` is the name of a decision or an invariant that Boom accepts
+  for the repository, or its version, `<name>@<version>`. Name one or
+  more. `boom query --repository <name>` gives them.
+- `--folder <dir>` names the folder of the repository. Without it, the
+  run's place is made in the host's clone that flume knows.
+- `--kind <kind>` names a kind that a unit may name. Give it again for
+  each kind. Without it, the kinds are `change` and `chore`.
+
+Rollway answers with each claim at its version and the run's place. Tell
+the member both. The plan does not change until a member answers the
+proposal that the run makes.
+
+Rollway refuses an ask that names a version that Boom does not accept, a
+claim that does not stand for the repository, or a repository that Boom
+does not register, and it gives the words of `boom` or `flume` where one
+of them refuses.
+
+Claims:
+`a-member-asks-for-work-by-naming-a-repository-and-the-claims-to-make-hold`,
+`rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run`,
+`a-planning-launch-reads-the-drive-only-through-its-brief`.
+
 ## How to set a bolt's policy
 
 A bolt's promotion policy is `auto` or `manual`. sluice lands an `auto`
@@ -242,5 +275,5 @@ are the stages of the flume kind `rollway/plan`. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
 
-Claims: `a-planning-run-is-one-kind-whose-stages-climb-the-ladder`,
+Claims: `a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets`,
 `a-planning-run-takes-booms-part-of-its-brief-from-its-launch`.
