@@ -29,7 +29,8 @@ mod tests {
     use super::*;
 
     fn differences(rust: &std::path::Path) -> Vec<String> {
-        check::differences(&check::schema(), rust).unwrap_or_else(|why| panic!("{why}"))
+        let schema = check::schema().unwrap_or_else(|why| panic!("{why}"));
+        check::differences(&schema, rust).unwrap_or_else(|why| panic!("{why}"))
     }
 
     /// The committed events are what weir's generator writes from the
@@ -43,7 +44,7 @@ mod tests {
         assert_eq!(differences(&generated), Vec::<String>::new());
 
         let copy = tempfile::TempDir::new().unwrap();
-        for name in ["mod.rs", "v1.rs", "v2.rs", "v4.rs", "v5.rs"] {
+        for name in ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs"] {
             std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
         }
         let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
@@ -58,13 +59,13 @@ mod tests {
         );
     }
 
-    /// Each example of each event file of `schema/v1/`, `schema/v2/`,
-    /// `schema/v4/` and `schema/v5/`, walked by the generated list of
-    /// names, reads as its generated event and as Rollway's rules read it:
-    /// each example of each of the twenty-two events as the act of its
-    /// event, the eleven of version 1's plan, `v1.ElaborationProposed`,
-    /// `v1.ElaborationAnswered`, version 2's three unit runs as version 1's
-    /// acts, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`,
+    /// Each example of each event file of the pinned published copy, walked
+    /// by the generated list of names, reads as its generated event and as
+    /// Rollway's rules read it: `v3.RepositoriesPlanned`, which Rollway does
+    /// not write, as no act, and each example of each of the other
+    /// twenty-two events as the act of its event, the eleven of version 1's
+    /// plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's
+    /// three unit runs as version 1's acts, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`,
     /// `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`. The
     /// act is held to the event by a `match` of the generated `Event` with
     /// an arm for each variant and no wildcard, so an event that a new
@@ -82,10 +83,10 @@ mod tests {
 
         use events::{v1, Event};
         use livestore_schema::Event as _;
-        use rollway_rules::Act;
+        use rollway_rules::{Act, Unreadable};
         use serde_json::Value;
 
-        let schema = check::schema();
+        let schema = check::schema().unwrap_or_else(|why| panic!("{why}"));
         let mut read = Vec::new();
         let mut acts: Vec<(&str, Act)> = Vec::new();
         for name in events::NAMES {
@@ -98,6 +99,14 @@ mod tests {
                 let event = Event::read(name, example.clone()).unwrap_or_else(|why| {
                     panic!("{name}'s example {n} is not its generated event: {why}")
                 });
+                if let Event::RepositoriesPlanned(_) = event {
+                    assert_eq!(
+                        Act::from_event(name, example.clone()),
+                        Err(Unreadable::NoAct((*name).to_owned())),
+                        "{name}'s example {n} reads as an act"
+                    );
+                    continue;
+                }
                 let act = Act::from_event(name, example.clone())
                     .unwrap_or_else(|why| panic!("{name}'s example {n} is no act: {why:?}"));
                 let (its_act, first) = match event {
@@ -130,6 +139,7 @@ mod tests {
                         matches!(act, Act::StartUnit(_)),
                         Some(v1::UnitStarted::NAME),
                     ),
+                    Event::RepositoriesPlanned(_) => unreachable!("it reads as no act"),
                     Event::BoltOwned(_) => (matches!(act, Act::OwnBolt(_)), None),
                     Event::BoltUnowned(_) => (matches!(act, Act::UnownBolt(_)), None),
                     Event::PartAnswered(_) => (matches!(act, Act::AnswerPart(_)), None),
@@ -147,7 +157,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 22, "{read:?}");
+        assert_eq!(read.len(), 23, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()

@@ -50,8 +50,8 @@ event.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
-through weir-resident with the events of `schema/`, versions 1, 2, 4
-and 5.
+through weir-resident with the events of versions 1, 2, 4 and 5 of its
+schema in `boomdrivedev/schemas`, at the commit that `devenv.yaml` pins.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`
