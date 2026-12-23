@@ -1,0 +1,5 @@
+--- stderr ---
+traversed 932 files
+emitted 376 files for processing
+formatted 376 files (0 changed) in 988ms
+Error: failed to format files: no formatter for path: design/research/milestones-and-channels/page.html

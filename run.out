@@ -1,0 +1,11 @@
+[ WARN 2026-12-23 17:53:51.901] moon_actions::actions::install_dependencies  No internet connection, skipping dependency install  root="" toolchain_id="rust"
+▮▮▮▮ root:format (c9a24c74)
+traversed 932 files
+emitted 376 files for processing
+formatted 376 files (0 changed) in 988ms
+Error: failed to format files: no formatter for path: design/research/milestones-and-channels/page.html
+▮▮▮▮ root:format (1s 583ms, c9a24c74)
+
+Tasks: 1 failed
+ Time: 1s 638ms
+
