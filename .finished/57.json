@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 57,
+  "branch": "bolt/a-drive-runs-its-plan-from-rollway",
+  "head": "35ce642e58f8cb0176a261c30a2075452ee46273",
+  "from": {
+    "agent": "chore/rollway-builds-from-the-stable-set-that-holds-its-version-2",
+    "worktree": "chore/rollway-builds-from-the-stable-set-that-holds-its-version-2",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollway-builds-from-the-stable-set-that-holds-its-version-2",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:43:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c58da96a10552624a8fc8cd471d4cf538daaa8e3",
+    "on": "ea4738822c8ecb1f9e449beb0dc57cd4101ef189",
+    "submissions": [
+      57
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1fbea3a2731b0766954a4a0f0e2e66c553159fcf",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 85000,
+  "span": "00-11abd5ca84590d2ef428f51184b07b85-69678d4f76e404c6-01"
+}
