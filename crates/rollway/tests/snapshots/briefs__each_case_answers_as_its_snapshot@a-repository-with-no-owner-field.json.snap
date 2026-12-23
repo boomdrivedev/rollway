@@ -1,6 +1,0 @@
----
-source: crates/rollway/tests/briefs.rs
-expression: answer(&case)
-input_file: crates/rollway/tests/briefs/a-repository-with-no-owner-field.json
----
-refused: the brief's repositories[0].owner is not there: it gives the member whom the drive names for the repository's new bolts, by their id, or null for none

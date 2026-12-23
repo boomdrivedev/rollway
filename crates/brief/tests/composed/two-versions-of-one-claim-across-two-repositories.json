@@ -1,0 +1,51 @@
+{
+  "due": {
+    "drive": "local",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/trial-repo",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      },
+      {
+        "repository": "boomdrivedev/trial-greeter",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "a-greeting-falls-back-to-friend@77c1d4e09b2a",
+            "statement": "With no name, the greeting says friend.",
+            "held": false,
+            "intents": []
+          },
+          {
+            "claim": "the-greeting-names-its-reader@0c1d2e3f4a5b",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": []
+          }
+        ]
+      }
+    ],
+    "intents": []
+  }
+}

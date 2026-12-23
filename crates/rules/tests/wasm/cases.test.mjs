@@ -10,8 +10,7 @@
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
-// The reader of custom sections is boom's customSections, in its
-// crates/judge/tests/wasm/examples.test.mjs at boomdrivedev/boom 82fa703d.
+// held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/cases.rs and
 // tests/readings.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
@@ -20,6 +19,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { customSections, expectHeld, snapshot, thrown } from "./held.mjs";
 
 const folder = process.env.ROLLWAY_RULES_WASM;
 if (!folder) {
@@ -30,6 +31,10 @@ const bytes = readFileSync(join(folder, "rollway_rules_bg.wasm"));
 rules.initSync({ module: bytes });
 
 const tests = join(import.meta.dir, "..");
+const snapshots = join(tests, "snapshots");
+/** The word that the rules' snapshots put before a refusal. */
+const refusal = "error: ";
+
 /** The file of each case of the table of cases in the folder `name`. */
 function table(name) {
   return readdirSync(join(tests, name))
@@ -61,73 +66,6 @@ function text(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/**
- * What the insta snapshot named `name` holds after its header, the block
- * between its first two lines of `---`.
- */
-function snapshot(name) {
-  const held = readFileSync(join(tests, "snapshots", `${name}.snap`), "utf8");
-  return held.split(/^---$/m).slice(2).join("---").trim();
-}
-
-/**
- * The name of each custom section of the module `bytes`, in order: each
- * section is its id, a byte, and its size, an unsigned LEB128, and a
- * custom section, of id 0, begins with its name.
- */
-function customSections(bytes) {
-  let at = 8;
-  const number = () => {
-    let value = 0;
-    let shift = 0;
-    let byte;
-    do {
-      byte = bytes[at++];
-      value += (byte & 0x7f) * 2 ** shift;
-      shift += 7;
-    } while (byte & 0x80);
-    return value;
-  };
-  const names = [];
-  while (at < bytes.length) {
-    const id = bytes[at++];
-    const size = number();
-    const end = at + size;
-    if (id === 0) {
-      const length = number();
-      names.push(new TextDecoder().decode(bytes.subarray(at, at + length)));
-    }
-    at = end;
-  }
-  return names;
-}
-
-/** What `call` throws, or undefined where it throws nothing. */
-function thrown(call) {
-  try {
-    call();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-}
-
-/**
- * Holds the answer of `call` to what a snapshot holds, `held`: JSON text
- * equal to its JSON, or, where it holds `error: ` and words, an `Error`
- * thrown with those words.
- */
-function expectHeld(call, held) {
-  const words = held.startsWith("error: ") ? held.slice("error: ".length) : undefined;
-  if (words === undefined) {
-    expect(JSON.parse(call())).toEqual(JSON.parse(held));
-  } else {
-    const error = thrown(call);
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe(words);
-  }
-}
-
 describe("the module built for size", () => {
   test("holds no custom section: no debug data, no names, no producers and no target features", () => {
     expect(customSections(bytes)).toEqual([]);
@@ -147,7 +85,8 @@ describe("the module answers each case as the machine's build does", () => {
       const { standing, act } = read(file);
       expectHeld(
         () => rules.judge(text(standing), text(act)),
-        snapshot(`cases__each_case_answers_as_its_snapshot@${file}`),
+        snapshot(snapshots, `cases__each_case_answers_as_its_snapshot@${file}`),
+        refusal,
       );
     });
   }
@@ -158,7 +97,11 @@ describe("the module reads each case of the readings as the machine's build does
     for (const reader of readers) {
       test(`${reader}: ${file}`, () => {
         const standing = standingOf(file);
-        expectHeld(() => rules[reader](text(standing)), snapshot(`readings__${reader}@${file}`));
+        expectHeld(
+          () => rules[reader](text(standing)),
+          snapshot(snapshots, `readings__${reader}@${file}`),
+          refusal,
+        );
       });
     }
   }

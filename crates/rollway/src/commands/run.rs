@@ -1358,7 +1358,6 @@ mod pass {
 #[cfg(test)]
 mod fails {
     use std::io;
-    use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -1369,8 +1368,11 @@ mod fails {
     use super::scripts::{brief_of, host, launched, refused, took, CLONE};
     use super::*;
     use crate::commands::support::{approved, id, logged, made_bolt, unit, PLACE};
-    use crate::store::open::local;
-    use crate::store::open::tests::{accounts, attach, attach_as_written, UNLISTED};
+    use crate::drive::local;
+    use crate::store::open::tests::{
+        accounts, attach, attach_as_written, folders, ROLLWAYS, UNLISTED,
+    };
+    use crate::store::open::Folders;
     use crate::store::DriveStore;
 
     /// Approves a plan of the bolt `the-bolt` with the unit `first`.
@@ -1388,11 +1390,12 @@ mod fails {
     fn a_drive_with_the_cloud() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
-            let state = kit.state().join("state");
+            let (data, state) = (kit.data().join("data"), kit.state().join("state"));
             let d1 = || DriveId::new("d1").unwrap();
             let synced = accounts(&kit.state().join("synced"));
-            attach(synced.folder(), "a", &["d1"]);
-            host.store = DriveStore::new(Some(state.clone()), d1(), Some(synced));
+            attach(synced.folder(), "a", &[("d1", ROLLWAYS)]);
+            host.store =
+                DriveStore::new(Some(data.clone()), Some(state.clone()), d1(), Some(synced));
             match run(&mut host, None).await {
                 Err(Refused::Words(why)) => {
                     assert!(why.contains("d1") && why.contains("broker"), "{why}");
@@ -1400,11 +1403,11 @@ mod fails {
                 other => panic!("the pass answered {other:?}"),
             }
             assert_eq!(flume.asked(), Vec::<String>::new());
-            assert!(!state.exists(), "a store was opened");
+            assert!(!data.exists() && !state.exists(), "a store was opened");
 
             let unlisted = accounts(&kit.state().join("unlisted"));
             attach_as_written(unlisted.folder(), "a", "d1", UNLISTED[2]);
-            host.store = DriveStore::new(Some(state), d1(), Some(unlisted));
+            host.store = DriveStore::new(Some(data), Some(state), d1(), Some(unlisted));
             run(&mut host, None).await.unwrap_err();
             assert_eq!(flume.asked(), ["launches 0"]);
         });
@@ -1466,15 +1469,20 @@ mod fails {
     /// makes it. It keeps how many units each opening read.
     struct Looking {
         script: Scripted,
-        state: PathBuf,
+        folders: Folders,
         read: Arc<Mutex<Vec<usize>>>,
     }
 
-    /// How many units the drive `local`'s plan in `state` holds, read with
+    /// How many units the drive `local`'s plan in `folders` holds, read with
     /// no wait for a store that another opening holds.
-    fn units_now(state: &Path) -> usize {
-        let store = DriveStore::new(Some(state.to_path_buf()), local(), None)
-            .waiting(Duration::ZERO, Duration::ZERO);
+    fn units_now(folders: &Folders) -> usize {
+        let store = DriveStore::new(
+            Some(folders.data.clone()),
+            Some(folders.state.clone()),
+            local(),
+            None,
+        )
+        .waiting(Duration::ZERO, Duration::ZERO);
         let read = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1488,7 +1496,7 @@ mod fails {
 
     impl Runs for Looking {
         fn output(&self, call: Call) -> io::Result<Ended> {
-            self.read.lock().unwrap().push(units_now(&self.state));
+            self.read.lock().unwrap().push(units_now(&self.folders));
             self.script.output(call)
         }
     }
@@ -1508,7 +1516,7 @@ mod fails {
             let read = Arc::new(Mutex::new(Vec::new()));
             host.run = Box::new(Looking {
                 script: flume.0.clone(),
-                state: kit.state().to_path_buf(),
+                folders: folders(&kit),
                 read: read.clone(),
             });
             let answer = run(&mut host, None).await.unwrap();

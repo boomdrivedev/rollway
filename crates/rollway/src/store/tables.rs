@@ -1243,21 +1243,22 @@ pub(crate) mod tests {
     use rollway_rules::Rule;
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
-    use weir_resident::store::{OpenStore, Opening};
+    use weir_resident::store::OpenStore;
 
     use super::*;
+    use crate::drive::local;
     use crate::events::{self, Event};
-    use crate::store::open::{build, folders, LOCAL};
-    use crate::store::{materialize, query, spoken, MAKERS, SPOKEN, STORE};
+    use crate::store::open::{self, tests::folders};
+    use crate::store::{materialize, query, spoken, MAKERS, SPOKEN};
 
     /// The client id of another host's copy of the drive's store.
     pub(crate) const OTHER: &str = "9f86d081884c7d659a2feaa0c55ad015";
 
-    /// The client id of the drive `local`'s copy in the state folder
-    /// `state`, as the file `client-id` of its folder keeps it.
-    pub(crate) fn client_of(state: &std::path::Path) -> String {
+    /// The client id of the drive `local`'s copy in Rollway's
+    /// folder `tools`, as the file `client-id` of its folder keeps it.
+    pub(crate) fn client_of(tools: &std::path::Path) -> String {
         std::fs::read_to_string(
-            state
+            tools
                 .join("stores/rollway_local")
                 .join(weir_resident::store::CLIENT_ID),
         )
@@ -1266,12 +1267,12 @@ pub(crate) mod tests {
         .to_string()
     }
 
-    /// Makes the drive `local`'s copy in the state folder `state` the copy
+    /// Makes the drive `local`'s copy in Rollway's folder `tools` the copy
     /// whose client id is `client`, while the store is shut: the events
     /// that its next opening commits carry `client`, as a sync leaves
     /// another host's events in the store's order.
-    pub(crate) fn client_is(state: &std::path::Path, client: &str) {
-        let folder = state.join("stores/rollway_local");
+    pub(crate) fn client_is(tools: &std::path::Path, client: &str) {
+        let folder = tools.join("stores/rollway_local");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(
             folder.join(weir_resident::store::CLIENT_ID),
@@ -1292,18 +1293,15 @@ pub(crate) mod tests {
         format!("{n:032x}")
     }
 
-    /// Rollway's store for the drive `local`, opened in the kit's state
-    /// folder with its schema and as the cloud speaks it.
+    /// Rollway's store for the drive `local`, opened in the kit's data
+    /// folder or state folder with its schema, as the cloud speaks it and
+    /// with Rollway's build.
     async fn opened(kit: &Kit) -> OpenStore {
-        weir_resident::store::open(
-            Opening::new(
-                &folders(kit.state()),
-                STORE,
-                LOCAL,
-                materialize::schema(),
-                spoken(),
-                build(),
-            ),
+        open::open(
+            &folders(kit),
+            open::build(),
+            &local(),
+            None,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
         )
@@ -1324,7 +1322,7 @@ pub(crate) mod tests {
     async fn on_host(kit: &Kit, store: OpenStore, client: &str) -> OpenStore {
         store.shut().await.unwrap();
         drop(store);
-        client_is(kit.state(), client);
+        client_is(kit.data(), client);
         opened(kit).await
     }
 

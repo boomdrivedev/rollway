@@ -19,27 +19,29 @@
 
 use livestore_schema::Event as _;
 use proptest::prelude::*;
+use rollway::drive::local;
 use rollway::events::{v1, v2, v4, v5, Event};
-use rollway::store::open::{build, folders, LOCAL};
+use rollway::store::open::{self, Folders};
+use rollway::store::query;
 use rollway::store::tables::{self, PassedOver};
-use rollway::store::{materialize, query, spoken, STORE};
 use rollway_rules::generate::{self, Seed};
 use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
-use weir_resident::store::{OpenStore, Opening};
+use weir_resident::store::OpenStore;
 
-/// Rollway's store for the drive `local`, in the kit's state folder.
+/// Rollway's store for the drive `local`, in the kit's data folder or state
+/// folder, with Rollway's build.
 async fn opened(kit: &Kit) -> OpenStore {
-    weir_resident::store::open(
-        Opening::new(
-            &folders(kit.state()),
-            STORE,
-            LOCAL,
-            materialize::schema(),
-            spoken(),
-            build(),
-        ),
+    let folders = Folders {
+        data: kit.data().to_path_buf(),
+        state: kit.state().to_path_buf(),
+    };
+    open::open(
+        &folders,
+        open::build(),
+        &local(),
+        None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
     )

@@ -3,8 +3,8 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 layer: 'application'
 
-# A change to the rules runs rollway's checks too.
-dependsOn: ['rules']
+# A change to the rules or to the brief runs rollway's checks too.
+dependsOn: ['rules', 'brief']
 
 tasks:
   format:
@@ -14,12 +14,12 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/crates/brief/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   typecheck:
     command: 'cargo check -p rollway --all-targets --all-features'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/crates/brief/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # crates/rules/src/events/ is byte for byte what weir's generator writes from
@@ -33,7 +33,7 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'cargo test -p rollway'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/crates/brief/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # The tests named after `--`, as `moon run rollway:test-files -- store::tables`.

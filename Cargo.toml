@@ -1,11 +1,19 @@
-# Rollway's crates: the command line, and its rules, which build for the
+# Rollway's crates: the command line, its rules, which build for the
 # machine and for the browser
-# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), and its
-# Boomdrive plugin, which holds the package of the kind rollway/plan. Each
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), the planning
+# brief's composition and reading, which build for the machine and for the
+# cloud
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run),
+# and its Boomdrive plugin, which holds the package of the kind rollway/plan. Each
 # is a moon project of its own (each-part-is-a-moon-project).
 [workspace]
 resolver = "2"
-members = ["crates/rollway", "crates/rules", "plugins/boomdrive"]
+members = [
+  "crates/brief",
+  "crates/rollway",
+  "crates/rules",
+  "plugins/boomdrive",
+]
 
 # No manifest names Rollway's version: git-cliff names it in timber's
 # publish, and timber tags the landed commit. Cargo records 0.0.0 in
@@ -22,6 +30,9 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# The place in the caller's lists of a field of what is due that does not
+# read, which serde_json's own words do not give.
+serde_path_to_error = "0.1.20"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
 # weir's crates at one revision of weir's main, d9d6029e, weir v0.2.2,
@@ -54,6 +65,14 @@ weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f
 # The kind format, read and checked as flume reads a kind's package: the
 # plugin's test reads the package of rollway/plan through it.
 weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# The one form of a drive's id and its refusal, in a crate of no runtime
+# that builds for wasm32-unknown-unknown, which the brief's reader checks a
+# drive with
+# (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
+weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
+# The bindings of each of Rollway's WebAssembly modules for a JavaScript
+# host. The wasm-bindgen CLI that devenv.nix pins is this release.
+wasm-bindgen = "=0.2.127"
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -67,7 +86,7 @@ tokio = { version = "1", features = ["rt", "time"] }
 # The tasks that a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
-# Scratch folders for the store's tests.
+# The file of an ask's brief, and scratch folders for the store's tests.
 tempfile = "3"
 # The command line's arguments, at Boom's version.
 clap = { version = "4.6.8", features = ["derive"] }
@@ -85,8 +104,9 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 
-# The WebAssembly rules' build, which crates/rules/build-wasm.sh builds
-# with (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
+# The build of each of Rollway's WebAssembly modules, the rules' and the
+# brief's, which crates/rules/build-wasm.sh builds with
+# (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
 # boom's profile wasm at boomdrivedev/boom 82fa703d
 # (booms-webassembly-judge-is-built-for-size): the release profile,
 # optimised for size, with link-time optimisation in one codegen unit and

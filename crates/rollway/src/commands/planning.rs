@@ -1,27 +1,34 @@
 //! `rollway planning walk` and `rollway planning propose`: a planning run's
 //! two command stages, each on the brief that its launch gives as its
-//! parameters' file (a-planning-run-is-one-kind-whose-stages-climb-the-ladder;
+//! parameters' file (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
 //! a-planning-launch-reads-the-drive-only-through-its-brief). Each takes
 //! its drive from the brief alone, reads the drive's store once, and
-//! commits its one file in the folder that it runs in.
+//! commits its one file in the folder that it runs in. The run's place is
+//! the brief's, else the one that flume names for the run
+//! (a-command-stage-is-given-its-places-id).
 
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
+use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
 use weir_resident::store::DriveId;
 
 use super::{moment, Answer, Outcome, Refused};
+use crate::draft::is_id;
 use crate::events::{v1, v4, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Clash, Kind};
-use crate::planning::brief::{self, Brief};
 use crate::planning::commit::{self, ANSWERS, CLASHES, PROPOSED, QUESTIONS, SETTLED};
 use crate::planning::walk::{self, Questions};
 use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
+
+/// The variable in which flume gives a command stage's run its place's id
+/// (a-command-stage-is-given-its-places-id).
+pub const FLUME_PLACE_ID: &str = "FLUME_PLACE_ID";
 
 /// What a planning command reads from the host beside its brief.
 pub struct Planning {
@@ -36,14 +43,27 @@ pub struct Planning {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The git that commits a run's file.
     pub git: PathBuf,
+    /// The value of [`FLUME_PLACE_ID`], the run's place where its brief
+    /// names none, an empty one passed over.
+    pub place: Option<String>,
 }
 
-/// The brief of the file `file`, and the store of the drive that it names.
+/// The brief of the file `file`, with the run's place that flume gives where
+/// it names none, and the store of the drive that it names. A place of
+/// flume's that is no id is refused before the store is made.
 fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refused> {
     let text = std::fs::read_to_string(file).map_err(|error| {
         Refused::Words(format!("the brief {} is not read: {error}", file.display()))
     })?;
-    let brief = brief::read(&text).map_err(Refused::Words)?;
+    let mut brief = rollway_brief::read(&text).map_err(Refused::Words)?;
+    if brief.place.is_none() {
+        brief.place = planning.place.clone().filter(|place| !place.is_empty());
+        if let Some(place) = brief.place.as_ref().filter(|place| !is_id(place)) {
+            return Err(Refused::Words(format!(
+                "{FLUME_PLACE_ID} is {place:?}, not a place's id of 32 lowercase hexadecimal digits"
+            )));
+        }
+    }
     let drive = DriveId::new(&brief.drive)
         .map_err(|error| Refused::Words(format!("the brief's drive: {error}")))?;
     let store = (planning.stores)(drive);
@@ -551,16 +571,16 @@ mod tests {
     }
 
     /// The planning host of a test: the worktree `folder`, each drive's
-    /// store in the kit's state folder, counting how many it made, the
-    /// tests' clock and ids from a counter from `0xe0`.
+    /// store in the kit's data folder or state folder, counting how many it
+    /// made, the tests' clock and ids from a counter from `0xe0`.
     fn planning(kit: &Kit, folder: &Path, made: Rc<Cell<u32>>) -> Planning {
-        let state = kit.state().to_path_buf();
+        let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
         let counter = Rc::new(Cell::new(0xe0u32));
         Planning {
             folder: folder.to_path_buf(),
             stores: Box::new(move |drive| {
                 made.set(made.get() + 1);
-                DriveStore::new(Some(state.clone()), drive, None)
+                DriveStore::new(Some(data.clone()), Some(state.clone()), drive, None)
             }),
             clock: Box::new(|| {
                 OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()
@@ -571,6 +591,7 @@ mod tests {
                 Ok(format!("{n:032x}"))
             }),
             git: PathBuf::from("git"),
+            place: None,
         }
     }
 
@@ -665,6 +686,77 @@ mod tests {
             assert_eq!(made.get(), 0);
             assert_eq!(commits(&folder), 1);
             assert!(!folder.join(".rollway-planning").exists());
+        });
+    }
+
+    /// A place that flume names, other than the brief's `support::PLACE`.
+    const FLUMES: &str = "7c1e09b47c1e09b47c1e09b47c1e09b4";
+
+    /// The proposal that a whole run on `brief`, with `FLUME_PLACE_ID`
+    /// naming `FLUMES`, leaves in the drive's store, by the place that it
+    /// names.
+    async fn proposed_from(kit: &Kit, brief: &Value) -> Option<String> {
+        let folder = worktree(kit);
+        let mut host = planning(kit, &folder, Rc::new(Cell::new(0)));
+        host.place = Some(FLUMES.to_owned());
+        let file = params(kit, brief);
+        walk(&mut host, &file).await.unwrap();
+        let answer = placed(1, "sign-each-act", "acts-are-signed", "Each act is signed.");
+        answered(&folder, vec![answer]);
+        propose(&mut host, &file).await.unwrap();
+        let (standing, _) = support::store(kit).read().await.unwrap();
+        assert_eq!(standing.proposals.len(), 1);
+        let proposal = standing.proposals[0].proposal.clone();
+        let made = support::store(kit)
+            .reading(|reading| reading.event(v1::ProposalMade::NAME, "proposal", &proposal))
+            .await
+            .unwrap()
+            .expect("the proposal is logged");
+        made["place"].as_str().map(str::to_owned)
+    }
+
+    /// A brief of a null place, as an ask composes it: the proposal names
+    /// the place that flume gives.
+    #[test]
+    fn the_runs_place_from_flume() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut asked = brief();
+            asked["place"] = Value::Null;
+            assert_eq!(proposed_from(&kit, &asked).await.as_deref(), Some(FLUMES));
+        });
+    }
+
+    /// A brief that names its place keeps it, whatever flume gives.
+    #[test]
+    fn the_runs_place_that_the_brief_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let place = proposed_from(&kit, &brief()).await;
+            assert_eq!(place.as_deref(), Some(support::PLACE));
+        });
+    }
+
+    /// `FLUME_PLACE_ID` set to `a/b`: exit 1 naming the variable, no store
+    /// made and no new commit; and an empty one is passed over.
+    #[test]
+    fn the_runs_place_of_another_form() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let made = Rc::new(Cell::new(0));
+            let mut host = planning(&kit, &folder, made.clone());
+            let mut asked = brief();
+            asked["place"] = Value::Null;
+            let file = params(&kit, &asked);
+            host.place = Some("a/b".to_owned());
+            let shown = printed(&walk(&mut host, &file).await, false);
+            assert_eq!(shown.exit, 1);
+            assert!(shown.stderr.contains(FLUME_PLACE_ID), "{}", shown.stderr);
+            assert!(shown.stderr.contains("\"a/b\""), "{}", shown.stderr);
+            assert_eq!(made.get(), 0);
+            assert_eq!(commits(&folder), 1);
+
+            host.place = Some(String::new());
+            let (brief, _) = briefed(&host, &file).unwrap_or_else(|_| panic!("it is refused"));
+            assert_eq!(brief.place, None);
         });
     }
 

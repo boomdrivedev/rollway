@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/kinds-that-are-a-string.json
+---
+refused: what is due does not read at kinds: invalid type: string "change", expected a sequence at line 1 column 33

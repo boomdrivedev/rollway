@@ -1,8 +1,8 @@
 //! The host of the commands' unit tests: the drive `local`'s store in the
-//! kit's state folder, standard input that a test gives, a fixed clock,
-//! ids from a counter, keys made in software, and a copy of the ledger
-//! that holds the keys that a test gives for their members, and the kit's
-//! scripted child call; and the events that set a test's plan up.
+//! kit's data folder or state folder, standard input that a test gives, a
+//! fixed clock, ids from a counter, keys made in software, a copy of the
+//! ledger that holds the keys that a test gives for their members, and the
+//! kit's scripted child call; and the events that set a test's plan up.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,10 +12,11 @@ use time::OffsetDateTime;
 use weir_resident::kit::{Kit, Scripted};
 
 use super::{Host, Vars};
+use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::Ledger;
 use crate::sign::{Key, Keys, PublicKey, SignError, Signer};
-use crate::store::open::{self, local};
+use crate::store::open::{self, tests::folders};
 use crate::store::DriveStore;
 
 pub(crate) use crate::store::tables::tests::{
@@ -34,9 +35,14 @@ impl Keys for NoKeys {
     }
 }
 
-/// The drive `local`'s store in the kit's state folder.
+/// The drive `local`'s store in the kit's data folder or state folder.
 pub(crate) fn store(kit: &Kit) -> DriveStore {
-    DriveStore::new(Some(kit.state().to_path_buf()), local(), None)
+    DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        None,
+    )
 }
 
 /// A copy of the ledger that holds each key of `members` for its member,
@@ -163,7 +169,8 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
     let event =
         Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
     let store = open::open(
-        kit.state(),
+        &folders(kit),
+        open::build(),
         &local(),
         None,
         kit.tasks().tracker(),
@@ -180,21 +187,22 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
 /// store's order; and gives the client id of the host's own copy, which
 /// is the drive `local`'s copy again after.
 pub(crate) async fn commit_on(kit: &Kit, client: &str, name: &str, args: Value) -> String {
-    let folder = kit.state().join("stores/rollway_local");
+    let folder = kit.data().join("stores/rollway_local");
     if !folder.join(weir_resident::store::CLIENT_ID).is_file() {
         logged(kit).await;
     }
-    let this = client_of(kit.state());
-    client_is(kit.state(), client);
+    let this = client_of(kit.data());
+    client_is(kit.data(), client);
     commit(kit, name, args).await;
-    client_is(kit.state(), &this);
+    client_is(kit.data(), &this);
     this
 }
 
 /// The name of each event of the drive `local`'s log, in its order.
 pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
     let store = open::open(
-        kit.state(),
+        &folders(kit),
+        open::build(),
         &local(),
         None,
         kit.tasks().tracker(),

@@ -1,6 +1,7 @@
 # nix:typecheck: everything the flake gives evaluates, each system's
-# rollway, its plugin and its rules as a WebAssembly module,
-# rollway-rules-wasm, to a derivation
+# rollway, its plugin, and its rules and the planning brief's composition
+# as the WebAssembly modules rollway-rules-wasm and rollway-brief-wasm, to a
+# derivation
 # (rollway-is-released-as-millpond-is; plugins-come-from-the-tools-flake;
 # rollways-flake-gives-its-rules-as-webassembly-built-for-size); and each
 # git crate the packages fetch is fetched at the revision Cargo.lock names

@@ -138,8 +138,8 @@ let
     assert pkgs.git-cliff.version == "2.14.1";
     pkgs.git-cliff;
 
-  # The flake's binaryen, not this shell's, so rules:test and the flake's
-  # rollway-rules-wasm run one wasm-opt. nix:test reads the asserted release.
+  # The flake's binaryen, not this shell's, so the modules' tests and the
+  # flake's packages of them run one wasm-opt. nix:test reads the asserted release.
   flakePkgs =
     (import ./nix/inputs.nix { }).inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   binaryen =
@@ -155,7 +155,7 @@ in
     pkgs.biome
     pkgs.bun
     pkgs.jq
-    # The release of the crate that crates/rules/Cargo.toml pins.
+    # The release of the crate that Cargo.toml pins.
     pkgs.wasm-bindgen-cli_0_2_127
     binaryen
     # LiveStore's crates run bindgen at each build, which would otherwise find the
