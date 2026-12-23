@@ -178,6 +178,9 @@ in
   );
   env.ROLLWAY_GIT_CRATES_CHECK = "${inputs.sluice}/nix/tests/git-crates.nix";
 
+  # weir's generator writes crates/rules/src/events/ from its stores/rollway/.
+  env.ROLLWAY_PUBLISHED_SCHEMAS = "${inputs.schemas}";
+
   # moon's task archives are shared by every worktree; the rest of .moon/cache
   # records the checkout's absolute paths and stays its own.
   enterShell = ''

@@ -4,8 +4,10 @@
 //! elaborations and the bolts' owners that its tables give after each
 //! event are those that the rules alone give over the same events in the
 //! same order, passing over each that they refuse, and `passed_over` holds
-//! the refused events
+//! the refused events, each with the store's client id and what its
+//! arguments name
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order,
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
 //! rules' own generator's, elaborations' acts, bolts' policies and
 //! approvals, unit runs of either version, owners' acts, parts sets,
@@ -15,9 +17,10 @@
 //! the property runs 32 cases. Example tests beside it show a reader the
 //! property.
 
+use livestore_schema::Event as _;
 use proptest::prelude::*;
 use rollway::drive::local;
-use rollway::events::Event;
+use rollway::events::{v1, v2, v4, v5, Event};
 use rollway::store::open::{self, Folders};
 use rollway::store::query;
 use rollway::store::tables::{self, PassedOver};
@@ -46,10 +49,110 @@ async fn opened(kit: &Kit) -> OpenStore {
     .unwrap_or_else(|error| panic!("the store did not open: {error}"))
 }
 
-/// What the rules alone leave over a sequence so far: the standing, and
-/// each refused event, by its number in the sequence from 1.
+/// The text at `pointer` of `args`, or none where no pointer is given or
+/// the argument there is no text.
+fn text_at(args: &Value, pointer: Option<&str>) -> Option<String> {
+    pointer
+        .and_then(|pointer| args.pointer(pointer))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// The row of `passed_over` that the event numbered `number`, `name` with
+/// `args`, refused under `rule` with `words`, gives in the store whose
+/// client id is `client`: what its arguments name, read here by the
+/// pointer of each argument that the event gives.
+fn row(
+    number: i64,
+    name: &str,
+    args: &Value,
+    client: &str,
+    rule: String,
+    words: String,
+) -> PassedOver {
+    // The proposal, the bolt, the unit, the place, the member and the
+    // signature that each event names.
+    let [proposal, bolt, unit, place, member, signature] = match name {
+        v1::ProposalMade::NAME => [Some("/proposal"), None, None, Some("/place"), None, None],
+        v1::ProposalChanged::NAME => [
+            Some("/proposal"),
+            None,
+            None,
+            Some("/place"),
+            None,
+            Some("/signature"),
+        ],
+        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => [
+            Some("/proposal"),
+            None,
+            None,
+            None,
+            None,
+            Some("/signature"),
+        ],
+        v1::UnitAdded::NAME => [
+            None,
+            Some("/unit/bolt"),
+            Some("/unit/id"),
+            None,
+            None,
+            Some("/signature"),
+        ],
+        v1::BoltMoved::NAME => [
+            None,
+            Some("/bolt"),
+            None,
+            Some("/place"),
+            None,
+            Some("/signature"),
+        ],
+        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
+            [None, Some("/bolt"), None, None, Some("/by"), None]
+        }
+        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
+            [None, Some("/bolt"), None, None, None, None]
+        }
+        v1::UnitStarted::NAME
+        | v2::UnitStarted::NAME
+        | v1::UnitDropped::NAME
+        | v2::UnitDropped::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
+        v1::UnitMerged::NAME | v2::UnitMerged::NAME => {
+            [None, None, Some("/unit"), None, None, None]
+        }
+        v5::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
+        v2::BoltApproved::NAME => [
+            None,
+            Some("/bolt"),
+            None,
+            None,
+            Some("/approver"),
+            Some("/signature"),
+        ],
+        v1::ElaborationProposed::NAME => [None, None, None, Some("/place"), None, None],
+        v1::ElaborationAnswered::NAME => [None, None, None, None, None, Some("/signature")],
+        other => panic!("{other} is no event of the store"),
+    };
+    PassedOver {
+        number,
+        event: name.to_string(),
+        rule,
+        words,
+        client: client.to_string(),
+        proposal: text_at(args, proposal),
+        bolt: text_at(args, bolt),
+        unit: text_at(args, unit),
+        place: text_at(args, place),
+        member: text_at(args, member),
+        signature: text_at(args, signature),
+    }
+}
+
+/// What the rules alone leave over a sequence so far, in the store whose
+/// client id is `client`: the standing, and each refused event, by its
+/// number in the sequence from 1.
 #[derive(Default)]
 struct Judged {
+    client: String,
     standing: Standing,
     refused: Vec<PassedOver>,
 }
@@ -63,12 +166,8 @@ impl Judged {
             let Ok(Value::String(rule)) = serde_json::to_value(refusal.rule) else {
                 panic!("{:?} writes no word", refusal.rule);
             };
-            self.refused.push(PassedOver {
-                number,
-                event: name.to_string(),
-                rule,
-                words: refusal.words,
-            });
+            self.refused
+                .push(row(number, name, args, &self.client, rule, refusal.words));
         }
     }
 }
@@ -95,7 +194,10 @@ fn parts_and_answers(standing: &Standing) -> Vec<(String, Vec<PartsSet>, Vec<Par
 fn held_in_a_store(events: Vec<generate::Event>) {
     kit::run(Setup::default(), |kit| async move {
         let store = opened(&kit).await;
-        let mut judged = Judged::default();
+        let mut judged = Judged {
+            client: store.client_id().to_string(),
+            ..Judged::default()
+        };
         for (index, event) in events.iter().enumerate() {
             let number = i64::try_from(index).unwrap() + 1;
             let input = Event::read(&event.name, event.args.clone())
@@ -215,6 +317,10 @@ fn a_proposal_worked_and_one_refused() {
     assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
     assert_eq!(judged.refused[0].number, 6);
     assert_eq!(judged.refused[0].rule, "repository-waits");
+    assert_eq!(
+        judged.refused[0].proposal,
+        text_at(&events[5].args, Some("/proposal"))
+    );
     held_in_a_store(events);
 }
 

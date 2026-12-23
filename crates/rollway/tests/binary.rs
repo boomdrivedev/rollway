@@ -3,8 +3,9 @@
 //! folder: a draft proposed and read back, a proposal that the rules
 //! refuse, an answer refused for a key that is no security key, one
 //! planning run in a scratch git worktree, an ask through programs in place
-//! of `boom` and `flume` whose parameters the walk then takes, and the
-//! revision that `--version` names
+//! of `boom` and `flume` whose parameters the walk then takes, one pass
+//! with a stand-in `flume` first on the `PATH`, and the revision that
+//! `--version` names
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::io::Write as _;
@@ -12,6 +13,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use rollway::drive::local;
+use rollway::events::Event;
+use rollway::store::DriveStore;
 use serde_json::{json, Value};
 use ssh_key::public::{Ed25519PublicKey, KeyData};
 use ssh_key::PublicKey;
@@ -392,6 +396,140 @@ fn an_ask_end_to_end() {
     let questions = questions["questions"].as_array().unwrap();
     assert_eq!(questions.len(), 1, "{questions:?}");
     assert_eq!(questions[0]["claim"], json!(claim));
+}
+
+/// The stand-in `flume`, which keeps the arguments of each call, a line
+/// each, and answers as flume does: one clone, a launch taken, and the
+/// launch in its store once it is taken.
+const FLUME: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" | head -n 1 >> "$here/asked"
+place=0af7651916cd43dd8448eb211c80319c
+case "$1" in
+clone) echo '{"clone": {"repository": "boomdrivedev/rollway", "folder": "/clones/rollway", "fetched": null, "copies": null}}' ;;
+launch)
+  touch "$here/launched"
+  echo "{\"launched\": {\"place\": {\"place\": \"$place\"}}}"
+  ;;
+launches)
+  records=
+  if [ -e "$here/launched" ]; then
+    records="{\"number\": 20, \"place\": \"$place\", \"launch\": {\"name\": \"first\", \"kind\": \"flume/change@5\", \"repository\": \"boomdrivedev/rollway\", \"branch\": \"change/first\", \"base\": \"bolt/the-bolt\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"stream\": null, \"priority\": null}}"
+  fi
+  echo "{\"launches\": {\"drive\": \"local\", \"after\": 0, \"launches\": [$records], \"last\": 20}}"
+  ;;
+esac
+"#;
+
+/// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
+/// the drive `local`'s store of the scratch folder `home`.
+fn approved_plan(home: &Path) {
+    let (proposal, bolt, unit) = ("a1".repeat(16), "b1".repeat(16), "c1".repeat(16));
+    let at = "2026-12-10T09:00:00Z";
+    let events = [
+        (
+            "v1.ProposalMade",
+            json!({
+                "proposal": proposal,
+                "repositories": [ROLLWAY],
+                "place": null,
+                "point": 0,
+                "reasons": [{"why": "asked", "link": null}],
+                "bolts": [{
+                    "bolt": bolt,
+                    "repository": ROLLWAY,
+                    "name": "the-bolt",
+                    "goal": "A drive runs its plan.",
+                    "new": true,
+                }],
+                "units": [{
+                    "does": "add",
+                    "id": unit,
+                    "repository": ROLLWAY,
+                    "bolt": bolt,
+                    "name": "first",
+                    "kind": "change",
+                    "words": "The first unit.",
+                    "points": 3,
+                    "claims": [],
+                    "waits": [],
+                }],
+                "at": at,
+            }),
+        ),
+        (
+            "v1.ProposalAnswered",
+            json!({
+                "proposal": proposal,
+                "answer": "approved",
+                "changes": 0,
+                "units": [{"unit": unit, "claims": []}],
+                "notes": "",
+                "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n",
+                "at": at,
+            }),
+        ),
+    ];
+    let events = events.map(|(name, args)| Event::read(name, args).unwrap());
+    let (data, state) = (home.join("data/rollway"), home.join("state/rollway"));
+    let store = DriveStore::new(Some(data), Some(state), local(), None);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(store.write_all(&events)).unwrap();
+}
+
+/// The built `rollway run` over a store whose approved plan has one unit,
+/// with a stand-in `flume` first on its `PATH`: it exits 0, having asked for
+/// the records, the folder, the launch and the records again, each through
+/// weir-resident's child call, whose folder of records is empty again; and
+/// `rollway plan` gives the unit started.
+#[test]
+fn a_pass_with_a_stand_in_flume() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+    approved_plan(home);
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    program(&bin, "flume", FLUME);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
+
+    let passed = Command::new(env!("CARGO_BIN_EXE_rollway"))
+        .args(["--json", "run", "--recipient", "boomdrive/planner"])
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env_remove("ROLLWAY_DRIVE")
+        .env_remove("WEIR_RESIDENT_OWNER")
+        .output()
+        .unwrap();
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    let answer = printed(&passed);
+    assert_eq!(answer["started"][0]["name"], "first", "{answer}");
+    assert_eq!(answer["started"][0]["number"], 20);
+
+    let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    assert_eq!(
+        asked.lines().collect::<Vec<_>>(),
+        [
+            "launches --json --drive local --after 0",
+            "clone --json boomdrivedev/rollway",
+            "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
+            "launches --json --drive local --after 20",
+        ]
+    );
+    let children = std::fs::read_dir(home.join("state/rollway/children")).unwrap();
+    assert_eq!(children.count(), 0);
+
+    let plan = rollway(home, &["--json", "plan"], "");
+    assert_eq!(plan.status.code(), Some(0), "{plan:?}");
+    let unit = &printed(&plan)["repositories"][0]["bolts"][0]["units"][0];
+    assert_eq!(unit["name"], "first");
+    assert_eq!(unit["state"], "started");
 }
 
 /// `--version` names the revision the binary was built from, this

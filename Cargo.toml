@@ -58,7 +58,8 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e0
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
 weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The check that the store's committed Rust is what weir's generator
-# writes from `schema/`, with no weir binary and no Node
+# writes from the published schemas that the devenv shell pins, with no weir
+# binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
 weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The kind format, read and checked as flume reads a kind's package: the
@@ -97,8 +98,9 @@ ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
 serde_json_canonicalizer = "=0.4.1"
 # Rollway's settings, which are TOML.
 toml = "1"
-# The moment of a proposal and of an answer, in RFC 3339.
-time = { version = "0.3", features = ["formatting"] }
+# The moment of a proposal and of an answer, written in RFC 3339, and the
+# moment of a launch, read from it.
+time = { version = "0.3", features = ["formatting", "parsing"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 

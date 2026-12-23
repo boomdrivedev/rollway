@@ -1,6 +1,9 @@
 //! The one decision of whether Rollway's generated events are fresh: they
-//! are what weir's generator writes from `schema/` now
-//! (each-stores-events-have-one-schema-and-one-generator). The task
+//! are what weir's generator writes now from `stores/rollway/` of the
+//! published schemas that the devenv shell pins, the folder that
+//! `ROLLWAY_PUBLISHED_SCHEMAS` names
+//! (each-stores-events-have-one-schema-and-one-generator,
+//! a-tool-builds-each-schema-only-from-its-pinned-set). The task
 //! `rollway:schema-generated` makes it through
 //! `examples/schema-generated.rs`, and the crate's unit test through this
 //! file.
@@ -19,9 +22,21 @@ pub fn generated() -> PathBuf {
     crate_dir().join("../rules/src/events")
 }
 
-/// The store's schema, `schema/` at the repository's root.
-pub fn schema() -> PathBuf {
-    crate_dir().join("../../schema")
+/// The variable that names the folder of the published schemas that the
+/// devenv shell pins, read only in the Nix store.
+pub const PUBLISHED: &str = "ROLLWAY_PUBLISHED_SCHEMAS";
+
+/// The store's schema, `stores/rollway/` of the pinned published copy, with
+/// `marks.json` beside its versions. It is refused, naming the variable,
+/// where `ROLLWAY_PUBLISHED_SCHEMAS` is unset or empty, as it is outside
+/// the devenv shell.
+pub fn schema() -> Result<PathBuf, String> {
+    match std::env::var_os(PUBLISHED) {
+        Some(folder) if !folder.is_empty() => Ok(PathBuf::from(folder).join("stores/rollway")),
+        _ => Err(format!(
+            "{PUBLISHED} is unset: it names the published schemas that the devenv shell pins, so run this in `devenv shell`"
+        )),
+    }
 }
 
 /// Each file of the folder `rust` that differs from what weir writes from

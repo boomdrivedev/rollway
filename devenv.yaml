@@ -17,3 +17,8 @@ inputs:
   sluice:
     url: github:boomdrivedev/sluice/v0.125.0
     flake: false
+  # The published schemas, at the commit that production speaks: its marks.json
+  # marks stable each version of Rollway's store.
+  schemas:
+    url: github:boomdrivedev/schemas/ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736
+    flake: false

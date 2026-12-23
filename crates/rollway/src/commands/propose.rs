@@ -91,7 +91,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             .is_some_and(|act| judge(&mut after, &act).is_ok())
     });
     let drawn = taken
-        .then(|| sheet::drawn(&after, &id, &columns, None, &[]))
+        .then(|| sheet::drawn(&after, &id, &columns, None, &[], &[], ""))
         .flatten();
     let made = format!("proposal {id} is made\n");
     Ok(match drawn {

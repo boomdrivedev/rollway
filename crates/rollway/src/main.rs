@@ -4,7 +4,7 @@
 //! with what it reads from this host.
 
 use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
@@ -14,10 +14,10 @@ use rollway::commands::planning::{Planning, FLUME_PLACE_ID};
 use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
+use rollway::programs::Programs;
 use rollway::sign::SshKeygen;
 use rollway::store::{open, DriveStore};
 use rollway_rules::Policy;
-use weir_resident::children::Direct;
 use weir_resident::store::DriveId;
 
 /// What `--version` says: the revision the binary was built from and the
@@ -99,6 +99,15 @@ enum Command {
     /// Act on a bolt
     #[command(subcommand)]
     Bolt(OnBolt),
+    /// One pass over a drive with no cloud: record each launch and end of
+    /// the plan's units from flume's store, ask flume to run each unit whose
+    /// turn has come, and record each start
+    Run {
+        /// The recipient of each place's ends, a terminal's session or a
+        /// role's address, else the one that flume finds
+        #[arg(long)]
+        recipient: Option<String>,
+    },
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
     #[command(subcommand)]
@@ -248,8 +257,10 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         }
         command => command,
     };
+    let store = DriveStore::of_host(drive);
+    let programs = Programs::new(store.state().map(Path::to_path_buf));
     let mut host = Host {
-        store: DriveStore::of_host(drive),
+        store,
         stdin: Box::new(|| {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).map(|_| text)
@@ -259,6 +270,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         ids: Box::new(commands::random_id),
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
+        run: Box::new(programs),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -268,29 +280,14 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
-/// the `flume` on `PATH`, each a child whose record lies in Rollway's state
-/// folder, made where it does not stand
-/// (each-process-a-tool-starts-goes-through-weir-residents-child-call). An
+/// the `flume` on `PATH`, each through the child call of [`Programs`]. An
 /// ask opens no store.
 fn ask(drive: DriveId, asked: &Asked) -> Outcome {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref())
-        .ok_or_else(|| {
-            Refused::Words(
-                "no state folder for the ask: neither XDG_STATE_HOME nor HOME is set".to_owned(),
-            )
-        })?;
-    let run = std::fs::create_dir_all(&state)
-        .and_then(|()| Direct::new(&state))
-        .map_err(|error| {
-            Refused::Words(format!(
-                "the state folder {} takes no record of a child: {error}",
-                state.display()
-            ))
-        })?;
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
         drive,
-        run: Box::new(run),
+        run: Box::new(Programs::new(state)),
         ids: Box::new(commands::random_id),
     };
     commands::ask::ask(&mut asking, asked)
@@ -380,6 +377,7 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
             .await
         }
         Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
+        Command::Run { recipient } => commands::run::run(host, recipient.as_deref()).await,
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),
