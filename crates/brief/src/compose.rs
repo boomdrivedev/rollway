@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::read::{
     are_kinds, due_intents, is_drive, is_due, repository, unread, Brief, Claim, DueIntent,
@@ -68,14 +69,53 @@ pub fn compose(due: &str) -> Result<String, String> {
 
 /// What is due as `text` gives it. A field of another type, one that is
 /// missing, one given twice and one that is not taken are each refused at
-/// their place in the lists of `text`.
+/// their place in the lists of `text`, and so is an object given as a list
+/// of its values, which serde takes for a struct.
 fn given(text: &str) -> Result<Due, String> {
+    // A text that is not JSON is refused below, in the words of its error.
+    if let Some(place) = serde_json::from_str(text)
+        .ok()
+        .and_then(|value| misplaced_list(&value, ""))
+    {
+        let at = if place.is_empty() {
+            place
+        } else {
+            format!(" at {place}")
+        };
+        return Err(format!(
+            "what is due does not read{at}: it gives a list where none is taken"
+        ));
+    }
     let mut json = serde_json::Deserializer::from_str(text);
     let due = serde_path_to_error::deserialize(&mut json)
         .map_err(|error| unread("what is due", &place(&error), error.inner()))?;
     json.end()
         .map_err(|error| unread("what is due", "", &error))?;
     Ok(due)
+}
+
+/// The place of a list in `value`, which stands at `place`, where what is
+/// due takes none: the whole text, or an entry of another list. Each list
+/// that it takes is a field of an object.
+fn misplaced_list(value: &Value, place: &str) -> Option<String> {
+    match value {
+        Value::Array(_) => Some(place.to_owned()),
+        Value::Object(fields) => fields.iter().find_map(|(name, field)| {
+            let place = if place.is_empty() {
+                name.clone()
+            } else {
+                format!("{place}.{name}")
+            };
+            match field {
+                Value::Array(entries) => entries
+                    .iter()
+                    .enumerate()
+                    .find_map(|(at, entry)| misplaced_list(entry, &format!("{place}[{at}]"))),
+                other => misplaced_list(other, &place),
+            }
+        }),
+        _ => None,
+    }
 }
 
 /// The place of the field that `error` refuses, as

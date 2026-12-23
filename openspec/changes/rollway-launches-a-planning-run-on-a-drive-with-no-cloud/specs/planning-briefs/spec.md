@@ -52,6 +52,11 @@ The composition SHALL refuse what is due where it is not JSON, holds a field tha
 - **WHEN** the first claim of `repositories[1]` gives a field `x`
 - **THEN** it is refused with words that name `repositories[1].claims[0].x`
 
+#### Scenario: An object given as a list of its values
+
+- **WHEN** what is due gives the first claim of `repositories[1]` as a list of its fields' values
+- **THEN** it is refused with words that name `repositories[1].claims[0]`
+
 ### Requirement: One repository due for several reasons is one entry
 
 Where what is due gives one repository more than once, the brief SHALL hold it once, at its first place, with the reasons and the claims of each entry. A reason given twice with one link SHALL stand once. Entries of one repository that give different owners SHALL be refused with words that name the repository.

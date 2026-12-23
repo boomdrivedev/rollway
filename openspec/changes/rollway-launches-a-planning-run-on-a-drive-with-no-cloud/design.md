@@ -70,6 +70,8 @@ The reader's checks of one repository, one claim and one due intent become funct
 
 A field of another type, one that is missing, one given twice and one that is not taken are refused as the text is read, before those checks. `compose` reads the text through `serde_path_to_error`, which gives the place in the caller's lists that serde_json's words lack: ``what is due does not read at repositories[1].claims[0].held: missing field `held` at line 1 column 584``. `read` keeps serde_json's words alone, as its snapshots hold them. The path that `serde_path_to_error` gives for a field that is missing or given twice stops at the object that holds it, so `compose` takes that field's name from serde's words, and the cases pin those words.
 
+An object given as a list of its fields' values is refused before serde reads the text, since a derived `Deserialize` of a struct takes such a list. Each list that what is due takes is a field of an object, so `compose` refuses a list that is the whole text or an entry of another list, at its place: `what is due does not read at repositories[1].claims[0]: it gives a list where none is taken`. That rule names no field, and `read` does not run it.
+
 - Not taken: a walk of the JSON by a table of the forms before serde reads it. The forms would stand twice.
 
 The joining rules are in the spec. Two are this design's own:
