@@ -1,11 +1,12 @@
-// Written by `weir schema gen` from versions 1, 2, 4 and 5 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3, 4 and 5 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
+pub mod v3;
 pub mod v4;
 pub mod v5;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 4, 5];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4, 5];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -27,6 +28,7 @@ pub const NAMES: &[&str] = &[
     "v2.UnitDropped",
     "v2.UnitMerged",
     "v2.UnitStarted",
+    "v3.RepositoriesPlanned",
     "v4.BoltOwned",
     "v5.BoltUnowned",
     "v5.PartAnswered",
@@ -36,6 +38,7 @@ pub const NAMES: &[&str] = &[
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
     v1::SCHEMA,
     v2::SCHEMA,
+    v3::SCHEMA,
     v4::SCHEMA,
     v5::SCHEMA,
 ];
@@ -70,6 +73,7 @@ pub enum Event {
     V2UnitDropped(v2::UnitDropped),
     V2UnitMerged(v2::UnitMerged),
     V2UnitStarted(v2::UnitStarted),
+    RepositoriesPlanned(v3::RepositoriesPlanned),
     BoltOwned(v4::BoltOwned),
     BoltUnowned(v5::BoltUnowned),
     PartAnswered(v5::PartAnswered),
@@ -165,6 +169,11 @@ impl ::std::convert::From<v2::UnitStarted> for Event {
         Event::V2UnitStarted(event)
     }
 }
+impl ::std::convert::From<v3::RepositoriesPlanned> for Event {
+    fn from(event: v3::RepositoriesPlanned) -> Self {
+        Event::RepositoriesPlanned(event)
+    }
+}
 impl ::std::convert::From<v4::BoltOwned> for Event {
     fn from(event: v4::BoltOwned) -> Self {
         Event::BoltOwned(event)
@@ -210,6 +219,7 @@ impl Event {
             Event::V2UnitDropped(_) => "v2.UnitDropped",
             Event::V2UnitMerged(_) => "v2.UnitMerged",
             Event::V2UnitStarted(_) => "v2.UnitStarted",
+            Event::RepositoriesPlanned(_) => "v3.RepositoriesPlanned",
             Event::BoltOwned(_) => "v4.BoltOwned",
             Event::BoltUnowned(_) => "v5.BoltUnowned",
             Event::PartAnswered(_) => "v5.PartAnswered",
@@ -237,6 +247,7 @@ impl Event {
             Event::V2UnitDropped(_) => 2,
             Event::V2UnitMerged(_) => 2,
             Event::V2UnitStarted(_) => 2,
+            Event::RepositoriesPlanned(_) => 3,
             Event::BoltOwned(_) => 4,
             Event::BoltUnowned(_) => 5,
             Event::PartAnswered(_) => 5,
@@ -265,6 +276,7 @@ impl Event {
             Event::V2UnitDropped(event) => ::serde_json::to_value(event),
             Event::V2UnitMerged(event) => ::serde_json::to_value(event),
             Event::V2UnitStarted(event) => ::serde_json::to_value(event),
+            Event::RepositoriesPlanned(event) => ::serde_json::to_value(event),
             Event::BoltOwned(event) => ::serde_json::to_value(event),
             Event::BoltUnowned(event) => ::serde_json::to_value(event),
             Event::PartAnswered(event) => ::serde_json::to_value(event),
@@ -376,6 +388,11 @@ impl Event {
                     .map(Event::V2UnitStarted)
                     .map_err(|_| unread())
             }
+            "v3.RepositoriesPlanned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::RepositoriesPlanned)
+                    .map_err(|_| unread())
+            }
             "v4.BoltOwned" => {
                 ::serde_json::from_value(args)
                     .map(Event::BoltOwned)
@@ -465,6 +482,9 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V2UnitStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::RepositoriesPlanned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::BoltOwned(event) => {

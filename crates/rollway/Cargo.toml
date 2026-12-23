@@ -51,7 +51,7 @@ weir-sign.workspace = true
 serde_json_canonicalizer.workspace = true
 # Rollway's settings.
 toml.workspace = true
-# The moment of a proposal and of an answer.
+# The moment of a proposal and of an answer, and of a launch.
 time.workspace = true
 # The random bytes of each id that a proposal gives.
 getrandom.workspace = true

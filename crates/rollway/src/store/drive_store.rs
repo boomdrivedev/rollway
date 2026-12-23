@@ -15,11 +15,12 @@
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use livestore_schema::Event as _;
-use rollway_rules::{judge, Act, Refusal, Standing, Unreadable};
+use livestore_schema::{Event as _, SqlValue};
+use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
 use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -30,7 +31,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 use super::open::{self, Accounts};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use crate::events::{v1, v2, Event};
+use crate::events::{v1, v2, v5, Event};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -45,6 +46,36 @@ const LOOKS_EVERY: Duration = Duration::from_millis(100);
 /// rules read as a unit's merge
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME];
+
+/// The names of the unit runs that carry the number of the record of
+/// flume's store that each was read from, by their generated types, which
+/// [`Reading::position`] selects. A test holds them to the names whose
+/// schema has `seq`
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub(crate) const RUNS: [&str; 3] = [
+    v2::UnitStarted::NAME,
+    v2::UnitMerged::NAME,
+    v2::UnitDropped::NAME,
+];
+
+/// What the store holds of the runs of the plan's units beside the
+/// standing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Runs {
+    /// The place and the branch of each started unit, by its id.
+    pub started: BTreeMap<String, Started>,
+    /// When each queued unit entered the plan, in RFC 3339, by its id.
+    pub entered: BTreeMap<String, String>,
+}
+
+/// Where a started unit runs, as its start names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    /// flume's place, by its id.
+    pub place: String,
+    /// The branch that it started from.
+    pub branch: String,
+}
 
 /// Why a write took no act.
 #[derive(Debug)]
@@ -96,9 +127,11 @@ impl Holding {
 }
 
 /// The open store as a command's one read reads it: the standing, the
-/// count of the store's log, each proposal's own columns, and an event of
-/// the log by its name and a field's value
-/// (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+/// count of the store's log, each proposal's own columns, the events
+/// passed over with the client id of the copy that it reads, and an event
+/// of the log by its name and a field's value
+/// (a-rollway-command-opens-its-store-only-to-read-or-write-it,
+/// each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 pub struct Reading<'a> {
     store: &'a OpenStore,
 }
@@ -112,6 +145,17 @@ impl Reading<'_> {
     /// Each proposal's own columns, in the order of their ids.
     pub fn proposals(&self) -> Result<Vec<ProposalColumns>, String> {
         tables::proposal_columns(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The events that the store passed over, in the store's order.
+    pub fn passed_over(&self) -> Result<Vec<PassedOver>, String> {
+        tables::passed_over(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The client id of the copy that this read reads, the host's own,
+    /// which marks each act passed over that this host took.
+    pub fn client(&self) -> &str {
+        self.store.client_id()
     }
 
     /// Each approval of each bolt, by bolt and in the store's order.
@@ -180,36 +224,8 @@ impl Reading<'_> {
     /// store's order that the rules took, passing over each that they
     /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
-        let refused: Vec<i64> = tables::passed_over(|sql, binds| query(self.store, sql, binds))?
-            .into_iter()
-            .map(|passed| passed.number)
-            .collect();
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let marks = vec!["?"; MERGES.len()].join(", ");
-        let mut statement = db
-            .eventlog_conn()
-            .prepare(&format!(
-                "SELECT seqNumGlobal, argsJson FROM eventlog WHERE name IN ({marks}) ORDER BY seqNumGlobal, seqNumClient",
-            ))
-            .map_err(|error| self.unread(error))?;
-        let written = statement
-            .query_map(MERGES, |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .and_then(Iterator::collect::<Result<Vec<(i64, String)>, _>>)
-            .map_err(|error| self.unread(error))?;
         let mut found = None;
-        for (number, text) in written {
-            if refused.contains(&number) {
-                continue;
-            }
-            let args: Value = serde_json::from_str(&text).map_err(|error| {
-                format!(
-                    "a unit's merge of {}'s log does not read: {error}",
-                    self.store.id()
-                )
-            })?;
+        for (_, args) in self.taken(&MERGES)? {
             let unit = args.get("unit").and_then(Value::as_str);
             let revision = args.get("revision").and_then(Value::as_str);
             if let (Some(unit), Some(revision)) = (unit, revision) {
@@ -219,6 +235,115 @@ impl Reading<'_> {
             }
         }
         Ok(found)
+    }
+
+    /// The position in flume's store of the drive that this store's runs
+    /// were read to: the greatest `seq` of the events of the store's log
+    /// that [`RUNS`] names, or 0 where it holds none
+    /// (a-reader-keeps-its-own-position).
+    pub fn position(&self) -> Result<i64, String> {
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        db.eventlog_conn()
+            .query_row(
+                &format!(
+                    "SELECT coalesce(max(json_extract(argsJson, '$.seq')), 0) FROM eventlog WHERE name IN ({})",
+                    listed(&RUNS)
+                ),
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|error| self.unread(error))
+    }
+
+    /// The place and the branch of each started unit, and when each queued
+    /// unit entered the plan: the `at` of the `v1.UnitAdded` that added it,
+    /// or of the last `v1.ProposalAnswered` or `v5.PartAnswered`, of those
+    /// that the rules took, of the proposal whose yes made it.
+    pub fn runs(&self) -> Result<Runs, String> {
+        let mut added: BTreeMap<String, String> = BTreeMap::new();
+        for (_, args) in self.taken(&[v1::UnitAdded::NAME])? {
+            if let (Some(unit), Some(at)) = (args["unit"]["id"].as_str(), args["at"].as_str()) {
+                added.insert(unit.to_owned(), at.to_owned());
+            }
+        }
+        let mut answered: BTreeMap<String, String> = BTreeMap::new();
+        for (_, args) in self.taken(&[v1::ProposalAnswered::NAME, v5::PartAnswered::NAME])? {
+            if let (Some(proposal), Some(at)) = (args["proposal"].as_str(), args["at"].as_str()) {
+                answered.insert(proposal.to_owned(), at.to_owned());
+            }
+        }
+        let mut runs = Runs::default();
+        for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
+            match unit.state {
+                UnitState::Started => {
+                    let (Some(place), Some(branch)) = (unit.place, unit.branch) else {
+                        return Err(format!(
+                            "{} holds the unit {} started in no place or from no branch",
+                            self.store.id(),
+                            unit.unit
+                        ));
+                    };
+                    runs.started.insert(unit.unit, Started { place, branch });
+                }
+                UnitState::Queued => {
+                    let at = match &unit.proposal {
+                        Some(proposal) => answered.get(proposal),
+                        None => added.get(&unit.unit),
+                    };
+                    let at = at.ok_or_else(|| {
+                        format!(
+                            "{}'s log holds no event that added the unit {}",
+                            self.store.id(),
+                            unit.unit
+                        )
+                    })?;
+                    runs.entered.insert(unit.unit, at.clone());
+                }
+                UnitState::Merged | UnitState::Dropped => {}
+            }
+        }
+        Ok(runs)
+    }
+
+    /// Each event of the store's log that `names` names and the rules took,
+    /// by its name and its arguments, in the store's order.
+    fn taken(&self, names: &[&str]) -> Result<Vec<(String, Value)>, String> {
+        let refused: Vec<i64> = self
+            .passed_over()?
+            .into_iter()
+            .map(|passed| passed.number)
+            .collect();
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let mut statement = db
+            .eventlog_conn()
+            .prepare(&format!(
+                "SELECT seqNumGlobal, name, argsJson FROM eventlog WHERE name IN ({}) ORDER BY seqNumGlobal, seqNumClient",
+                listed(names)
+            ))
+            .map_err(|error| self.unread(error))?;
+        let written = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(|error| self.unread(error))?;
+        written
+            .into_iter()
+            .filter(|(number, _, _)| !refused.contains(number))
+            .map(|(_, name, text)| match serde_json::from_str(&text) {
+                Ok(args) => Ok((name, args)),
+                Err(error) => Err(format!(
+                    "an event {name} of {}'s log does not read: {error}",
+                    self.store.id()
+                )),
+            })
+            .collect()
     }
 
     /// Why the store's log is not read: the store is shut.
@@ -278,6 +403,22 @@ impl DriveStore {
             push_for,
             ..self
         }
+    }
+
+    /// Rollway's state folder, or none where it is unknown.
+    pub fn state(&self) -> Option<&Path> {
+        self.state.as_deref().ok()
+    }
+
+    /// The store's drive.
+    pub fn drive(&self) -> &DriveId {
+        &self.drive
+    }
+
+    /// The `host.toml` that attaches the store to the cloud, or none where
+    /// the drive has no cloud.
+    pub fn syncing(&self) -> Option<PathBuf> {
+        self.accounts.as_ref()?.syncing(&self.drive)
     }
 
     /// The store's id, `rollway_<drive>`.
@@ -423,6 +564,15 @@ impl DriveStore {
     }
 }
 
+/// `names` as a list of SQL literals.
+fn listed(names: &[&str]) -> String {
+    let literals: Vec<String> = names
+        .iter()
+        .map(|name| super::literal(&SqlValue::Text((*name).to_owned())))
+        .collect();
+    literals.join(", ")
+}
+
 /// How many of the store's events wait on the cloud: none with no backend.
 fn waiting(store: &OpenStore) -> usize {
     match store.health() {
@@ -441,7 +591,8 @@ mod tests {
     use crate::store::open::local;
     use crate::store::open::tests::{accounts, attach, attach_as_written, UNLISTED};
     use crate::store::tables::tests::{
-        bolt_owned, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY, SIGNATURE,
+        bolt_owned, client_of, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY,
+        SIGNATURE,
     };
     use crate::store::tables::Reason;
 
@@ -688,6 +839,47 @@ mod tests {
         });
     }
 
+    /// A second proposal for `boomdrivedev/rollway`, committed with no judge
+    /// while the first waits: the one read gives that event passed over
+    /// under `repository-waits`, with the store's client id, its proposal
+    /// and its place; and `client()` is the text of the file `client-id` of
+    /// the store's folder.
+    #[test]
+    fn a_read_of_the_acts_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let copy = held(&kit, &local()).await;
+            copy.commit(vec![proposal(2, ROLLWAY).input().unwrap()])
+                .await
+                .unwrap();
+            copy.shut().await.unwrap();
+            drop(copy);
+
+            let (client, passed) = store
+                .reading(|reading| Ok((reading.client().to_string(), reading.passed_over()?)))
+                .await
+                .unwrap();
+            assert_eq!(client, client_of(kit.state()));
+            assert_eq!(client.len(), 32, "{client}");
+            assert_eq!(passed.len(), 1, "{passed:?}");
+            assert_eq!(
+                passed[0],
+                PassedOver {
+                    number: 2,
+                    event: "v1.ProposalMade".into(),
+                    rule: "repository-waits".into(),
+                    words: passed[0].words.clone(),
+                    client,
+                    proposal: Some(id(0xa2)),
+                    place: Some(PLACE.into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(passed[0].words.contains(&id(0xa1)), "{}", passed[0].words);
+        });
+    }
+
     /// One write holds the drive's store, and a second write opens it: the
     /// second waits, writes its act once the first shuts the store, and the
     /// store holds both events.
@@ -794,6 +986,198 @@ mod tests {
             let on_host = DriveStore::new(Some(state), d1, None);
             let (standing, _) = on_host.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1);
+        });
+    }
+
+    /// The position is 0 over an empty log and over a log of version 1's
+    /// runs, which carry no number, and the greatest number over a log of
+    /// version 2's, whatever their order and though the rules passed over
+    /// the event that carries it.
+    #[test]
+    fn the_position_is_the_greatest_number_of_a_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let position = || store.reading(|reading| reading.position());
+            assert_eq!(position().await, Ok(0));
+            let unit = id(0xc1);
+            let commit = |name: &'static str, mut args: Value| {
+                args["unit"] = json!(unit);
+                args["at"] = json!(AT);
+                let event = Event::read(name, args).unwrap();
+                let kit = kit.clone();
+                async move {
+                    let copy = held(&kit, &local()).await;
+                    copy.commit(vec![event.input().unwrap()]).await.unwrap();
+                    copy.shut().await.unwrap();
+                }
+            };
+            let revision = "a".repeat(40);
+            commit(
+                "v1.UnitStarted",
+                json!({"place": PLACE, "branch": "bolt/b"}),
+            )
+            .await;
+            commit(
+                "v1.UnitMerged",
+                json!({"branch": "bolt/b", "revision": revision}),
+            )
+            .await;
+            assert_eq!(position().await, Ok(0));
+            commit(
+                "v2.UnitStarted",
+                json!({"place": PLACE, "branch": "bolt/b", "seq": 20}),
+            )
+            .await;
+            assert_eq!(position().await, Ok(20));
+            commit(
+                "v2.UnitMerged",
+                json!({"branch": "bolt/b", "revision": revision, "seq": 131}),
+            )
+            .await;
+            commit("v2.UnitDropped", json!({"place": PLACE, "seq": 44})).await;
+            assert_eq!(position().await, Ok(131));
+        });
+    }
+
+    /// The events that the position selects are those of the generated list
+    /// of names whose schema has `seq`.
+    #[test]
+    fn the_position_selects_each_run_that_carries_a_number() {
+        let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
+        let numbered: Vec<&str> = crate::events::NAMES
+            .iter()
+            .copied()
+            .filter(|name| {
+                let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+                let path = schema.join(version).join(format!("{event}.schema.json"));
+                let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                file["properties"].get("seq").is_some()
+            })
+            .collect();
+        let sorted = |mut names: Vec<&'static str>| {
+            names.sort_unstable();
+            names
+        };
+        assert_eq!(sorted(numbered), sorted(RUNS.to_vec()));
+    }
+
+    /// A unit of an approved proposal entered the plan at the approval, not
+    /// at a later answer that the rules passed over; a unit that a member
+    /// added, at its adding; and a unit of a proposal approved by parts, at
+    /// the last part's answer. Once the first starts, the read gives its
+    /// place and its branch.
+    #[test]
+    fn when_a_unit_entered_the_plan() {
+        const BOOM: &str = "boomdrivedev/boom";
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let write = |name: &'static str, args: Value| {
+                let event = Event::read(name, args).unwrap();
+                let store = store.clone();
+                async move { store.write(&event).await.unwrap() }
+            };
+            let answered = |at: &str| {
+                json!({
+                    "proposal": id(0xa1),
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": id(0xc1), "claims": [CLAIM]}],
+                    "notes": "",
+                    "signature": SIGNATURE,
+                    "at": at,
+                })
+            };
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            write("v1.ProposalAnswered", answered("2026-12-12T10:00:00Z")).await;
+            let again = answered("2026-12-19T10:00:00Z");
+            let again = Event::read("v1.ProposalAnswered", again).unwrap();
+            let copy = held(&kit, &local()).await;
+            copy.commit(vec![again.input().unwrap()]).await.unwrap();
+            copy.shut().await.unwrap();
+            drop(copy);
+
+            write(
+                "v1.UnitAdded",
+                json!({
+                    "unit": unit(&id(0xd1), &id(0xb1), "added", &[]),
+                    "signature": SIGNATURE,
+                    "at": "2026-12-13T10:00:00Z",
+                }),
+            )
+            .await;
+
+            // Two repositories' bolts, each the part of its own owner.
+            let mut parted = proposal(2, BOOM).args();
+            let mut second = proposal(3, "boomdrivedev/sluice").args();
+            parted["repositories"] = json!([BOOM, "boomdrivedev/sluice"]);
+            for list in ["bolts", "units"] {
+                let other = second[list][0].take();
+                parted[list].as_array_mut().unwrap().push(other);
+            }
+            write("v1.ProposalMade", parted).await;
+            write(
+                "v5.ProposalPartsSet",
+                json!({
+                    "proposal": id(0xa2),
+                    "change": 0,
+                    "parts": [
+                        {"owner": "mbr-ada", "intents": [], "bolts": [id(0xb2)], "units": [id(0xc2)]},
+                        {"owner": "mbr-sam", "intents": [], "bolts": [id(0xb3)], "units": [id(0xc3)]},
+                    ],
+                    "at": AT,
+                }),
+            )
+            .await;
+            for (owner, made, at) in [
+                ("mbr-ada", 0xc2, "2026-12-14T10:00:00Z"),
+                ("mbr-sam", 0xc3, "2026-12-15T10:00:00Z"),
+            ] {
+                write(
+                    "v5.PartAnswered",
+                    json!({
+                        "proposal": id(0xa2),
+                        "owner": owner,
+                        "answer": "approved",
+                        "changes": 0,
+                        "units": [{"unit": id(made), "claims": [CLAIM]}],
+                        "notes": "",
+                        "signature": SIGNATURE,
+                        "at": at,
+                    }),
+                )
+                .await;
+            }
+
+            let runs = store.reading(|reading| reading.runs()).await.unwrap();
+            assert_eq!(runs.started, BTreeMap::new());
+            let entered = |unit: u8, at: &str| (id(unit), at.to_owned());
+            assert_eq!(
+                runs.entered,
+                BTreeMap::from([
+                    entered(0xc1, "2026-12-12T10:00:00Z"),
+                    entered(0xc2, "2026-12-15T10:00:00Z"),
+                    entered(0xc3, "2026-12-15T10:00:00Z"),
+                    entered(0xd1, "2026-12-13T10:00:00Z"),
+                ])
+            );
+
+            write(
+                "v2.UnitStarted",
+                json!({"unit": id(0xc1), "place": PLACE, "branch": "bolt/one", "at": AT, "seq": 3}),
+            )
+            .await;
+            let runs = store.reading(|reading| reading.runs()).await.unwrap();
+            assert_eq!(
+                runs.started,
+                BTreeMap::from([(
+                    id(0xc1),
+                    Started {
+                        place: PLACE.to_owned(),
+                        branch: "bolt/one".to_owned(),
+                    }
+                )])
+            );
+            assert!(!runs.entered.contains_key(&id(0xc1)));
         });
     }
 }

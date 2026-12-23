@@ -15,6 +15,7 @@ use rollway_rules::{Bolt, Refusal, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
 use crate::sign::Keys;
@@ -27,6 +28,7 @@ pub mod planning;
 pub mod policy;
 pub mod proposals;
 pub mod propose;
+pub mod run;
 pub mod show;
 pub mod signing;
 #[cfg(test)]
@@ -49,6 +51,9 @@ pub struct Host {
     /// The reader of the host's copy of its account's ledger: the member
     /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
     pub ledger: Ledger,
+    /// The one call through which a command runs a program of the host
+    /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+    pub run: Box<dyn Run>,
 }
 
 /// The variables that a command reads, each none where it is unset or
@@ -188,20 +193,27 @@ fn pretty(value: &Value) -> String {
     text
 }
 
-/// The id of the proposal of `standing` that `given` names: its id, or a
-/// prefix of the id that names one proposal of the drive. Refused naming
-/// the prefix and each proposal that it names where it names none or
-/// several.
-pub fn named(standing: &Standing, given: &str) -> Result<String, Refused> {
-    if standing.proposal(given).is_some() {
+/// The id of the proposal of the drive that `given` names: its id, or a
+/// prefix of the id that names one proposal of the drive. The proposals of
+/// the drive are those of `standing` and those of `never`, the proposals
+/// that the store never took, which `rollway show` gives and every other
+/// command gives as none
+/// (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+/// Refused naming the prefix and each proposal that it names where it
+/// names none or several.
+pub fn named(standing: &Standing, given: &str, never: &[String]) -> Result<String, Refused> {
+    if standing.proposal(given).is_some() || never.iter().any(|id| id == given) {
         return Ok(given.to_owned());
     }
-    let named: Vec<&str> = standing
+    let mut named: Vec<&str> = standing
         .proposals
         .iter()
         .map(|proposal| proposal.proposal.as_str())
+        .chain(never.iter().map(String::as_str))
         .filter(|id| !given.is_empty() && id.starts_with(given))
         .collect();
+    named.sort_unstable();
+    named.dedup();
     match named.as_slice() {
         [one] => Ok((*one).to_owned()),
         [] => Err(Refused::Words(format!(

@@ -1,5 +1,6 @@
 //! `rollway plan`: each repository's line of open bolts, each with its
-//! owner and its units, and its chores, as the host's copy holds them. A
+//! owner and its units, and its chores, as the host's copy holds them, then
+//! each act on no proposal that the store passed over. A
 //! unit takes its bolt's owner, and Rollway records no owner of a chore
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
@@ -7,7 +8,8 @@
 //! approval with each approver of that artifact: the head that an approval
 //! names is the one that lands
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
-//! an-approval-lets-through-only-the-artifact-it-names).
+//! an-approval-lets-through-only-the-artifact-it-names;
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
 use std::collections::BTreeSet;
 
@@ -15,19 +17,28 @@ use rollway_rules::{Bolt, OwnerSource, Plan, Policy, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
 use super::{Answer, Host, Outcome, Refused};
-use crate::store::tables::ApprovalColumns;
+use crate::passed;
+use crate::store::tables::{ApprovalColumns, PassedOver};
 
 /// The plan of the host's store: each repository with an open bolt or a
 /// chore in work, by its name; its open bolts in the order of its line,
 /// each with its policy, its approved artifact and its units; and its
-/// queued and started chores.
+/// queued and started chores; then each act on no proposal that the store
+/// passed over, in the store's order.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, approvals) = host
+    let (standing, approvals, over, client) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.approvals()?)))
+        .reading(|reading| {
+            Ok((
+                reading.standing()?,
+                reading.approvals()?,
+                reading.passed_over()?,
+                reading.client().to_owned(),
+            ))
+        })
         .await
         .map_err(Refused::Words)?;
-    Ok(drawn(&standing, &approvals))
+    Ok(drawn(&standing, &approvals, &over, &client))
 }
 
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
@@ -66,8 +77,14 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
 }
 
 /// The answer that draws the plan of `standing`, with each bolt's owner
-/// and its approvals of `approvals`.
-pub fn drawn(standing: &Standing, approvals: &[ApprovalColumns]) -> Answer {
+/// and its approvals of `approvals`, and the acts of `over` on no
+/// proposal, as read by the copy whose client id is `client`.
+pub fn drawn(
+    standing: &Standing,
+    approvals: &[ApprovalColumns],
+    over: &[PassedOver],
+    client: &str,
+) -> Answer {
     let plan = &standing.plan;
     let mut repositories: BTreeSet<&str> = plan
         .lines
@@ -151,9 +168,15 @@ pub fn drawn(standing: &Standing, approvals: &[ApprovalColumns]) -> Answer {
     if listed.is_empty() {
         text.push_str("the plan holds no open bolt and no chore in work\n");
     }
+    let section = passed::section(
+        over.iter().filter(|act| !passed::on_a_proposal(act)),
+        Some(plan),
+        client,
+    );
+    text.push_str(&section.text);
     Answer {
         text,
-        json: json!({ "repositories": listed }),
+        json: json!({ "repositories": listed, "passed_over": section.json }),
     }
 }
 
@@ -329,7 +352,7 @@ mod tests {
 
     use super::*;
     use crate::commands::printed;
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, ROLLWAY};
+    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, ROLLWAY};
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -470,8 +493,134 @@ mod tests {
                         }],
                     }],
                     "chores": [],
-                }]})
+                }], "passed_over": []})
             );
+        });
+    }
+
+    /// The open bolt `the-bolt` held by a member here, then by the member
+    /// `m2` on another host's copy, as a sync leaves it: the text gives,
+    /// after the repositories, the second hold's number, its event, the
+    /// bolt by its name, `m2`, the other copy's client id, `bolt-held` and
+    /// its words; and the JSON's `passed_over` gives the same, marked as no
+    /// act of this host.
+    #[test]
+    fn a_hold_passed_over_that_another_host_took() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
+            support::write(&host, "v1.BoltHeld", hold("m1")).await;
+            support::commit_on(&kit, OTHER, "v1.BoltHeld", hold("m2")).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            let words = format!("bolt {bolt} (the-bolt) is held");
+            assert_eq!(
+                answer.text,
+                format!(
+                    "{ROLLWAY}\n\
+                     \x20 bolt the-bolt   open   held   the branch's policy\n\
+                     \x20   goal: The goal of the-bolt.\n\
+                     \x20   owner: not recorded\n\
+                     \x20   first   change   3 pts   queued\n\
+                     \n\
+                     passed over\n\
+                     \x20 4   v1.BoltHeld   bolt the-bolt   by member m2   on host {OTHER}\n\
+                     \x20     bolt-held: {words}\n"
+                )
+            );
+            let printed = printed(&plan(&mut host).await, true);
+            assert_eq!(printed.exit, 0);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            assert_eq!(
+                value["passed_over"],
+                json!([{
+                    "number": 4,
+                    "event": "v1.BoltHeld",
+                    "proposal": null,
+                    "bolt": bolt,
+                    "unit": null,
+                    "place": null,
+                    "member": "m2",
+                    "key": null,
+                    "client": OTHER,
+                    "this_host": false,
+                    "rule": "bolt-held",
+                    "words": words,
+                }])
+            );
+        });
+    }
+
+    /// The store passed over a hold of an open bolt and a proposal made for
+    /// a repository that a waiting proposal covers: the plan gives the hold
+    /// among its acts passed over, naming the bolt by its name, and nothing
+    /// of the proposal.
+    #[test]
+    fn a_hold_and_a_proposal_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let waits = id(0xa2);
+            support::made(&host, &waits, &[made_bolt(&id(0xb2), "the-next-bolt")], &[]).await;
+            let never = support::proposal_made(&id(0xa3), &[made_bolt(&id(0xb3), "another")], &[]);
+            support::commit(&kit, "v1.ProposalMade", never).await;
+            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
+            support::write(&host, "v1.BoltHeld", hold("m1")).await;
+            support::commit_on(&kit, OTHER, "v1.BoltHeld", hold("m2")).await;
+
+            let answer = plan(&mut host).await.unwrap();
+            let over = answer.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0]["event"], "v1.BoltHeld");
+            assert_eq!(over[0]["number"], 6);
+            assert!(
+                answer.text.ends_with(&format!(
+                    "\npassed over\n  6   v1.BoltHeld   bolt the-bolt   by member m2   on host {OTHER}\n      bolt-held: bolt {bolt} (the-bolt) is held\n"
+                )),
+                "{}",
+                answer.text
+            );
+            assert!(!answer.text.contains("v1.ProposalMade"), "{}", answer.text);
+            assert!(!answer.text.contains(&id(0xa3)), "{}", answer.text);
+        });
+    }
+
+    /// A plan read, as text and with `--json`, from a store that passed
+    /// over no event: the text gives no act passed over, and the JSON's
+    /// `passed_over` is empty.
+    #[test]
+    fn no_act_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&bolt, "the-bolt")],
+                &[unit(&id(0xc1), Some(&bolt), "first", &[])],
+            )
+            .await;
+            let answer = plan(&mut host).await.unwrap();
+            assert!(!answer.text.contains("passed over"), "{}", answer.text);
+            assert!(answer.text.ends_with("queued\n"), "{}", answer.text);
+            let printed = printed(&plan(&mut host).await, true);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            assert_eq!(value["passed_over"], json!([]));
         });
     }
 
@@ -689,7 +838,7 @@ mod tests {
                 answer.text,
                 "the plan holds no open bolt and no chore in work\n"
             );
-            assert_eq!(answer.json, json!({"repositories": []}));
+            assert_eq!(answer.json, json!({"repositories": [], "passed_over": []}));
         });
     }
 }

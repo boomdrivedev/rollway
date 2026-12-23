@@ -8,7 +8,11 @@
 //!
 //! A materializer never fails on a refusal: a refused event is a fact of
 //! the store's order that every copy must agree on, so it is a row of
-//! `passed_over` and the standing's tables stay as they were. Its
+//! `passed_over` and the standing's tables stay as they were. The row
+//! keeps the client id of the copy that committed the event, and what the
+//! event's arguments name, so that each read shows who took the act and on
+//! which host
+//! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows). Its
 //! statements come in a fixed order, the standing's rows by table and by
 //! key and then the event's columns, so that the leader and the session
 //! give the same ones.
@@ -16,7 +20,7 @@
 use std::collections::BTreeSet;
 
 use livestore_schema::{
-    MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue,
+    Event as _, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue,
 };
 use rollway_rules::{judge, Act, Standing, Unreadable};
 use serde_json::Value;
@@ -102,17 +106,97 @@ fn judged(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, Materia
 }
 
 /// The row of `passed_over` of the context's event, by its number in the
-/// store's order, under `rule` with `words`.
+/// store's order, under `rule` with `words`, with the client id of the copy
+/// that committed it and what its arguments name.
 fn passed(context: &MaterializeContext<'_>, rule: &str, words: &str) -> SqlStatement {
+    let event = context.event;
+    let mut values = vec![
+        SqlValue::Integer(event.seq_num.global),
+        SqlValue::Text(event.name.clone()),
+        SqlValue::Text(rule.to_string()),
+        SqlValue::Text(words.to_string()),
+        SqlValue::Text(event.client_id.clone()),
+    ];
+    values.extend(named(&event.name, &event.args));
     SqlStatement::new(
-        "INSERT OR REPLACE INTO passed_over (number, event, rule, words) VALUES (?, ?, ?, ?)",
-        [
-            SqlValue::Integer(context.event.seq_num.global),
-            SqlValue::Text(context.event.name.clone()),
-            SqlValue::Text(rule.to_string()),
-            SqlValue::Text(words.to_string()),
-        ],
+        "INSERT OR REPLACE INTO passed_over \
+         (number, event, rule, words, client, proposal, bolt, unit, place, member, signature) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        values,
     )
+}
+
+/// Where the event `name`'s arguments name, in turn, the proposal, the
+/// bolt, the unit, the place, the member and the signature: each the path
+/// of its argument, or none where the event names none.
+type Named = [Option<&'static [&'static str]>; 6];
+
+/// What each event names, by the path of each argument, each event by its
+/// generated name; none where the event is none of the store's. The member
+/// is who took the act: a hold's, a release's and a policy's `by`, and an
+/// approval's `approver`. The owner of a bolt or a part, and the member who
+/// left a bolt with no owner, took no act, so they are not named. A test
+/// holds each event of the definition to its schema's examples
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+fn named_at(name: &str) -> Option<Named> {
+    const PROPOSAL: Option<&[&str]> = Some(&["proposal"]);
+    const BOLT: Option<&[&str]> = Some(&["bolt"]);
+    const UNIT: Option<&[&str]> = Some(&["unit"]);
+    const PLACE: Option<&[&str]> = Some(&["place"]);
+    const BY: Option<&[&str]> = Some(&["by"]);
+    const APPROVER: Option<&[&str]> = Some(&["approver"]);
+    const SIGNATURE: Option<&[&str]> = Some(&["signature"]);
+    Some(match name {
+        v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
+        v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
+        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => {
+            [PROPOSAL, None, None, None, None, SIGNATURE]
+        }
+        v5::ProposalPartsSet::NAME => [PROPOSAL, None, None, None, None, None],
+        v1::UnitAdded::NAME => [
+            None,
+            Some(&["unit", "bolt"]),
+            Some(&["unit", "id"]),
+            None,
+            None,
+            SIGNATURE,
+        ],
+        v1::BoltMoved::NAME => [None, BOLT, None, PLACE, None, SIGNATURE],
+        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
+            [None, BOLT, None, None, BY, None]
+        }
+        v2::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
+        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
+            [None, BOLT, None, None, None, None]
+        }
+        v1::UnitStarted::NAME
+        | v2::UnitStarted::NAME
+        | v1::UnitDropped::NAME
+        | v2::UnitDropped::NAME => [None, None, UNIT, PLACE, None, None],
+        v1::UnitMerged::NAME | v2::UnitMerged::NAME => [None, None, UNIT, None, None, None],
+        v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
+        v1::ElaborationAnswered::NAME => [None, None, None, None, None, SIGNATURE],
+        _ => return None,
+    })
+}
+
+/// The proposal, bolt, unit, place, member and signature that the event
+/// `name` with `args` names, each its argument where that is text, else
+/// null: so an event whose arguments the rules cannot read gives each that
+/// it can.
+pub(crate) fn named(name: &str, args: &Value) -> Vec<SqlValue> {
+    named_at(name)
+        .unwrap_or_default()
+        .iter()
+        .map(|path| {
+            path.and_then(|path| {
+                path.iter()
+                    .try_fold(args, |value, step| value.get(step))
+                    .and_then(Value::as_str)
+            })
+            .map_or(SqlValue::Null, |text| SqlValue::Text(text.to_string()))
+        })
+        .collect()
 }
 
 /// The argument `name` of `args` as a value of a column.
