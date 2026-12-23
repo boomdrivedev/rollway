@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 59,
+  "branch": "bolt/rollway-plans-a-drive-with-no-cloud",
+  "head": "af862f21db467508b48d7aa7d848a45cb3672c83",
+  "from": {
+    "agent": "fix/rollway-plans-a-drive-with-no-cloud-1",
+    "worktree": "fix/rollway-plans-a-drive-with-no-cloud-1",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/fix--rollway-plans-a-drive-with-no-cloud-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T18:59:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "22490c82af4699ddf879e04448bec4db98de24fc",
+    "on": "70ab9d33ad161d6a5bb200bfea47291a7a693991",
+    "submissions": [
+      59
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4f81573573e1ceb1f25031acf4b69982a840a6a8",
+  "drive": "local",
+  "under_test_ms": 792000,
+  "span": "00-33f2621321ba357aa89561b2ac4357ea-0e85ce44aa22fe85-01"
+}

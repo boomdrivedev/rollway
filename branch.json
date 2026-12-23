@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-plans-a-drive-with-no-cloud",
+  "log": "sluice/log@1",
+  "base": "4f81573573e1ceb1f25031acf4b69982a840a6a8",
+  "verified": true,
+  "covered_by": {
+    "at": "4f81573573e1ceb1f25031acf4b69982a840a6a8",
+    "result": "passed",
+    "ran": 3,
+    "replayed": 25
+  },
+  "window": 2,
+  "next_place": 6,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "4f81573573e1ceb1f25031acf4b69982a840a6a8",
+  "kept": "2026-12-23T19:13:09Z"
+}

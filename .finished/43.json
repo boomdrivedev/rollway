@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 43,
+  "branch": "bolt/rollway-plans-a-drive-with-no-cloud",
+  "head": "6b9071995a638cbfd8e3ea53bc3e6c0fa284b396",
+  "from": {
+    "agent": "change/rollway-takes-the-familys-weir",
+    "worktree": "change/rollway-takes-the-familys-weir",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/change--rollway-takes-the-familys-weir",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T12:59:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "01b6d8e4270c65acfecf48d55a99fa10f4a10cf4",
+    "on": "d34263efc1b76667daa64bc1eaf4ce21a935c93f",
+    "submissions": [
+      43
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6e36da3d687e386fc1725961c8d7ae2c43cf7365",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 295000,
+  "span": "00-b23949867e409062c351a7f390600ecb-11c4e71db368f563-01"
+}
