@@ -1489,9 +1489,6 @@ pub(crate) mod tests {
                 _ => assert_eq!(maker, None, "{name}"),
             }
         }
-        for spoken in SPOKEN {
-            assert!(events::VERSIONS.contains(spoken), "{spoken}");
-        }
         let second: Vec<&str> = events::NAMES
             .iter()
             .copied()
@@ -1506,11 +1503,32 @@ pub(crate) mod tests {
         }
     }
 
-    /// The first example of the published file of the event `name`, as
-    /// `schema/` holds it.
+    /// Each version that the store speaks is one that the pinned published
+    /// copy holds, and its `marks.json` marks it stable
+    /// (each-tool-offers-only-schema-versions-the-cloud-speaks). Version 3
+    /// is in the copy and is not spoken.
+    #[test]
+    fn each_spoken_version_is_marked_stable() {
+        assert_eq!(events::VERSIONS, [1, 2, 3, 4, 5]);
+        let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
+        let marks: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(schema.join("marks.json")).unwrap()).unwrap();
+        for spoken in SPOKEN {
+            assert!(events::VERSIONS.contains(spoken), "{spoken}");
+            let mark = marks
+                .iter()
+                .find(|mark| mark["version"] == *spoken)
+                .unwrap_or_else(|| panic!("marks.json marks no version {spoken}"));
+            assert_eq!(mark["mark"], "stable", "version {spoken}: {mark}");
+        }
+    }
+
+    /// The first example of the published file of the event `name`, as the
+    /// pinned published copy holds it.
     fn example(name: &str) -> Value {
         let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
         let path = crate::check::schema()
+            .unwrap_or_else(|why| panic!("{why}"))
             .join(version)
             .join(format!("{event}.schema.json"));
         let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -2325,17 +2343,23 @@ pub(crate) mod tests {
         );
     }
 
-    /// Each event of the generated list of names, by each example of its
-    /// schema: it names each proposal, bolt, unit, place and signature that
-    /// the example gives as text, and as its member who took the act, the
-    /// text of `by` or `approver`. So an event that a new version adds, or
+    /// Each event of the generated list of names of a version that the store
+    /// speaks, by each example of its schema: it names each proposal, bolt,
+    /// unit, place and signature that the example gives as text, and as its
+    /// member who took the act, the text of `by` or `approver`. So an event that a new version adds, or
     /// a renamed one, fails here until it is named
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn what_each_event_of_the_definition_names() {
-        for name in events::NAMES {
+        let spoken = |name: &&&str| {
+            SPOKEN
+                .iter()
+                .any(|version| name.starts_with(&format!("v{version}.")))
+        };
+        for name in events::NAMES.iter().filter(spoken) {
             let (version, event) = name.split_once('.').unwrap();
             let path = crate::check::schema()
+                .unwrap_or_else(|why| panic!("{why}"))
                 .join(version)
                 .join(format!("{event}.schema.json"));
             let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();

@@ -1043,7 +1043,7 @@ mod tests {
     /// of names whose schema has `seq`.
     #[test]
     fn the_position_selects_each_run_that_carries_a_number() {
-        let schema = crate::check::schema();
+        let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
         let numbered: Vec<&str> = crate::events::NAMES
             .iter()
             .copied()
