@@ -10,13 +10,9 @@ tasks:
     inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     command: 'cargo clippy -p rollway-boomdrive --all-targets -- -D warnings'
-    inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  typecheck:
-    command: 'cargo check -p rollway-boomdrive --all-targets'
     inputs: ['/plugins/boomdrive/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

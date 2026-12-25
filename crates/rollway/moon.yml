@@ -12,13 +12,9 @@ tasks:
     inputs: ['/crates/rollway/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  typecheck:
-    command: 'cargo check -p rollway --all-targets --all-features'
     inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
