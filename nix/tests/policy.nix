@@ -36,6 +36,7 @@ let
     ".prototools"
     "crates/rollway/src/main.rs"
     "crates/rollway/build.rs"
+    "crates/rollway-command/src/command.rs"
     "crates/rules/src/events/v1.rs"
     "crates/rules/src/lib.rs"
     "plugins/boomdrive/Cargo.toml"
@@ -291,6 +292,7 @@ in
       [
         "crates/rollway/src/main.rs"
         "crates/rollway/build.rs"
+    "crates/rollway-command/src/command.rs"
         "crates/rules/src/events/v1.rs"
         "crates/rules/src/lib.rs"
       ]

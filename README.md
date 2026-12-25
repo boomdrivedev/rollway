@@ -155,8 +155,10 @@ A version of Rollway is the name that git-cliff gives a landing of main
 in timber's publish, and timber tags the commit that main landed. No
 file of the tree carries a version: the manifests name none, and
 `cliff.toml` is only the template of the notes. `rollway --version`
-names the revision the binary was built from and the build that made
-it, never a version.
+names the version that an installer wrote in `rollway.version` beside the
+program, where one did, then the tree of files the program was built from
+and the build that made it. `git log --all --format='%H %T'` lists the
+commits that hold a tree.
 
 A landing makes a version of Rollway where it changes what Rollway's
 flake builds, or the plugins that a host takes at the tag, as
@@ -174,7 +176,7 @@ flake at its tag:
 
 ```sh
 nix profile install github:boomdrivedev/rollway/v0.2.2
-rollway --version   # rollway revision <commit>, built by <rustc> for <target>
+rollway --version   # rollway tree <id>, built by <rustc> for <target>
 ```
 
 The flake gives `rollway-claude-plugin` beside `rollway`, from one

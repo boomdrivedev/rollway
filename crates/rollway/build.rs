@@ -1,37 +1,19 @@
-//! What the binary says of itself: the revision it was built from and the
-//! build that made it, never its version
-//! (rollway-is-released-as-millpond-is). The flake gives the revision as
-//! ROLLWAY_REVISION, since a nix build has no `.git`; a cargo build in a
-//! checkout reads git's HEAD, and runs again whenever HEAD or the branch it
-//! names moves. millpond's build.rs at boomdrivedev/millpond bbe1a236, for
-//! Rollway's variables.
-
-use std::path::Path;
-use std::process::Command;
-
-#[path = "build/revision.rs"]
-mod revision;
+//! The name of the program's build: the tree id of its checkout, its
+//! compiler and its target. The paths are all that a build by cargo reads of
+//! the tree. The component `rollway` in `.config/timber.toml` also holds
+//! `flake.nix`, `flake.lock` and `nix/`, which the Nix package alone is built
+//! from.
 
 fn main() {
-    let checkout = Path::new(".");
-    let revision = std::env::var("ROLLWAY_REVISION")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| revision::head(checkout))
-        .unwrap_or_else(|| "unknown".to_string());
-    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let compiler = Command::new(&rustc)
-        .arg("-V")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "rustc".to_string());
-    let target = std::env::var("TARGET").unwrap_or_default();
-    println!("cargo:rustc-env=ROLLWAY_REVISION={revision}");
-    println!("cargo:rustc-env=ROLLWAY_BUILD={compiler} for {target}");
-    println!("cargo:rerun-if-env-changed=ROLLWAY_REVISION");
-    for path in revision::watched(checkout) {
-        println!("cargo:rerun-if-changed={}", path.display());
-    }
+    weir_git_tree::stamp(
+        "ROLLWAY",
+        &[
+            "Cargo.lock",
+            "Cargo.toml",
+            "crates",
+            "plugins",
+            "rust-toolchain.toml",
+            ".prototools",
+        ],
+    );
 }

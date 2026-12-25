@@ -64,12 +64,12 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: The pinned copy and its Rust
 
 - **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`
-- **THEN** `moon run rollway:schema-generated` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
+- **THEN** `moon run command:schema-generated` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
 
 #### Scenario: A schema changed and its Rust not
 
 - **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
-- **THEN** `moon run rollway:schema-generated` fails, naming the generated file that differs
+- **THEN** `moon run command:schema-generated` fails, naming the generated file that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 
@@ -221,12 +221,12 @@ Rollway SHALL open a drive's store in the folder that holds it, its data folder 
 
 ### Requirement: The store's tables name the build that filled them
 
-Rollway SHALL open a drive's store with its build, the revision and the build that `rollway --version` names, so that the store's tables name the build that filled them. Where the tables were filled by another build, they SHALL be built again from the store's events before Rollway reads them.
+Rollway SHALL open a drive's store with its build, the tree id and the build that `rollway --version` names, so that the store's tables name the build that filled them. Where the tables were filled by another build, they SHALL be built again from the store's events before Rollway reads them.
 
 #### Scenario: The build that an opening gives
 
 - **WHEN** Rollway opens a drive's store
-- **THEN** the opening's build is named `revision <revision>, built by <build>`, the words that `rollway --version` prints after `rollway`
+- **THEN** the opening's build is named `revision <id>, built by <build>`, with the tree id and the build that `rollway --version` prints
 
 #### Scenario: Tables that another build filled
 

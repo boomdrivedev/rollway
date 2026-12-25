@@ -4,13 +4,17 @@ Rollway is the Boomdrive family's planning tool. It turns the claims
 that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive. It runs on each host as a
 command line, and in the cloud as its store's copy and the page's rules,
-and never in a repository's CI. The workspace holds three crates:
-`rollway`, the command line (`crates/rollway`); `rollway-rules`, the one
+and never in a repository's CI. The workspace holds four crates:
+`rollway`, the program alone, which names the tree it was built from
+(`crates/rollway`); `rollway-command`, the library that holds the command
+line and its tests (`crates/rollway-command`); `rollway-rules`, the one
 library of rules that the command line runs and that the page and the
 cloud run built for the browser (`crates/rules`); and `rollway-brief`,
 the one library that composes and reads a planning run's brief, which the
 command line and the cloud run (`crates/brief`). The last two build for
-the machine and for `wasm32-unknown-unknown`.
+the machine and for `wasm32-unknown-unknown`. A commit compiles the crate
+`rollway` alone, so nothing else goes in it
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
 
 ## The design
 
@@ -94,8 +98,9 @@ turns under its bound: once your work is committed, `sluice exec main`
 for the gate's checks, and `sluice exec main -- moon run
 <project>:<task>` for one task. Then submit. The
 projects are those `.moon/workspace.yml` lists: `rollway`
-(`crates/rollway`), `rules` (`crates/rules`) and `brief`
-(`crates/brief`), which `rollway` depends on, `plugin`
+(`crates/rollway`), `command` (`crates/rollway-command`), which `rollway`
+depends on, `rules` (`crates/rules`) and `brief` (`crates/brief`), which
+`command` depends on, `plugin`
 (`plugins/boomdrive`, Rollway's Boomdrive plugin, the package of the kind
 `rollway/plan`), `claude-code`
 (`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the

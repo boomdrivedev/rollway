@@ -14,8 +14,8 @@
 # carries one (no-file-of-a-tree-carries-a-version), and no package it
 # gives names one. The package carries the flake's revision, the commit it
 # is evaluated at, as `revision`, and its build takes nothing from outside
-# its tree but that revision, which the binary names with the build that
-# made it, since a nix build has no `.git`
+# its tree: the binary names the tree id of the flake's source with the
+# build that made it, so two commits of the same files give one package
 # (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree). A
 # consumer takes a version as the tag it pins: `nix build
 # github:boomdrivedev/rollway/v<x.y.z>` builds the commit that tag names,

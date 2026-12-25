@@ -4,6 +4,7 @@ $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:
   rollway: 'crates/rollway'
+  command: 'crates/rollway-command'
   rules: 'crates/rules'
   brief: 'crates/brief'
   plugin: 'plugins/boomdrive'

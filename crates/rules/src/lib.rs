@@ -21,7 +21,7 @@
 pub mod act;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
-// this module as its own `events`. rollway:schema-generated checks it byte for byte, so
+// this module as its own `events`. command:schema-generated checks it byte for byte, so
 // neither rustfmt nor a person edits it
 // (each-stores-events-have-one-schema-and-one-generator).
 #[rustfmt::skip]

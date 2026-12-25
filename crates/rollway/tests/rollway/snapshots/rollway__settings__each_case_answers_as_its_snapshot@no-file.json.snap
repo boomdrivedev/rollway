@@ -1,7 +1,0 @@
----
-source: crates/rollway/tests/rollway/settings.rs
-expression: answer(case)
-input_file: crates/rollway/tests/settings/no-file.json
----
-file: /h/.config/rollway/config.toml
-no key
