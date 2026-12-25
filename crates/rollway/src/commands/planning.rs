@@ -837,6 +837,24 @@ mod tests {
         .unwrap()
     }
 
+    /// `rollway planning propose` in `folder`, its worktree, on answers that
+    /// give one new bolt two goals, with the commits that the branch held
+    /// before it.
+    async fn two_goals(kit: &Kit, folder: &Path) -> (Outcome, u32) {
+        let mut host = planning(kit, folder, Rc::new(Cell::new(0)));
+        let file = params(kit, &brief_of(vec![due(ROLLWAY, &[SIGNS, KEEPS])], vec![]));
+        walk(&mut host, &file).await.unwrap();
+        answered(
+            folder,
+            vec![
+                placed(1, "sign-each-act", "acts-are-kept", "Each act is signed."),
+                placed(2, "keep-each-claim", "acts-are-kept", "Each claim is kept."),
+            ],
+        );
+        let before = commits(folder);
+        (propose(&mut host, &file).await, before)
+    }
+
     /// `rollway planning propose` on answers that give one new bolt two
     /// goals: one new commit, of `.rollway-planning/clashes.json` alone,
     /// naming the bolt; the store holds the events that it held; exit 3.
@@ -844,18 +862,7 @@ mod tests {
     fn a_clash_committed() {
         kit::run(Setup::default(), |kit| async move {
             let folder = worktree(&kit);
-            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
-            let file = params(&kit, &brief_of(vec![due(ROLLWAY, &[SIGNS, KEEPS])], vec![]));
-            walk(&mut host, &file).await.unwrap();
-            answered(
-                &folder,
-                vec![
-                    placed(1, "sign-each-act", "acts-are-kept", "Each act is signed."),
-                    placed(2, "keep-each-claim", "acts-are-kept", "Each claim is kept."),
-                ],
-            );
-            let before = commits(&folder);
-            let outcome = propose(&mut host, &file).await;
+            let (outcome, before) = two_goals(&kit, &folder).await;
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 3, "{shown:?}");
             assert!(shown.stderr.contains("bolt-differs"), "{}", shown.stderr);
@@ -868,6 +875,43 @@ mod tests {
             assert!(words.contains("acts-are-kept"), "{words}");
             assert_eq!(clashed["written"]["proposal"], Value::Null);
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// The same with `--json`: an `error` of kind `conflict` alone on
+    /// standard output, with the text's reason, no command that helps, and
+    /// what the run committed; exit 3; and the committed file holds
+    /// `clashes` and `written` at its top, as it does with no `--json`.
+    #[test]
+    fn clashes_printed_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let (outcome, _) = two_goals(&kit, &folder).await;
+            let shown = printed(&outcome, true);
+            assert_eq!((shown.exit, shown.stderr.as_str()), (3, ""));
+            let file = run_file(&folder, "clashes.json");
+            let members: Vec<&String> = file.as_object().unwrap().keys().collect();
+            assert_eq!(members, ["clashes", "written"]);
+            assert_eq!(file["clashes"].as_array().unwrap().len(), 1);
+            assert_eq!(file["clashes"][0]["clash"], "bolt-differs");
+            let path = ".rollway-planning/clashes.json";
+            assert_eq!(last_files(&folder), [path]);
+            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            assert_eq!(
+                value,
+                json!({"error": {
+                    "kind": "conflict",
+                    "message": format!(
+                        "the answers clash, as {path} names for the larger model:\n  \
+                         bolt-differs (questions 1, 2): {}",
+                        file["clashes"][0]["words"].as_str().unwrap()
+                    ),
+                    "next": [],
+                    "clashes": file["clashes"],
+                    "written": file["written"],
+                    "committed": path,
+                }})
+            );
         });
     }
 

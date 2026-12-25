@@ -333,8 +333,8 @@ mod tests {
     }
 
     /// An agent proposes work for `ROLLWAY` with `--json` while a proposal
-    /// that covers it waits: exit 1, `refused` under `repository-waits`
-    /// with words that name the waiting proposal, and the store holds the
+    /// that covers it waits: exit 1, an `error` of kind `refused` under
+    /// `repository-waits` with a message that names the waiting proposal, and the store holds the
     /// events that it held.
     #[test]
     fn a_proposal_that_the_rules_refuse() {
@@ -356,8 +356,9 @@ mod tests {
             let printed = printed(&outcome, true);
             assert_eq!(printed.exit, 1);
             let value: Value = serde_json::from_str(&printed.stdout).unwrap();
-            assert_eq!(value["refused"]["rule"], "repository-waits");
-            let words = value["refused"]["words"].as_str().unwrap();
+            assert_eq!(value["error"]["kind"], "refused");
+            assert_eq!(value["error"]["rule"], "repository-waits");
+            let words = value["error"]["message"].as_str().unwrap();
             assert!(words.contains(&waiting), "{words}");
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
         });

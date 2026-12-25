@@ -5,13 +5,15 @@
 //! gives an [`Answer`], printed on standard output as text for a person or
 //! as JSON with `--json`, with exit 0; or it is [`Refused`], writes
 //! nothing, and prints why on standard error, or as
-//! `{"refused": {"rule", "words", "offer"}}` on standard output with
-//! `--json`, with exit 1. A planning run whose answers clash commits the
-//! clashes and exits 3, so that the run reaches its larger model.
+//! `{"error": {"kind", "message", "next"}}` on standard output with
+//! `--json`, the one form of the family's tools
+//! (every-tool-prints-an-error-in-one-json-form), with exit 1. A planning
+//! run whose answers clash commits the clashes, prints an error too, and
+//! exits 3, so that the run reaches its larger model.
 
 use std::path::PathBuf;
 
-use rollway_rules::{Bolt, Refusal, Standing};
+use rollway_rules::{Bolt, Refusal, Rule, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -89,16 +91,28 @@ pub struct Answer {
     pub json: Value,
 }
 
-/// Why a command did nothing.
+/// Why a command did nothing. Each is an error of its own kind, which says
+/// what its caller does next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// Rollway's rules refused the act, with its rule, its words and the
-    /// changes that it offers.
+    /// changes that it offers: the kind `refused`.
     Rules(Refusal),
-    /// The command could not do what it was asked, in words.
+    /// Something that the command was given does not read, or is not of its
+    /// form, in words: the kind `invalid_input`.
+    InvalidInput(String),
+    /// Nothing has the name or the id that the command was given: the kind
+    /// `not_found`, with the commands that show what there is.
+    NotFound { words: String, next: Vec<String> },
+    /// Several have the name that the command was given, or a choice
+    /// between several is missing: the kind `ambiguous`, with the commands
+    /// that show them.
+    Ambiguous { words: String, next: Vec<String> },
+    /// The command could not do what it was asked for any other reason, in
+    /// words: the kind `failed`.
     Words(String),
     /// A planning run's answers clash: it committed the clashes, which
-    /// this answer names, for the larger model.
+    /// this answer names, for the larger model: the kind `conflict`.
     Clashes(Answer),
 }
 
@@ -119,71 +133,192 @@ pub struct Printed {
     pub exit: u8,
 }
 
-/// What `outcome` prints, as JSON where `json` holds: an answer on
-/// standard output with exit 0, and a refusal on standard error, or on
-/// standard output as JSON, with exit 1. A refusal that is not the rules'
-/// has no rule and offers nothing.
+/// What `outcome` prints, as JSON where `json` holds, for a command that
+/// was given no `--drive`: see [`printed_on`].
 pub fn printed(outcome: &Outcome, json: bool) -> Printed {
-    match outcome {
-        Ok(answer) => Printed {
-            stdout: if json {
-                pretty(&answer.json)
-            } else {
-                answer.text.clone()
-            },
-            stderr: String::new(),
-            exit: 0,
-        },
-        Err(Refused::Clashes(answer)) => Printed {
-            stdout: if json {
-                pretty(&answer.json)
-            } else {
-                String::new()
-            },
-            stderr: if json {
-                String::new()
-            } else {
-                answer.text.clone()
-            },
-            exit: 3,
-        },
-        Err(refused) => {
-            let (rule, words, offer) = match refused {
-                Refused::Rules(refusal) => (
-                    serde_json::to_value(refusal.rule).unwrap_or(Value::Null),
-                    refusal.words.clone(),
-                    serde_json::to_value(&refusal.offer).unwrap_or_else(|_| json!([])),
-                ),
-                Refused::Words(words) => (Value::Null, words.clone(), json!([])),
-                Refused::Clashes(answer) => (Value::Null, answer.text.clone(), json!([])),
-            };
-            if json {
-                Printed {
-                    stdout: pretty(&json!({
-                        "refused": {"rule": rule, "words": words, "offer": offer}
-                    })),
-                    stderr: String::new(),
-                    exit: 1,
-                }
-            } else {
-                let mut stderr = match rule.as_str() {
-                    Some(rule) => format!("rollway: refused under {rule}: {words}\n"),
-                    None => format!("rollway: refused: {words}\n"),
-                };
-                let offered = offer.as_array().map(Vec::as_slice).unwrap_or_default();
-                if !offered.is_empty() {
-                    stderr.push_str("it offers these changes, in this order:\n");
-                    for change in offered {
-                        stderr.push_str(&format!("  {change}\n"));
-                    }
-                }
-                Printed {
-                    stdout: String::new(),
-                    stderr,
-                    exit: 1,
-                }
+    printed_on(outcome, json, None)
+}
+
+/// What `outcome` prints, as JSON where `json` holds: an answer on
+/// standard output with exit 0; and an error on standard error, or on
+/// standard output as the JSON of [`error`], with exit 3 where a planning
+/// run's answers clash and 1 for any other. `drive` is what `--drive` gave
+/// the command, an empty one taken as none, which each command of Rollway's
+/// that helps then names.
+pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed {
+    let refused = match outcome {
+        Ok(answer) => {
+            return Printed {
+                stdout: if json {
+                    pretty(&answer.json)
+                } else {
+                    answer.text.clone()
+                },
+                stderr: String::new(),
+                exit: 0,
             }
         }
+        Err(refused) => refused,
+    };
+    let exit = match refused {
+        Refused::Clashes(_) => 3,
+        _ => 1,
+    };
+    if json {
+        Printed {
+            stdout: pretty(&json!({"error": error(refused, drive)})),
+            stderr: String::new(),
+            exit,
+        }
+    } else {
+        Printed {
+            stdout: String::new(),
+            stderr: text(refused),
+            exit,
+        }
+    }
+}
+
+/// `refused` as text for a person, which names no command that helps.
+fn text(refused: &Refused) -> String {
+    match refused {
+        Refused::Rules(refusal) => {
+            let mut text = format!(
+                "rollway: refused under {}: {}\n",
+                word(refusal.rule),
+                refusal.words
+            );
+            if !refusal.offer.is_empty() {
+                text.push_str("it offers these changes, in this order:\n");
+                for change in &refusal.offer {
+                    text.push_str(&format!("  {}\n", json!(change)));
+                }
+            }
+            text
+        }
+        Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }
+        | Refused::Words(words) => format!("rollway: refused: {words}\n"),
+        Refused::Clashes(answer) => answer.text.clone(),
+    }
+}
+
+/// `refused` as the object `error` of the family's one form
+/// (every-tool-prints-an-error-in-one-json-form): its `kind`, its `message`
+/// and `next`, the commands that help, each on `drive` where it is
+/// Rollway's. The rules' refusal has its `rule` and its `offer` beside
+/// them, and clashing answers have what the run committed.
+fn error(refused: &Refused, drive: Option<&str>) -> Value {
+    let (kind, message, next) = match refused {
+        Refused::Rules(refusal) => (
+            "refused",
+            refusal.words.as_str(),
+            helping(refusal.rule)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        Refused::InvalidInput(words) => ("invalid_input", words.as_str(), Vec::new()),
+        Refused::NotFound { words, next } => ("not_found", words.as_str(), next.clone()),
+        Refused::Ambiguous { words, next } => ("ambiguous", words.as_str(), next.clone()),
+        Refused::Words(words) => ("failed", words.as_str(), Vec::new()),
+        Refused::Clashes(answer) => {
+            let text = answer.text.as_str();
+            let text = text.strip_prefix("rollway: ").unwrap_or(text);
+            (
+                "conflict",
+                text.strip_suffix('\n').unwrap_or(text),
+                Vec::new(),
+            )
+        }
+    };
+    let next: Vec<String> = next
+        .into_iter()
+        .map(|command| on_drive(command, drive))
+        .collect();
+    let mut error = json!({"kind": kind, "message": message, "next": next});
+    match refused {
+        Refused::Rules(refusal) => {
+            error["rule"] = json!(refusal.rule);
+            error["offer"] = json!(refusal.offer);
+        }
+        Refused::Clashes(answer) => {
+            for (member, value) in answer.json.as_object().into_iter().flatten() {
+                error[member.as_str()] = value.clone();
+            }
+        }
+        _ => {}
+    }
+    error
+}
+
+/// `rule` as its one word.
+fn word(rule: Rule) -> String {
+    json!(rule).as_str().unwrap_or_default().to_owned()
+}
+
+/// `command` on the drive `drive`, which `--drive` named, where it is a
+/// command of Rollway's. Another program's names its drive itself.
+fn on_drive(command: String, drive: Option<&str>) -> String {
+    match drive.filter(|drive| !drive.is_empty()) {
+        Some(drive) if command.starts_with("rollway ") => format!("{command} --drive {drive}"),
+        _ => command,
+    }
+}
+
+/// The command that shows the proposals that wait.
+const WAITING: &str = "rollway proposals";
+
+/// The command that shows every proposal, the answered ones too.
+const PROPOSALS: &str = "rollway proposals --all";
+
+/// The command that shows the plan.
+const PLAN: &str = "rollway plan";
+
+/// The command that shows what a refusal under `rule` is about, or none
+/// where the draft alone is wrong or no command shows it. The match has no
+/// wildcard, so that a new rule says what helps before it builds.
+fn helping(rule: Rule) -> Option<&'static str> {
+    match rule {
+        Rule::RepositoryWaits => Some(WAITING),
+        Rule::ProposalExists
+        | Rule::ProposalUnknown
+        | Rule::ProposalNotWaiting
+        | Rule::RepositoryNotCovered
+        | Rule::ChangeOutOfOrder
+        | Rule::ChangeUnknown
+        | Rule::AnswerUnitsDiffer
+        | Rule::PartsDiffer
+        | Rule::PartUnknown
+        | Rule::ProposalHasParts => Some(PROPOSALS),
+        Rule::BoltExists
+        | Rule::BoltNotOpen
+        | Rule::BoltOfAnotherRepository
+        | Rule::BoltHeld
+        | Rule::BoltNotHeld
+        | Rule::BoltHasWork
+        | Rule::BoltManual
+        | Rule::BoltAuto
+        | Rule::PolicyUnchanged
+        | Rule::UnitExists
+        | Rule::UnitUnknown
+        | Rule::UnitNotQueued
+        | Rule::UnitNotStarted
+        | Rule::UnitOfAnotherRepository
+        | Rule::UnitWaitedFor
+        | Rule::NameTaken
+        | Rule::WaitUnknown
+        | Rule::WaitAcrossBolts
+        | Rule::WaitNotMerged => Some(PLAN),
+        Rule::NamedTwice
+        | Rule::LineAfterItself
+        | Rule::PointsOffScale
+        | Rule::WaitsCircle
+        | Rule::IntentWaits
+        | Rule::ElaborationExists
+        | Rule::ElaborationUnknown
+        | Rule::ElaborationNotWaiting => None,
     }
 }
 
@@ -305,7 +440,7 @@ pub fn random_id() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::{Change, Rule};
+    use rollway_rules::Change;
 
     use super::*;
 
@@ -337,9 +472,9 @@ mod tests {
         );
     }
 
-    /// The same refusal printed as JSON: `refused` with its rule, its
-    /// words and its offer on standard output, nothing on standard error,
-    /// and exit 1.
+    /// The same refusal printed as JSON: an `error` of kind `refused` with
+    /// its words, the command that helps, its rule and its offer on standard
+    /// output, nothing on standard error, and exit 1.
     #[test]
     fn a_refusal_printed_as_json() {
         let printed = printed(&Err(refusal()), true);
@@ -348,30 +483,184 @@ mod tests {
         let value: Value = serde_json::from_str(&printed.stdout).unwrap();
         assert_eq!(
             value,
-            json!({"refused": {
+            json!({"error": {
+                "kind": "refused",
+                "message": "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged",
+                "next": ["rollway plan"],
                 "rule": "wait-across-bolts",
-                "words": "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged",
                 "offer": [{"act": "move", "unit": "02", "bolt": "0a"}],
             }})
         );
     }
 
-    /// A refusal in words has no rule and offers nothing, both ways.
+    /// A refusal in words is of kind `failed`, and has no rule and no offer,
+    /// both ways.
     #[test]
     fn a_refusal_in_words() {
-        let refused = Err(Refused::Words("the draft is not JSON".into()));
+        let refused = Err(Refused::Words("the store does not open".into()));
         let text = printed(&refused, false);
         assert_eq!(
             (text.stdout.as_str(), text.stderr.as_str(), text.exit),
-            ("", "rollway: refused: the draft is not JSON\n", 1)
+            ("", "rollway: refused: the store does not open\n", 1)
         );
         let as_json = printed(&refused, true);
         assert_eq!(as_json.exit, 1);
         let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
         assert_eq!(
             value,
-            json!({"refused": {"rule": null, "words": "the draft is not JSON", "offer": []}})
+            json!({"error": {"kind": "failed", "message": "the store does not open", "next": []}})
         );
+    }
+
+    /// Each kind of error but `conflict`, by what a command refuses, with
+    /// its text, which names no command that helps, and its JSON, of which
+    /// the rules' refusal alone has a rule and an offer.
+    #[test]
+    fn each_error_has_its_kind() {
+        for (refused, stderr, error) in [
+            (
+                Refused::Rules(Refusal::new(Rule::RepositoryWaits, "0a waits")),
+                "rollway: refused under repository-waits: 0a waits\n",
+                json!({
+                    "kind": "refused",
+                    "message": "0a waits",
+                    "next": ["rollway proposals"],
+                    "rule": "repository-waits",
+                    "offer": [],
+                }),
+            ),
+            (
+                Refused::InvalidInput("the draft is not JSON".into()),
+                "rollway: refused: the draft is not JSON\n",
+                json!({"kind": "invalid_input", "message": "the draft is not JSON", "next": []}),
+            ),
+            (
+                Refused::NotFound {
+                    words: "no bolt a".into(),
+                    next: vec!["rollway plan".into()],
+                },
+                "rollway: refused: no bolt a\n",
+                json!({"kind": "not_found", "message": "no bolt a", "next": ["rollway plan"]}),
+            ),
+            (
+                Refused::Ambiguous {
+                    words: "two bolts a".into(),
+                    next: vec!["rollway plan".into()],
+                },
+                "rollway: refused: two bolts a\n",
+                json!({"kind": "ambiguous", "message": "two bolts a", "next": ["rollway plan"]}),
+            ),
+            (
+                Refused::Words("no store".into()),
+                "rollway: refused: no store\n",
+                json!({"kind": "failed", "message": "no store", "next": []}),
+            ),
+        ] {
+            let outcome = Err(refused);
+            let text = printed(&outcome, false);
+            assert_eq!(
+                (text.stdout.as_str(), text.stderr.as_str(), text.exit),
+                ("", stderr, 1)
+            );
+            let as_json = printed(&outcome, true);
+            assert_eq!((as_json.stderr.as_str(), as_json.exit), ("", 1));
+            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            assert_eq!(value, json!({"error": error}));
+        }
+    }
+
+    /// Each of the rules, by its word, under the one command that helps
+    /// with it, or under none.
+    #[test]
+    fn the_commands_that_help_with_each_rule() {
+        let table: [(Option<&str>, &[&str]); 4] = [
+            (Some("rollway proposals"), &["repository-waits"]),
+            (
+                Some("rollway proposals --all"),
+                &[
+                    "proposal-exists",
+                    "proposal-unknown",
+                    "proposal-not-waiting",
+                    "repository-not-covered",
+                    "change-out-of-order",
+                    "change-unknown",
+                    "answer-units-differ",
+                    "parts-differ",
+                    "part-unknown",
+                    "proposal-has-parts",
+                ],
+            ),
+            (
+                Some("rollway plan"),
+                &[
+                    "bolt-exists",
+                    "bolt-not-open",
+                    "bolt-of-another-repository",
+                    "bolt-held",
+                    "bolt-not-held",
+                    "bolt-has-work",
+                    "bolt-manual",
+                    "bolt-auto",
+                    "policy-unchanged",
+                    "unit-exists",
+                    "unit-unknown",
+                    "unit-not-queued",
+                    "unit-not-started",
+                    "unit-of-another-repository",
+                    "unit-waited-for",
+                    "name-taken",
+                    "wait-unknown",
+                    "wait-across-bolts",
+                    "wait-not-merged",
+                ],
+            ),
+            (
+                None,
+                &[
+                    "named-twice",
+                    "line-after-itself",
+                    "points-off-scale",
+                    "waits-circle",
+                    "intent-waits",
+                    "elaboration-exists",
+                    "elaboration-unknown",
+                    "elaboration-not-waiting",
+                ],
+            ),
+        ];
+        for rule in Rule::ALL {
+            let word = word(rule);
+            let commands: Vec<Option<&str>> = table
+                .iter()
+                .filter(|(_, rules)| rules.contains(&word.as_str()))
+                .map(|(command, _)| *command)
+                .collect();
+            assert_eq!(commands, [helping(rule)], "{word}");
+        }
+    }
+
+    /// `--drive d1`: each command of Rollway's that helps names it, and one
+    /// of Boom's stays as it is; with no `--drive`, or an empty one, each
+    /// stays as it is.
+    #[test]
+    fn the_commands_that_help_name_the_drive() {
+        let boom = "boom repo show --drive d1";
+        let refused = Err(Refused::NotFound {
+            words: "it is not there".into(),
+            next: vec!["rollway proposals --all".into(), boom.into()],
+        });
+        let next = |drive: Option<&str>| {
+            let printed = printed_on(&refused, true, drive);
+            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            value["error"]["next"].clone()
+        };
+        assert_eq!(
+            next(Some("d1")),
+            json!(["rollway proposals --all --drive d1", boom])
+        );
+        for none in [None, Some("")] {
+            assert_eq!(next(none), json!(["rollway proposals --all", boom]));
+        }
     }
 
     /// An answer is its text, or its JSON, on standard output, with exit 0.
