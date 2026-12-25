@@ -68,6 +68,14 @@ mod tests {
         line(BUILD, installed(executable).as_ref())
     }
 
+    #[test]
+    fn a_stores_tables_name_the_tree_then_the_build() {
+        assert_eq!(
+            BUILD.of_store().name(),
+            "revision 4b825dc642cb6eb9a060e54bf8d69288fbee4904, built by rustc 0.0.0 for a-test"
+        );
+    }
+
     /// The version is read beside the program itself, through each link to
     /// it, and not beside a link.
     #[test]
