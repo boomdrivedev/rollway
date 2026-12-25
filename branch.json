@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-prints-each-error-in-one-form",
+  "log": "sluice/log@1",
+  "base": "859cf4d869d34564a029eb0a5ae987c46466837e",
+  "verified": true,
+  "covered_by": {
+    "at": "859cf4d869d34564a029eb0a5ae987c46466837e",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 24
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "859cf4d869d34564a029eb0a5ae987c46466837e",
+  "made_from": "main",
+  "kept": "2026-12-25T08:19:51Z"
+}
