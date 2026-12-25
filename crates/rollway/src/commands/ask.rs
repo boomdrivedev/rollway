@@ -27,6 +27,7 @@ use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use super::{Answer, Outcome, Refused};
+use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
 const KIND: &str = "rollway/plan";
@@ -392,19 +393,12 @@ fn ran(
     }
 }
 
-/// The reason that a program gave for a refusal: the one of its JSON, as
-/// boom and flume give theirs, else what it printed on standard error, else
+/// The reason that a program gave for a refusal: the one of its JSON, in
+/// each form that [`programs::reason`] reads, else what it printed on standard error, else
 /// on standard output.
 fn reason(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     let answer: Value = serde_json::from_slice(stdout).unwrap_or_default();
-    [
-        "/refused/reason",
-        "/not_run/reason",
-        "/refused/refusal/reason",
-    ]
-    .iter()
-    .find_map(|field| answer.pointer(field)?.as_str().map(str::to_owned))
-    .or_else(|| {
+    programs::reason(&answer).map(str::to_owned).or_else(|| {
         [stderr, stdout]
             .into_iter()
             .map(shown)
@@ -642,7 +636,8 @@ mod tests {
             assert_eq!(rollway_brief::read(&text.unwrap()).unwrap().kinds, kinds);
         }
 
-        /// `boom` that does not start, that refuses in its JSON, and whose
+        /// `boom` that does not start, that refuses in each form of its
+        /// JSON, a kind that Rollway does not know among them, and whose
         /// answer lacks a field that the ask reads: each refusal names
         /// `boom` and why.
         #[test]
@@ -655,6 +650,17 @@ mod tests {
                     kit::Answer::code(3)
                         .stdout(r#"{"not_run": {"reason": "no store for the drive local"}}"#)
                         .stderr("boom: not run: no store for the drive local\n"),
+                    "`boom repo show` did not answer: no store for the drive local\n",
+                ),
+                (
+                    kit::Answer::code(1)
+                        .stdout(r#"{"refused": {"reason": "no store for the drive local"}}"#),
+                    "`boom repo show` did not answer: no store for the drive local\n",
+                ),
+                (
+                    kit::Answer::code(1)
+                        .stdout(r#"{"error": {"kind": "eclipsed", "message": "no store for the drive local", "next": ["boom init"]}}"#)
+                        .stderr("boom: error\n"),
                     "`boom repo show` did not answer: no store for the drive local\n",
                 ),
                 (
@@ -839,21 +845,29 @@ mod tests {
                 .all(|call| call.arguments[0] != "clone"));
         }
 
-        /// A launch that flume refuses: exit 1 with flume's own reason, and
-        /// no store of Rollway's in the kit's folders.
+        /// A launch that flume refuses, in the one form and in today's: exit
+        /// 1 with flume's own reason, and no store of Rollway's in the kit's folders.
         #[test]
         fn flumes_refusal_in_its_own_words() {
             kit::run(Setup::default(), |kit| async move {
                 let why = "no lock records the kind rollway/plan: run flume kinds update";
-                let answer = kit::Answer::code(1)
-                    .stdout(json!({"refused": {"refusal": {"reason": why}}}).to_string());
-                let flume = host(Some(FOLDER), answer);
-                let words = refused(ask(&mut asking(flume.clone()), &asked(&[GREETS])));
-                assert_eq!(
-                    words,
-                    format!("rollway: refused: `flume launch` did not answer: {why}\n")
-                );
-                assert_eq!(flume.asks.lock().unwrap().len(), 1);
+                for refusal in [
+                    json!({"error": {
+                        "kind": "not_found",
+                        "message": why,
+                        "next": ["flume kinds update"],
+                    }}),
+                    json!({"refused": {"refusal": {"reason": why}}}),
+                ] {
+                    let answer = kit::Answer::code(1).stdout(refusal.to_string());
+                    let flume = host(Some(FOLDER), answer);
+                    let words = refused(ask(&mut asking(flume.clone()), &asked(&[GREETS])));
+                    assert_eq!(
+                        words,
+                        format!("rollway: refused: `flume launch` did not answer: {why}\n")
+                    );
+                    assert_eq!(flume.asks.lock().unwrap().len(), 1);
+                }
                 for folder in [kit.data(), kit.state()] {
                     assert!(!open::folder(folder, &local()).exists());
                 }

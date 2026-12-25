@@ -17,6 +17,8 @@ use serde_json::Value;
 use weir_bounded::{Stopped, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
 
+use crate::programs;
+
 /// The program.
 pub const FLUME: &str = "flume";
 
@@ -172,14 +174,13 @@ fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
     Err(refusal(&what, &ended, answer.ok()))
 }
 
-/// flume's words for its refusal of the call `what`: its `reason`, else its
-/// answer where that has none, else what it printed on standard error, else
+/// flume's words for its refusal of the call `what`: the reason of its
+/// JSON, in each form that [`programs::reason`] reads, else its answer
+/// where that has none, else what it printed on standard error, else
 /// how it exited.
 fn refusal(what: &str, ended: &Ended, answer: Option<Value>) -> String {
     if let Some(answer) = answer {
-        return answer["refused"]["refusal"]["reason"]
-            .as_str()
-            .map_or_else(|| answer.to_string(), str::to_owned);
+        return programs::reason(&answer).map_or_else(|| answer.to_string(), str::to_owned);
     }
     let errors = String::from_utf8_lossy(&ended.stderr);
     match (errors.trim(), ended.status) {
@@ -388,7 +389,8 @@ mod tests {
         assert!(why.starts_with("flume launched the place"), "{why}");
     }
 
-    /// A refusal is flume's reason; with no JSON, its standard error; with
+    /// A refusal is flume's reason alone, in the one form and in today's; in
+    /// JSON with no reason, the whole of it; with no JSON, its standard error; with
     /// neither, how it ended; and a program that does not run says so.
     #[test]
     fn flumes_refusal_in_its_words() {
@@ -396,6 +398,14 @@ mod tests {
         let refused = json!({"refused": {"refusal": {"reason": reason}}}).to_string();
         let said = |answer: Answer| launch(&answering(answer), &a_launch()).unwrap_err();
         assert_eq!(said(Answer::code(1).stdout(refused)), reason);
+        let error = json!({"error": {
+            "kind": "not_found",
+            "message": reason,
+            "next": ["flume status --json"],
+        }});
+        assert_eq!(said(Answer::code(1).stdout(error.to_string())), reason);
+        let formless = json!({"error": {"kind": "failed"}}).to_string();
+        assert_eq!(said(Answer::code(1).stdout(formless.clone())), formless);
         assert_eq!(
             said(Answer::code(2).stderr("error: unexpected argument\n")),
             "error: unexpected argument"
