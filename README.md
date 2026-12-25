@@ -169,13 +169,20 @@ At each push to `main`, the workflow `timber` runs timber's publish
 and then its follow by the one step of timber's own action,
 `boomdrivedev/timber-action@v1`, signed as `main`, the signer that
 `.config/timber.toml` lists. `timber init actions` writes it from that
-policy, and `.github/workflows/` holds no other. `v0.2.2`'s GitHub release holds its
-binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
-`v0.2.2` carries no binary. A machine installs each version from the
-flake at its tag:
+policy. Beside it, `sluice.yml` and `sluice-pr.yml` are sluice's pool,
+which `sluice init actions --force` writes from `.config/sluice.toml`.
+
+Each version's GitHub release holds the program as three archives, each
+`rollway` alone: `rollway-x86_64-linux.tar.gz`,
+`rollway-aarch64-linux.tar.gz` and `rollway-aarch64-darwin.tar.gz`, for a
+Mac with Apple silicon. A Linux one is static, and the Mac's links the
+system's libraries alone, so each runs with nothing else installed. The
+checks of a merge build them on GitHub's machines, and the publish takes
+those files. A release follows the channel `beta`. A machine with Nix
+installs a version from the flake at its tag:
 
 ```sh
-nix profile install github:boomdrivedev/rollway/v0.2.2
+nix profile install github:boomdrivedev/rollway/v0.5.0
 rollway --version   # rollway tree <id>, built by <rustc> for <target>
 ```
 

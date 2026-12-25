@@ -50,7 +50,11 @@ in
     # the published schemas that devenv.yaml pins, which command:schema-generated holds byte for byte to what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
     "crates/rules/src/events/**"
+    # The answers of rollway:dist-cases, which it compares byte for byte with
+    # what crates/rollway/dist.sh answers over each case.
+    "crates/rollway/dist-cases/*/said.txt"
     # Build outputs and caches.
+    "crates/rollway/dist/**"
     "target/**"
     ".devenv/**"
     ".moon/cache/**"

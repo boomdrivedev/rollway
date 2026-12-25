@@ -1,11 +1,14 @@
 # nix:test: timber's policy for Rollway, .config/timber.toml, read as
 # TOML, holds what the spec versioning says of Rollway's component, its
-# paths and its bump: one component, rollway, of no output, with the
+# paths and its bump: one component, rollway, of the program's three
+# archives, each built by its task crates/rollway/dist.sh runs in, with the
 # prefix v, whose paths hold each file that a version of Rollway is made
 # from and no file that no host takes, and the bump that cliff.toml's
 # [bump] gave (`a-version-belongs-to-a-declared-component`), and its
-# signer main, the workflow timber on main, which the tree holds, with
-# the acceptance of a version on main's provenance
+# signer main, the workflow timber on main, and its signer forge, the
+# workflow sluice on main, which the tree holds, with the acceptance of a
+# version on main's provenance and on forge's verdict of each archive, and
+# its GitHub release, which holds the three
 # (`timber-signs-in-a-ci-job-by-its-workflow-identity`). Two functions,
 # `findings` and `signing`, give a line for each break, each naming its
 # table or its key and, for a path, the file; the cases run them on the
@@ -43,7 +46,17 @@ let
     "plugins/boomdrive/kinds/plan@1/kind.toml"
     "plugins/claude-code/.claude-plugin/plugin.json"
     "plugins/claude-code/skills/using-rollway/SKILL.md"
+    "rust-toolchain.toml"
   ];
+
+  # The program's archives, each built by the task `rollway:dist-<system>`.
+  archives = map (system: {
+    file = "rollway-${system}.tar.gz";
+    task = "rollway:dist-${system}";
+  }) t.systems;
+  files = map (archive: archive.file) archives;
+  tasks = map (archive: archive.task) archives;
+  sorted = lib.sort lib.lessThan;
 
   # The files that no host takes: the pages, the specs, the notes'
   # template, the policy itself, the other files of .config, the shell's tools and the checks' configuration.
@@ -56,7 +69,6 @@ let
     ".config/timber.toml"
     ".config/sluice.toml"
     "devenv.nix"
-    "rust-toolchain.toml"
     "moon.yml"
     "treefmt.nix"
     "deny.toml"
@@ -86,7 +98,7 @@ let
     builtins.match ".*(^|[^A-Za-z0-9_-])${lib.escapeRegex word}([^A-Za-z0-9_-]|$).*" line != null;
 
   # A line for each break of the versioning requirements `timber's policy
-  # declares Rollway as one component of no output`, `The component's
+  # declares Rollway as one component of three archives`, `The component's
   # paths are what a host takes of Rollway at its tag` and `timber's
   # policy gives Rollway's bump` in `policy`.
   findings =
@@ -122,11 +134,14 @@ let
       ) "[[component]] ${other}: name is ${json (component.name or null)}, not \"rollway\""
     ) components
     ++ lib.optionals (rollway != null) (
-      t.expect ((rollway.outputs or null) == [ ])
-        "[[component]] ${name}: outputs is ${json (rollway.outputs or null)}, not []: Rollway packs no output"
-      ++ t.expect (
-        !(rollway ? projections)
-      ) "[[component]] ${name}: projections is ${json rollway.projections}, where Rollway packs no output"
+      t.expect (
+        sorted (rollway.outputs or [ ]) == sorted files
+      ) "[[component]] ${name}: outputs is ${json (rollway.outputs or null)}, not ${json files}"
+      ++
+        t.expect ((rollway.projections or { }) == lib.genAttrs files (_: "file"))
+          "[[component]] ${name}: projections is ${
+            json (rollway.projections or null)
+          }, not a file for each archive"
       ++ t.expect (
         (rollway.prefix or null) == "v"
       ) "[[component]] ${name}: prefix is ${json (rollway.prefix or null)}, not \"v\""
@@ -145,10 +160,29 @@ let
         ) "[[component]] ${name}: paths hold ${file} under ${json (under paths file)}, which no host takes"
       ) noHost
     )
-    # No task builds an output.
+    # Each archive is built by its own task.
     ++
-      t.expect (!(policy.build or { } ? outputs))
-        "[build.outputs] is declared, ${json policy.build.outputs}, where Rollway packs no output for a task to build"
+      t.expect
+        (
+          (policy.build.outputs or { })
+          == lib.listToAttrs (map (a: lib.nameValuePair a.file { inherit (a) task; }) archives)
+        )
+        "[build.outputs] is ${
+          json (policy.build.outputs or null)
+        }, not each archive by its rollway:dist-<system>"
+    # The version's GitHub release holds the archives.
+    ++ (
+      let
+        release = policy.installations.rollway.github or { };
+        assets = release.target.github_release.assets or [ ];
+      in
+      t.expect (
+        (release.channel or null) == "beta"
+      ) "[installations.rollway.github] channel is ${json (release.channel or null)}, not \"beta\""
+      ++ t.expect (
+        sorted assets == sorted files
+      ) "[installations.rollway.github] assets is ${json assets}, not ${json files}"
+    )
     # Its bump, the one cliff.toml's [bump] gave.
     ++
       t.expect ((version.features_always_bump_minor or null) == true)
@@ -169,11 +203,14 @@ let
     else
       [ ];
 
+  # The signer forge's listing: the workflow sluice on main.
+  forges = "https://github.com/boomdrivedev/rollway/.github/workflows/sluice.yml@refs/heads/main";
   # The signer main's listing: the workflow timber on main.
   listing = "https://github.com/boomdrivedev/rollway/.github/workflows/timber.yml@refs/heads/main";
 
   # A line for each break of the versioning requirement "timber's policy
-  # lists the workflow timber as its signer main" in `policy`, where the
+  # lists the workflow timber as its signer main" and of "timber's policy
+  # takes each archive on the pool's verdict" in `policy`, where the
   # tree holds the workflows named `workflows`
   # (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
   signing =
@@ -212,7 +249,31 @@ let
         (lib.any (
           require: (require.kind or null) == "provenance" && lib.elem "main" (require.signers or [ ])
         ) (policy.acceptance.require or [ ]))
-        "[acceptance] requires no provenance signed by main: ${json (policy.acceptance or null)}";
+        "[acceptance] requires no provenance signed by main: ${json (policy.acceptance or null)}"
+    ++ (
+      let
+        forge = policy.signers.forge or { };
+      in
+      t.expect (
+        (forge.workflow or null) == forges
+      ) "[signers.forge] workflow is ${json (forge.workflow or null)}, not ${json forges}"
+      ++ t.expect (lib.elem "sluice.yml" workflows) "[signers.forge] lists .github/workflows/sluice.yml, which the tree does not hold"
+      ++ t.expect (
+        (forge.kinds or [ ]) == [ "verdict" ]
+      ) "[signers.forge] kinds are ${json (forge.kinds or null)}, not verdict alone"
+      ++ t.expect (
+        sorted (forge.checks or [ ]) == sorted tasks
+      ) "[signers.forge] checks are ${json (forge.checks or null)}, not ${json tasks}"
+    )
+    ++ lib.concatMap (
+      task:
+      t.expect (lib.any (
+        require:
+        (require.kind or null) == "verdict"
+        && (require.check or null) == task
+        && (require.signers or [ ]) == [ "forge" ]
+      ) (policy.acceptance.require or [ ])) "[acceptance] requires no verdict of ${task} signed by forge"
+    ) tasks;
 
   # A copy of the tree's policy with `changed` laid over its component
   # rollway.
@@ -271,11 +332,17 @@ in
     name = "cli";
   })) "where the component is named cli";
 
-  "A component with an output" = named [ "[[component]]" "rollway" "outputs" ] (findings
+  "A component with another output" = named [ "[[component]]" "rollway" "outputs" ] (findings
     (copyRollway {
       outputs = [ "rollway.tar.gz" ];
     })
   ) "where the component's outputs are rollway.tar.gz";
+
+  "An archive that is no file" = named [ "[[component]]" "rollway" "projections" ] (findings
+    (copyRollway {
+      projections."rollway-x86_64-linux.tar.gz" = "image";
+    })
+  ) "where the projection of rollway-x86_64-linux.tar.gz is image";
 
   "A component with another prefix" = named [ "[[component]]" "rollway" "prefix" ] (findings
     (copyRollway {
@@ -283,16 +350,29 @@ in
     })
   ) "where the component's prefix is rollway-v";
 
-  "A task that builds an output" = named [ "[build.outputs]" ] (findings (copy {
-    build.outputs."rollway.tar.gz".task = "rollway:dist";
-  })) "where the policy declares [build.outputs]";
+  "An archive built by another task" = named [ "[build.outputs]" ] (findings (copy {
+    build.outputs."rollway-x86_64-linux.tar.gz".task = "rollway:dist";
+  })) "where rollway:dist builds rollway-x86_64-linux.tar.gz";
+
+  "A release that leaves out an archive" = named [ "[installations.rollway.github]" "assets" ] (
+    findings
+      (copy {
+        installations.rollway.github.target.github_release.assets = lib.tail files;
+      })
+  ) "where the GitHub release's assets leave out an archive";
+
+  "A release on another channel" = named [ "[installations.rollway.github]" "channel" ] (findings
+    (copy {
+      installations.rollway.github.channel = "stable";
+    })
+  ) "where the GitHub release follows stable";
 
   "Paths with no crates" =
     namedFiles
       [
         "crates/rollway/src/main.rs"
         "crates/rollway/build.rs"
-    "crates/rollway-command/src/command.rs"
+        "crates/rollway-command/src/command.rs"
         "crates/rules/src/events/v1.rs"
         "crates/rules/src/lib.rs"
       ]
@@ -359,6 +439,30 @@ in
   "No acceptance" = named [ "[acceptance]" ] (signing (removeAttrs policy [
     "acceptance"
   ]) treeWorkflows) "where the policy declares no [acceptance]";
+
+  "No signer forge" = named [ "[signers.forge]" "workflow" ] (signing (
+    policy
+    // {
+      signers = removeAttrs policy.signers [ "forge" ];
+    }
+  ) treeWorkflows) "where the policy declares no [signers.forge]";
+
+  "A signer forge that leaves out an archive" = named [ "[signers.forge]" "checks" ] (signing (copy {
+    signers.forge.checks = lib.tail tasks;
+  }) treeWorkflows) "where [signers.forge] checks leave out an archive's task";
+
+  "An acceptance with no verdict of an archive" = lib.concatMap (
+    task:
+    named [ "[acceptance]" task ] (signing (copy {
+      acceptance.require = builtins.filter (
+        require: (require.check or null) != task
+      ) policy.acceptance.require;
+    }) treeWorkflows) "where [acceptance] asks no verdict of ${task}"
+  ) tasks;
+
+  "No workflow sluice" = named [ "[signers.forge]" ".github/workflows/sluice.yml" ] (signing policy (
+    lib.remove "sluice.yml" treeWorkflows
+  )) "where the tree holds no .github/workflows/sluice.yml";
 
   "No workflow at the signer's listing" =
     named [ "[signers.main]" ".github/workflows/timber.yml" ]

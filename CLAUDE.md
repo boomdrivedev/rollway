@@ -81,7 +81,10 @@ environment
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
 runs the checks, tagged by layer (`.moon/workspace.yml`).
 `.config/sluice.toml` requires `#check-static`, `#check-fast` and
-`#check-openspec` of every branch, for the projects a candidate affects.
+`#check-openspec` of every branch, for the projects a candidate affects,
+and the program's three archives, `rollway:dist-x86_64-linux`,
+`rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
+GitHub's runner of its own system, never on a host.
 The person, 2026-12-18: "Agents shouldn't be running by hand. They need
 to be part of the merge sluice gate and then they could run by hand
 using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
@@ -90,7 +93,7 @@ using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
 | tag | what | who requires it |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings, its type check too) and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the one workflow, `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main and `bolt/*` |
+| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings, its type check too) and tests, and `rollway:dist-cases`, the archives' script over its table of cases; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main and `bolt/*` |
 | `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | main and `bolt/*` |
 
 Run the gate's layers through sluice, so the agents on this host take
@@ -142,20 +145,39 @@ names in timber's publish, and timber tags the commit that main landed
 (`a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it`).
 No file of the tree carries a version, and `cliff.toml` is the template
 of the notes (`no-file-of-a-tree-carries-a-version`).
-`.config/timber.toml` declares Rollway to timber as one component of no
-output, `rollway`, with the paths that version it, what the flake builds
-from and the plugins a host takes at the tag, the prefix `v` and its
-bump (`a-version-belongs-to-a-declared-component`).
-`.github/workflows/` holds one file, `timber.yml`, timber's one workflow
-(`every-merge-and-each-deploy-runs-one-timber-workflow`). `timber init
-actions` writes `timber.yml` from the policy, and its one line by hand
-is the `registry` that timber-action's current major requires. It
+`.config/timber.toml` declares Rollway to timber as one component,
+`rollway`, of the program's three archives,
+`rollway-x86_64-linux.tar.gz`, `rollway-aarch64-linux.tar.gz` and
+`rollway-aarch64-darwin.tar.gz`, with the paths that version it, what the
+archives and the flake build from and the plugins a host takes at the tag,
+the prefix `v` and its bump (`a-version-belongs-to-a-declared-component`).
+`rollway:dist-<system>` builds each by `crates/rollway/dist.sh`, with the
+zig and the cargo-zigbuild that `.prototools` lists
+(`the-linux-archives-build-with-zig-from-the-trees-pins`), and fails where
+the program names no tree, a Linux one is not static or a Mac's links
+outside the system; `rollway:dist-cases` holds that script to its answers.
+Its inputs are the component's paths that cargo reads, all but the
+flake's: a path added to one list is added to the other. The publish takes
+each archive from the pool's cache entry on `forge`'s verdict and builds
+none, and the GitHub release that holds the three follows `beta`; stable
+moves only by a person's promotion.
+`.github/workflows/` holds `timber.yml`, timber's one workflow
+(`every-merge-and-each-deploy-runs-one-timber-workflow`), and `sluice.yml`
+and `sluice-pr.yml`, sluice's pool: a gate's run of an archive on GitHub's
+runner, whose checks job pushes the archive's cache entry to timber's store
+by timber-action's push step, then its signature, and a pull request's head
+run. `sluice init actions --force` writes the two from
+`.config/sluice.toml`, whose `[pools.forge]` names the action's version,
+and keeps the push step. `timber init
+actions` writes `timber.yml` from the policy, and its lines by hand
+are the `registry` that timber-action's current major requires and the
+credential `rollway-releases`, the job's own token. It
 publishes each landing and follows it by the one step of timber's own
 action, `boomdrivedev/timber-action@v1`, and holds no step of its own;
 the policy lists it as the signer `main`
-(`timber-signs-in-a-ci-job-by-its-workflow-identity`). No policy
-names a pool: main and each bolt trust deneb's signer `sessions` alone, so
-deneb runs `#check-static`, `#check-fast` and `#check-openspec`. The flake at a
+(`timber-signs-in-a-ci-job-by-its-workflow-identity`). deneb runs
+`#check-static`, `#check-fast` and `#check-openspec`, and GitHub's machines
+run the three archives' tasks alone. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in

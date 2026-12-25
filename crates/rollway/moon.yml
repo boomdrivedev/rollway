@@ -11,16 +11,44 @@ dependsOn: ['command']
 tasks:
   format:
     command: 'cargo fmt --check -p rollway'
-    inputs: ['/crates/rollway/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '!/crates/rollway/dist/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'cargo test -p rollway'
-    inputs: ['/crates/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # Each case runs a copy of dist.sh with stand-ins for the tools it calls.
+  dist-cases:
+    command: 'sh crates/rollway/check-dist-cases.sh'
+    inputs: ['dist.sh', 'check-dist-cases.sh', 'dist-cases/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # No layer: every branch's gate requires each by name and sends it to the pool
+  # on its own system, and dist.sh refuses any other host. The inputs are the
+  # paths of rollway's component in .config/timber.toml that a build by cargo
+  # reads: all but the flake's, flake.nix, flake.lock and nix/.
+  dist-x86_64-linux:
+    command: 'sh crates/rollway/dist.sh x86_64-linux'
+    inputs: &dist ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools']
+    outputs: ['dist/rollway-x86_64-linux.tar.gz']
+    env: {CARGO_TARGET_DIR: 'target/dist'}
+    options: {runFromWorkspaceRoot: true}
+  dist-aarch64-linux:
+    command: 'sh crates/rollway/dist.sh aarch64-linux'
+    inputs: *dist
+    outputs: ['dist/rollway-aarch64-linux.tar.gz']
+    env: {CARGO_TARGET_DIR: 'target/dist'}
+    options: {runFromWorkspaceRoot: true}
+  dist-aarch64-darwin:
+    command: 'sh crates/rollway/dist.sh aarch64-darwin'
+    inputs: *dist
+    outputs: ['dist/rollway-aarch64-darwin.tar.gz']
+    env: {CARGO_TARGET_DIR: 'target/dist'}
     options: {runFromWorkspaceRoot: true}
