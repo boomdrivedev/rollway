@@ -4,10 +4,12 @@
 //! or open, each with its owner, their units and its chores, each unit
 //! marked with what the proposal does to it, then a section of its parts,
 //! each with its owner, intents, bolts, units, state and newest answer,
-//! then its changes in order
+//! then its changes in order, its answer, and the acts on it that the
+//! store passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
 //! work-takes-the-owner-of-the-intent-it-comes-from;
-//! a-proposal-takes-a-yes-for-each-owners-part).
+//! a-proposal-takes-a-yes-for-each-owners-part;
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
 //! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
 //! one that it moves, naming the bolt that the plan holds it in, and `-`
@@ -23,8 +25,9 @@ use serde_json::{json, Value};
 
 use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
 use crate::commands::Answer;
+use crate::passed;
 use crate::sign;
-use crate::store::tables::{ProposalColumns, Reason};
+use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 
 /// A proposal's state, in words and as its JSON's word.
 pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
@@ -90,15 +93,18 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
 /// `columns`, where it is answered whole the arguments `answered` of the
-/// `v1.ProposalAnswered` that the store's log holds for it, and the
+/// `v1.ProposalAnswered` that the store's log holds for it, the
 /// arguments `parts_answered` of each part's newest `v5.PartAnswered` as
-/// the log holds them: none where `standing` holds no proposal `id`.
+/// the log holds them, and at its end the acts on it that the store passed
+/// over, `over`, as read by the copy whose client id is `client`: none where `standing` holds no proposal `id`.
 pub fn drawn(
     standing: &Standing,
     id: &str,
     columns: &ProposalColumns,
     answered: Option<&Value>,
     parts_answered: &[Value],
+    over: &[PassedOver],
+    client: &str,
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
     let proposed = standing.proposed(id, proposal.last_change())?;
@@ -200,6 +206,8 @@ pub fn drawn(
         text.push_str(&words);
         json
     });
+    let section = passed::section(over, Some(plan), client);
+    text.push_str(&section.text);
     let mut json = json!({
         "proposal": id,
         "state": state_json,
@@ -210,6 +218,7 @@ pub fn drawn(
         "sections": sections,
         "changes": changes,
         "answer": answer,
+        "passed_over": section.json,
     });
     if let Some(parts) = parts {
         json["parts"] = json!(parts);
@@ -338,6 +347,22 @@ fn check_words(checked: &Result<(), String>) -> String {
     match checked {
         Ok(()) => "the signature verifies".to_owned(),
         Err(why) => format!("the signature is refused: {why}"),
+    }
+}
+
+/// The sheet of the proposal `id` that the store never took: its id marked
+/// passed over, and the acts passed over that name it, `over`, as read by
+/// the copy whose client id is `client`
+/// (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> Answer {
+    let section = passed::section(over, Some(plan), client);
+    Answer {
+        text: format!("proposal {id}   passed over, never taken\n{}", section.text),
+        json: json!({
+            "proposal": id,
+            "state": "passed-over",
+            "passed_over": section.json,
+        }),
     }
 }
 

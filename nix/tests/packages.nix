@@ -7,20 +7,20 @@
 # consumer takes a version as the tag it pins
 # (no-file-of-a-tree-carries-a-version); its default the same package; its
 # Claude Code plugin, the tree's plugins/claude-code, at the revision that
-# rollway carries (plugins-come-from-the-tools-flake); its rules as
-# WebAssembly, rollway-rules-wasm, at the revision that rollway carries,
-# built by the script that rules:test builds the module with, with the
+# rollway carries (plugins-come-from-the-tools-flake); its two
+# WebAssembly modules, rollway-rules-wasm and rollway-brief-wasm, at the
+# revision that rollway carries, each built on its own crate by the script
+# that rules:test and brief:test build the modules with, with the
 # wasm-bindgen CLI at the version Cargo.lock locks and the wasm-opt of the
 # binaryen release devenv.nix asserts
 # (rollways-flake-gives-its-rules-as-webassembly-built-for-size;
+# a-tools-webassembly-module-has-one-recipe-built-for-size;
 # tools-at-their-pinned-versions); and packages for the three systems
 # alone. boom's nix/tests/packages.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
 # Rollway's package and its plugin, with boom's cases of boom-judge-wasm
-# at boomdrivedev/boom 82fa703d for Rollway's WebAssembly rules: "The
-# WebAssembly rules are at rollway's revision", "The WebAssembly rules are
-# built by the crate's script", "The WebAssembly rules' wasm-bindgen is
-# Cargo.lock's" and "The WebAssembly rules' wasm-opt is the shell's".
+# at boomdrivedev/boom 82fa703d for each of Rollway's WebAssembly modules:
+# its revision, its script, its wasm-bindgen and its wasm-opt.
 t:
 let
   inherit (t) lib outputs systems;
@@ -83,6 +83,21 @@ let
         carried == revision
       ) "packages.${system}.${name} gives ${carried} as its revision, not ${revision}"
     ) given;
+
+  # The crates that the flake gives as WebAssembly modules, and the name of
+  # each one's package.
+  crates = [
+    "rollway-rules"
+    "rollway-brief"
+  ];
+  module = crate: "${crate}-wasm";
+  modules = map module crates;
+
+  # What `check` gives for each system of `given` and each module: it takes
+  # the system, the module's crate and its package's name.
+  eachModule =
+    check:
+    lib.concatMap (system: lib.concatMap (crate: check system crate (module crate)) crates) given;
 in
 {
   "No package names a version" = lib.concatLists (
@@ -125,36 +140,40 @@ in
     ++ atRollways "rollway-claude-plugin" (t.outputsAt { inherit dirtyRev; }) dirtyRev
     ++ atRollways "rollway-claude-plugin" outputs "unknown";
 
-  "The WebAssembly rules are at rollway's revision" =
-    atRollways "rollway-rules-wasm" (t.outputsAt { inherit rev; }) rev
-    ++ atRollways "rollway-rules-wasm" (t.outputsAt { inherit dirtyRev; }) dirtyRev
-    ++ atRollways "rollway-rules-wasm" outputs "unknown";
+  "Each WebAssembly module is at rollway's revision" = lib.concatMap (
+    name:
+    atRollways name (t.outputsAt { inherit rev; }) rev
+    ++ atRollways name (t.outputsAt { inherit dirtyRev; }) dirtyRev
+    ++ atRollways name outputs "unknown"
+  ) modules;
 
-  "The WebAssembly rules are built by the crate's script" = lib.concatMap (
-    system:
+  "Each WebAssembly module is built by the one script on its own crate" = eachModule (
+    system: crate: name:
     let
-      buildPhase = (package system "rollway-rules-wasm").buildPhase or "none";
+      buildPhase = (package system name).buildPhase or "none";
     in
-    t.expect (lib.hasInfix "crates/rules/build-wasm.sh" buildPhase) "packages.${system}.rollway-rules-wasm's buildPhase runs ${builtins.toJSON buildPhase}, not crates/rules/build-wasm.sh"
-  ) given;
+    t.expect (lib.hasInfix "crates/rules/build-wasm.sh ${crate} " buildPhase) "packages.${system}.${name}'s buildPhase runs ${builtins.toJSON buildPhase}, not crates/rules/build-wasm.sh on ${crate}"
+  );
 
-  "The WebAssembly rules' wasm-bindgen is Cargo.lock's" = lib.concatMap (
-    system:
+  "Each WebAssembly module's wasm-bindgen is Cargo.lock's" = eachModule (
+    system: _: name:
     let
-      cli = (package system "rollway-rules-wasm").wasmBindgen.version or "none";
+      cli = (package system name).wasmBindgen.version or "none";
     in
-    t.expect (cli == wasmBindgen)
-      "packages.${system}.rollway-rules-wasm builds with wasm-bindgen ${cli}, not Cargo.lock's ${wasmBindgen}"
-  ) given;
+    t.expect (
+      cli == wasmBindgen
+    ) "packages.${system}.${name} builds with wasm-bindgen ${cli}, not Cargo.lock's ${wasmBindgen}"
+  );
 
-  "The WebAssembly rules' wasm-opt is the shell's" = lib.concatMap (
-    system:
+  "Each WebAssembly module's wasm-opt is the shell's" = eachModule (
+    system: _: name:
     let
-      wasmOpt = (package system "rollway-rules-wasm").wasmOpt.version or "none";
+      wasmOpt = (package system name).wasmOpt.version or "none";
     in
-    t.expect (wasmOpt == binaryen)
-      "packages.${system}.rollway-rules-wasm builds with binaryen ${wasmOpt}, not devenv.nix's ${binaryen}"
-  ) given;
+    t.expect (
+      wasmOpt == binaryen
+    ) "packages.${system}.${name} builds with binaryen ${wasmOpt}, not devenv.nix's ${binaryen}"
+  );
 
   "Three systems" = t.expect (
     builtins.attrNames outputs.packages == lib.sort lib.lessThan systems

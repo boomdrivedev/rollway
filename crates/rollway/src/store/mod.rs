@@ -26,13 +26,14 @@ use crate::events::{self, v1};
 /// The store's name: a drive's store is `rollway_<drive>`.
 pub const STORE: &str = "rollway";
 
-/// The versions of Rollway's store that the cloud speaks, each one of
-/// [`events::VERSIONS`]: versions 1 and 2, which `boomdrivedev/schemas`
-/// marks stable at the copy that `schema/` holds, version 4, which carries
-/// a bolt's owner, and version 5, which carries a proposal's parts, each
-/// part's answer and a bolt left with no owner. They are written here by
-/// hand until Rollway pins the published copy, whose marks then give them
-/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
+/// The versions of Rollway's store that Rollway speaks, each one of
+/// [`events::VERSIONS`] that `marks.json` of the pinned published copy
+/// marks stable: versions 1 and 2, version 4, which carries a bolt's owner,
+/// and version 5, which carries a proposal's parts, each part's answer and
+/// a bolt left with no owner
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks). Version 3, the
+/// repositories that a planning run planned, is in the copy and its Rust,
+/// and Rollway does not write it, so weir refuses a commit of it.
 pub const SPOKEN: &[u32] = &[1, 2, 4, 5];
 
 /// Each event that names its maker, by its generated name, with the field

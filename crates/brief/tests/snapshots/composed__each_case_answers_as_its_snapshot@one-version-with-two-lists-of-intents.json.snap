@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/one-version-with-two-lists-of-intents.json
+---
+refused: what is due gives the claim the-greeting-names-its-reader@3a91c0d2e8f4 two lists of intents, at repositories[0].claims[0] and repositories[1].claims[0]

@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-claim-of-another-form-in-a-repeated-repository.json
+---
+refused: the brief's repositories[1].claims[0].claim "the-greeting-names-its-reader" is not a claim by its version: a name in kebab case, `@` and 12 lowercase hexadecimal digits

@@ -3,8 +3,8 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 layer: 'application'
 
-# A change to the rules runs rollway's checks too.
-dependsOn: ['rules']
+# A change to the rules or to the brief runs rollway's checks too.
+dependsOn: ['rules', 'brief']
 
 tasks:
   format:
@@ -15,20 +15,21 @@ tasks:
   # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/crates/brief/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # crates/rules/src/events/ is byte for byte what weir's generator writes from
-  # schema/. It compares in memory and writes nothing.
+  # the published schemas that devenv.yaml pins. It compares in memory and writes
+  # nothing.
   schema-generated:
     command: 'cargo run --quiet --locked -p rollway --example schema-generated'
-    inputs: ['/schema/**/*', '/crates/rules/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/devenv.yaml', '/crates/rules/src/events/**/*', '/crates/rollway/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'cargo test -p rollway'
-    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '/crates/rules/**/*', '/crates/brief/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # The tests named after `--`, as `moon run rollway:test-files -- store::tables`.

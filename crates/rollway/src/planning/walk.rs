@@ -18,10 +18,10 @@
 
 use std::collections::BTreeSet;
 
+use rollway_brief::{Brief, Claim, IntentState};
 use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
-use super::brief::{Brief, Claim, IntentState};
 use crate::store::tables::PartAnswerColumns;
 
 /// What the walk gives, which `questions.json` holds.
@@ -446,6 +446,7 @@ fn unplanned(claim: &Claim) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use rollway_brief::{ClaimIntent, DueIntent, Repository};
     use rollway_rules::act::Answer;
     use rollway_rules::{
         Bolt, BoltState, Elaboration, ElaborationState, Part, PartAnswer, PartsSet, Plan, Proposal,
@@ -453,7 +454,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::planning::brief::{ClaimIntent, DueIntent, Repository};
 
     const ROLLWAY: &str = "boomdrivedev/rollway";
     const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";

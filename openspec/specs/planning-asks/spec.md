@@ -1,0 +1,108 @@
+# planning-asks Specification
+
+## Purpose
+A member's ask for work at the command line, on a drive with or without the cloud: the repository and the accepted claims to make hold there, which reach a planning run as its brief through flume.
+
+## Requirements
+
+### Requirement: An ask launches a planning run for one repository
+
+`rollway ask <owner/name> <claim>...` SHALL compose a brief of that repository and those claims, and SHALL ask flume to launch the kind `rollway/plan` with the brief's text, byte for byte, as the launch's parameters. The launch SHALL name the command's drive and the folder of the repository, and SHALL carry a short line of words that names the repository and the claims.
+
+#### Scenario: An ask for two claims
+
+- **WHEN** `rollway ask boomdrivedev/rollway` is given two claims that Boom accepts for the repository
+- **THEN** flume is asked once to launch `rollway/plan` in the repository's folder on the drive `local`, and the parameters that it is given read as a brief of the drive `local`, that repository and those two claims
+
+#### Scenario: Two asks
+
+- **WHEN** one ask is made twice
+- **THEN** the two launches name two places, so the second is not refused for the first's name
+
+### Requirement: Boom says which version of a claim is accepted and whether it binds
+
+The ask SHALL take each claim, its version and its statement from what `boom` gives as standing for the repository on the command's drive. A claim named with a version SHALL be refused where Boom accepts another, naming both. A name that is no decision or invariant that stands for the repository SHALL be refused, naming it.
+
+#### Scenario: A claim by its name alone
+
+- **WHEN** an ask names a claim with no version
+- **THEN** the brief gives the claim at the version that Boom accepts, with Boom's statement
+
+#### Scenario: A version that is not the accepted one
+
+- **WHEN** an ask names a claim at a version that Boom no longer accepts
+- **THEN** it is refused with words that name the version asked and the version accepted, and flume is asked nothing
+
+#### Scenario: A name that stands for no rule or decision of the repository
+
+- **WHEN** an ask names a claim that Boom does not give for the repository, and another names a narrative that it does
+- **THEN** each is refused with words that name it, and flume is asked nothing
+
+### Requirement: The ask finds the repository in Boom by its address
+
+The ask SHALL find the repository's name in Boom as the one that Boom registers with a remote of that `owner/name`. Where Boom registers none, or more than one, it SHALL refuse the ask, naming the repository, before it reads a claim.
+
+#### Scenario: A repository that Boom does not register
+
+- **WHEN** an ask names a repository that no remote of Boom's gives
+- **THEN** it is refused with words that name the repository and `boom repo add`, and no claim is read
+
+### Requirement: An asked claim is due because a member asked
+
+The brief of an ask SHALL give the repository the reason `asked` with no link, and each claim `held` false and no intent. It SHALL give no member for the repository's new bolts, and no due intent. It SHALL give as the kinds that a unit may name each kind that `--kind` names, else `change` and `chore`.
+
+#### Scenario: The brief of an ask
+
+- **WHEN** an ask with no `--kind` names one claim
+- **THEN** the brief gives the reason `asked` with a null link, the claim with `held` false and no intent, a null owner, no due intent, and the kinds `change` and `chore`
+
+#### Scenario: The kinds named
+
+- **WHEN** an ask is given `--kind change --kind fix`
+- **THEN** the brief gives the kinds `change` and `fix`
+
+### Requirement: The run's place is made in the repository's clone on the host
+
+The launch SHALL name the folder that `--folder` names, else the folder that flume gives as the host's clone of the repository. Where neither gives one, the ask SHALL be refused, naming the repository and `--folder`, and SHALL launch nothing.
+
+#### Scenario: No clone that flume knows
+
+- **WHEN** an ask is given no `--folder`, and flume gives no clone of the repository
+- **THEN** it is refused with words that name the repository and `--folder`, and no launch is asked
+
+#### Scenario: A folder named
+
+- **WHEN** an ask is given `--folder`
+- **THEN** the launch names that folder, and flume is asked for no clone
+
+### Requirement: An ask that cannot launch says why and exits 1
+
+Where the composition refuses the brief, `boom` or `flume` does not run, refuses, or gives an answer that does not read, the ask SHALL be refused with words that name the program and give its own reason, and SHALL exit 1. An ask SHALL open no store of Rollway's.
+
+#### Scenario: flume refuses the launch
+
+- **WHEN** flume refuses the launch because no lock records the kind
+- **THEN** the ask exits 1 with flume's reason, and the drive has no store of Rollway's
+
+#### Scenario: A program that is not there
+
+- **WHEN** `boom` is not on `PATH`
+- **THEN** the ask exits 1 with words that name `boom`
+
+### Requirement: An ask answers with the run that it launched
+
+An ask that launches SHALL exit 0 and SHALL give the repository, each claim at its version, the kind that flume launched at its version, and the place by its location and its id. With `--json` it SHALL give the brief too.
+
+#### Scenario: The answer as JSON
+
+- **WHEN** `rollway --json ask` launches a run
+- **THEN** standard output holds one JSON value with the repository, the claims, the kind, the place, its id and the brief
+
+### Requirement: The built command line asks and its run walks the brief
+
+The built `rollway` SHALL launch through the `boom` and the `flume` on its `PATH`, with parameters that `rollway planning walk` takes as its brief.
+
+#### Scenario: An ask end to end
+
+- **WHEN** the built `rollway` asks for one claim, with programs in place of `boom` and `flume` that answer as those tools do and keep the parameters, and then runs `planning walk` on the parameters kept
+- **THEN** each exits 0, and the walk asks one question, of that claim

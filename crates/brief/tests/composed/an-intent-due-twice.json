@@ -1,0 +1,19 @@
+{
+  "due": {
+    "drive": "local",
+    "kinds": ["change", "chore"],
+    "repositories": [],
+    "intents": [
+      {
+        "intent": "a-reader-feels-welcome@5e6f7a8b9c0d",
+        "state": "in-progress",
+        "kind": "research"
+      },
+      {
+        "intent": "a-reader-feels-welcome@5e6f7a8b9c0d",
+        "state": "proposed",
+        "kind": "research"
+      }
+    ]
+  }
+}
