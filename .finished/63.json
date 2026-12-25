@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 63,
+  "branch": "bolt/rollway-checks-its-types-once",
+  "head": "37e219605272e3424f177d313840e7546dccff39",
+  "from": {
+    "agent": "chore/rollways-clippy-is-its-type-check",
+    "worktree": "chore/rollways-clippy-is-its-type-check",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollways-clippy-is-its-type-check",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T02:15:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0d29f7cdaed1900de5662653cac1e2a7a962b2d0",
+    "on": "e28a6ecf8e16b03ad8fbe9e6238c7261706f082f",
+    "submissions": [
+      63
+    ]
+  },
+  "result": "passed",
+  "landed_as": "52fb7ec89f15ee8150b12d5049ad705458332357",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 193000,
+  "span": "00-0ba334bddc929ce0f8e940a788c8aa44-6e93dea2bde5a2f7-01"
+}

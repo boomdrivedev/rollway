@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 64,
+  "branch": "bolt/rollway-checks-its-types-once",
+  "head": "4e6b8ca2cb15acad6030a9779213278cd3867b6e",
+  "from": {
+    "agent": "fix/rollway-checks-its-types-once-1",
+    "worktree": "fix/rollway-checks-its-types-once-1",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/fix--rollway-checks-its-types-once-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T03:26:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cdf55d70fdd92f901ffe33d5503321994be68976",
+    "on": "52fb7ec89f15ee8150b12d5049ad705458332357",
+    "submissions": [
+      64
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0105809758b762fa6ccc98b486b1135df6215b18",
+  "drive": "local",
+  "under_test_ms": 488000,
+  "span": "00-3c68c77ba063ef4c08d69ae0f1fb35b3-0e17fc98432e0ac7-01"
+}

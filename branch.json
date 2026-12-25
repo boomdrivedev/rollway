@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/rollway-checks-its-types-once",
+  "log": "sluice/log@1",
+  "base": "0105809758b762fa6ccc98b486b1135df6215b18",
+  "verified": true,
+  "covered_by": {
+    "at": "0105809758b762fa6ccc98b486b1135df6215b18",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 7
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "0105809758b762fa6ccc98b486b1135df6215b18",
+  "made_from": "main",
+  "kept": "2026-12-25T03:35:40Z"
+}
