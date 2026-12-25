@@ -69,7 +69,7 @@ pub async fn approve(
             "the head that --artifact gives".to_owned(),
         ),
         (Some(artifact), _) => {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "the artifact {artifact:?} is no full commit id: 40 or 64 lowercase hexadecimal digits"
             )));
         }
@@ -217,9 +217,13 @@ mod tests {
             .unwrap()
     }
 
-    /// The words of a refusal in words.
+    /// The words of a refusal that is not the rules', of any kind.
     fn words(refused: Refused) -> String {
-        let Refused::Words(words) = refused else {
+        let (Refused::Words(words)
+        | Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }) = refused
+        else {
             panic!("{refused:?}");
         };
         words
@@ -302,6 +306,21 @@ mod tests {
             assert!(words.contains("--artifact"), "{words}");
             assert_eq!(keys.asked(), []);
             assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// An artifact that is no full commit id is of kind `invalid_input`,
+    /// with no command that helps.
+    #[test]
+    fn an_artifact_of_no_commits_form_is_invalid_input() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            let outcome = approve(&mut host, "the-bolt", Some("4e1f0a2"), None, Some(&path)).await;
+            assert_eq!(
+                support::kind(outcome),
+                ("invalid_input".to_owned(), json!([]))
+            );
         });
     }
 

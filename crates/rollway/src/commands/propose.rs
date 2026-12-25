@@ -28,10 +28,10 @@ use crate::store::tables::{ProposalColumns, Reason};
 pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) -> Outcome {
     let text = match file {
         Some(file) => std::fs::read_to_string(file).map_err(|error| {
-            Refused::Words(format!("the draft {} is not read: {error}", file.display()))
+            Refused::InvalidInput(format!("the draft {} is not read: {error}", file.display()))
         })?,
         None => (host.stdin)().map_err(|error| {
-            Refused::Words(format!("the draft on standard input is not read: {error}"))
+            Refused::InvalidInput(format!("the draft on standard input is not read: {error}"))
         })?,
     };
     let (standing, count) = host
@@ -50,7 +50,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             ids: &mut *host.ids,
         },
     )
-    .map_err(Refused::Words)?;
+    .map_err(Refused::InvalidInput)?;
     let mut events = vec![event.clone()];
     events.extend(parts_set(&event.args(), &at).map_err(Refused::Words)?);
     host.store
@@ -322,7 +322,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, &draft);
             let refused = propose(&mut host, None, None).await.unwrap_err();
-            let Refused::Words(words) = refused else {
+            let Refused::InvalidInput(words) = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains("unit key-settings"), "{words}");
@@ -333,8 +333,8 @@ mod tests {
     }
 
     /// An agent proposes work for `ROLLWAY` with `--json` while a proposal
-    /// that covers it waits: exit 1, `refused` under `repository-waits`
-    /// with words that name the waiting proposal, and the store holds the
+    /// that covers it waits: exit 1, an `error` of kind `refused` under
+    /// `repository-waits` with a message that names the waiting proposal, and the store holds the
     /// events that it held.
     #[test]
     fn a_proposal_that_the_rules_refuse() {
@@ -356,10 +356,34 @@ mod tests {
             let printed = printed(&outcome, true);
             assert_eq!(printed.exit, 1);
             let value: Value = serde_json::from_str(&printed.stdout).unwrap();
-            assert_eq!(value["refused"]["rule"], "repository-waits");
-            let words = value["refused"]["words"].as_str().unwrap();
+            assert_eq!(value["error"]["kind"], "refused");
+            assert_eq!(value["error"]["rule"], "repository-waits");
+            let words = value["error"]["message"].as_str().unwrap();
             assert!(words.contains(&waiting), "{words}");
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+        });
+    }
+
+    /// A draft's file that is not there, a draft that is not JSON, and a
+    /// place of no id's form: each of kind `invalid_input`, with no command
+    /// that helps, and nothing is written.
+    #[test]
+    fn what_was_given_does_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let absent = kit.state().join("no-draft.json");
+            for (stdin, place, file) in [
+                ("", None, Some(absent.as_path())),
+                ("no draft", None, None),
+                (&draft(), Some("p1"), None),
+            ] {
+                let mut host = support::host(&kit, stdin);
+                assert_eq!(
+                    support::kind(propose(&mut host, place, file).await),
+                    ("invalid_input".to_owned(), json!([])),
+                    "{place:?} {file:?}"
+                );
+            }
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
         });
     }
 
@@ -370,7 +394,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let file = kit.state().join("no-draft.json");
             let refused = propose(&mut host, None, Some(&file)).await.unwrap_err();
-            let Refused::Words(words) = refused else {
+            let Refused::InvalidInput(words) = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains("no-draft.json"), "{words}");

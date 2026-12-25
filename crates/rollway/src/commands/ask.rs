@@ -27,6 +27,7 @@ use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use super::{Answer, Outcome, Refused};
+use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
 const KIND: &str = "rollway/plan";
@@ -120,7 +121,7 @@ struct Place {
 /// repository's folder and launches a planning run in it.
 pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
     let text = composed(asking, asked)?;
-    let brief = rollway_brief::read(&text).map_err(Refused::Words)?;
+    let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     let folder = match &asked.folder {
         Some(folder) => folder.clone(),
         None => cloned(asking, &asked.repository)?,
@@ -154,7 +155,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
 /// accepts, no member for its new bolts, and no intent.
 fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
     if !rollway_brief::is_repository(&asked.repository) {
-        return Err(Refused::Words(format!(
+        return Err(Refused::InvalidInput(format!(
             "{:?} is not a repository: owner/name on its forge",
             asked.repository
         )));
@@ -166,10 +167,14 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         &["query", "--repository", &name],
         &["--drive", asking.drive.as_str(), "--json"],
     )?;
+    let shows = format!(
+        "boom query --repository {name} --drive {}",
+        asking.drive.as_str()
+    );
     let claims = asked
         .claims
         .iter()
-        .map(|claim| accepted(&standing, claim, &asked.repository))
+        .map(|claim| accepted(&standing, claim, &asked.repository, &shows))
         .collect::<Result<Vec<Value>, Refused>>()?;
     let kinds = if asked.kinds.is_empty() {
         KINDS.map(str::to_owned).to_vec()
@@ -187,7 +192,7 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         }],
         "intents": [],
     });
-    rollway_brief::compose(&due.to_string()).map_err(Refused::Words)
+    rollway_brief::compose(&due.to_string()).map_err(Refused::InvalidInput)
 }
 
 /// The name by which Boom registers `repository`: the one whose remote
@@ -215,42 +220,58 @@ fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
         })
         .map(|one| one.name)
         .collect();
+    let next = vec![format!("boom repo show --drive {drive}")];
     match names.len() {
         1 => Ok(names.remove(0)),
-        0 => Err(Refused::Words(format!(
-            "boom registers no repository with the remote of {repository} on the drive {drive}: `boom repo add` registers it"
-        ))),
-        _ => Err(Refused::Words(format!(
-            "boom registers {repository} by {} names on the drive {drive}, {}: an ask takes a repository of one name",
-            names.len(),
-            names.join(", ")
-        ))),
+        0 => Err(Refused::NotFound {
+            words: format!(
+                "boom registers no repository with the remote of {repository} on the drive {drive}: `boom repo add` registers it"
+            ),
+            next,
+        }),
+        _ => Err(Refused::Ambiguous {
+            words: format!(
+                "boom registers {repository} by {} names on the drive {drive}, {}: an ask takes a repository of one name",
+                names.len(),
+                names.join(", ")
+            ),
+            next,
+        }),
     }
 }
 
 /// The claim that `named` names, a claim's name or its version, as the
 /// brief gives it, taken from what `standing` gives for `repository`:
 /// refused where it is no decision or invariant there, or where Boom
-/// accepts another version.
-fn accepted(standing: &Standing, named: &str, repository: &str) -> Result<Value, Refused> {
+/// accepts another version. `shows` is the command that shows what Boom
+/// holds for the repository.
+fn accepted(
+    standing: &Standing,
+    named: &str,
+    repository: &str,
+    shows: &str,
+) -> Result<Value, Refused> {
     let (name, version) = match named.split_once('@') {
         Some((name, version)) => (name, Some(version)),
         None => (named, None),
     };
     let Some(claim) = standing.claims.iter().find(|claim| claim.name == name) else {
-        return Err(Refused::Words(format!(
-            "boom gives no decision or invariant {name:?} that stands for {repository}"
-        )));
+        return Err(Refused::NotFound {
+            words: format!(
+                "boom gives no decision or invariant {name:?} that stands for {repository}"
+            ),
+            next: vec![shows.to_owned()],
+        });
     };
     if !matches!(claim.kind.as_str(), "decision" | "invariant") {
-        return Err(Refused::Words(format!(
+        return Err(Refused::InvalidInput(format!(
             "{name} is of the kind {} in Boom: an ask names decisions and invariants",
             claim.kind
         )));
     }
     let accepted = format!("{name}@{}", claim.version);
     if version.is_some_and(|version| version != claim.version) {
-        return Err(Refused::Words(format!(
+        return Err(Refused::InvalidInput(format!(
             "{named} is not the version that Boom accepts, {accepted}"
         )));
     }
@@ -275,10 +296,11 @@ fn claims(brief: &Brief) -> Vec<String> {
 /// The folder of the host's clone of `repository`, as flume gives it.
 fn cloned(asking: &Asking, repository: &str) -> Result<PathBuf, Refused> {
     let cloned: Cloned = answered(asking, "flume", &["clone", repository], &["--json"])?;
-    cloned.clone.folder.ok_or_else(|| {
-        Refused::Words(format!(
+    cloned.clone.folder.ok_or_else(|| Refused::NotFound {
+        words: format!(
             "flume knows no clone of {repository} on this host: name its folder with --folder"
-        ))
+        ),
+        next: Vec::new(),
     })
 }
 
@@ -392,19 +414,12 @@ fn ran(
     }
 }
 
-/// The reason that a program gave for a refusal: the one of its JSON, as
-/// boom and flume give theirs, else what it printed on standard error, else
+/// The reason that a program gave for a refusal: the one of its JSON, in
+/// each form that [`programs::reason`] reads, else what it printed on standard error, else
 /// on standard output.
 fn reason(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     let answer: Value = serde_json::from_slice(stdout).unwrap_or_default();
-    [
-        "/refused/reason",
-        "/not_run/reason",
-        "/refused/refusal/reason",
-    ]
-    .iter()
-    .find_map(|field| answer.pointer(field)?.as_str().map(str::to_owned))
-    .or_else(|| {
+    programs::reason(&answer).map(str::to_owned).or_else(|| {
         [stderr, stdout]
             .into_iter()
             .map(shown)
@@ -425,7 +440,7 @@ mod tests {
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
-    use crate::commands::printed;
+    use crate::commands::{printed, support};
     use crate::drive::local;
 
     const REPOSITORY: &str = "boomdrivedev/trial-repo";
@@ -642,7 +657,8 @@ mod tests {
             assert_eq!(rollway_brief::read(&text.unwrap()).unwrap().kinds, kinds);
         }
 
-        /// `boom` that does not start, that refuses in its JSON, and whose
+        /// `boom` that does not start, that refuses in each form of its
+        /// JSON, a kind that Rollway does not know among them, and whose
         /// answer lacks a field that the ask reads: each refusal names
         /// `boom` and why.
         #[test]
@@ -655,6 +671,17 @@ mod tests {
                     kit::Answer::code(3)
                         .stdout(r#"{"not_run": {"reason": "no store for the drive local"}}"#)
                         .stderr("boom: not run: no store for the drive local\n"),
+                    "`boom repo show` did not answer: no store for the drive local\n",
+                ),
+                (
+                    kit::Answer::code(1)
+                        .stdout(r#"{"refused": {"reason": "no store for the drive local"}}"#),
+                    "`boom repo show` did not answer: no store for the drive local\n",
+                ),
+                (
+                    kit::Answer::code(1)
+                        .stdout(r#"{"error": {"kind": "eclipsed", "message": "no store for the drive local", "next": ["boom init"]}}"#)
+                        .stderr("boom: error\n"),
                     "`boom repo show` did not answer: no store for the drive local\n",
                 ),
                 (
@@ -821,6 +848,93 @@ mod tests {
             assert_eq!(*flume.asks.lock().unwrap(), []);
         }
 
+        /// An ask refused at each place, with the kind of its error and the
+        /// commands that help: what the ask was given that is of no form or
+        /// that Boom holds otherwise, a brief that does not compose, what
+        /// Boom and flume do not have, a repository of two names, and Boom
+        /// or flume that refuses or does not run. The composed brief reads
+        /// by the same rules as it composes, so no ask reaches the refusal
+        /// of that read.
+        #[test]
+        fn the_kind_of_each_refusal_of_an_ask() {
+            let known = || host(Some(FOLDER), place());
+            let boom_gives = |answer: kit::Answer| {
+                let scripted = Scripted::default();
+                scripted.script("boom", &SHOW, answer);
+                Keeping {
+                    scripted,
+                    ..known()
+                }
+            };
+            let absent = || Keeping {
+                scripted: Scripted::default(),
+                ..known()
+            };
+            let of = |repository: &str| Asked {
+                repository: repository.to_owned(),
+                ..asked(&[GREETS])
+            };
+            let of_kind = Asked {
+                kinds: vec!["change@5".to_owned()],
+                ..asked(&[GREETS])
+            };
+            let remote = format!("github.com/{REPOSITORY}");
+            let twice = gives(&json!({"repositories": [
+                {"name": "trial", "remote": remote},
+                {"name": "trial-again", "remote": remote},
+            ]}));
+            let refuses = kit::Answer::code(1).stdout(
+                r#"{"error": {"kind": "not_found", "message": "why", "next": ["boom init"]}}"#,
+            );
+            let shows = json!(["boom repo show --drive local"]);
+            let older = format!("{GREETS}@0a0a0a0a0a0a");
+            for (host, work, expected, next) in [
+                (known(), of("trial-repo"), "invalid_input", json!([])),
+                (known(), asked(&[TOLD]), "invalid_input", json!([])),
+                (known(), asked(&[&older]), "invalid_input", json!([])),
+                (known(), of_kind, "invalid_input", json!([])),
+                (
+                    known(),
+                    of("boomdrivedev/unknown"),
+                    "not_found",
+                    shows.clone(),
+                ),
+                (
+                    known(),
+                    asked(&["a-greeting-is-loud"]),
+                    "not_found",
+                    json!(["boom query --repository trial --drive local"]),
+                ),
+                (
+                    self::host(None, place()),
+                    asked(&[GREETS]),
+                    "not_found",
+                    json!([]),
+                ),
+                (boom_gives(twice), asked(&[GREETS]), "ambiguous", shows),
+                (
+                    boom_gives(refuses.clone()),
+                    asked(&[GREETS]),
+                    "failed",
+                    json!([]),
+                ),
+                (absent(), asked(&[GREETS]), "failed", json!([])),
+                (
+                    self::host(Some(FOLDER), refuses),
+                    asked(&[GREETS]),
+                    "failed",
+                    json!([]),
+                ),
+            ] {
+                let outcome = ask(&mut asking(host), &work);
+                assert_eq!(
+                    support::kind(outcome),
+                    (expected.to_owned(), next),
+                    "{work:?}"
+                );
+            }
+        }
+
         #[test]
         fn a_folder_named() {
             let flume = host(Some(FOLDER), place());
@@ -839,21 +953,29 @@ mod tests {
                 .all(|call| call.arguments[0] != "clone"));
         }
 
-        /// A launch that flume refuses: exit 1 with flume's own reason, and
-        /// no store of Rollway's in the kit's folders.
+        /// A launch that flume refuses, in the one form and in today's: exit
+        /// 1 with flume's own reason, and no store of Rollway's in the kit's folders.
         #[test]
         fn flumes_refusal_in_its_own_words() {
             kit::run(Setup::default(), |kit| async move {
                 let why = "no lock records the kind rollway/plan: run flume kinds update";
-                let answer = kit::Answer::code(1)
-                    .stdout(json!({"refused": {"refusal": {"reason": why}}}).to_string());
-                let flume = host(Some(FOLDER), answer);
-                let words = refused(ask(&mut asking(flume.clone()), &asked(&[GREETS])));
-                assert_eq!(
-                    words,
-                    format!("rollway: refused: `flume launch` did not answer: {why}\n")
-                );
-                assert_eq!(flume.asks.lock().unwrap().len(), 1);
+                for refusal in [
+                    json!({"error": {
+                        "kind": "not_found",
+                        "message": why,
+                        "next": ["flume kinds update"],
+                    }}),
+                    json!({"refused": {"refusal": {"reason": why}}}),
+                ] {
+                    let answer = kit::Answer::code(1).stdout(refusal.to_string());
+                    let flume = host(Some(FOLDER), answer);
+                    let words = refused(ask(&mut asking(flume.clone()), &asked(&[GREETS])));
+                    assert_eq!(
+                        words,
+                        format!("rollway: refused: `flume launch` did not answer: {why}\n")
+                    );
+                    assert_eq!(flume.asks.lock().unwrap().len(), 1);
+                }
                 for folder in [kit.data(), kit.state()] {
                     assert!(!open::folder(folder, &local()).exists());
                 }

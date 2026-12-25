@@ -15,7 +15,7 @@ use rollway_rules::Standing;
 use serde_json::Value;
 
 use super::proposals::own;
-use super::{named, Host, Outcome, Refused};
+use super::{named, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v1, v5};
 use crate::passed;
 use crate::sheet;
@@ -83,7 +83,10 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
         &over,
         &client,
     )
-    .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))
+    .ok_or_else(|| Refused::NotFound {
+        words: format!("no proposal {id} is made"),
+        next: vec![PROPOSALS.to_owned()],
+    })
 }
 
 /// The ids of the proposals that an act of `over` names and `standing`
@@ -655,7 +658,7 @@ mod tests {
 
             let prefix = &first[..31];
             let refused = show(&mut host, prefix).await.unwrap_err();
-            let Refused::Words(words) = refused else {
+            let Refused::Ambiguous { words, .. } = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains(prefix), "{words}");
@@ -666,7 +669,7 @@ mod tests {
                 .await
                 .unwrap_err();
             assert!(
-                matches!(&refused, Refused::Words(words) if words.contains("names no proposal")),
+                matches!(&refused, Refused::NotFound { words, .. } if words.contains("names no proposal")),
                 "{refused:?}"
             );
         });
@@ -898,7 +901,7 @@ mod tests {
             support::made(&host, &second, &[other], &[]).await;
             let prefix = &first[..31];
             let refused = show(&mut host, prefix).await.unwrap_err();
-            let Refused::Words(words) = refused else {
+            let Refused::Ambiguous { words, .. } = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains(prefix), "{words}");
@@ -907,7 +910,7 @@ mod tests {
             assert_eq!(sheet.json["proposal"], json!(second));
             let none = show(&mut host, "ffff").await.unwrap_err();
             assert!(
-                matches!(&none, Refused::Words(words) if words.contains("ffff")),
+                matches!(&none, Refused::NotFound { words, .. } if words.contains("ffff")),
                 "{none:?}"
             );
         });

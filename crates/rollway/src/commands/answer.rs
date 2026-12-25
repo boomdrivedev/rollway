@@ -28,7 +28,7 @@ use serde_json::json;
 
 use super::proposals::own;
 use super::signing;
-use super::{moment, named, Answer, Host, Outcome, Refused};
+use super::{moment, named, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
 use crate::sheet;
 use crate::sign;
@@ -97,16 +97,22 @@ fn chosen(id: &str, parts: &[ProposalPart], part: Option<&str>) -> Result<Option
     };
     match named {
         Some(owner) if parts.iter().any(|part| part.owner == owner) => Ok(owner),
-        Some(owner) => Err(Refused::Words(format!(
-            "proposal {id} has no {}: its parts are of {}; name one with --part <member>, or --part none for the part of no owner",
-            part_words(owner.as_deref()).trim_start_matches("the "),
-            listed(&owners)
-        ))),
-        None => Err(Refused::Words(format!(
-            "proposal {id} has {} parts, of {}: name the part that this answers with --part <member>, or --part none for the part of no owner",
-            parts.len(),
-            listed(&owners)
-        ))),
+        Some(owner) => Err(Refused::NotFound {
+            words: format!(
+                "proposal {id} has no {}: its parts are of {}; name one with --part <member>, or --part none for the part of no owner",
+                part_words(owner.as_deref()).trim_start_matches("the "),
+                listed(&owners)
+            ),
+            next: vec![format!("rollway show {id}")],
+        }),
+        None => Err(Refused::Ambiguous {
+            words: format!(
+                "proposal {id} has {} parts, of {}: name the part that this answers with --part <member>, or --part none for the part of no owner",
+                parts.len(),
+                listed(&owners)
+            ),
+            next: vec![format!("rollway show {id}")],
+        }),
     }
 }
 
@@ -180,9 +186,10 @@ pub async fn answer(
         .await
         .map_err(Refused::Words)?;
     let (standing, id, columns) = read?;
-    let proposal = standing
-        .proposal(&id)
-        .ok_or_else(|| Refused::Words(format!("no proposal {id} is made")))?;
+    let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
+        words: format!("no proposal {id} is made"),
+        next: vec![PROPOSALS.to_owned()],
+    })?;
     let changes = proposal.last_change();
     let parts = standing.parts(&id, changes).unwrap_or_default();
     let owner = if proposal.waits() {
@@ -473,7 +480,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-            let Refused::Words(words) = refused else {
+            let Refused::Ambiguous { words, .. } = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains(ADA) && words.contains(SAM), "{words}");
@@ -484,6 +491,32 @@ mod tests {
                 support::logged(&kit).await,
                 ["v1.ProposalMade", "v5.ProposalPartsSet"]
             );
+        });
+    }
+
+    /// An answer to a part that the proposal does not have, and to no part
+    /// of its two: each of its kind, with the command that gives the
+    /// proposal's sheet, by its full id though a prefix named it.
+    #[test]
+    fn a_part_of_none_and_of_several() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = of_two_parts(&host, Some(SAM)).await;
+            let sheet = json!([format!("rollway show {proposal}")]);
+            for (part, expected) in [
+                (Some("mbr-nobody"), "not_found"),
+                (Some("none"), "not_found"),
+                (None, "ambiguous"),
+            ] {
+                let given = &proposal[..31];
+                let yes = Answering::Approve;
+                let outcome = answer(&mut host, yes, given, part, None, Some(&path)).await;
+                assert_eq!(
+                    support::kind(outcome),
+                    (expected.to_owned(), sheet.clone()),
+                    "{part:?}"
+                );
+            }
         });
     }
 
