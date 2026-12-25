@@ -4,12 +4,13 @@ Rollway is the Boomdrive family's planning tool. It turns the claims
 that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive. It runs on each host as a
 command line, and in the cloud as its store's copy and the page's rules,
-and never in a repository's CI. It is designed, not built: the
-workspace holds two crates with no behaviour yet, `rollway`, the
-command line (`crates/rollway`), and `rollway-rules`, the one library
-of rules that the command line runs and that the page and the cloud run
-built for the browser (`crates/rules`, built for the machine and for
-`wasm32-unknown-unknown`).
+and never in a repository's CI. The workspace holds three crates:
+`rollway`, the command line (`crates/rollway`); `rollway-rules`, the one
+library of rules that the command line runs and that the page and the
+cloud run built for the browser (`crates/rules`); and `rollway-brief`,
+the one library that composes and reads a planning run's brief, which the
+command line and the cloud run (`crates/brief`). The last two build for
+the machine and for `wasm32-unknown-unknown`.
 
 ## The design
 
@@ -84,7 +85,7 @@ using `sluice exec`". No slow tier is in any gate: the user, 2026-12-03,
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
 | `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings, its type check too) and tests; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signer, the one workflow, `timber`, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main and `bolt/*` |
 | `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | main and `bolt/*` |
 
@@ -93,9 +94,10 @@ turns under its bound: once your work is committed, `sluice exec main`
 for the gate's checks, and `sluice exec main -- moon run
 <project>:<task>` for one task. Then submit. The
 projects are those `.moon/workspace.yml` lists: `rollway`
-(`crates/rollway`), `rules` (`crates/rules`, which `rollway` depends
-on), `plugin` (`plugins/boomdrive`, Rollway's Boomdrive plugin, the
-package of the kind `rollway/plan`), `claude-code`
+(`crates/rollway`), `rules` (`crates/rules`) and `brief`
+(`crates/brief`), which `rollway` depends on, `plugin`
+(`plugins/boomdrive`, Rollway's Boomdrive plugin, the package of the kind
+`rollway/plan`), `claude-code`
 (`plugins/claude-code`, Rollway's Claude Code plugin), `nix` (the
 flake) and `root`. A quick, narrow call, `cargo check`
 or one unit test, runs through sluice too, as `sluice exec main --

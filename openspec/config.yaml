@@ -6,9 +6,12 @@ context: |
   alone, in its own store for each drive. It is a command line on each
   host, and one library of rules, which the command line runs and the
   page and the cloud run built for the browser. It never runs in a
-  repository's CI. The workspace is two crates: `rollway`, the command
-  line (crates/rollway), and `rollway-rules`, the rules (crates/rules),
-  which builds for the machine and for wasm32-unknown-unknown.
+  repository's CI. The workspace holds three crates: `rollway`, the
+  command line (crates/rollway); `rollway-rules`, the rules
+  (crates/rules); and `rollway-brief`, the composition and the reading of
+  a planning run's brief (crates/brief), which the command line and the
+  cloud run. The last two build for the machine and for
+  wasm32-unknown-unknown.
 
   The design is in Boom: the narrative `rollway-the-familys-planning-tool`
   and the claims that it includes, and the claims that bind Rollway,

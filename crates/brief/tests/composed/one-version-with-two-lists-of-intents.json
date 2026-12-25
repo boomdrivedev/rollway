@@ -1,0 +1,57 @@
+{
+  "due": {
+    "drive": "local",
+    "kinds": ["change", "chore"],
+    "repositories": [
+      {
+        "repository": "boomdrivedev/trial-repo",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": [
+              {
+                "intent": "a-reader-feels-welcome@5e6f7a8b9c0d",
+                "state": "in-progress",
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "repository": "boomdrivedev/trial-greeter",
+        "owner": null,
+        "reasons": [
+          {
+            "why": "asked",
+            "link": null
+          }
+        ],
+        "claims": [
+          {
+            "claim": "the-greeting-names-its-reader@3a91c0d2e8f4",
+            "statement": "The greeting names its reader.",
+            "held": false,
+            "intents": [
+              {
+                "intent": "a-reader-feels-welcome@5e6f7a8b9c0d",
+                "state": "done",
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "intents": []
+  }
+}

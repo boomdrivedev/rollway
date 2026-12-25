@@ -7,21 +7,26 @@ Rollway's store for a drive: where the command line keeps each drive's proposals
 
 ### Requirement: Each drive's plan is Rollway's store for the drive
 
-Rollway SHALL keep each drive's proposals, bolts, units and chores, with their order and their waits, as events of the store `rollway_<drive>`. The store SHALL be kept in `stores/rollway_<drive>/` of Rollway's state folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`. Rollway SHALL keep none of them on a branch, in a file of its own, in a database of its own, or in Boom.
+Rollway SHALL keep each drive's proposals, bolts, units and chores, with their order and their waits, as events of the store `rollway_<drive>`, in `stores/rollway_<drive>/` of Rollway's data folder, `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or of its state folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`. Rollway SHALL keep none of them on a branch, in a file of its own, in a database of its own, or in Boom.
 
 #### Scenario: The local drive's store
 
-- **WHEN** an act is written to the drive `local`, with Rollway's state folder in a scratch folder
-- **THEN** `stores/rollway_local/` of that folder holds the store, and the store holds the act's event
+- **WHEN** an act is written to the drive `local`, with Rollway's data folder and state folder in a scratch folder, and no account's `host.toml` names `local`
+- **THEN** `stores/rollway_local/` of the data folder holds the store, the state folder holds no store, and the store holds the act's event
 
 #### Scenario: The state folder
 
 - **WHEN** Rollway's state folder is found with `XDG_STATE_HOME` set to `/s`, and then with `XDG_STATE_HOME` unset and `HOME` set to `/h`
 - **THEN** the first is `/s/rollway`, and the second is `/h/.local/state/rollway`
 
+#### Scenario: The data folder
+
+- **WHEN** Rollway's data folder is found with `XDG_DATA_HOME` set to `/d`, and then with `XDG_DATA_HOME` unset and `HOME` set to `/h`
+- **THEN** the first is `/d/rollway`, and the second is `/h/.local/share/rollway`
+
 ### Requirement: The store syncs while an account's host.toml names its drive
 
-The store SHALL have the cloud's backend where an account's `host.toml` names its drive: the first account, in the order of its folder's name under `$XDG_CONFIG_HOME/flume/accounts/`, else `~/.config/flume/accounts/`, whose file reads and names the drive. The store SHALL have no backend for the drive `local`, or for a drive that no account names.
+The store SHALL have the cloud's backend where an account's `host.toml` names its drive and lists `rollway` among the drive's stores: the first account, in the order of its folder's name under `$XDG_CONFIG_HOME/flume/accounts/`, else `~/.config/flume/accounts/`, whose file reads, names the drive and lists `rollway`. The store SHALL have no backend for a drive that no account's file names with `rollway` among its stores, whatever the drive's id.
 
 #### Scenario: No account names the drive
 
@@ -30,8 +35,18 @@ The store SHALL have the cloud's backend where an account's `host.toml` names it
 
 #### Scenario: Two accounts name the drive
 
-- **WHEN** the accounts `a` and `b` each hold a `host.toml` that names the drive
+- **WHEN** the accounts `a` and `b` each hold a `host.toml` that names the drive and lists `rollway` among its stores
 - **THEN** the store syncs through `a`'s `host.toml`
+
+#### Scenario: A drive whose stores leave out rollway
+
+- **WHEN** an account's `host.toml` names the drive with the stores `timber` alone, and another names it with no stores
+- **THEN** the store has no backend
+
+#### Scenario: The drive local takes the same rule
+
+- **WHEN** an account's `host.toml` names the drive `local` and lists `rollway` among its stores
+- **THEN** the store of `local` syncs through that `host.toml`
 
 ### Requirement: A store that host.toml does not list stays on the host
 
@@ -42,23 +57,28 @@ The store SHALL sync only where the `host.toml` that names its drive lists `roll
 - **WHEN** an act is written to a drive that an account's `host.toml` names with no `stores`, with `stores = []`, or with `stores = ["timber"]`
 - **THEN** the store takes the act with no backend and waits for no push, and a read gives the act
 
-### Requirement: The store's events are versions 1, 2, 4 and 5 of the published schema for Rollway
+### Requirement: The store's events are the published schema that Rollway pins
 
-The store's events SHALL be versions 1, 2, 4 and 5 of Rollway's schema as boomdrive-cloud defines them and `boomdrivedev/schemas` publishes them, each version with its shared definitions, held in `schema/v1/`, `schema/v2/`, `schema/v4/` and `schema/v5/` byte for byte as the published copy holds them. The Rust that reads and writes the events SHALL be what weir's generator writes from `schema/` into Rollway's rules, which the command line takes from them.
+The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them.
+
+#### Scenario: The pinned copy and its Rust
+
+- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`
+- **THEN** `moon run rollway:schema-generated` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
 
 #### Scenario: A schema changed and its Rust not
 
-- **WHEN** a property is added to `schema/v1/UnitAdded.schema.json`, and its Rust is not written again
+- **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
 - **THEN** `moon run rollway:schema-generated` fails, naming the generated file that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** each example of each of the twenty-two events reads as the act of its event: the eleven of version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three unit runs as version 1's, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`
+- **THEN** `v3.RepositoriesPlanned`, which Rollway does not write, reads as no act, and each example of each of the other twenty-two events reads as the act of its event: the eleven of version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three unit runs as version 1's, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`
 
 ### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
 
-Rollway SHALL open each store speaking versions 1, 2, 4 and 5, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store, the event and its version, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store, the event and its version, and SHALL hold nothing of that commit.
 
 #### Scenario: A commit of another version
 
@@ -150,12 +170,17 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
-Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words.
+Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words, the client id of the copy that committed it, the proposal, bolt and unit that it names, and the place, the member and the signature that it gives.
 
 #### Scenario: Two hosts propose for one repository
 
 - **WHEN** the store's order holds two `v1.ProposalMade` for `boomdrivedev/rollway`, each made at the same head on its own host
-- **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`
+- **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`, with the client id of the second host's copy, the second proposal's id and its place
+
+#### Scenario: What an event passed over names
+
+- **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
+- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
 ### Requirement: A command holds the store only while it reads or writes it
 
@@ -177,12 +202,40 @@ Where the store has a backend, a write SHALL wait for its events to reach the cl
 
 #### Scenario: A write while the cloud does not answer
 
-- **WHEN** an act is written to a drive that an account's `host.toml` names, and the cloud does not answer
+- **WHEN** an act is written to a drive that an account's `host.toml` names with `rollway` among its stores, and the cloud does not answer
 - **THEN** the write takes the act once the wait of 30 seconds ends, and the host's copy holds its event, waiting to be pushed
+
+### Requirement: A drive's store opens in the folder that holds it
+
+Rollway SHALL open a drive's store in the folder that holds it, its data folder first, then its state folder. A store that neither folder holds SHALL be made in the data folder where it has no backend, and in the state folder where its backend is the cloud's object. Rollway SHALL move no store's folder.
+
+#### Scenario: A synced drive's new store
+
+- **WHEN** an act is written to a drive that an account's `host.toml` names with `rollway` among its stores, and neither folder holds the drive's store
+- **THEN** `stores/rollway_<drive>/` of the state folder holds the store, and the data folder holds no store of the drive
+
+#### Scenario: A store that the state folder holds
+
+- **WHEN** the state folder holds a drive's store with an act's event, and no account's `host.toml` names the drive
+- **THEN** a read of the drive gives the plan with that act, from the store in the state folder, and the data folder holds no store of the drive
+
+### Requirement: The store's tables name the build that filled them
+
+Rollway SHALL open a drive's store with its build, the revision and the build that `rollway --version` names, so that the store's tables name the build that filled them. Where the tables were filled by another build, they SHALL be built again from the store's events before Rollway reads them.
+
+#### Scenario: The build that an opening gives
+
+- **WHEN** Rollway opens a drive's store
+- **THEN** the opening's build is named `revision <revision>, built by <build>`, the words that `rollway --version` prints after `rollway`
+
+#### Scenario: Tables that another build filled
+
+- **WHEN** a drive's store holds acts that one build wrote, and another build opens it
+- **THEN** the plan that the second build reads is the plan that the store's events give
 
 ### Requirement: Rollway names each event by the Rust that weir writes
 
-Rollway's rules and its command line SHALL take each event's name from the Rust that weir writes from `schema/`, and no expression of their code outside tests SHALL spell an event's name. Each reading of the store that selects events by name SHALL select each event that the rules read as its act, and a test SHALL hold each such selection to the Rust's list of names.
+Rollway's rules and its command line SHALL take each event's name from the Rust that weir writes from the pinned copy, and no expression of their code outside tests SHALL spell an event's name. Each reading of the store that selects events by name SHALL select each event that the rules read as its act, and a test SHALL hold each such selection to the Rust's list of names.
 
 #### Scenario: A unit's landing selects each merge
 

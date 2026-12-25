@@ -18,11 +18,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use livestore_schema::Event as _;
+use rollway_brief::{Brief, ClaimIntent};
 use rollway_rules::{judge, Act, Part, Proposal, ProposedUnit, Standing};
 use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
-use super::brief::{Brief, ClaimIntent};
 use super::walk::{self, Questions};
 use crate::events::{v1, v4, v5, Event};
 

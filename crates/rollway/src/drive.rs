@@ -5,10 +5,18 @@
 
 use weir_resident::store::DriveId;
 
-use crate::store::open::LOCAL;
+/// The drive that a command reaches where it names none. Rollway names it,
+/// as weir names no drive: its store takes its backend by the rule of
+/// every drive's (a-drive-is-the-same-with-or-without-the-cloud).
+pub const LOCAL: &str = "local";
 
 /// The variable that names a command's drive where `--drive` does not.
 pub const ROLLWAY_DRIVE: &str = "ROLLWAY_DRIVE";
+
+/// The drive `local`.
+pub fn local() -> DriveId {
+    DriveId::new(LOCAL).expect("local is a drive")
+}
 
 /// The drive that a command names: `named`, its `--drive`, else
 /// `variable`, `ROLLWAY_DRIVE`, else `local`, each empty one passed over.

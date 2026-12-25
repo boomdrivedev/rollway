@@ -29,10 +29,9 @@ livestore-schema.workspace = true
 # The strategies of the generator, with the feature `generate` alone.
 proptest = { workspace = true, optional = true }
 
-# The WebAssembly module's bindings for a JavaScript host. The wasm-bindgen
-# CLI that devenv.nix pins is this release.
+# The WebAssembly module's bindings for a JavaScript host.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "=0.2.127"
+wasm-bindgen.workspace = true
 
 # insta holds the table of cases' answers, one snapshot for each case of a
 # folder (`glob`), and proptest runs the properties over the sequences that

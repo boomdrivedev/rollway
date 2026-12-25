@@ -16,13 +16,15 @@ claims that it includes, and the code follows those claims.
 
 ## What Rollway does
 
-`rollway` reads a drive's plan and its proposals, takes an agent's
-proposal, and records each member's signed answer. Each command takes
+`rollway` asks for work that a member names, reads a drive's plan and its
+proposals, takes an agent's proposal, and records each member's signed
+answer. Each command takes
 its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 `--json` it answers with one JSON object.
 
 | Command | What it does |
 |---|---|
+| `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there |
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
@@ -30,6 +32,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to one part of a waiting proposal, named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
+| `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -47,14 +50,45 @@ repositories and its state as its changes leave the plan, and
 proposal stands, each as JSON text, for a materializer that folds each
 event.
 
+**The brief.** `rollway-brief` composes the brief of each planning run
+from what is due, as JSON text of at most 16,384 characters, the most
+that a launch's parameters hold, and reads it for the run. The command
+line runs it for the machine, and it builds for `wasm32-unknown-unknown`,
+for the cloud to run: a module built for size by the same
+`crates/rules/build-wasm.sh`, whose `compose` and `read` take and give
+JSON text, and which bun holds to the machine's answers.
+
+**An ask.** `rollway ask` works on a drive with no cloud. It takes each
+decision or invariant that it is given at the version that `boom`
+accepts for the repository, composes the brief, and asks `flume` to
+launch the kind `rollway/plan` in the host's clone of the repository, or
+in the folder that `--folder` names. `--kind`, given once for each, names
+the kinds that a unit may name, else `change` and `chore`. It runs the
+`boom` and the `flume` on `PATH`, opens no store of Rollway's, and
+answers with the place that flume made:
+
+```console
+$ rollway ask boomdrivedev/trial-repo the-greeting-names-its-reader
+asked for work in boomdrivedev/trial-repo, to make hold:
+  the-greeting-names-its-reader@3a91c0d2e8f4
+launched rollway/plan@2 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
+```
+
+flume launches the kind at the version that the repository's lock or the
+host's records, and refuses it where neither does.
+
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
-`$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`, opened
-through weir-resident with the events of `schema/`, versions 1, 2, 4
-and 5.
+Rollway's data folder, `$XDG_DATA_HOME/rollway`, else
+`~/.local/share/rollway`, or its state folder, `$XDG_STATE_HOME/rollway`,
+else `~/.local/state/rollway`, whichever holds it: a new store that syncs
+is made in the state folder, and any other in the data folder. It is
+opened through weir-resident with the events of versions 1, 2, 4 and 5 of
+its schema in `boomdrivedev/schemas`, at the commit that `devenv.yaml`
+pins.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`
-never syncs. A command opens the store only to read it or to write it, and
+takes the same rule. A command opens the store only to read it or to write it, and
 never while a key waits for its touch.
 
 **The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
@@ -65,14 +99,6 @@ whom the host's copy of its account's ledger holds that key for. No
 tool of the family keeps that copy yet, so on a host today
 `rollway approve --bolt`, and `rollway bolt policy` with no
 `--place`, are refused before any key signs.
-
-## Not built yet
-
-- On a drive with no cloud, Rollway does not yet ask flume to run each
-  unit whose turn has come, nor write each unit's start, merge and
-  drop from the ends that it reads back
-  (`rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`).
-- Rollway does not yet launch a planning run on a drive with no cloud.
 
 ## Installing
 
@@ -109,11 +135,12 @@ propose, and to leave each answer to a member. The Boomdrive set takes
 both from Rollway's flake at a release tag, and carries both to each
 host.
 
-The flake gives `rollway-rules-wasm` beside `rollway` and its plugin,
-from the same revision: Rollway's rules as a WebAssembly module and its
-bindings for a JavaScript host, built for size by the script that the
-module's test builds it with. The cloud builds it from Rollway's flake
-at its pin of Rollway, and the page loads it.
+The flake gives `rollway-rules-wasm` and `rollway-brief-wasm` beside
+`rollway` and its plugin, from the same revision: Rollway's rules, and
+the composition of a planning run's brief, each as a WebAssembly module
+and its bindings for a JavaScript host, built for size by the script that
+the module's test builds it with. The cloud takes each from Rollway's
+flake at its pin of Rollway, and the page loads the rules.
 
 ## Working here
 

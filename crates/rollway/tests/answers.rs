@@ -11,7 +11,6 @@
 
 use rollway::planning::acts::{self, Against, Failed};
 use rollway::planning::answers::{self, Clash};
-use rollway::planning::brief;
 use rollway::planning::walk::Questions;
 use rollway_rules::Standing;
 use serde::Deserialize;
@@ -52,7 +51,7 @@ fn clashed(clashes: &[Clash]) -> String {
 
 /// What a case gives: the acts, pretty, or the clashes.
 fn answer(case: &Case) -> String {
-    let brief = brief::read(&case.brief.to_string()).expect("each case's brief reads");
+    let brief = rollway_brief::read(&case.brief.to_string()).expect("each case's brief reads");
     let checked = match answers::checked(
         &brief,
         &case.questions,

@@ -24,18 +24,20 @@
 # nix/packages/git-crates.nix holds, and nothing is fetched while Nix
 # evaluates (a-tools-flake-takes-each-git-dependency-from-its-lock). The
 # plugin is the tree's plugins/claude-code copied whole, carrying the
-# revision that rollway carries. rollway-rules-wasm is Rollway's rules as a
-# WebAssembly module and its bindings for a JavaScript host, for each
-# system, beside rollway and its plugin from the same tree at rollway's
-# revision, built for size by the script that rules:test builds the module
-# with, crates/rules/build-wasm.sh, for the cloud's shell to build at the
-# revision of its pin of Rollway
+# revision that rollway carries. rollway-rules-wasm is Rollway's rules, and
+# rollway-brief-wasm the composition and the reading of a planning run's
+# brief, each as a WebAssembly module and its bindings for a JavaScript
+# host, for each system, beside rollway and its plugin from the same tree
+# at rollway's revision, built for size by the script that rules:test and
+# brief:test build the modules with, crates/rules/build-wasm.sh, for the
+# cloud's shell to build at the revision of its pin of Rollway
 # (rollways-flake-gives-its-rules-as-webassembly-built-for-size;
+# rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run;
 # booms-flake-gives-booms-webassembly-judge-as-a-package). boom's
 # flake.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, with
 # boom-judge-wasm at boomdrivedev/boom 82fa703d, for Rollway's package, its
-# plugin and its rules: no module of a host's configuration.
+# plugin and its two modules: no module of a host's configuration.
 {
   description = "rollway: the Boomdrive family's planning tool";
 
@@ -89,6 +91,19 @@
             src = self;
             lockFile = ./Cargo.lock;
           };
+          # The crate `crate` as a WebAssembly module, which `description`
+          # describes.
+          wasm =
+            crate: description:
+            pkgs.callPackage ./nix/packages/rollway-wasm.nix {
+              inherit crate description;
+              inherit (rollway) revision;
+              rust = pkgs.rust-bin.stable.${rustVersion}.minimal.override {
+                targets = [ "wasm32-unknown-unknown" ];
+              };
+              src = self;
+              lockFile = ./Cargo.lock;
+            };
         in
         {
           inherit rollway;
@@ -97,14 +112,8 @@
             inherit rollway;
             src = ./plugins/claude-code;
           };
-          rollway-rules-wasm = pkgs.callPackage ./nix/packages/rollway-rules-wasm.nix {
-            inherit (rollway) revision;
-            rust = pkgs.rust-bin.stable.${rustVersion}.minimal.override {
-              targets = [ "wasm32-unknown-unknown" ];
-            };
-            src = self;
-            lockFile = ./Cargo.lock;
-          };
+          rollway-rules-wasm = wasm "rollway-rules" "Rollway's rules as a WebAssembly module, with its bindings for a JavaScript host";
+          rollway-brief-wasm = wasm "rollway-brief" "The composition of a planning run's brief as a WebAssembly module, with its bindings for a JavaScript host";
         }
       );
     };

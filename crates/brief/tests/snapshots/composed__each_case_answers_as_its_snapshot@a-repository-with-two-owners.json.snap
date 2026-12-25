@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-repository-with-two-owners.json
+---
+refused: what is due gives the repository boomdrivedev/trial-repo two owners, mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40 at repositories[0] and none at repositories[1]

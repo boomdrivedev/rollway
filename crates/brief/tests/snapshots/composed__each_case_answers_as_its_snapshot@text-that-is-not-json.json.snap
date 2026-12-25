@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/text-that-is-not-json.json
+---
+refused: what is due is not JSON: EOF while parsing a value at line 1 column 39
