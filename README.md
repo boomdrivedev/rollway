@@ -172,7 +172,8 @@ and then its follow by the one step of timber's own action,
 policy. Beside it, `sluice.yml` and `sluice-pr.yml` are sluice's pool,
 which `sluice init actions --force` writes from `.config/sluice.toml`.
 
-Each version's GitHub release holds the program as three archives, each
+From the first version after v0.6.0 on, each version's GitHub release
+holds the program as three archives, each
 `rollway` alone: `rollway-x86_64-linux.tar.gz`,
 `rollway-aarch64-linux.tar.gz` and `rollway-aarch64-darwin.tar.gz`, for a
 Mac with Apple silicon. A Linux one is static, and the Mac's links the
@@ -182,7 +183,7 @@ those files. A release follows the channel `beta`. A machine with Nix
 installs a version from the flake at its tag:
 
 ```sh
-nix profile install github:boomdrivedev/rollway/v0.5.0
+nix profile install github:boomdrivedev/rollway/v<x.y.z>
 rollway --version   # rollway tree <id>, built by <rustc> for <target>
 ```
 
