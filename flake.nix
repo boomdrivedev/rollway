@@ -9,10 +9,8 @@
 # GitHub release, which .config/timber.toml declares, are cargo's, to run on
 # a host with no Nix, and not this package, which links against the store. A
 # host with Nix takes rollway from this flake at the version's tag. The flake
-# reads
-# no version, since no file of the tree
-# carries one (no-file-of-a-tree-carries-a-version), and no package it
-# gives names one. The package carries the flake's revision, the commit it
+# reads no version, since no file of the tree carries one
+# (no-file-of-a-tree-carries-a-version), and no package it gives names one. The package carries the flake's revision, the commit it
 # is evaluated at, as `revision`, and its build takes nothing from outside
 # its tree: the binary names the tree id of the flake's source with the
 # build that made it, so two commits of the same files give one package

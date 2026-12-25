@@ -234,8 +234,7 @@ fn arguments(line: String) -> Cli {
 }
 
 /// Runs `command` on the store, opened with the build `build`, of the drive
-/// that `drive`, else
-/// `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
+/// that `drive`, else `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
 /// where the drive is of no drive's form. A planning run's step takes its
 /// drive from its brief alone.
 fn run(build: Build, drive: Option<&str>, command: Command) -> Outcome {
