@@ -352,14 +352,18 @@ pub fn named(standing: &Standing, given: &str, never: &[String]) -> Result<Strin
     named.dedup();
     match named.as_slice() {
         [one] => Ok((*one).to_owned()),
-        [] => Err(Refused::Words(format!(
-            "{given:?} names no proposal of the drive"
-        ))),
-        several => Err(Refused::Words(format!(
-            "{given:?} names {} proposals, {}: give more of the id",
-            several.len(),
-            several.join(", ")
-        ))),
+        [] => Err(Refused::NotFound {
+            words: format!("{given:?} names no proposal of the drive"),
+            next: vec![PROPOSALS.to_owned()],
+        }),
+        several => Err(Refused::Ambiguous {
+            words: format!(
+                "{given:?} names {} proposals, {}: give more of the id",
+                several.len(),
+                several.join(", ")
+            ),
+            next: vec![PROPOSALS.to_owned()],
+        }),
     }
 }
 
@@ -381,12 +385,15 @@ pub fn bolt_named(
         return if of(bolt) {
             Ok(bolt.clone())
         } else {
-            Err(Refused::Words(format!(
-                "bolt {given} ({}) is of {}, not of {}",
-                bolt.name,
-                bolt.repository,
-                repository.unwrap_or_default()
-            )))
+            Err(Refused::NotFound {
+                words: format!(
+                    "bolt {given} ({}) is of {}, not of {}",
+                    bolt.name,
+                    bolt.repository,
+                    repository.unwrap_or_default()
+                ),
+                next: vec![PLAN.to_owned()],
+            })
         };
     }
     let named: Vec<&Bolt> = standing
@@ -397,22 +404,28 @@ pub fn bolt_named(
         .collect();
     match named.as_slice() {
         [one] => Ok((*one).clone()),
-        [] => Err(Refused::Words(match repository {
-            Some(repository) => {
-                format!("{given:?} names no bolt of the plan and no open bolt of {repository}")
-            }
-            None => format!("{given:?} names no bolt of the plan and no open bolt"),
-        })),
+        [] => Err(Refused::NotFound {
+            words: match repository {
+                Some(repository) => {
+                    format!("{given:?} names no bolt of the plan and no open bolt of {repository}")
+                }
+                None => format!("{given:?} names no bolt of the plan and no open bolt"),
+            },
+            next: vec![PLAN.to_owned()],
+        }),
         several => {
             let mut repositories: Vec<&str> = several
                 .iter()
                 .map(|bolt| bolt.repository.as_str())
                 .collect();
             repositories.sort_unstable();
-            Err(Refused::Words(format!(
-                "{given:?} names an open bolt of each of {}: give --repository",
-                repositories.join(" and ")
-            )))
+            Err(Refused::Ambiguous {
+                words: format!(
+                    "{given:?} names an open bolt of each of {}: give --repository",
+                    repositories.join(" and ")
+                ),
+                next: vec![PLAN.to_owned()],
+            })
         }
     }
 }
@@ -441,7 +454,9 @@ pub fn random_id() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use rollway_rules::Change;
+    use weir_resident::kit::{self, Setup};
 
+    use super::support::{self, id, kind, made_bolt, unit, ROLLWAY};
     use super::*;
 
     fn refusal() -> Refused {
@@ -678,6 +693,59 @@ mod tests {
         let as_json = printed(&answer, true);
         assert_eq!(as_json.exit, 0);
         assert_eq!(as_json.stdout, "{\n  \"repositories\": []\n}\n");
+    }
+
+    /// A proposal and a bolt named by what nothing has and by what several
+    /// have, a bolt of another repository than the one given among them:
+    /// each of its kind, with the command that shows the proposals or the
+    /// plan.
+    #[test]
+    fn a_name_of_none_and_of_several() {
+        const FLUME: &str = "boomdrivedev/flume";
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let (first, second) = (id(0xa1), id(0xa2));
+            let (ours, theirs) = (id(0xb1), id(0xb2));
+            let mut their_bolt = made_bolt(&theirs, "the-bolt");
+            their_bolt["repository"] = json!(FLUME);
+            let mut their_unit = unit(&id(0xc2), Some(&theirs), "the-unit", &[]);
+            their_unit["repository"] = json!(FLUME);
+            support::approved(
+                &host,
+                first.clone(),
+                &[made_bolt(&ours, "the-bolt"), their_bolt],
+                &[unit(&id(0xc1), Some(&ours), "the-unit", &[]), their_unit],
+            )
+            .await;
+            support::made(&host, &second, &[made_bolt(&id(0xb3), "next")], &[]).await;
+            let (standing, _) = host.store.read().await.unwrap();
+
+            let proposals = json!(["rollway proposals --all"]);
+            for (given, expected) in [
+                ("ffff", "not_found"),
+                ("", "not_found"),
+                (&first[..31], "ambiguous"),
+            ] {
+                assert_eq!(
+                    kind(named(&standing, given, &[])),
+                    (expected.to_owned(), proposals.clone()),
+                    "{given}"
+                );
+            }
+            let plan = json!(["rollway plan"]);
+            for (given, repository, expected) in [
+                ("no-bolt", None, "not_found"),
+                ("next", Some(ROLLWAY), "not_found"),
+                (ours.as_str(), Some(FLUME), "not_found"),
+                ("the-bolt", None, "ambiguous"),
+            ] {
+                assert_eq!(
+                    kind(bolt_named(&standing, given, repository)),
+                    (expected.to_owned(), plan.clone()),
+                    "{given}"
+                );
+            }
+        });
     }
 
     #[test]

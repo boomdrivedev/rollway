@@ -53,19 +53,19 @@ pub struct Planning {
 /// flume's that is no id is refused before the store is made.
 fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refused> {
     let text = std::fs::read_to_string(file).map_err(|error| {
-        Refused::Words(format!("the brief {} is not read: {error}", file.display()))
+        Refused::InvalidInput(format!("the brief {} is not read: {error}", file.display()))
     })?;
-    let mut brief = rollway_brief::read(&text).map_err(Refused::Words)?;
+    let mut brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     if brief.place.is_none() {
         brief.place = planning.place.clone().filter(|place| !place.is_empty());
         if let Some(place) = brief.place.as_ref().filter(|place| !is_id(place)) {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "{FLUME_PLACE_ID} is {place:?}, not a place's id of 32 lowercase hexadecimal digits"
             )));
         }
     }
     let drive = DriveId::new(&brief.drive)
-        .map_err(|error| Refused::Words(format!("the brief's drive: {error}")))?;
+        .map_err(|error| Refused::InvalidInput(format!("the brief's drive: {error}")))?;
     let store = (planning.stores)(drive);
     Ok((brief, store))
 }
@@ -287,20 +287,20 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     let read = |name: &str| commit::read(folder, name).map_err(Refused::Words);
     let walked: Questions = match read(QUESTIONS)? {
         None => {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "{} is not there: the walk commits it before the run proposes",
                 commit::path(QUESTIONS)
             )));
         }
         Some(text) => serde_json::from_str(&text).map_err(|error| {
-            Refused::Words(format!(
+            Refused::InvalidInput(format!(
                 "{} does not read: {error}",
                 commit::path(QUESTIONS)
             ))
         })?,
     };
     if walked.drive != brief.drive {
-        return Err(Refused::Words(format!(
+        return Err(Refused::InvalidInput(format!(
             "{} is of the drive {}, and the brief names {}",
             commit::path(QUESTIONS),
             walked.drive,
@@ -686,6 +686,47 @@ mod tests {
             assert_eq!(made.get(), 0);
             assert_eq!(commits(&folder), 1);
             assert!(!folder.join(".rollway-planning").exists());
+        });
+    }
+
+    /// A brief's file that is not there, a brief that is not JSON and one of
+    /// no drive's form, a `FLUME_PLACE_ID` that is no id, and a questions'
+    /// file that is not there, that does not read and that is of another
+    /// drive: each of kind `invalid_input`, with no command that helps.
+    #[test]
+    fn a_brief_or_questions_that_do_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let invalid = ("invalid_input".to_owned(), json!([]));
+
+            let absent = kit.state().join("no-brief.json");
+            assert_eq!(support::kind(walk(&mut host, &absent).await), invalid);
+            let file = kit.state().join("params.json");
+            std::fs::write(&file, "no brief").unwrap();
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+            let mut formless = brief();
+            formless["drive"] = json!("a/b");
+            let file = params(&kit, &formless);
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+
+            let mut placeless = brief();
+            placeless["place"] = Value::Null;
+            let file = params(&kit, &placeless);
+            host.place = Some("a/b".to_owned());
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+            host.place = None;
+
+            let file = params(&kit, &brief());
+            assert_eq!(support::kind(propose(&mut host, &file).await), invalid);
+            walk(&mut host, &file).await.unwrap();
+            let mut questions = run_file(&folder, "questions.json");
+            questions["drive"] = json!("d2");
+            let written = folder.join(".rollway-planning/questions.json");
+            for text in ["no questions", &questions.to_string()] {
+                std::fs::write(&written, text).unwrap();
+                assert_eq!(support::kind(propose(&mut host, &file).await), invalid);
+            }
         });
     }
 

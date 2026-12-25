@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_resident::kit::{Kit, Scripted};
 
-use super::{Host, Vars};
+use super::{printed, Host, Refused, Vars};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::Ledger;
@@ -83,6 +83,22 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         ledger: ledger(&[]),
         run: Box::new(Scripted::default()),
     }
+}
+
+/// The kind of the error that `outcome` is, and the commands that help with
+/// it, as `--json` prints them with exit 1.
+pub(crate) fn kind<T>(outcome: Result<T, Refused>) -> (String, Value) {
+    let Err(refused) = outcome else {
+        panic!("it is not refused");
+    };
+    let printed = printed(&Err(refused), true);
+    assert_eq!(printed.exit, 1);
+    let mut value: Value = serde_json::from_str(&printed.stdout).unwrap();
+    let error = &mut value["error"];
+    (
+        error["kind"].as_str().unwrap().to_owned(),
+        error["next"].take(),
+    )
 }
 
 /// A new bolt of `ROLLWAY`, as a proposal makes it.
