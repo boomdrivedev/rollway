@@ -81,7 +81,8 @@ repository, as much as a passing gate.
   worktree of a clone shares those results. So a task names as inputs
   only the files that it reads, and a slow test or lint that names
   nearly every crate is a fault to mend, not a fact to live with. Here
-  `rollway:lint` and `rollway:test` name every crate under `crates/`.
+  the lint and the test of `command` and of `rollway` name the `src/` of
+  each crate that they compile, and none of its tests.
 - Before you add a crate, a dependency between crates, or an input: ask
   which slow checks each later edit will then run. Put logic where few
   others depend on it.

@@ -27,9 +27,7 @@ mod version;
 pub use command::main;
 pub use version::Build;
 
-/// The check of `command:schema-generated`, the example's own file.
 #[cfg(test)]
-#[path = "../examples/schema-generated/check.rs"]
 mod check;
 
 #[cfg(test)]
@@ -42,14 +40,16 @@ mod tests {
     }
 
     /// The committed events are what weir's generator writes from the
-    /// schema, decided by the one check that `command:schema-generated`
-    /// runs, which this test takes from the example's own file; and a copy
-    /// with one byte of a version's file changed is named by that file
-    /// alone (each-stores-events-have-one-schema-and-one-generator).
+    /// schema; and a copy with one byte of a version's file changed is named
+    /// by that file alone (each-stores-events-have-one-schema-and-one-generator).
     #[test]
     fn the_committed_events_are_what_weir_writes() {
         let generated = check::generated();
-        assert_eq!(differences(&generated), Vec::<String>::new());
+        assert_eq!(
+            differences(&generated),
+            Vec::<String>::new(),
+            "rewrite it with `weir schema gen \"$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway\" --rust crates/rules/src/events`"
+        );
 
         let copy = tempfile::TempDir::new().unwrap();
         for name in ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs"] {

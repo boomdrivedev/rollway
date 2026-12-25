@@ -1,5 +1,6 @@
 # Where a test task takes no argument after `--`, it is a script, so its replay
-# always stands for the whole suite. A narrowed run is its project's test-files.
+# always stands for the whole suite. A narrowed run is its project's
+# test-files, which has no cache, since its answer is not the whole suite's.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:

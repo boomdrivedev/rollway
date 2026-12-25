@@ -64,12 +64,12 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: The pinned copy and its Rust
 
 - **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`
-- **THEN** `moon run command:schema-generated` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
+- **THEN** `moon run command:test` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
 
 #### Scenario: A schema changed and its Rust not
 
 - **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
-- **THEN** `moon run command:schema-generated` fails, naming the generated file that differs
+- **THEN** `moon run command:test` fails, naming the generated file that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 

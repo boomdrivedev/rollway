@@ -6,8 +6,10 @@ layer: 'application'
 dependsOn: ['command']
 
 # The program alone: the name of its build, handed to the library
-# crates/rollway-command, whose project holds the command line's tests. Its build
-# names the tree, so what its build script watches is an input of each check.
+# crates/rollway-command, whose project holds the command line's tests. Its lint
+# and its test compile the source of each library. The tree that its build names
+# is the archives' to follow: the test compares the program's line with the name
+# that its own build was given, so no other file changes the answer.
 tasks:
   format:
     command: 'cargo fmt --check -p rollway'
@@ -16,12 +18,12 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p rollway --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/Cargo.toml', '/crates/rollway/build.rs', '/crates/rollway/{src,tests}/**/*', '/crates/rollway-command/Cargo.toml', '/crates/rollway-command/src/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'cargo test -p rollway'
-    inputs: ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/Cargo.toml', '/crates/rollway/build.rs', '/crates/rollway/{src,tests}/**/*', '/crates/rollway-command/Cargo.toml', '/crates/rollway-command/src/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each case runs a copy of dist.sh with stand-ins for the tools it calls.

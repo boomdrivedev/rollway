@@ -3,10 +3,8 @@
 //! published schemas that the devenv shell pins, the folder that
 //! `ROLLWAY_PUBLISHED_SCHEMAS` names
 //! (each-stores-events-have-one-schema-and-one-generator,
-//! a-tool-builds-each-schema-only-from-its-pinned-set). The task
-//! `command:schema-generated` makes it through
-//! `examples/schema-generated.rs`, and the crate's unit test through this
-//! file.
+//! a-tool-builds-each-schema-only-from-its-pinned-set). The crate's unit
+//! test `the_committed_events_are_what_weir_writes` makes it.
 
 use std::path::{Path, PathBuf};
 

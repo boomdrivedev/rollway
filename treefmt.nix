@@ -47,7 +47,8 @@ in
     "crates/rollway-command/tests/rollway/snapshots/*.snap"
     "crates/rollway-command/src/snapshots/*.snap"
     # The store's events as weir's generator prints them into the rules from
-    # the published schemas that devenv.yaml pins, which command:schema-generated holds byte for byte to what weir writes
+    # the published schemas that devenv.yaml pins, which command:test holds byte
+    # for byte to what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
     "crates/rules/src/events/**"
     # The answers of rollway:dist-cases, which it compares byte for byte with
