@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/composed.rs
-expression: answer(&case)
-input_file: crates/brief/tests/composed/a-repository-as-a-list-of-its-values.json
----
-refused: what is due does not read at repositories[1]: it gives a list where none is taken

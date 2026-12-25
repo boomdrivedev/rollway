@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/composed.rs
-expression: answer(&case)
-input_file: crates/brief/tests/composed/a-claim-with-no-held.json
----
-refused: what is due does not read at repositories[1].claims[0].held: missing field `held` at line 1 column 584

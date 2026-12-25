@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/text-that-is-a-list.json
+---
+refused: what is due does not read: it gives a list where none is taken

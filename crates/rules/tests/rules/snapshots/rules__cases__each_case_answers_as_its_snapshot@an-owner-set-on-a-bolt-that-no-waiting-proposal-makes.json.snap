@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-owner-set-on-a-bolt-that-no-waiting-proposal-makes.json
+---
+{
+  "refused": {
+    "rule": "bolt-not-open",
+    "words": "bolt b0000000000000000000000000000009 is no bolt of the plan, and no waiting proposal makes it",
+    "offer": []
+  }
+}

@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/two-versions-of-one-claim-across-two-repositories.json
+---
+refused: what is due gives one claim at two versions, the-greeting-names-its-reader@3a91c0d2e8f4 at repositories[0].claims[0] and the-greeting-names-its-reader@0c1d2e3f4a5b at repositories[1].claims[1]

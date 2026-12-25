@@ -22,7 +22,7 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The tests named after `--`, as `moon run rules:test-files -- --test cases`.
+  # The tests named after `--`, as `moon run rules:test-files -- --test rules cases::`.
   test-files:
     command: 'cargo test -p rollway-rules'
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

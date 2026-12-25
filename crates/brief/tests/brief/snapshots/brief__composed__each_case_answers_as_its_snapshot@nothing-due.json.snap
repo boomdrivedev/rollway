@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/nothing-due.json
+---
+refused: the brief gives no repository and no intent: a planning run plans one or the other

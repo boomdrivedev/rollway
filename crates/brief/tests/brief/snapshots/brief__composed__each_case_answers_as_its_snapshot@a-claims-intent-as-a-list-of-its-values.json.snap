@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-claims-intent-as-a-list-of-its-values.json
+---
+refused: what is due does not read at repositories[1].claims[0].intents[0]: it gives a list where none is taken

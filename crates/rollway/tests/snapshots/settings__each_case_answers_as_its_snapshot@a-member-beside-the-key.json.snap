@@ -1,7 +1,0 @@
----
-source: crates/rollway/tests/settings.rs
-expression: answer(case)
-input_file: crates/rollway/tests/settings/a-member-beside-the-key.json
----
-file: /h/.config/rollway/config.toml
-refused: Rollway's settings /h/.config/rollway/config.toml are not read: unknown field `member`, expected `key`

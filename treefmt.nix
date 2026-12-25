@@ -42,9 +42,9 @@ in
     # insta's snapshots of the brief's tables of cases, of the rules' and of
     # the command line's tables of cases and its signature's, as insta writes
     # them.
-    "crates/brief/tests/snapshots/*.snap"
-    "crates/rules/tests/snapshots/*.snap"
-    "crates/rollway/tests/snapshots/*.snap"
+    "crates/brief/tests/brief/snapshots/*.snap"
+    "crates/rules/tests/rules/snapshots/*.snap"
+    "crates/rollway/tests/rollway/snapshots/*.snap"
     "crates/rollway/src/snapshots/*.snap"
     # The store's events as weir's generator prints them into the rules from
     # the published schemas that devenv.yaml pins, which rollway:schema-generated holds byte for byte to what weir writes

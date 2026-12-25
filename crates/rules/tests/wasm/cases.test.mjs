@@ -11,8 +11,8 @@
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
-// The machine's build writes the snapshots (tests/cases.rs and
-// tests/readings.rs).
+// The machine's build writes the snapshots (tests/rules/cases.rs and
+// tests/rules/readings.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -31,7 +31,7 @@ const bytes = readFileSync(join(folder, "rollway_rules_bg.wasm"));
 rules.initSync({ module: bytes });
 
 const tests = join(import.meta.dir, "..");
-const snapshots = join(tests, "snapshots");
+const snapshots = join(tests, "rules", "snapshots");
 /** The word that the rules' snapshots put before a refusal. */
 const refusal = "error: ";
 
@@ -85,7 +85,7 @@ describe("the module answers each case as the machine's build does", () => {
       const { standing, act } = read(file);
       expectHeld(
         () => rules.judge(text(standing), text(act)),
-        snapshot(snapshots, `cases__each_case_answers_as_its_snapshot@${file}`),
+        snapshot(snapshots, `rules__cases__each_case_answers_as_its_snapshot@${file}`),
         refusal,
       );
     });
@@ -99,7 +99,7 @@ describe("the module reads each case of the readings as the machine's build does
         const standing = standingOf(file);
         expectHeld(
           () => rules[reader](text(standing)),
-          snapshot(snapshots, `readings__${reader}@${file}`),
+          snapshot(snapshots, `rules__readings__${reader}@${file}`),
           refusal,
         );
       });

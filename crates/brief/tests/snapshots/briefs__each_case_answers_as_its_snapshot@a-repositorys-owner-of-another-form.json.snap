@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/briefs.rs
-expression: answer(&case)
-input_file: crates/brief/tests/briefs/a-repositorys-owner-of-another-form.json
----
-refused: the brief's repositories[0].owner 7 is not a member: their id in 1 to 200 characters, or null for none
