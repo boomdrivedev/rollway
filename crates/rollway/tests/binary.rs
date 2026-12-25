@@ -1,8 +1,8 @@
 //! The built `rollway`, run as a member or an agent runs it, with `HOME`,
 //! `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch
 //! folder: a draft proposed and read back, a proposal that the rules
-//! refuse, an answer refused for a key that is no security key, one
-//! planning run in a scratch git worktree, an ask through programs in place
+//! refuse, an answer refused for a key that is no security key, the errors
+//! of a command line, its usage among them, one planning run in a scratch git worktree, an ask through programs in place
 //! of `boom` and `flume` whose parameters the walk then takes, one pass
 //! with a stand-in `flume` first on the `PATH`, and the revision that
 //! `--version` names
@@ -99,9 +99,12 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
     let refused = rollway(home, &["--json", "propose"], &draft("another-plan"));
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     let refusal = printed(&refused);
-    assert_eq!(refusal["refused"]["rule"], "repository-waits");
+    let error = &refusal["error"];
+    assert_eq!(error["kind"], "refused");
+    assert_eq!(error["rule"], "repository-waits");
+    assert_eq!(error["next"], json!(["rollway proposals"]));
     assert!(
-        refusal["refused"]["words"].as_str().unwrap().contains(&id),
+        error["message"].as_str().unwrap().contains(&id),
         "{refusal}"
     );
 
@@ -127,6 +130,36 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 
     let still = rollway(home, &["--json", "proposals"], "");
     assert_eq!(printed(&still)["proposals"][0]["state"], "waiting");
+}
+
+/// The errors of a command line with `--json`: one that does not read
+/// prints its usage as text and exits 2, a drive of no drive's form is
+/// `invalid_input`, and a proposal that nothing has is `not_found` with the
+/// command that shows the proposals of the drive that `--drive` named.
+#[test]
+fn errors_of_a_command_line() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+
+    let usage = rollway(home, &["--json", "plan", "--no-such-option"], "");
+    assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+    assert!(usage.stdout.is_empty(), "{usage:?}");
+    let words = String::from_utf8_lossy(&usage.stderr);
+    assert!(words.contains("--no-such-option"), "{words}");
+    assert!(words.contains("Usage: rollway"), "{words}");
+
+    let formless = rollway(home, &["--json", "--drive", "a/b", "plan"], "");
+    assert_eq!(formless.status.code(), Some(1), "{formless:?}");
+    let error = &printed(&formless)["error"];
+    assert_eq!(error["kind"], "invalid_input");
+    assert_eq!(error["next"], json!([]));
+
+    let unknown = rollway(home, &["--json", "--drive", "d1", "show", "ffff"], "");
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
+    assert!(unknown.stderr.is_empty(), "{unknown:?}");
+    let error = &printed(&unknown)["error"];
+    assert_eq!(error["kind"], "not_found");
+    assert_eq!(error["next"], json!(["rollway proposals --all --drive d1"]));
 }
 
 /// Runs `program` with `arguments` in `folder`, with the variables of the

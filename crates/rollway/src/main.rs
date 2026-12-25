@@ -237,7 +237,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         command => command,
     };
     let variable = std::env::var(ROLLWAY_DRIVE).ok();
-    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
+    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::InvalidInput)?;
     let command = match command {
         Command::Ask {
             repository,

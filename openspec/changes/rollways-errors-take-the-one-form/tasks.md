@@ -31,8 +31,8 @@ text that a person reads names no real project.
 
 ## 4. The built program
 
-- [ ] 4.1 Give the drive that is no drive's id the kind `invalid_input` in `main.rs`. Change the refused proposal of `a_proposal_read_back_refused_and_answered_with_no_security_key` in `crates/rollway/tests/binary.rs`, which stands, to the new form. Check: `sluice exec main -- moon run rollway:test-files -- a_proposal_read_back_refused`.
-- [ ] 4.2 Add the test `errors_of_a_command_line` to `crates/rollway/tests/binary.rs`, and name it in the file's comment: `--json plan --no-such-option` exits 2 with the usage on standard error and nothing on standard output; `--json --drive a/b plan` exits 1 with `invalid_input`; and `--json --drive d1 show ffff` exits 1 with `not_found` and `rollway proposals --all --drive d1`. Check: `sluice exec main -- moon run rollway:test-files -- errors_of_a_command_line`.
+- [x] 4.1 Give the drive that is no drive's id the kind `invalid_input` in `main.rs`. Change the refused proposal of `a_proposal_read_back_refused_and_answered_with_no_security_key` in `crates/rollway/tests/binary.rs`, which stands, to the new form. Check: `sluice exec main -- moon run rollway:test-files -- a_proposal_read_back_refused`.
+- [x] 4.2 Add the test `errors_of_a_command_line` to `crates/rollway/tests/binary.rs`, and name it in the file's comment: `--json plan --no-such-option` exits 2 with the usage on standard error and nothing on standard output; `--json --drive a/b plan` exits 1 with `invalid_input`; and `--json --drive d1 show ffff` exits 1 with `not_found` and `rollway proposals --all --drive d1`. Check: `sluice exec main -- moon run rollway:test-files -- errors_of_a_command_line`.
 
 ## 5. The reference and the skill
 
