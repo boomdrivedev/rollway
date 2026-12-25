@@ -120,6 +120,14 @@ in
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # The pool's two workflows, kept as `sluice init actions` writes them:
+  # yamlfmt moves the two comments that open and close the room for the
+  # repository's own steps to another indentation, and sluice then reads the
+  # workflow as one it does not write. actionlint still reads them.
+  settings.formatter.yamlfmt.excludes = [
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
+  ];
   # actionlint reads the keys and the expressions of each workflow of
   # .github/workflows, which yamlfmt only lays out: a key, a permission or
   # an expression that GitHub cannot read fails the format.
