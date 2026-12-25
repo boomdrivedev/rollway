@@ -64,14 +64,14 @@ It SHALL refuse any other system with its usage and exit 2.
 - **WHEN** `rollway:dist-cases` runs `dist.sh x86_64-linux` over a `rollway` that answers `rollway 0.1.0`, and over one that answers `rollway tree unknown`
 - **THEN** each answer names that line, holds no archive, and exits 1
 
-### Requirement: A moon task builds each archive from what cargo reads
+### Requirement: A moon task builds each archive from the component's paths
 
-`rollway:dist-x86_64-linux`, `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin` SHALL each run `dist.sh` for its system, declare `crates/rollway/dist/rollway-<system>.tar.gz` as its one output, and take as inputs the paths of the component `rollway` in `.config/timber.toml` that a build by cargo reads and nothing else: all but `flake.nix`, `flake.lock` and `nix/`, which the flake's packages alone are built from.
+`rollway:dist-x86_64-linux`, `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin` SHALL each run `dist.sh` for its system, declare `crates/rollway/dist/rollway-<system>.tar.gz` as its one output, and take as inputs the paths of the component `rollway` in `.config/timber.toml` and nothing else, so each landing that makes a version builds that version's archives (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
 
 #### Scenario: A landing that changes the flake alone
 
 - **WHEN** a landing changes only `flake.lock` and files under `nix/`, which makes a version
-- **THEN** the three tasks replay from their cache, and the version carries the archives that the checks built of the same crates, which name the tree of that build
+- **THEN** the three tasks build the archives again, and the version carries archives that name the landed tree
 
 #### Scenario: A landing of the specs alone
 

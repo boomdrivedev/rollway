@@ -33,12 +33,12 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # No layer: every branch's gate requires each by name and sends it to the pool
-  # on its own system, and dist.sh refuses any other host. The inputs are the
-  # paths of rollway's component in .config/timber.toml that a build by cargo
-  # reads: all but the flake's, flake.nix, flake.lock and nix/.
+  # on its own system, and dist.sh refuses any other host. The inputs are all
+  # the paths of rollway's component in .config/timber.toml, the flake's among
+  # them, so no version carries an archive that another merge built.
   dist-x86_64-linux:
     command: 'sh crates/rollway/dist.sh x86_64-linux'
-    inputs: &dist ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools']
+    inputs: &dist ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/rollway-x86_64-linux.tar.gz']
     env: {CARGO_TARGET_DIR: 'target/dist'}
     options: {runFromWorkspaceRoot: true}

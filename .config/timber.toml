@@ -1,6 +1,6 @@
 # The program, one archive for each system. The paths are what the archives and
-# the flake's packages are built from, and those of them that a build by cargo
-# reads are the inputs of the tasks that build the archives.
+# the flake's packages are built from, and the inputs of the tasks that build the
+# archives.
 [[component]]
 name = "rollway"
 outputs = [

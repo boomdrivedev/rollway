@@ -176,8 +176,10 @@ zig and the cargo-zigbuild that `.prototools` lists
 (`the-linux-archives-build-with-zig-from-the-trees-pins`), and fails where
 the program names no tree, a Linux one is not static or a Mac's links
 outside the system; `rollway:dist-cases` holds that script to its answers.
-Its inputs are the component's paths that cargo reads, all but the
-flake's: a path added to one list is added to the other. The publish takes
+Its inputs are the component's paths, the flake's among them, so no
+version carries an archive that another merge built
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`): a path
+added to one list is added to the other. The publish takes
 each archive from the pool's cache entry on `forge`'s verdict and builds
 none, and the GitHub release that holds the three follows `beta`; stable
 moves only by a person's promotion.
