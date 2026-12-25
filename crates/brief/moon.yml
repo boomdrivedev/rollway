@@ -10,14 +10,10 @@ tasks:
     inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     script: 'cargo clippy -p rollway-brief --all-targets --all-features -- -D warnings && cargo clippy -p rollway-brief --target wasm32-unknown-unknown -- -D warnings && biome lint crates/brief/tests/wasm'
     inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  typecheck:
-    script: 'cargo check -p rollway-brief --all-targets --all-features && cargo check -p rollway-brief --target wasm32-unknown-unknown'
-    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The module's build is the rules' script, its bun test takes the rules' helpers,
