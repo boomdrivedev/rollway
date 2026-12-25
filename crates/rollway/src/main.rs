@@ -11,7 +11,7 @@ use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use rollway::commands::answer::Answering as Given;
 use rollway::commands::ask::{Asked, Asking};
 use rollway::commands::planning::{Planning, FLUME_PLACE_ID};
-use rollway::commands::{self, printed, Host, Outcome, Refused, Vars};
+use rollway::commands::{self, printed_on, Host, Outcome, Refused, Vars};
 use rollway::drive::{self, ROLLWAY_DRIVE};
 use rollway::ledger;
 use rollway::programs::Programs;
@@ -221,7 +221,7 @@ struct Answering {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let outcome = run(cli.drive.as_deref(), cli.command);
-    let printed = printed(&outcome, cli.json);
+    let printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
     let _ = std::io::stdout().write_all(printed.stdout.as_bytes());
     let _ = std::io::stderr().write_all(printed.stderr.as_bytes());
     ExitCode::from(printed.exit)
@@ -237,7 +237,7 @@ fn run(drive: Option<&str>, command: Command) -> Outcome {
         command => command,
     };
     let variable = std::env::var(ROLLWAY_DRIVE).ok();
-    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::Words)?;
+    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::InvalidInput)?;
     let command = match command {
         Command::Ask {
             repository,

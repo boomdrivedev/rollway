@@ -38,7 +38,7 @@ pub async fn policy(
 ) -> Outcome {
     if let Some(place) = place {
         if !is_id(place) {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "the place {place:?} is not 32 lowercase hexadecimal digits"
             )));
         }
@@ -218,9 +218,13 @@ mod tests {
         set
     }
 
-    /// The words of a refusal in words.
+    /// The words of a refusal that is not the rules', of any kind.
     fn words(refused: Refused) -> String {
-        let Refused::Words(words) = refused else {
+        let (Refused::Words(words)
+        | Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }) = refused
+        else {
             panic!("{refused:?}");
         };
         words
@@ -338,6 +342,21 @@ mod tests {
             );
             assert!(words.contains("\"p1\""), "{words}");
             assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// A place of no id's form is of kind `invalid_input`, with no command
+    /// that helps.
+    #[test]
+    fn a_place_of_no_ids_form_is_invalid_input() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = host_with_no_key(&kit);
+            the_bolt(&host).await;
+            let outcome = policy(&mut host, "the-bolt", Policy::Manual, Some("p1"), None).await;
+            assert_eq!(
+                support::kind(outcome),
+                ("invalid_input".to_owned(), json!([]))
+            );
         });
     }
 

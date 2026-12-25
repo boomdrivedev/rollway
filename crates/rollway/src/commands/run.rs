@@ -1367,6 +1367,7 @@ mod fails {
 
     use super::scripts::{brief_of, host, launched, refused, took, CLONE};
     use super::*;
+    use crate::commands::printed;
     use crate::commands::support::{approved, id, logged, made_bolt, unit, PLACE};
     use crate::drive::local;
     use crate::store::open::tests::{
@@ -1424,6 +1425,24 @@ mod fails {
             assert_eq!(refusal, Refused::Words(why.to_owned()));
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(logged(&kit).await.len(), 2, "the plan's two events alone");
+        });
+    }
+
+    /// The same with `--json`: an `error` of kind `failed` with flume's
+    /// words alone, exit 1.
+    #[test]
+    fn a_first_read_refused_is_failed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            let why = "flume host serves no drive local";
+            flume.read(0, refused(why));
+            let shown = printed(&run(&mut host, None).await, true);
+            assert_eq!((shown.exit, shown.stderr.as_str()), (1, ""));
+            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            assert_eq!(
+                value,
+                json!({"error": {"kind": "failed", "message": why, "next": []}})
+            );
         });
     }
 

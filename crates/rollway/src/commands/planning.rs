@@ -53,19 +53,19 @@ pub struct Planning {
 /// flume's that is no id is refused before the store is made.
 fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refused> {
     let text = std::fs::read_to_string(file).map_err(|error| {
-        Refused::Words(format!("the brief {} is not read: {error}", file.display()))
+        Refused::InvalidInput(format!("the brief {} is not read: {error}", file.display()))
     })?;
-    let mut brief = rollway_brief::read(&text).map_err(Refused::Words)?;
+    let mut brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     if brief.place.is_none() {
         brief.place = planning.place.clone().filter(|place| !place.is_empty());
         if let Some(place) = brief.place.as_ref().filter(|place| !is_id(place)) {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "{FLUME_PLACE_ID} is {place:?}, not a place's id of 32 lowercase hexadecimal digits"
             )));
         }
     }
     let drive = DriveId::new(&brief.drive)
-        .map_err(|error| Refused::Words(format!("the brief's drive: {error}")))?;
+        .map_err(|error| Refused::InvalidInput(format!("the brief's drive: {error}")))?;
     let store = (planning.stores)(drive);
     Ok((brief, store))
 }
@@ -287,20 +287,20 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     let read = |name: &str| commit::read(folder, name).map_err(Refused::Words);
     let walked: Questions = match read(QUESTIONS)? {
         None => {
-            return Err(Refused::Words(format!(
+            return Err(Refused::InvalidInput(format!(
                 "{} is not there: the walk commits it before the run proposes",
                 commit::path(QUESTIONS)
             )));
         }
         Some(text) => serde_json::from_str(&text).map_err(|error| {
-            Refused::Words(format!(
+            Refused::InvalidInput(format!(
                 "{} does not read: {error}",
                 commit::path(QUESTIONS)
             ))
         })?,
     };
     if walked.drive != brief.drive {
-        return Err(Refused::Words(format!(
+        return Err(Refused::InvalidInput(format!(
             "{} is of the drive {}, and the brief names {}",
             commit::path(QUESTIONS),
             walked.drive,
@@ -689,6 +689,47 @@ mod tests {
         });
     }
 
+    /// A brief's file that is not there, a brief that is not JSON and one of
+    /// no drive's form, a `FLUME_PLACE_ID` that is no id, and a questions'
+    /// file that is not there, that does not read and that is of another
+    /// drive: each of kind `invalid_input`, with no command that helps.
+    #[test]
+    fn a_brief_or_questions_that_do_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let invalid = ("invalid_input".to_owned(), json!([]));
+
+            let absent = kit.state().join("no-brief.json");
+            assert_eq!(support::kind(walk(&mut host, &absent).await), invalid);
+            let file = kit.state().join("params.json");
+            std::fs::write(&file, "no brief").unwrap();
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+            let mut formless = brief();
+            formless["drive"] = json!("a/b");
+            let file = params(&kit, &formless);
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+
+            let mut placeless = brief();
+            placeless["place"] = Value::Null;
+            let file = params(&kit, &placeless);
+            host.place = Some("a/b".to_owned());
+            assert_eq!(support::kind(walk(&mut host, &file).await), invalid);
+            host.place = None;
+
+            let file = params(&kit, &brief());
+            assert_eq!(support::kind(propose(&mut host, &file).await), invalid);
+            walk(&mut host, &file).await.unwrap();
+            let mut questions = run_file(&folder, "questions.json");
+            questions["drive"] = json!("d2");
+            let written = folder.join(".rollway-planning/questions.json");
+            for text in ["no questions", &questions.to_string()] {
+                std::fs::write(&written, text).unwrap();
+                assert_eq!(support::kind(propose(&mut host, &file).await), invalid);
+            }
+        });
+    }
+
     /// A place that flume names, other than the brief's `support::PLACE`.
     const FLUMES: &str = "7c1e09b47c1e09b47c1e09b47c1e09b4";
 
@@ -837,6 +878,24 @@ mod tests {
         .unwrap()
     }
 
+    /// `rollway planning propose` in `folder`, its worktree, on answers that
+    /// give one new bolt two goals, with the commits that the branch held
+    /// before it.
+    async fn two_goals(kit: &Kit, folder: &Path) -> (Outcome, u32) {
+        let mut host = planning(kit, folder, Rc::new(Cell::new(0)));
+        let file = params(kit, &brief_of(vec![due(ROLLWAY, &[SIGNS, KEEPS])], vec![]));
+        walk(&mut host, &file).await.unwrap();
+        answered(
+            folder,
+            vec![
+                placed(1, "sign-each-act", "acts-are-kept", "Each act is signed."),
+                placed(2, "keep-each-claim", "acts-are-kept", "Each claim is kept."),
+            ],
+        );
+        let before = commits(folder);
+        (propose(&mut host, &file).await, before)
+    }
+
     /// `rollway planning propose` on answers that give one new bolt two
     /// goals: one new commit, of `.rollway-planning/clashes.json` alone,
     /// naming the bolt; the store holds the events that it held; exit 3.
@@ -844,18 +903,7 @@ mod tests {
     fn a_clash_committed() {
         kit::run(Setup::default(), |kit| async move {
             let folder = worktree(&kit);
-            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
-            let file = params(&kit, &brief_of(vec![due(ROLLWAY, &[SIGNS, KEEPS])], vec![]));
-            walk(&mut host, &file).await.unwrap();
-            answered(
-                &folder,
-                vec![
-                    placed(1, "sign-each-act", "acts-are-kept", "Each act is signed."),
-                    placed(2, "keep-each-claim", "acts-are-kept", "Each claim is kept."),
-                ],
-            );
-            let before = commits(&folder);
-            let outcome = propose(&mut host, &file).await;
+            let (outcome, before) = two_goals(&kit, &folder).await;
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 3, "{shown:?}");
             assert!(shown.stderr.contains("bolt-differs"), "{}", shown.stderr);
@@ -868,6 +916,43 @@ mod tests {
             assert!(words.contains("acts-are-kept"), "{words}");
             assert_eq!(clashed["written"]["proposal"], Value::Null);
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// The same with `--json`: an `error` of kind `conflict` alone on
+    /// standard output, with the text's reason, no command that helps, and
+    /// what the run committed; exit 3; and the committed file holds
+    /// `clashes` and `written` at its top, as it does with no `--json`.
+    #[test]
+    fn clashes_printed_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let (outcome, _) = two_goals(&kit, &folder).await;
+            let shown = printed(&outcome, true);
+            assert_eq!((shown.exit, shown.stderr.as_str()), (3, ""));
+            let file = run_file(&folder, "clashes.json");
+            let members: Vec<&String> = file.as_object().unwrap().keys().collect();
+            assert_eq!(members, ["clashes", "written"]);
+            assert_eq!(file["clashes"].as_array().unwrap().len(), 1);
+            assert_eq!(file["clashes"][0]["clash"], "bolt-differs");
+            let path = ".rollway-planning/clashes.json";
+            assert_eq!(last_files(&folder), [path]);
+            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            assert_eq!(
+                value,
+                json!({"error": {
+                    "kind": "conflict",
+                    "message": format!(
+                        "the answers clash, as {path} names for the larger model:\n  \
+                         bolt-differs (questions 1, 2): {}",
+                        file["clashes"][0]["words"].as_str().unwrap()
+                    ),
+                    "next": [],
+                    "clashes": file["clashes"],
+                    "written": file["written"],
+                    "committed": path,
+                }})
+            );
         });
     }
 
