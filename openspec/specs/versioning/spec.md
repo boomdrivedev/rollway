@@ -8,6 +8,8 @@ names a version (no-file-of-a-tree-carries-a-version;
 a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
 `.github/workflows/` holds timber's one workflow and the two of sluice's
 pool, and the workflow `timber` publishes each landing. The gate checks each commit's message.
+While nobody uses Rollway, a merge checks format, lint, types and specs,
+and the tests, `nix:test` among them, run by hand.
 
 ## Requirements
 

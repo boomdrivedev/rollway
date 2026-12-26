@@ -204,14 +204,17 @@ flake at its pin of Rollway, and the page loads the rules.
 ## Working here
 
 ```sh
-sluice exec main   # the gate's checks, tests among them
+sluice exec main                                      # the gate's checks
+sluice exec main -- moon run <project>:test           # one project's tests, by hand
 ```
 
-The gate requires `check-static`, `check-fast` and `check-openspec`.
+While nobody uses Rollway, a merge checks format, lint, types and specs,
+and the tests run by hand. The gate requires `check-static`,
+`check-openspec` and the program's three archives.
 `check-openspec` runs plugin-openspec's program of that name over the
-specs and each open change. `root:licenses`, in the other two, reads the license of each crate that the workspace's
-build resolves with cargo-deny against `deny.toml`, and fails a crate
-with none or with one off the list.
+specs and each open change. `root:licenses`, in `check-static`, reads the
+license of each crate that the workspace's build resolves with cargo-deny
+against `deny.toml`, and fails a crate with none or with one off the list.
 
 ## License
 
