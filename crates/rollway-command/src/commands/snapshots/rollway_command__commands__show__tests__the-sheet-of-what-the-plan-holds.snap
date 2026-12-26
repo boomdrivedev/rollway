@@ -1,0 +1,37 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: sheet.text
+---
+Your yes allows 2 units, changes 1 unit, moves 1 unit and drops 1 unit in 1 repository.
+why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
+
+boomdrivedev/rollway
+  The goal of the-new-bolt.
+    new
+    > to move                     change, 3 points   moved
+        The words of to-move.
+        from: the open bolt
+        rules: rollway-keeps-the-plan
+    + a long first line           change, 3 points
+        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+        The rest.
+        rules: rollway-keeps-the-plan
+  The goal of the-open-bolt.
+    open already
+    goes to main by itself
+    ~ A greeting says your name   change, 3 points   changed
+        It reads the name.
+        It says it.
+        rules: rollway-keeps-the-plan
+    - to drop                     change, 3 points   dropped
+        The words of to-drop.
+        rules: rollway-keeps-the-plan
+    + no empty line               change, 3 points
+        A first line
+        and a second.
+        after: A greeting says your name
+        rules: rollway-keeps-the-plan
+
+000000000000000000000000000000a2
+
+approve it with your key: rollway approve

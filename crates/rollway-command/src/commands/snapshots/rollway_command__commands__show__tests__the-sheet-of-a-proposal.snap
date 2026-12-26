@@ -2,7 +2,8 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: short.text
 ---
-Your yes starts 3 units in 2 repositories.
+Your yes allows 3 units in 2 repositories.
+why: it was asked for, the move of the drive from crew
 
 boomdrivedev/flume
   + move to the next parser   chore, 1 point
@@ -10,6 +11,7 @@ boomdrivedev/flume
 
 boomdrivedev/rollway
   The goal of a-drive-plans-in-rollway.
+    new
     + rollways commands       change, 3 points
         The words of rollways-commands.
         rules: rollway-keeps-the-plan

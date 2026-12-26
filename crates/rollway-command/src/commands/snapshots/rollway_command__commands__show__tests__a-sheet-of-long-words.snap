@@ -3,7 +3,8 @@ source: crates/rollway-command/src/commands/show.rs
 expression: sheets
 ---
 == 100 columns, full: false
-Your yes starts 3 units in 1 repository.
+Your yes allows 3 units in 1 repository.
+why: it was asked for, the move of the drive from crew
 
 boomdrivedev/rollway
   + the first of two units whose name is long on purpose    chore, 1 point
@@ -16,15 +17,17 @@ boomdrivedev/rollway
       after: the second of two units whose name is long on purpose, the first of two units whose
              name is long on purpose
 
-`rollway show 000000000000000000000000000000a1 --full` prints every word.
+The agents get more words than are shown here. To read them all:
+  rollway show 000000000000000000000000000000a1 --full
+
 000000000000000000000000000000a1
 
 approve it with your key: rollway approve
 
 == 100 columns, full: true
-Your yes starts 3 units in 1 repository.
+Your yes allows 3 units in 1 repository.
 made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
-due: asked, the move of the drive from crew
+why: it was asked for, the move of the drive from crew
 
 boomdrivedev/rollway
   + the first of two units whose name is long on purpose    chore, 1 point
@@ -46,7 +49,8 @@ boomdrivedev/rollway
 approve it with your key: rollway approve
 
 == 60 columns, full: false
-Your yes starts 3 units in 1 repository.
+Your yes allows 3 units in 1 repository.
+why: it was asked for, the move of the drive from crew
 
 boomdrivedev/rollway
   + the first of two units whose name is long on purpose
@@ -64,7 +68,10 @@ boomdrivedev/rollway
              purpose, the first of two units whose name is
              long on purpose
 
-`rollway show 000000000000000000000000000000a1 --full` prints every word.
+The agents get more words than are shown here. To read them
+all:
+  rollway show 000000000000000000000000000000a1 --full
+
 000000000000000000000000000000a1
 
 approve it with your key: rollway approve

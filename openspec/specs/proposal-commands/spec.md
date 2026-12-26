@@ -99,25 +99,52 @@ A draft's order of its repositories, as it first names them, of its new bolts, o
 
 ### Requirement: The sheet's first line says what is asked of the person
 
-The first line of a sheet SHALL say what the reader's yes does: how many units it starts, changes, moves and drops, in how many repositories. Before a member's answer is signed, it SHALL say what that answer does, naming the part and its units where the proposal has several parts. Of an answered proposal it SHALL say how it was answered.
+The first line of a sheet SHALL say what the reader's yes does: how many units it allows, changes, moves and drops, in how many repositories. Before a member's answer is signed, it SHALL say what that answer does, naming the part and its units where the proposal has several parts. Of an answered proposal it SHALL say how it was answered.
 
 #### Scenario: Three units wait
 
 - **WHEN** a waiting proposal that adds three units in two repositories is shown
-- **THEN** the first line is `Your yes starts 3 units in 2 repositories.`
+- **THEN** the first line is `Your yes allows 3 units in 2 repositories.`
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its chores, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its name in plain words, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its chores, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.
 
 #### Scenario: The sheet of a proposal across two repositories
 
 - **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a chore in another repository, is shown
 - **THEN** the sheet gives a section for each repository, both units under the bolt's goal, the waiting unit after the other, and the chore under its repository
 
+### Requirement: A unit's title is the first line of its words
+
+The title of a unit on a sheet SHALL be the first line of its words, where that line has 72 characters at most and an empty line follows it, and the unit's words SHALL then stand without it. Else it SHALL be the unit's name in plain words.
+
+#### Scenario: Words that open with a title
+
+- **WHEN** a proposal is shown with a unit whose words open with a line of 25 characters and an empty line, and one whose first line has 73
+- **THEN** the first unit stands under that line, and the second under its name in plain words
+
+### Requirement: A sheet says what the plan holds already
+
+A sheet SHALL say beside a unit that the proposal changes, moves or drops `changed`, `moved` or `dropped`. It SHALL say of each bolt that it is new or open already, and that it goes to main by itself only where the bolt's policy is `auto`. Where the proposal gives a reason, one line SHALL say in plain words why the plan is asked for.
+
+#### Scenario: A proposal on an open bolt
+
+- **WHEN** a proposal is shown that changes, moves and drops a unit of an open bolt whose policy is `auto`
+- **THEN** each unit stands with its word, and the bolt as open already and going to main by itself
+
+### Requirement: A sheet gives each owner's part
+
+Where a proposal has several parts, a sheet SHALL give each with its owner, its state, its units, and its newest answer's notes, and SHALL say where that answer no longer stands. A sheet of one part SHALL give the notes of its answer, and an answer that no longer stands.
+
+#### Scenario: The second of two owners
+
+- **WHEN** member A approves their part of a proposal of two parts with notes, and member B then answers theirs
+- **THEN** the words told to B before the signature give A's part approved with its notes, and B's waiting
+
 ### Requirement: The sheet gives two lines of a unit's words
 
-A sheet SHALL give two lines of a unit's words at most. Where a unit has more, the second line SHALL end with `...`, and one line at the end of the sheet SHALL give the command that prints every word, `rollway show <id> --full`.
+A sheet SHALL give two lines of a unit's words at most. Where a unit has more, the second line SHALL end with `...`, and the end of the sheet SHALL say that the agents get more words than are shown, with the command that prints them all, `rollway show <id> --full`.
 
 #### Scenario: Words longer than two lines
 
@@ -126,7 +153,7 @@ A sheet SHALL give two lines of a unit's words at most. Where a unit has more, t
 
 ### Requirement: The full sheet gives every word
 
-Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with every word of each unit, each claim by its version, the name and id of each bolt and unit, whether a bolt is new or open, each bolt's owner, the proposal's place, point, reasons, parts and answers, and its changes in order. What the member signs SHALL not change by it.
+Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with every word of each unit, each claim by its version, the name and id of each bolt and unit, each bolt's owner, the proposal's place, point, parts and answers, the numbers of the log, each key's fingerprint, and its changes in order. What the member signs SHALL not change by it.
 
 #### Scenario: A yes that reads every word
 
@@ -162,7 +189,7 @@ The sheet that a command gives with `--full` SHALL hold, beside each claim that 
 
 ### Requirement: A sheet hides no words from the person who signs
 
-The text of a sheet SHALL hold no control character but the end of a line and the tab, and no mark that turns the direction of the text, whatever words it draws. The rest of the words that it draws SHALL stand.
+The text of a sheet SHALL hold no control character but the end of a line and the tab, and no mark that turns the direction of the text, whatever words it draws, with `--full` and without it. The rest of the words that it draws SHALL stand. The same SHALL hold for each text that a command prints, an error's too, and for the words told before a key signs.
 
 #### Scenario: Words that hold an escape
 

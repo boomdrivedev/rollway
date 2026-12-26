@@ -3,8 +3,10 @@
 //! line says what is asked of the person. Then comes a section for each
 //! repository with its bolts, each by its goal, their units and its
 //! chores, each unit marked with what the proposal does to it, and at last
-//! the proposal's id. A unit gives two lines of its words at most, and its
-//! claims by name.
+//! the proposal's id. A unit gives its title, two lines of its words at
+//! most, and its claims by name. A bolt says whether it is new, and that it
+//! goes to main by itself where its policy is `auto`. With several owners
+//! each part gives its owner, its state, and its answer's notes.
 //!
 //! The full sheet gives what that leaves out: every word, each claim's
 //! version and statement, the ids and names, who made the proposal and why
@@ -25,7 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::act::Answer as Given;
 use rollway_rules::{
-    Does, PartStanding, PartState, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing,
+    Does, PartStanding, PartState, Plan, Policy, Proposal, ProposalState, Proposed, ProposedUnit,
+    Standing,
 };
 use serde_json::{json, Value};
 
@@ -160,7 +163,7 @@ fn listing(items: &[String]) -> String {
 /// that touches none, with its bolts.
 fn does_words(proposed: &Proposed) -> String {
     let done: Vec<(&str, usize)> = [
-        ("starts", Does::Add),
+        ("allows", Does::Add),
         ("changes", Does::Change),
         ("moves", Does::Move),
         ("drops", Does::Drop),
@@ -214,7 +217,7 @@ fn head(
             let named: Vec<String> = of
                 .iter()
                 .flat_map(|part| &part.part.units)
-                .map(|unit| title(&unit.name))
+                .map(unit_title)
                 .collect();
             format!(
                 "{} {}, {}: {}.",
@@ -245,6 +248,37 @@ fn due(reasons: &[Reason]) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// `claim`, a claim's name and version, without its version.
+fn unversioned(claim: &str) -> &str {
+    match claim.rsplit_once('@') {
+        Some((name, version)) if version.chars().all(|c| c.is_ascii_hexdigit()) => name,
+        _ => claim,
+    }
+}
+
+/// Why the plan is asked for, in plain words, on the sheet's one line; none
+/// where no reason is given. A claim stands by its name, with its version
+/// where `full`.
+fn why(reasons: &[Reason], full: bool) -> Option<String> {
+    let said = |reason: &Reason| {
+        let words = match reason.why.as_str() {
+            "asked" => "it was asked for".to_owned(),
+            "not-holding" => "a claim does not hold yet".to_owned(),
+            "signal" => "a signal came in".to_owned(),
+            "proposal-back" => "a proposal came back".to_owned(),
+            "unit-back" => "a unit came back".to_owned(),
+            other => title(other),
+        };
+        match &reason.link {
+            Some(link) if full => format!("{words}, {link}"),
+            Some(link) => format!("{words}, {}", unversioned(link)),
+            None => words,
+        }
+    };
+    let said: Vec<String> = reasons.iter().map(said).collect();
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// Why a proposal is due, as JSON.
@@ -295,7 +329,17 @@ pub fn drawn(
             None if columns.place.is_some() => text.push_str(&format!("made by {by}\n")),
             _ => {}
         }
-        text.push_str(&under("due: ", &due(&columns.reasons), look.width));
+    }
+    let mut cut = false;
+    if let Some(why) = why(&columns.reasons, look.full) {
+        let lines = under("why: ", &shown(&why), look.width);
+        match lines.split_once('\n') {
+            Some((first, rest)) if !look.full && !rest.is_empty() => {
+                cut = true;
+                text.push_str(&format!("{}\n", ended(first, look.width)));
+            }
+            _ => text.push_str(&lines),
+        }
     }
     let mut drawing = Drawing {
         proposed: &proposed,
@@ -307,7 +351,7 @@ pub fn drawn(
             .iter()
             .map(|unit| {
                 let indent = if unit.bolt.is_some() { 6 } else { 4 };
-                let ends = indent + title(&unit.name).chars().count();
+                let ends = indent + unit_title(unit).chars().count();
                 (ends, ends + 3 + kind_words(unit).chars().count())
             })
             // A title too long to stand beside its kind sets no column.
@@ -315,7 +359,7 @@ pub fn drawn(
             .map(|(ends, _)| ends)
             .max()
             .unwrap_or_default(),
-        cut: false,
+        cut,
     };
 
     let mut sections = Vec::new();
@@ -344,6 +388,13 @@ pub fn drawn(
                     let owner = owner_words(standing, &shown.id, repository);
                     text.push_str(&under("    ", &owner, look.width));
                 }
+            } else {
+                let made = if shown.new { "new" } else { "open already" };
+                text.push_str(&format!("    {made}\n"));
+            }
+            let policy = plan.bolt(&shown.id).and_then(|bolt| bolt.policy);
+            if policy == Some(Policy::Auto) {
+                text.push_str("    goes to main by itself\n");
             }
             for unit in &units {
                 text.push_str(&drawing.unit("    ", unit));
@@ -379,13 +430,18 @@ pub fn drawn(
     let parts = shown_parts.map(|parts| {
         let (words, json): (Vec<String>, Vec<Value>) = parts
             .iter()
-            .map(|part| part_of(part, answers, look.width))
+            .map(|part| part_of(part, answers, look, parts.len() > 1))
             .unzip();
         // One part of no owner with no answer says what the head says.
         let says = |part: &PartStanding| part.part.owner.is_some() || part.answer.is_some();
-        let full = look.full && (parts.len() > 1 || parts.iter().any(says));
-        // An answer that does not verify starts nothing, so each sheet says so.
-        if full || answers.iter().any(|answer| answer.check.verifies.is_err()) {
+        // With several owners each sheet gives each part. Of one part the
+        // short sheet gives what its first line does not say: an answer that
+        // no longer stands, its notes, or a signature that is refused.
+        let more = parts
+            .iter()
+            .any(|part| part.answer.is_some() && !part.stands)
+            || answers.iter().any(|answer| tells(answer));
+        if parts.len() > 1 || more || (look.full && parts.iter().any(says)) {
             text.push_str(&format!("\nparts:\n{}", words.concat()));
         }
         json
@@ -409,17 +465,27 @@ pub fn drawn(
         .collect();
     let whole = answers.iter().find(|answer| !answer.is_of_a_part());
     let answer = whole.map(|answer| {
-        let (words, json) = answer_of(answer, look.width);
-        if look.full || answer.check.verifies.is_err() {
+        let (words, json) = answer_of(answer, look);
+        if look.full || tells(answer) {
             text.push_str(&format!("\n{words}"));
         }
         json
     });
     let section = passed::section(over, Some(plan), client);
-    text.push_str(&section.text);
+    if look.full || over.is_empty() {
+        text.push_str(&section.text);
+    } else {
+        // A number of the log is for the full sheet.
+        text.push_str("\npassed over\n");
+        for act in over {
+            let act = passed::unnumbered(act, Some(plan), client);
+            text.push_str(&format!("  {act}"));
+        }
+    }
     text.push('\n');
     if drawing.cut {
-        text.push_str(&format!("`{}` prints every word.\n", look.every));
+        text.push_str(&under("", MORE, look.width));
+        text.push_str(&format!("  {}\n\n", look.every));
     }
     text.push_str(&format!("{id}\n"));
     let mut json = json!({
@@ -445,9 +511,20 @@ pub fn drawn(
     })
 }
 
+/// What stands over the command that prints every word, on a sheet that cuts
+/// some.
+const MORE: &str = "The agents get more words than are shown here. To read them all:";
+
+/// Whether the short sheet gives `answer`: it has notes, or its signature is
+/// refused, and an answer that does not verify starts nothing.
+fn tells(answer: &Signed) -> bool {
+    let notes = answer.args["notes"].as_str().unwrap_or_default();
+    !notes.trim().is_empty() || answer.check.verifies.is_err()
+}
+
 /// `text` with no character that a terminal obeys or that turns the text
 /// around: an agent wrote the words, and a person signs what they see.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let hides = |c: char| {
         (c.is_control() && !matches!(c, '\n' | '\t'))
             || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
@@ -459,8 +536,17 @@ fn shown(text: &str) -> String {
 /// owner, its state, its intents, its bolts and units by name, and its
 /// newest answer, with whether it stands and, from `logged`, the log's
 /// arguments of each part's newest answer, its notes, its key's
-/// fingerprint and whether its signature verifies.
-fn part_of(part: &PartStanding, logged: &[&Signed], width: usize) -> (String, Value) {
+/// fingerprint and whether its signature verifies. The short sheet, by
+/// `look`, gives the owner and the state, the units by their titles where
+/// the part is one of `several`, an answer that no longer stands, its notes,
+/// and a signature that is refused.
+fn part_of(
+    part: &PartStanding,
+    logged: &[&Signed],
+    look: &Look<'_>,
+    several: bool,
+) -> (String, Value) {
+    let (width, full) = (look.width, look.full);
     let owner = part.part.owner.as_deref();
     let (state, state_json) = part_state_words(part.state);
     let bolts: Vec<String> = part
@@ -473,7 +559,13 @@ fn part_of(part: &PartStanding, logged: &[&Signed], width: usize) -> (String, Va
         .part
         .units
         .iter()
-        .map(|unit| unit.name.clone())
+        .map(|unit| {
+            if full {
+                unit.name.clone()
+            } else {
+                unit_title(unit)
+            }
+        })
         .collect();
     let mut text = format!(
         "  {}   {state}\n",
@@ -484,6 +576,9 @@ fn part_of(part: &PartStanding, logged: &[&Signed], width: usize) -> (String, Va
         ("bolts", &bolts),
         ("units", &units),
     ] {
+        if !full && (label != "units" || !several) {
+            continue;
+        }
         text.push_str(&under(&format!("    {label}: "), &items.join(", "), width));
     }
     let answer = part.answer.as_ref().map(|answer| {
@@ -493,10 +588,14 @@ fn part_of(part: &PartStanding, logged: &[&Signed], width: usize) -> (String, Va
         } else {
             "no longer stands"
         };
-        text.push_str(&format!(
-            "    answer: {word}, reading its changes up to {}, {stands}\n",
-            answer.changes
-        ));
+        if full {
+            text.push_str(&format!(
+                "    answer: {word}, reading its changes up to {}, {stands}\n",
+                answer.changes
+            ));
+        } else if !part.stands {
+            text.push_str(&format!("    answer: {word}, {stands}\n"));
+        }
         let logged = logged
             .iter()
             .find(|each| each.is_of_a_part() && each.args["owner"].as_str() == owner);
@@ -513,10 +612,12 @@ fn part_of(part: &PartStanding, logged: &[&Signed], width: usize) -> (String, Va
             let notes = args["notes"].as_str().unwrap_or_default();
             let by = check.key.as_deref().unwrap_or("no key");
             text.push_str(&under("    notes: ", notes, width));
-            text.push_str(&format!(
-                "    signed by {by}: {}\n",
-                check_words(&check.verifies)
-            ));
+            let checked = check_words(&check.verifies);
+            if full {
+                text.push_str(&format!("    signed by {by}: {checked}\n"));
+            } else if check.verifies.is_err() {
+                text.push_str(&under("    ", &checked, width));
+            }
             json["notes"] = json!(notes);
             json["key"] = json!(check.key);
             json["verifies"] = json!(check.verifies.is_ok());
@@ -571,17 +672,28 @@ pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> 
 /// A whole proposal's answer as the store's log holds it, in words and as
 /// JSON: the answer, the changes that it read, its notes, and the SHA-256
 /// fingerprint of the key that its signature carries, with whether it
-/// verifies, as Rollway checks it before a write, or why not.
-fn answer_of(Signed { args, check, .. }: &Signed, width: usize) -> (String, Value) {
+/// verifies, as Rollway checks it before a write, or why not. The short
+/// sheet, by `look`, gives the answer, its notes and a refused signature.
+fn answer_of(Signed { args, check, .. }: &Signed, look: &Look<'_>) -> (String, Value) {
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
     let by = check.key.as_deref().unwrap_or("no key");
     let words = check_words(&check.verifies);
+    let (reading, signed) = if look.full {
+        (
+            format!(", reading its changes up to {changes}"),
+            format!("signed by {by}: {words}\n"),
+        )
+    } else if check.verifies.is_err() {
+        (String::new(), under("", &words, look.width))
+    } else {
+        (String::new(), String::new())
+    };
     let text = format!(
-        "answer: {}, reading its changes up to {changes}\n{}signed by {by}: {words}\n",
+        "answer: {}{reading}\n{}{signed}",
         answer.replace('-', " "),
-        under("notes: ", notes, width)
+        under("notes: ", notes, look.width)
     );
     let json = json!({
         "answer": answer,
@@ -734,9 +846,47 @@ fn mark(does: Does) -> &'static str {
     }
 }
 
-/// The title of a unit or a bolt: its name in plain words.
+/// A name in plain words.
 fn title(name: &str) -> String {
     name.replace('-', " ")
+}
+
+/// How many characters the first line of a unit's words has at most, as its
+/// title.
+const TITLE: usize = 72;
+
+/// The title that `words`, a unit's words, open with, and the words after
+/// it: their first line, where an empty line follows it and it is of
+/// [`TITLE`] characters at most; else none, and all of them.
+fn opened(words: &str) -> (Option<&str>, &str) {
+    let split = words.split_once('\n').and_then(|(first, rest)| {
+        let (blank, body) = rest.split_once('\n').unwrap_or((rest, ""));
+        let first = first.trim();
+        let opens = !first.is_empty() && first.chars().count() <= TITLE && blank.trim().is_empty();
+        opens.then_some((Some(first), body))
+    });
+    split.unwrap_or((None, words))
+}
+
+/// The title of a unit by its words, else by its name in plain words.
+fn title_of(words: &str, name: &str) -> String {
+    let words = shown(words);
+    opened(&words).0.map_or_else(|| title(name), str::to_owned)
+}
+
+/// The title of `unit`.
+fn unit_title(unit: &ProposedUnit) -> String {
+    title_of(&unit.words, &unit.name)
+}
+
+/// The title of the unit `id`, as the proposal leaves it, else as `plan`
+/// holds it, else its id.
+fn title_by_id(proposed: &Proposed, plan: &Plan, id: &str) -> String {
+    let touched = proposed.units.iter().find(|unit| unit.id == id);
+    touched
+        .map(unit_title)
+        .or_else(|| plan.unit(id).map(|unit| title_of(&unit.words, &unit.name)))
+        .unwrap_or_else(|| id.to_owned())
 }
 
 /// `words` after `lead`, broken between two words where a line would pass
@@ -781,21 +931,33 @@ fn under(lead: &str, words: &str, width: usize) -> String {
 /// more.
 fn first_two(text: &str, width: usize) -> Option<String> {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let (first, mut second) = (lines.next()?, lines.next()?);
+    let (first, second) = (lines.next()?, lines.next()?);
     lines.next()?;
-    while second.chars().count() + 3 > width {
-        match second.rsplit_once(char::is_whitespace) {
-            Some((kept, _)) if !kept.trim().is_empty() => second = kept.trim_end(),
+    Some(format!("{first}\n{}\n", ended(second, width)))
+}
+
+/// `line` ending with `...` within `width` columns, cut between two words.
+fn ended(mut line: &str, width: usize) -> String {
+    while line.chars().count() + 3 > width {
+        match line.rsplit_once(char::is_whitespace) {
+            Some((kept, _)) if !kept.trim().is_empty() => line = kept.trim_end(),
             _ => break,
         }
     }
-    let second = second.trim_end_matches(['.', ',', ';', ':']);
-    Some(format!("{first}\n{second}...\n"))
+    format!("{}...", line.trim_end_matches(['.', ',', ';', ':']))
 }
 
-/// A unit's kind and its points, in words.
+/// A unit's kind and its points, in words, and what the proposal does to a
+/// unit that the plan holds.
 fn kind_words(unit: &ProposedUnit) -> String {
-    format!("{}, {}", unit.kind, counted(unit.points as usize, "point"))
+    let does = match unit.does {
+        Does::Add => "",
+        Does::Change => "   changed",
+        Does::Move => "   moved",
+        Does::Drop => "   dropped",
+    };
+    let points = counted(unit.points as usize, "point");
+    format!("{}, {points}{does}", unit.kind)
 }
 
 /// What each unit of a sheet is drawn with.
@@ -818,7 +980,7 @@ impl Drawing<'_> {
     fn unit(&mut self, indent: &str, unit: &ProposedUnit) -> String {
         let (width, full) = (self.look.width, self.look.full);
         let lead = format!("{indent}{} ", mark(unit.does));
-        let named = title(&unit.name);
+        let named = unit_title(unit);
         let kind = kind_words(unit);
         let row = format!("{lead}{named}");
         let row = format!("{row:<column$}   {kind}", column = self.column);
@@ -833,13 +995,19 @@ impl Drawing<'_> {
         if full {
             text.push_str(&labelled("unit", &format!("{}, {}", unit.name, unit.id)));
         }
-        let words = under(&indent, &unit.words, width);
+        let words = shown(&unit.words);
+        let words = under(&indent, opened(&words).1, width);
         match first_two(&words, width) {
             Some(two) if !full => {
                 self.cut = true;
                 text.push_str(&two);
             }
-            _ => text.push_str(&words),
+            _ if full => text.push_str(&words),
+            // An empty line between two lines says nothing.
+            _ => words
+                .lines()
+                .filter(|line| !line.is_empty())
+                .for_each(|line| text.push_str(&format!("{line}\n"))),
         }
         if let Some((_, from)) = moved_from(self.plan, unit) {
             let from = from.map_or_else(|| "no bolt".to_owned(), |from| title(&from));
@@ -848,7 +1016,7 @@ impl Drawing<'_> {
         let waits: Vec<String> = unit
             .waits
             .iter()
-            .map(|id| title(&unit_name(self.proposed, self.plan, id)))
+            .map(|id| title_by_id(self.proposed, self.plan, id))
             .collect();
         if !waits.is_empty() {
             text.push_str(&labelled("after", &waits.join(", ")));
@@ -861,15 +1029,7 @@ impl Drawing<'_> {
                 }
             }
         } else if !unit.claims.is_empty() {
-            let names: Vec<&str> = unit
-                .claims
-                .iter()
-                .map(|claim| {
-                    claim
-                        .rsplit_once('@')
-                        .map_or(claim.as_str(), |(name, _)| name)
-                })
-                .collect();
+            let names: Vec<&str> = unit.claims.iter().map(|claim| unversioned(claim)).collect();
             text.push_str(&labelled("rules", &names.join(", ")));
         }
         text

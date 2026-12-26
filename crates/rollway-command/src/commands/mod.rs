@@ -21,6 +21,7 @@ use time::OffsetDateTime;
 use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
+use crate::sheet;
 use crate::sign::Keys;
 use crate::store::DriveStore;
 
@@ -161,7 +162,8 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
 /// What `outcome` prints, as JSON where `json` holds: an answer on
 /// standard output with exit 0; and an error on standard error, or on
 /// standard output as the JSON of [`error`], with exit 3 where a planning
-/// run's answers clash and 1 for any other. `drive` is what `--drive` gave
+/// run's answers clash and 1 for any other. Text holds no character that a
+/// terminal obeys, for an agent wrote some of it. `drive` is what `--drive` gave
 /// the command, an empty one taken as none, which each command of Rollway's
 /// that helps then names.
 pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed {
@@ -171,7 +173,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
                 stdout: if json {
                     pretty(&answer.json)
                 } else {
-                    answer.text.clone()
+                    sheet::shown(&answer.text)
                 },
                 stderr: String::new(),
                 exit: 0,
@@ -192,7 +194,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
     } else {
         Printed {
             stdout: String::new(),
-            stderr: text(refused),
+            stderr: sheet::shown(&text(refused)),
             exit,
         }
     }

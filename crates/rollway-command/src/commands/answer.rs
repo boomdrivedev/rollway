@@ -259,9 +259,18 @@ pub async fn answer(
         answering: Some((answering.given(), owner.as_deref())),
         ..Look::of(host, &id, full)
     };
-    let sheet = sheet::drawn(&standing, &id, &columns, &statements, &[], &[], "", &look)
-        .map(|sheet| sheet.text)
-        .unwrap_or_default();
+    let sheet = sheet::drawn(
+        &standing,
+        &id,
+        &columns,
+        &statements,
+        &acts.answers(&id),
+        &[],
+        "",
+        &look,
+    )
+    .map(|sheet| sheet.text)
+    .unwrap_or_default();
     let approves = after
         .proposal(&id)
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
@@ -278,7 +287,12 @@ pub async fn answer(
     } else {
         format!("{} ", outcome_words(&after, &id, changes))
     };
-    let words = format!("{sheet}\n{does}The key {fingerprint} signs it now.\n");
+    let key_words = if full {
+        format!("The key {fingerprint} signs it now.")
+    } else {
+        "Your key signs it now.".to_owned()
+    };
+    let words = format!("{sheet}\n{does}{key_words}\n");
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
     let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
@@ -293,14 +307,26 @@ pub async fn answer(
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
-    let mut text = format!(
-        "{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}; {}\n",
-        proposal_words(&after, &id, changes)
-    );
+    let mut text = if full {
+        format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}\n")
+    } else {
+        String::new()
+    };
+    let approved = state == Some(ProposalState::Approved);
     // On a drive with the cloud the broker starts the units.
-    let starts = state == Some(ProposalState::Approved) && host.store.syncing().is_none();
-    let next = if starts {
-        Some(("It starts with", "rollway run --follow"))
+    let clouds = host.store.syncing().is_some();
+    if approved && clouds {
+        text.push_str("Your yes is signed. The drive's cloud starts the work.\n");
+    } else if approved {
+        text.push_str("Your yes is signed. The yes alone starts nothing.\n");
+    } else {
+        text.push_str(&format!(
+            "Your answer is signed: {whose} {done}, and {}.\n",
+            proposal_words(&after, &id, changes)
+        ));
+    }
+    let next = if approved && !clouds {
+        Some(("This starts the work", "rollway run --follow"))
     } else if state == Some(ProposalState::Waiting) {
         Some(("See what still waits", "rollway show"))
     } else {
@@ -436,21 +462,17 @@ mod tests {
             assert_eq!(states, [UnitState::Queued, UnitState::Queued]);
             assert_eq!(keys.signatures(), 1);
             let told = keys.told();
-            let key = answer.json["key"].as_str().unwrap();
             assert!(
-                told.starts_with("Your yes starts 2 units in 1 repository.\n"),
+                told.starts_with("Your yes allows 2 units in 1 repository.\n"),
                 "{told}"
             );
             assert!(
-                told.ends_with(&format!("\n{proposal}\n\nThe key {key} signs it now.\n")),
+                told.ends_with(&format!("\n{proposal}\n\nYour key signs it now.\n")),
                 "{told}"
             );
             assert_eq!(
                 answer.text,
-                format!(
-                    "the part of no owner of proposal {proposal} is approved, reading its changes up to 0, signed by {}; the proposal is approved\nIt starts with: rollway run --follow\n",
-                    answer.json["key"].as_str().unwrap()
-                )
+                "Your yes is signed. The yes alone starts nothing.\nThis starts the work: rollway run --follow\n"
             );
         });
     }
@@ -585,7 +607,7 @@ mod tests {
                 Answering::Approve,
                 Some(&proposal),
                 Some(ADA),
-                None,
+                Some("Keep it small."),
                 Some(&path),
                 false,
             )
@@ -601,7 +623,7 @@ mod tests {
             assert!(
                 answer
                     .text
-                    .ends_with(&format!("; the proposal waits on the part of {SAM}\nSee what still waits: rollway show\n")),
+                    .ends_with(&format!("the part of {ADA} is approved, and the proposal waits on the part of {SAM}.\nSee what still waits: rollway show\n")),
                 "{}",
                 answer.text
             );
@@ -614,6 +636,26 @@ mod tests {
             let (after, _) = host.store.read().await.unwrap();
             assert_eq!(after.plan, before.plan);
             assert!(after.proposals[0].waits());
+            // The next one to answer reads the first's yes and its notes.
+            let second = super::answer(
+                &mut host,
+                Answering::Approve,
+                Some(&proposal),
+                Some(SAM),
+                None,
+                Some(&path),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(second.json["state"], "approved");
+            let told = keys.told();
+            let opens = format!("Your yes covers the part of {SAM}, 1 unit: second.");
+            let told = &told[told.find(&opens).unwrap()..];
+            let first = format!(
+                "  the part of {ADA}   approved\n    units: first\n    notes: Keep it small.\n  the part of {SAM}   waiting\n    units: second\n"
+            );
+            assert!(told.contains(&first), "{told}");
         });
     }
 

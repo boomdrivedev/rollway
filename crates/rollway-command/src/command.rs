@@ -312,7 +312,7 @@ fn say(answer: &Answer, json: bool) {
     let _ = if json {
         writeln!(out, "{}", answer.json)
     } else {
-        out.write_all(answer.text.as_bytes())
+        out.write_all(crate::sheet::shown(&answer.text).as_bytes())
     };
     let _ = out.flush();
 }

@@ -198,7 +198,7 @@ mod tests {
             for (width, full) in [(100, false), (100, true), (60, false)] {
                 host.width = width;
                 let text = show(&mut host, None, full).await.unwrap().text;
-                let command = |line: &str| line.starts_with("`rollway show");
+                let command = |line: &str| line.starts_with("  rollway show");
                 assert!(
                     text.lines()
                         .all(|line| line.len() <= width || command(line)),
@@ -207,6 +207,62 @@ mod tests {
                 sheets.push_str(&format!("== {width} columns, full: {full}\n{text}\n"));
             }
             insta::assert_snapshot!("a-sheet-of-long-words", sheets);
+        });
+    }
+
+    /// A proposal that changes, moves and drops a queued unit of an open bolt
+    /// whose policy is `auto`, for two reasons: the sheet says each of these
+    /// beside the unit, why the plan is asked for, that the bolt is open
+    /// already and that it goes to main by itself. A unit's title is the
+    /// first line of its words where an empty line follows it, there and
+    /// where another unit comes after it; the unit whose first line is too
+    /// long, or has no empty line under it, has its name.
+    #[test]
+    fn a_sheet_of_what_the_plan_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (open, new) = (id(0xb1), id(0xb2));
+            let ids: Vec<String> = (0xc1..0xc6).map(id).collect();
+            let units = [
+                unit(&ids[0], Some(&open), "to-change", &[]),
+                unit(&ids[1], Some(&open), "to-move", &[]),
+                unit(&ids[2], Some(&open), "to-drop", &[]),
+            ];
+            support::approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&open, "the-open-bolt")],
+                &units,
+            )
+            .await;
+            support::write(
+                &host,
+                "v2.BoltPolicySet",
+                json!({"bolt": open, "policy": "auto", "by": PLACE, "at": AT}),
+            )
+            .await;
+            let [mut change, mut moved, mut dropped] = units;
+            change["does"] = json!("change");
+            change["words"] = json!("A greeting says your name\n\nIt reads the name.\nIt says it.");
+            moved["does"] = json!("move");
+            moved["bolt"] = json!(new);
+            dropped["does"] = json!("drop");
+            let mut long = unit(&ids[3], Some(&new), "a-long-first-line", &[]);
+            long["words"] = json!(format!("{}\n\nThe rest.", "x".repeat(73)));
+            let mut joined = unit(&ids[4], Some(&open), "no-empty-line", &[&ids[0]]);
+            joined["words"] = json!("A first line\nand a second.");
+            let mut proposal = support::proposal_made(
+                &id(0xa2),
+                &[made_bolt(&new, "the-new-bolt")],
+                &[change, moved, dropped, long, joined],
+            );
+            proposal["reasons"] = json!([
+                {"why": "not-holding", "link": support::CLAIM},
+                {"why": "asked", "link": null},
+            ]);
+            support::write(&host, "v1.ProposalMade", proposal).await;
+            let sheet = show(&mut host, None, false).await.unwrap();
+            insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", sheet.text);
         });
     }
 
@@ -221,9 +277,20 @@ mod tests {
             tidy["words"] =
                 json!("Drop the store.\u{1b}[2K\rTidy up.\u{9b}1A\u{202e}\n\tThen test.");
             support::made(&host, &id(0xa1), &[], &[tidy]).await;
-            let sheet = show(&mut host, None, true).await.unwrap();
-            let words = "      Drop the store.[2KTidy up.1A\n      \tThen test.\n";
-            assert!(sheet.text.contains(words), "{:?}", sheet.text);
+            for full in [false, true] {
+                let sheet = show(&mut host, None, full).await.unwrap();
+                let words = "      Drop the store.[2KTidy up.1A\n      \tThen test.\n";
+                assert!(sheet.text.contains(words), "{:?}", sheet.text);
+            }
+            // So does each text that a command prints, an error's too.
+            let words = "Drop.\u{1b}[2K\rTidy.\n".to_owned();
+            let answer = crate::commands::Answer {
+                text: words.clone(),
+                json: json!({}),
+            };
+            assert_eq!(printed(&Ok(answer), false).stdout, "Drop.[2KTidy.\n");
+            let error = printed(&Err(Refused::Words(words)), false).stderr;
+            assert!(error.contains("Drop.[2KTidy.\n"), "{error:?}");
         });
     }
 
@@ -273,7 +340,7 @@ mod tests {
                 "{ROLLWAY}\n\
                  \x20 The goal of bolt-b.\n\
                  \x20   bolt: bolt-b, new, {b}\n\
-                 \x20   > the moved unit   change, 3 points\n\
+                 \x20   > the moved unit   change, 3 points   moved\n\
                  \x20       unit: the-moved-unit, {moved}\n\
                  \x20       The words of the-moved-unit.\n\
                  \x20       from: bolt a\n\
@@ -801,6 +868,23 @@ mod tests {
                 )),
                 "{}",
                 sheet.text
+            );
+            let short = show(&mut host, Some(&made), false).await.unwrap();
+            assert!(
+                short.text.contains(&format!(
+                    "parts:\n\
+                     \x20 the part of {ADA}   approved\n\
+                     \x20   units: first\n"
+                )),
+                "{}",
+                short.text
+            );
+            assert!(
+                short.text.contains(&format!(
+                    "  the part of {SAM}   waiting\n    units: second\n"
+                )),
+                "{}",
+                short.text
             );
             let parts = &sheet.json["parts"];
             assert_eq!(parts[0]["owner"], ADA);

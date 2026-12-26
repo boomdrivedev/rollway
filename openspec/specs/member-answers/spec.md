@@ -24,14 +24,23 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
 - **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
-### Requirement: The member reads the sheet and what a yes starts before the key signs
+### Requirement: The member reads the sheet and what a yes allows before the key signs
 
-Before the key is asked to sign, the command SHALL print the proposal's sheet, whose first line says what the answer does and whose units each name what they come after. Where the proposal then still waits on another part, it SHALL say so. With `--full` it SHALL also name each unit whose turn comes with the answer. Where the answer approves the proposal on a drive with no cloud, it SHALL give `rollway run --follow` as the command to run next.
+Before the key is asked to sign, the command SHALL print the proposal's sheet, whose first line says what the answer does and whose units each name what they come after. Where the proposal then still waits on another part, it SHALL say so. With `--full` it SHALL also name each unit whose turn comes with the answer.
 
 #### Scenario: A yes that starts work
 
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
-- **THEN** the words told before the signature hold the sheet, which says that the yes starts the unit, and the answer ends with `rollway run --follow`
+- **THEN** the words told before the signature hold the sheet, which says that the yes allows the unit, and the answer ends with `rollway run --follow`
+
+### Requirement: An answer says that a yes alone starts nothing
+
+After the signature, the command SHALL say that the answer is signed. Where the answer approves the proposal on a drive with no cloud, it SHALL say that the yes alone starts nothing, and give `rollway run --follow` as the command that starts the work. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
+
+#### Scenario: The last yes
+
+- **WHEN** a member approves a proposal of one part without `--full`
+- **THEN** the text says that the yes is signed and that it alone starts nothing, gives `rollway run --follow`, and names no id and no fingerprint
 
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 
@@ -138,7 +147,7 @@ The full sheet SHALL give a whole answer, and each part's newest answer, with wh
 #### Scenario: An answer that does not verify
 
 - **WHEN** a proposal is shown whose part's answer the store holds with a signature over other bytes
-- **THEN** the sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
+- **THEN** the full sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
 
 ### Requirement: A command names a part by its owner
 

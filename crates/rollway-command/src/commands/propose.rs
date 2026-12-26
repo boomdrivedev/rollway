@@ -258,10 +258,12 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     Your yes starts 3 units in 2 repositories.\n\
+                     Your yes allows 3 units in 2 repositories.\n\
+                     why: it was asked for, the move of the drive from crew\n\
                      \n\
                      {ROLLWAY}\n\
                      \x20 A drive plans with Rollway's commands.\n\
+                     \x20   new\n\
                      \x20   + rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
                      \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\

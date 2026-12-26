@@ -66,6 +66,9 @@ The draft's fields:
     else the name of an open bolt of the plan there. `null` makes the
     unit a chore. Give `bolt` always.
   - `kind` is the unit's kind, such as `change` or `chore`.
+  - `words` may open with a title: a line of 72 characters at most, then
+    an empty line. The sheet that a member reads shows that title, else
+    the unit's name, and the first two lines of the words after it.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
