@@ -1,14 +1,14 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
-//! clone, and the launch of a place. Each is the program `flume` of the
+//! clone, the launch of a place and the end of one. Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call), and
 //! flume's store is read through flume alone
 //! (a-reader-keeps-its-own-position).
 //!
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
-//! good (a-call-that-can-wait-never-holds-a-queue): a read at the family's
-//! limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge
+//! good (a-call-that-can-wait-never-holds-a-queue): a read or a done at the
+//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge
 //! at [`SUBMIT_FOR`]. A launch that is stopped can leave a place that no
 //! answer names. The pass reads flume's store again after its launches, so it
 //! finds that place there.
@@ -338,6 +338,44 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
         answer => answer?,
     };
     read::<Answer>("flume status", answer).map(|answer| answer.status.places.into_iter().next())
+}
+
+/// A place that `flume list` gives: every place on the host but those that
+/// landed or were dropped, whichever folder it was launched from.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Listed {
+    /// Its location.
+    pub place: String,
+    /// The folder of its repository.
+    pub repository: PathBuf,
+    /// Its name, `<kind>--<name>`.
+    pub name: String,
+}
+
+/// The places on the host.
+pub fn list(run: &dyn Run) -> Result<Vec<Listed>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        list: Places,
+    }
+    #[derive(Deserialize)]
+    struct Places {
+        places: Vec<Listed>,
+    }
+    let mut command = Command::new(FLUME);
+    command.args(["list", "--json"]);
+    let answer = asked(run, Call::new("flume list", command, TRY_FOR))?;
+    read::<Answer>("flume list", answer).map(|answer| answer.list.places)
+}
+
+/// Declares done the work of the place `place`, whose kind does not land, of
+/// the repository in `folder`. flume takes it of a place that is over too.
+pub fn done(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
+    let mut command = Command::new(FLUME);
+    command
+        .args(["done", place, "--json", "--repository"])
+        .arg(folder);
+    asked(run, Call::new("flume done", command, TRY_FOR)).map(|_| ())
 }
 
 /// Asks flume to submit the base place `place` of the repository in
@@ -691,10 +729,12 @@ mod tests {
             "{why}"
         );
         submit(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
+        list(&run).unwrap_err();
+        done(&run, Path::new("/clones/rollway"), "plan--ask-1").unwrap_err();
         let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
         assert_eq!(
             *run.0.lock().unwrap(),
-            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes]
+            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, TRY_FOR, TRY_FOR]
         );
     }
 }

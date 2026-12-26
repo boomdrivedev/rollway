@@ -335,6 +335,14 @@ impl Places {
         }
     }
 
+    /// Each place of the kind `kind`, at any version, that has not ended, by
+    /// its id in flume's store, with its launch.
+    pub fn live_of<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = (&'a str, &'a Launched)> {
+        let live = self.places.iter().filter(|(_, _, end)| end.is_none());
+        live.filter(move |(_, launch, _)| is_kind(kind, &launch.kind))
+            .map(|(place, launch, _)| (place.as_str(), launch))
+    }
+
     /// The head of the branch of `bolt`: the commit of the newest landing
     /// on it.
     pub fn head(&self, bolt: &Bolt) -> Option<&str> {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore, ACCOUNTS, HOST_TOML};
 use weir_bounded::Halt;
 use weir_resident::children::Children;
 pub use weir_resident::store::{Build, DriveId, Folders};
@@ -24,10 +24,6 @@ use weir_resident::sync::{Attached, AttachedTokens};
 use weir_resident::tasks::Tasks;
 
 use super::{fields, materialize, spoken, STORE};
-
-/// The file of each account's folder that attaches the host to it, as
-/// flume writes it.
-pub const HOST_TOML: &str = "host.toml";
 
 /// The first word of each call that the host signs to the cloud, as
 /// flume's attach names it.
@@ -72,14 +68,17 @@ fn tools_folder(xdg_home: Option<&Path>, home: Option<&Path>, under: &str) -> Op
 }
 
 /// The accounts folder of flume's configuration: `flume/accounts/` under
-/// `xdg_config_home`, else under `home`'s `.config`
-/// (a-hosts-attachment-lies-in-flumes-configuration-folder).
+/// `xdg_config_home`, else under `home`'s `.config`. weir-attach's
+/// `HostFolder` does not form it: that one lies under `weir/`, where flume
+/// writes no `host.toml`, and passes over a relative path, which this takes.
+/// So this departs from
+/// a-hosts-attachment-lies-in-flumes-configuration-folder.
 pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     let config = xdg_config_home
         .filter(|path| !path.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .or_else(|| home.map(|home| home.join(".config")))?;
-    Some(config.join("flume").join("accounts"))
+    Some(config.join("flume").join(ACCOUNTS))
 }
 
 /// The host's credential store, reached at each ask for a sync token and
@@ -174,7 +173,9 @@ impl Accounts {
     /// a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it,
     /// a-drive-is-the-same-with-or-without-the-cloud). weir-resident asks
     /// the same of the file that it is given, so a file that names the
-    /// drive alone is passed over for one that lists the store.
+    /// drive alone is passed over for one that lists the store. weir-attach's
+    /// `read_host_drives` gives each drive under the first account that names
+    /// it, whether or not that one lists the store, so it can't answer here.
     pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
             .ok()?

@@ -23,16 +23,19 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit};
+use rollway_rules::records::Places;
 use rollway_rules::signed::made;
 use rollway_rules::{
     judge, turns, Act, PartState, Proposal, ProposalPart, ProposalState, Standing,
 };
 use serde_json::{json, Value};
 
+use super::planned;
 use super::proposals::own;
 use super::signing;
 use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
+use crate::flume;
 use crate::sheet::{self, Statements};
 use crate::sign::{self, Signer};
 use crate::store::acts::Acts;
@@ -286,11 +289,12 @@ pub async fn answer(
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            Ok(Ok((standing, id, columns, reading.acts()?)))
+            let has_place = planned::has_place(reading, &id)?;
+            Ok(Ok((standing, id, columns, reading.acts()?, has_place)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts) = read?;
+    let (standing, id, columns, acts, has_place) = read?;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -345,7 +349,32 @@ pub async fn answer(
         text.push_str(&format!("{words}: {command}\n"));
         args["next"] = json!([command]);
     }
+    // The answer stands whatever flume says.
+    if has_place && planned::is_answered(after, &id) {
+        if let Err(why) = end_place(host).await {
+            let again = match host.store.syncing() {
+                None => ", and the next `rollway run` asks again",
+                Some(_) => "",
+            };
+            text.push_str(&format!(
+                "the planning run's place is still open in flume{again}: {why}\n"
+            ));
+        }
+    }
     Ok(Answer { text, json: args })
+}
+
+/// Ends the place of each planning run whose proposal is answered, or gives
+/// why one stays open.
+async fn end_place(host: &Host) -> Result<(), String> {
+    let mut places = Places::default();
+    let drive = host.store.drive().as_str();
+    places.take(&flume::launches(&*host.run, drive, 0)?.records);
+    let left = planned::end(host, &places).await?;
+    match left.into_iter().next() {
+        Some((_, change)) => Err(change.words.unwrap_or_default()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

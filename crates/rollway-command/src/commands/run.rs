@@ -40,7 +40,7 @@ use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, change_of, Bolts};
 use super::follow::{Change, What};
-use super::{next_command, Answer, Host, Outcome, Refused};
+use super::{next_command, planned, Answer, Host, Outcome, Refused};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
 use crate::store::drive_store::{Runs, WriteError};
@@ -124,9 +124,12 @@ pub(super) async fn pass(
     let mut plan = Plan { standing, runs };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
-    // end of a started unit's place, so the position can be past them.
-    let has_places =
-        plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open()) || !plan.runs.started.is_empty();
+    // end of a started unit's place, so the position can be past them; and
+    // the launch of a planning run whose proposal is answered is neither.
+    let mut proposals = plan.standing.proposals.iter();
+    let has_places = plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open())
+        || !plan.runs.started.is_empty()
+        || proposals.any(|each| planned::is_answered(&plan.standing, &each.proposal));
     let after = if has_places && !bolts.read {
         0
     } else {
@@ -246,6 +249,15 @@ pub(super) async fn pass(
         }
     }
     pass.end(host, bolts, &plan, &places);
+    let left = planned::end(host, &bolts.places).await;
+    let left = left.unwrap_or_else(|why| {
+        let piece = "the planning runs' places";
+        let change = Change::of("", piece, What::NotRecorded).with_words(why);
+        vec![(String::new(), change)]
+    });
+    for (place, change) in left {
+        pass.of_bolt(&place, change);
+    }
     Ok(Made {
         pass,
         plan,
