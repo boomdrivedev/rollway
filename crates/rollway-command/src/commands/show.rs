@@ -118,10 +118,10 @@ mod tests {
     const OTHER_INTENT: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
-    /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
+    /// waiting for the first, and adds a piece with no bolt in `FLUME`: the sheet gives a
     /// section for each repository, the bolt marked new with no owner
     /// recorded and both units under it, the waiting unit naming the other,
-    /// and the chore under its repository's chores, then its one part, of no
+    /// and that piece under its repository's pieces with no bolt, then its one part, of no
     /// owner, waiting with no answer.
     #[test]
     fn the_sheet_of_a_proposal_across_two_repositories() {
@@ -129,8 +129,8 @@ mod tests {
             let mut host = support::host(&kit, "");
             let (made, bolt, first, second, task) =
                 (id(0xa1), id(0xb1), id(0xc1), id(0xc2), id(0xc3));
-            let mut flume_chore = chore(&task, "move-to-the-next-parser");
-            flume_chore["repository"] = json!(FLUME);
+            let mut of_flume = chore(&task, "move-to-the-next-parser");
+            of_flume["repository"] = json!(FLUME);
             support::made(
                 &host,
                 &made,
@@ -138,7 +138,7 @@ mod tests {
                 &[
                     unit(&first, Some(&bolt), "rollways-commands", &[]),
                     unit(&second, Some(&bolt), "signed-answers", &[&first]),
-                    flume_chore,
+                    of_flume,
                 ],
             )
             .await;
@@ -155,7 +155,7 @@ mod tests {
             assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
             assert_eq!(sections[0]["repository"], FLUME);
-            assert_eq!(sections[0]["chores"][0]["id"], json!(task));
+            assert_eq!(sections[0]["no_bolt"][0]["id"], json!(task));
             assert_eq!(sections[1]["bolts"][0]["bolt"], json!(bolt));
             assert_eq!(sections[1]["bolts"][0]["new"], true);
             assert_eq!(sections[1]["bolts"][0]["owner"], Value::Null);

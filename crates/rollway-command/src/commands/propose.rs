@@ -183,7 +183,7 @@ mod tests {
     const FLUME: &str = "boomdrivedev/flume";
 
     /// A draft with a new bolt and its two units in `ROLLWAY`, the second
-    /// waiting for the first, and a chore in `FLUME`.
+    /// waiting for the first, and a piece with no bolt in `FLUME`.
     fn draft() -> String {
         json!({
             "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
@@ -226,7 +226,7 @@ mod tests {
 
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
-    /// its two units in it and the chore in no bolt, each added, then one
+    /// its two units in it and the last piece in no bolt, each added, then one
     /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
     /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
@@ -284,8 +284,8 @@ mod tests {
                      due: asked, the move of the drive from crew\n\
                      \n\
                      {FLUME}\n\
-                     \x20 chores\n\
-                     \x20   + move-to-the-next-parser   chore   1 pt\n\
+                     \x20 no bolt\n\
+                     \x20   + move-to-the-next-parser   {kind}   1 pt\n\
                      {ROLLWAY}\n\
                      \x20 bolt a-drive-plans-in-rollway   new\n\
                      \x20   goal: A drive plans with Rollway's commands.\n\
@@ -306,6 +306,7 @@ mod tests {
                      \x20   answer: none\n\
                      \n\
                      changes: none\n",
+                    kind = "chore",
                     claim = "a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"
                 )
             );
