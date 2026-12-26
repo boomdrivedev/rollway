@@ -21,12 +21,17 @@ A member's ask for work at the command line, on a drive with or without the clou
 
 ### Requirement: Boom says which version of a claim is accepted and whether it binds
 
-The ask SHALL take each claim, its version and its statement from what `boom` gives as standing for the repository on the command's drive. A claim named with a version SHALL be refused where Boom accepts another, naming both. A name that is no decision or invariant that stands for the repository SHALL be refused, naming it.
+The ask SHALL take each claim, its version and its statement from what `boom` gives as standing for the repository on the command's drive. Where that drive is `local`, the ask SHALL name no drive to `boom`, which then answers from the drive that it reads by default on the host. A claim named with a version SHALL be refused where Boom accepts another, naming both. A name that is no decision or invariant that stands for the repository SHALL be refused, naming it.
 
 #### Scenario: A claim by its name alone
 
 - **WHEN** an ask names a claim with no version
 - **THEN** the brief gives the claim at the version that Boom accepts, with Boom's statement
+
+#### Scenario: The drive that Boom is asked for
+
+- **WHEN** an ask is made on the drive `local`, and another on the drive `d1`
+- **THEN** each call of `boom` for the first gives no `--drive`, and each for the second gives `--drive d1`
 
 #### Scenario: A version that is not the accepted one
 

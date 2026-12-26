@@ -1,11 +1,15 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: the twenty-two events of versions 1, 2, 4 and 5 of
+//! next elaboration: twenty-seven events of versions 1, 2, 4 and 5 of
 //! Rollway's store, each read with the arguments that the rules judge, the
-//! rest ignored. Version 2's unit runs are version 1's acts.
+//! rest ignored. Version 2's unit runs are version 1's acts. The events of
+//! the form `rollway-act/1`, and `v5.BoltOwnerSet` and `v5.BoltOwnerRemoved`,
+//! are what Rollway writes; the five that they follow stay read, so that an
+//! old store opens.
 
 use livestore_schema::Event as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::events::{v1, v2, v4, v5};
 use crate::plan::{present, NewUnit, OwnerSource, Policy};
@@ -17,9 +21,9 @@ use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 pub enum Act {
     /// `v1.ProposalMade`.
     Propose(Propose),
-    /// `v1.ProposalChanged`.
+    /// `v5.ProposalChanged`, or `v1.ProposalChanged` of an old store.
     Change(ChangeProposal),
-    /// `v1.ProposalAnswered`.
+    /// `v5.ProposalAnswered`, or `v1.ProposalAnswered` of an old store.
     Answer(AnswerProposal),
     /// `v1.UnitAdded`: a unit added to an open bolt.
     AddUnit(AddUnit),
@@ -46,18 +50,19 @@ pub enum Act {
     SetPolicy(SetPolicy),
     /// `v2.BoltApproved`: one head of a bolt approved.
     Approve(Approve),
-    /// `v4.BoltOwned`: a bolt's owner set, a member or none
+    /// `v5.BoltOwnerSet`, or `v4.BoltOwned` of an old store: a bolt's owner set, a member or none
     /// (work-takes-the-owner-of-the-intent-it-comes-from).
     OwnBolt(OwnBolt),
     /// `v5.ProposalPartsSet`: a waiting proposal's parts set as of its last
     /// change (a-unit-is-in-the-part-of-each-owner-of-its-intents).
     SetParts(SetParts),
-    /// `v5.PartAnswered`: one part of a waiting proposal answered
+    /// `v5.ProposalPartAnswered`, or `v5.PartAnswered` of an old store: one
+    /// part of a waiting proposal answered
     /// (a-proposal-takes-a-yes-for-each-owners-part;
     /// a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
     AnswerPart(AnswerPart),
-    /// `v5.BoltUnowned`: a bolt left with no owner because its owner left
-    /// the Account (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
+    /// `v5.BoltOwnerRemoved`, or `v5.BoltUnowned` of an old store: a bolt
+    /// left with no owner because its owner left the Account (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
     UnownBolt(UnownBolt),
 }
 
@@ -70,18 +75,26 @@ pub struct Propose {
     pub units: Vec<ProposedUnit>,
 }
 
-/// The arguments of `v1.ProposalChanged` that the rules read.
+/// The arguments of a proposal's change that the rules read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeProposal {
     pub proposal: String,
+    /// The proposal as its maker read it, by [`crate::signed::proposal_hash`];
+    /// none where the event is one of an old store, which names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_hash: Option<String>,
     pub number: u64,
     pub change: Change,
 }
 
-/// The arguments of `v1.ProposalAnswered` that the rules read.
+/// The arguments of an answer to a whole proposal that the rules read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerProposal {
     pub proposal: String,
+    /// The proposal as its maker read it, by [`crate::signed::proposal_hash`];
+    /// none where the event is one of an old store, which names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_hash: Option<String>,
     pub answer: Answer,
     /// The last change that the member read.
     pub changes: u64,
@@ -167,7 +180,7 @@ pub struct Approve {
     pub approver: String,
 }
 
-/// The arguments of `v4.BoltOwned` that the rules read. Its branch and its
+/// The arguments of a bolt's owner set that the rules read. Its branch and its
 /// time are the event's alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnBolt {
@@ -192,11 +205,19 @@ pub struct SetParts {
     pub parts: Vec<Part>,
 }
 
-/// The arguments of `v5.PartAnswered` that the rules read: neither its
+/// The arguments of an answer to one part that the rules read: neither its
 /// notes, its signature nor its time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerPart {
     pub proposal: String,
+    /// The proposal as its maker read it, by [`crate::signed::proposal_hash`];
+    /// none where the event is one of an old store, which names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_hash: Option<String>,
+    /// The part as its maker read it, by [`crate::signed::part_hash`]; none
+    /// where `proposal_hash` is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_hash: Option<String>,
     /// The owner of the part that it answers, by their id, or none for the
     /// part of no owner.
     #[serde(deserialize_with = "present")]
@@ -207,7 +228,7 @@ pub struct AnswerPart {
     pub units: Vec<AnsweredUnit>,
 }
 
-/// The arguments of `v5.BoltUnowned` that the rules read: not its branch,
+/// The arguments of a bolt's owner removed that the rules read: not its branch,
 /// its entry, its units or its time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnownBolt {
@@ -231,11 +252,15 @@ impl Act {
     /// The act that the event named `name` with the arguments `args` is,
     /// each event named by its generated type
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
-    pub fn from_event(name: &str, args: serde_json::Value) -> Result<Act, Unreadable> {
+    pub fn from_event(name: &str, args: Value) -> Result<Act, Unreadable> {
         Ok(match name {
             v1::ProposalMade::NAME => Act::Propose(read(name, args)?),
             v1::ProposalChanged::NAME => Act::Change(read(name, args)?),
+            v5::ProposalChanged::NAME => Act::Change(read(name, hashed(name, args, &[PROPOSAL])?)?),
             v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
+            v5::ProposalAnswered::NAME => {
+                Act::Answer(read(name, hashed(name, args, &[PROPOSAL])?)?)
+            }
             v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
             v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
             v1::BoltHeld::NAME => Act::HoldBolt(read(name, args)?),
@@ -248,17 +273,38 @@ impl Act {
             v1::ElaborationAnswered::NAME => Act::AnswerElaboration(read(name, args)?),
             v2::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),
             v2::BoltApproved::NAME => Act::Approve(read(name, args)?),
-            v4::BoltOwned::NAME => Act::OwnBolt(read(name, args)?),
+            v4::BoltOwned::NAME | v5::BoltOwnerSet::NAME => Act::OwnBolt(read(name, args)?),
             v5::ProposalPartsSet::NAME => Act::SetParts(read(name, args)?),
             v5::PartAnswered::NAME => Act::AnswerPart(read(name, args)?),
-            v5::BoltUnowned::NAME => Act::UnownBolt(read(name, args)?),
+            v5::ProposalPartAnswered::NAME => {
+                Act::AnswerPart(read(name, hashed(name, args, &[PROPOSAL, PART])?)?)
+            }
+            v5::BoltUnowned::NAME | v5::BoltOwnerRemoved::NAME => Act::UnownBolt(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }
 }
 
+/// The field that names a proposal by its hash.
+const PROPOSAL: &str = "proposal_hash";
+/// The field that names a part by its hash.
+const PART: &str = "part_hash";
+
+/// `args` where each field of `hashes` is a text: an event of the form
+/// `rollway-act/1` that names no hash is no act, so none is judged as an old
+/// store's, which names none.
+fn hashed(name: &str, args: Value, hashes: &[&str]) -> Result<Value, Unreadable> {
+    match hashes.iter().find(|hash| !args[**hash].is_string()) {
+        Some(hash) => Err(Unreadable::Args(
+            name.to_owned(),
+            format!("missing field `{hash}`"),
+        )),
+        None => Ok(args),
+    }
+}
+
 /// Reads the arguments of the event `name` that the rules judge.
-fn read<T: DeserializeOwned>(name: &str, args: serde_json::Value) -> Result<T, Unreadable> {
+fn read<T: DeserializeOwned>(name: &str, args: Value) -> Result<T, Unreadable> {
     serde_json::from_value(args)
         .map_err(|error| Unreadable::Args(name.to_owned(), error.to_string()))
 }

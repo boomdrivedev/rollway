@@ -99,7 +99,7 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 
 ### Requirement: The sheet gives each claim's statement
 
-The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
+The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version, on the command's drive, or on the drive that Boom reads by default where the command's is `local`. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
 
 #### Scenario: A sheet with its statements
 
@@ -149,7 +149,7 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 ### Requirement: The list of proposals gives the acts passed over on proposals
 
-`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, a `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` or `v5.PartAnswered`, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
+`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, its making, a change, a whole answer, a parts set or a part's answer, in its older or its newer event, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
 
 #### Scenario: A proposal made on two hosts
 

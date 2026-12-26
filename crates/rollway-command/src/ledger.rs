@@ -8,7 +8,8 @@
 //! No tool of the family keeps a host's copy of its account's ledger yet,
 //! so the host's reader fails saying so, and a command that names a member
 //! from its key is refused before any key signs. The change that gives a
-//! host its copy changes [`host`] alone.
+//! host its copy changes [`host`], and the signer that
+//! [`crate::store::acts`] tells acts apart by, which is the key till then.
 
 use crate::sign::PublicKey;
 

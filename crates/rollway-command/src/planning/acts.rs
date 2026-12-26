@@ -8,7 +8,7 @@
 //! joins the new work of a repository that a proposal waits on to that
 //! proposal (a-repository-is-in-at-most-one-waiting-proposal), and proposes
 //! each due intent's next elaboration. Each new bolt takes its owner from
-//! the brief, by code, in a `v4.BoltOwned` after the act that proposes it
+//! the brief, by code, in a `v5.BoltOwnerSet` after the act that proposes it
 //! (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
 //! work-takes-the-owner-of-the-intent-it-comes-from). Each unit of a
 //! proposal takes its parts from the brief, by code, in a
@@ -19,19 +19,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use livestore_schema::Event as _;
 use rollway_brief::{Brief, ClaimIntent};
+use rollway_rules::signed::{made as act_made, Maker};
 use rollway_rules::{judge, Act, Part, Proposal, ProposedUnit, Standing};
 use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
 use super::walk::{self, Questions};
-use crate::events::{v1, v4, v5, Event};
+use crate::events::{v1, v5, Event};
 
 /// What the acts are composed against: the standing that the run read,
-/// how many events the store's log held, the moment in RFC 3339, and the
+/// how far the store's log went, the moment in RFC 3339, and the
 /// source of ids.
 pub struct Against<'a> {
     pub standing: &'a Standing,
-    pub count: u64,
+    /// The drive and how far its store was read, which each change names,
+    /// and whose number is the new proposal's point.
+    pub maker: &'a Maker,
     pub at: &'a str,
     pub ids: &'a mut dyn FnMut() -> Result<String, String>,
 }
@@ -121,7 +124,7 @@ pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
     }
 }
 
-/// The `v4.BoltOwned` that gives the new bolt `bolt` of `work`, by its id
+/// The `v5.BoltOwnerSet` that gives the new bolt `bolt` of `work`, by its id
 /// `id`, its owner at `at`, on the branch of the bolt's place in flume,
 /// `bolt/<name>`, with the bolt's questions.
 fn owned(
@@ -133,7 +136,7 @@ fn owned(
 ) -> Made<'static> {
     let owner = owner(brief, work, &bolt.name);
     Made::Event(
-        v4::BoltOwned::NAME,
+        v5::BoltOwnerSet::NAME,
         json!({
             "bolt": id,
             "repository": work.repository,
@@ -264,6 +267,9 @@ fn parts_set(brief: &Brief, trial: &Standing, proposal: &str, at: &str) -> Optio
 /// the acts before it leave.
 enum Made<'a> {
     Event(&'a str, Value, Vec<u32>),
+    /// A change of a proposal, by its own fields: it names the proposal by
+    /// its hash as the acts before it leave the trial standing.
+    Change(Value, Vec<u32>),
     Parts(String, Vec<u32>),
 }
 
@@ -377,7 +383,7 @@ fn questions_of(work: &Work) -> Vec<u32> {
 /// Composes the acts that `checked` and the walk `walked` of `brief` give
 /// against `against`, and judges each in turn against a copy of its
 /// standing: the acts, or every refusal as a clash. Each new bolt's
-/// `v4.BoltOwned` comes after the act that proposes the bolt: the
+/// `v5.BoltOwnerSet` comes after the act that proposes the bolt: the
 /// proposal's after it in the order of its bolts, and a joined bolt's after
 /// its `new-bolt` change.
 pub fn composed(
@@ -388,7 +394,7 @@ pub fn composed(
 ) -> Result<Vec<Composed>, Failed> {
     let Against {
         standing,
-        count,
+        maker,
         at,
         ids,
     } = against;
@@ -485,7 +491,7 @@ pub fn composed(
                 "proposal": proposal,
                 "repositories": repositories,
                 "place": place,
-                "point": count,
+                "point": maker.read_up_to.number,
                 "reasons": reasons,
                 "bolts": bolts,
                 "units": units,
@@ -534,14 +540,12 @@ pub fn composed(
         let mut number = proposal.last_change() + 1;
         let mut questions = Vec::new();
         for (unit, asked) in placed_again(standing, proposal, &works) {
-            made.push(Made::Event(
-                v1::ProposalChanged::NAME,
+            made.push(Made::Change(
                 json!({
                     "proposal": proposal.proposal,
                     "number": number,
                     "change": {"act": "drop", "unit": unit},
                     "place": place,
-                    "signature": null,
                     "at": at,
                 }),
                 asked,
@@ -586,6 +590,11 @@ pub fn composed(
     for (write, made) in made.made {
         let (name, args, questions) = match made {
             Made::Event(name, args, questions) => (name, args, questions),
+            Made::Change(own, questions) => {
+                let args =
+                    act_made(&trial, "ProposalChanged", own, maker).map_err(Failed::Words)?;
+                (v5::ProposalChanged::NAME, args, questions)
+            }
             Made::Parts(proposal, questions) => match parts_set(brief, &trial, &proposal, at) {
                 Some(args) => (v5::ProposalPartsSet::NAME, args, questions),
                 None => continue,
@@ -698,14 +707,12 @@ fn joined_work<'a>(
     let given_ids = given(work, ids)?;
     let repository = work.repository.as_str();
     let join = |change: Value, questions: Vec<u32>, number: &mut u64| {
-        let changed = Made::Event(
-            v1::ProposalChanged::NAME,
+        let changed = Made::Change(
             json!({
                 "proposal": proposal.proposal,
                 "number": *number,
                 "change": change,
                 "place": place,
-                "signature": null,
                 "at": at,
             }),
             questions,

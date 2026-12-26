@@ -32,7 +32,9 @@ use weir_resident::store::DriveId;
 use super::follow::{changes, next_look, Change, Piece, Screen, Told};
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
-use crate::events::v1;
+use crate::boom;
+use crate::drive::LOCAL;
+use crate::events::{v1, v5};
 use crate::flume;
 use crate::programs;
 
@@ -45,7 +47,8 @@ const KINDS: [&str; 2] = ["change", "chore"];
 
 /// What an ask takes from the host.
 pub struct Asking {
-    /// The drive that the ask is of, in Boom, in flume and in the brief.
+    /// The drive that the ask is of, in flume, in the brief and, but for
+    /// `local`, in Boom ([`boom::drive_options`]).
     pub drive: DriveId,
     /// The call that runs `boom` and `flume`, each on `PATH`.
     pub run: Box<dyn Run>,
@@ -266,7 +269,10 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
             if let Some(made) = made.next() {
                 return Ok(Some(made.proposal));
             }
-            let changed = reading.event(v1::ProposalChanged::NAME, "place", &place)?;
+            let changed = match reading.event(v5::ProposalChanged::NAME, "place", &place)? {
+                Some(changed) => Some(changed),
+                None => reading.event(v1::ProposalChanged::NAME, "place", &place)?,
+            };
             Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
         })
         .await
@@ -294,16 +300,8 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         )));
     }
     let name = registered(asking, &asked.repository)?;
-    let standing: Standing = answered(
-        asking,
-        "boom",
-        &["query", "--repository", &name],
-        &["--drive", asking.drive.as_str(), "--json"],
-    )?;
-    let shows = format!(
-        "boom query --repository {name} --drive {}",
-        asking.drive.as_str()
-    );
+    let standing: Standing = boom_answers(asking, &["query", "--repository", &name])?;
+    let shows = boom_command(asking, &["query", "--repository", &name]);
     let claims = asked
         .claims
         .iter()
@@ -332,13 +330,7 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
 /// ends in `/<owner>/<name>`. `boom query` answers for a name that Boom
 /// does not register too, so an ask reads the name first.
 fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
-    let drive = asking.drive.as_str();
-    let registered: Registered = answered(
-        asking,
-        "boom",
-        &["repo", "show"],
-        &["--drive", drive, "--json"],
-    )?;
+    let registered: Registered = boom_answers(asking, &["repo", "show"])?;
     let address = format!("/{repository}");
     let mut names: Vec<String> = registered
         .repositories
@@ -353,18 +345,22 @@ fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
         })
         .map(|one| one.name)
         .collect();
-    let next = vec![format!("boom repo show --drive {drive}")];
+    let next = vec![boom_command(asking, &["repo", "show"])];
+    let drive = match asking.drive.as_str() {
+        LOCAL => "drive that it reads by default".to_owned(),
+        drive => format!("drive {drive}"),
+    };
     match names.len() {
         1 => Ok(names.remove(0)),
         0 => Err(Refused::NotFound {
             words: format!(
-                "boom registers no repository with the remote of {repository} on the drive {drive}: `boom repo add` registers it"
+                "boom registers no repository with the remote of {repository} on the {drive}: `boom repo add` registers it"
             ),
             next,
         }),
         _ => Err(Refused::Ambiguous {
             words: format!(
-                "boom registers {repository} by {} names on the drive {drive}, {}: an ask takes a repository of one name",
+                "boom registers {repository} by {} names on the {drive}, {}: an ask takes a repository of one name",
                 names.len(),
                 names.join(", ")
             ),
@@ -521,6 +517,20 @@ fn launched(
     Ok((name, launched.launched.place))
 }
 
+/// What `boom` answers to `subcommand` for the ask's drive.
+fn boom_answers<T: DeserializeOwned>(asking: &Asking, subcommand: &[&str]) -> Result<T, Refused> {
+    let mut options = boom::drive_options(asking.drive.as_str());
+    options.push("--json");
+    answered(asking, "boom", subcommand, &options)
+}
+
+/// The command that shows a person what `boom` answers to `subcommand` for
+/// the ask's drive.
+fn boom_command(asking: &Asking, subcommand: &[&str]) -> String {
+    let options = boom::drive_options(asking.drive.as_str());
+    [&["boom"], subcommand, &options].concat().join(" ")
+}
+
 /// What `program` answers, as JSON, to the subcommand and its words
 /// `subcommand` with `options`, within the family's limit for a try.
 fn answered<T: DeserializeOwned>(
@@ -614,15 +624,8 @@ mod tests {
     const TOLD: &str = "how-a-reader-is-greeted";
 
     /// The arguments of the two reads of Boom.
-    const SHOW: [&str; 5] = ["repo", "show", "--drive", "local", "--json"];
-    const QUERY: [&str; 6] = [
-        "query",
-        "--repository",
-        "trial",
-        "--drive",
-        "local",
-        "--json",
-    ];
+    const SHOW: [&str; 3] = ["repo", "show", "--json"];
+    const QUERY: [&str; 4] = ["query", "--repository", "trial", "--json"];
 
     /// The host of a test, whose programs `run` answers for, with ids from
     /// a counter in their first digits.
@@ -781,6 +784,47 @@ mod tests {
             let (outcome, calls) = composed_of(&formless);
             assert!(refused(outcome).contains("\"trial-repo\""));
             assert_eq!(calls, []);
+        }
+
+        /// On the drive `local`, no read of Boom names a drive, so Boom
+        /// answers from the one that it reads by default; on `d1`, each
+        /// names it.
+        #[test]
+        fn boom_is_told_no_drive_where_rollways_is_local() {
+            for (drive, options) in [("local", ""), ("d1", " --drive d1")] {
+                let calls = [
+                    format!("repo show{options} --json"),
+                    format!("query --repository trial{options} --json"),
+                    format!("show {GREETS_ACCEPTED}{options} --json"),
+                ];
+                let answers = [
+                    json!({"repositories": [
+                        {"name": "trial", "remote": format!("github.com/{REPOSITORY}")},
+                    ]}),
+                    json!({"claims": [{
+                        "name": GREETS,
+                        "kind": "decision",
+                        "version": "3a91c0d2e8f4",
+                        "statement": "The greeting names its reader.",
+                    }]}),
+                    json!({"statement": "The greeting names its reader."}),
+                ];
+                let boom = Scripted::default();
+                for (call, answer) in calls.iter().zip(&answers) {
+                    let arguments: Vec<&str> = call.split(' ').collect();
+                    boom.script("boom", &arguments, gives(answer));
+                }
+                let mut asking = asking(boom.clone());
+                asking.drive = DriveId::new(drive).unwrap();
+                composed(&asking, &asked(&[GREETS])).unwrap();
+                crate::boom::statement(&boom, GREETS_ACCEPTED, drive).unwrap();
+                let made: Vec<String> = boom
+                    .calls()
+                    .iter()
+                    .map(|call| call.arguments.join(" "))
+                    .collect();
+                assert_eq!(made, calls);
+            }
         }
 
         #[test]
@@ -1048,7 +1092,7 @@ mod tests {
             let refuses = kit::Answer::code(1).stdout(
                 r#"{"error": {"kind": "not_found", "message": "why", "next": ["boom init"]}}"#,
             );
-            let shows = json!(["boom repo show --drive local"]);
+            let shows = json!(["boom repo show"]);
             let older = format!("{GREETS}@0a0a0a0a0a0a");
             for (host, work, expected, next) in [
                 (known(), of("trial-repo"), "invalid_input", json!([])),
@@ -1065,7 +1109,7 @@ mod tests {
                     known(),
                     asked(&["a-greeting-is-loud"]),
                     "not_found",
-                    json!(["boom query --repository trial --drive local"]),
+                    json!(["boom query --repository trial"]),
                 ),
                 (
                     self::host(None, place()),

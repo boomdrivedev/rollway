@@ -32,7 +32,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
-| `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come |
+| `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
@@ -68,7 +68,8 @@ accepts for the repository, composes the brief, and asks `flume` to
 launch the kind `rollway/plan` in the host's clone of the repository, or
 in the folder that `--folder` names. `--kind`, given once for each, names
 the kinds that a unit may name, else `change` and `chore`. It runs the
-`boom` and the `flume` on `PATH`. It then waits, with a line for each
+`boom` and the `flume` on `PATH`. On the drive `local` it names no drive
+to `boom`, which answers from the drive that it reads by default. It then waits, with a line for each
 stage of the planning run, until the run's proposal stands, and prints
 its sheet. `--no-wait` and `--json` answer with the place that flume made,
 and open no store of Rollway's:

@@ -74,7 +74,7 @@ fn row(
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
         v1::ProposalMade::NAME => [Some("/proposal"), None, None, Some("/place"), None, None],
-        v1::ProposalChanged::NAME => [
+        v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -82,7 +82,10 @@ fn row(
             None,
             Some("/signature"),
         ],
-        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => [
+        v1::ProposalAnswered::NAME
+        | v5::ProposalAnswered::NAME
+        | v5::PartAnswered::NAME
+        | v5::ProposalPartAnswered::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -109,9 +112,11 @@ fn row(
         v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
             [None, Some("/bolt"), None, None, Some("/by"), None]
         }
-        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
-            [None, Some("/bolt"), None, None, None, None]
-        }
+        v1::BoltClosed::NAME
+        | v4::BoltOwned::NAME
+        | v5::BoltOwnerSet::NAME
+        | v5::BoltUnowned::NAME
+        | v5::BoltOwnerRemoved::NAME => [None, Some("/bolt"), None, None, None, None],
         v1::UnitStarted::NAME
         | v2::UnitStarted::NAME
         | v1::UnitDropped::NAME
@@ -458,7 +463,7 @@ fn a_bolts_owner_set_and_one_refused() {
         [
             "v1.ProposalMade",
             "v4.BoltOwned",
-            "v4.BoltOwned",
+            "v5.BoltOwnerSet",
             "v1.ProposalAnswered",
         ]
     );
@@ -521,9 +526,9 @@ fn a_proposals_parts_answered_and_one_refused() {
         [
             "v1.ProposalMade",
             "v5.ProposalPartsSet",
+            "v5.ProposalPartAnswered",
             "v5.PartAnswered",
-            "v5.PartAnswered",
-            "v5.PartAnswered",
+            "v5.ProposalPartAnswered",
             "v5.BoltUnowned",
         ]
     );

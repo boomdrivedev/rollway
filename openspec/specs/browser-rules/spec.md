@@ -16,7 +16,7 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v1.ProposalChanged`, `v2.BoltApproved`, `v4.BoltOwned` or `v5.PartAnswered`, and its `args`. The rules SHALL read the arguments that they judge. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its branch, its time and a unit run's `seq`.
+The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its time and a unit run's `seq`.
 
 #### Scenario: A change with its signature and its time
 
@@ -47,6 +47,15 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 - **WHEN** a JavaScript host gives the module's `judge` a standing whose waiting proposal has two parts, and the JSON text of a yes of one of them
 - **THEN** `judge` gives JSON text whose verdict takes the act, with the part's yes in the standing that it gives and the plan as it stood
+
+### Requirement: The module makes and checks a signed act
+
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. The caller SHALL check the signature itself over that text.
+
+#### Scenario: An act made and checked in a JavaScript host
+
+- **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
+- **THEN** the check takes it, and gives the same signed text
 
 ### Requirement: Text that the rules cannot read is refused with its reason
 

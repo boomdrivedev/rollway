@@ -16,6 +16,7 @@ use crate::proposal::{
     ProposedBolt,
 };
 use crate::proposing::{check, not_waiting, read_change, units_agree, unknown, View};
+use crate::signed::{part_unchanged, unchanged};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -300,6 +301,8 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         return Err(not_waiting(proposal));
     }
     read_change(proposal, answer.changes)?;
+    let named = answer.proposal_hash.as_deref();
+    unchanged(standing, proposal, named, Some(answer.changes))?;
     let plan = &standing.plan;
     let view = View::of(proposal, plan, answer.changes);
     let parts = parts_of(proposal, plan, &view, answer.changes);
@@ -324,6 +327,8 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             ),
         ));
     };
+    let named = answer.part_hash.as_deref();
+    part_unchanged(standing, &answer.proposal, answer.owner.as_deref(), named)?;
     match answer.answer {
         Answer::Approved => {
             let staying: Vec<_> = part

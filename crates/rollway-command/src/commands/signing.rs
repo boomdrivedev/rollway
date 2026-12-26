@@ -66,7 +66,7 @@ pub fn signed(
     words: &str,
     act: &str,
 ) -> Result<String, Refused> {
-    let signed = sign::signed_bytes(args).map_err(Refused::Words)?;
+    let signed = rollway_rules::signed::signed_bytes(args);
     signer.tell(words);
     let signature = signer
         .sign(NAMESPACE, &signed)

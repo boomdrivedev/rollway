@@ -15,14 +15,15 @@
 //! steps of [`signing`] that an approval of a bolt shares, with no store
 //! open while the key waits for its touch
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it). It writes
-//! `v5.PartAnswered`, which the rules judge again at the head. The answer
-//! reads the changes up to the last that the member was told, so a change
-//! that arrives after the read is no part of a yes.
+//! `v5.ProposalPartAnswered`, which the rules judge again at the head. It
+//! names the proposal and the part by the hashes that the member read, so an
+//! answer to a proposal that changed since is refused, and says so.
 
 use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart};
+use rollway_rules::signed::made;
 use rollway_rules::{judge, turns, Act, PartState, ProposalPart, ProposalState, Standing};
 use serde_json::json;
 
@@ -196,11 +197,11 @@ pub async fn answer(
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            Ok(Ok((standing, id, columns)))
+            Ok(Ok((standing, id, columns, reading.acts()?)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns) = read?;
+    let (standing, id, columns, acts) = read?;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -220,6 +221,8 @@ pub async fn answer(
     };
     let act = Act::AnswerPart(AnswerPart {
         proposal: id.clone(),
+        proposal_hash: None,
+        part_hash: None,
         owner: owner.clone(),
         answer: answering.given(),
         changes,
@@ -233,7 +236,7 @@ pub async fn answer(
     let (word, does, done) = answering.words();
     let whose = part_words(owner.as_deref());
     let notes = notes.unwrap_or_default();
-    let mut args = json!({
+    let own = json!({
         "proposal": id,
         "owner": owner,
         "answer": word,
@@ -242,9 +245,11 @@ pub async fn answer(
         "notes": notes,
         "at": moment((host.clock)()),
     });
+    let maker = acts.maker(Some(signer.public_key()));
+    let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = Statements::of(host, &standing, &id);
-    let sheet = sheet::drawn(&standing, &id, &columns, &statements, None, &[], &[], "")
+    let sheet = sheet::drawn(&standing, &id, &columns, &statements, &[], &[], "")
         .map(|sheet| sheet.text)
         .unwrap_or_default();
     let words = format!(
@@ -255,7 +260,7 @@ pub async fn answer(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
-    let event = Event::read(v5::PartAnswered::NAME, args.clone())
+    let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -292,6 +297,7 @@ pub async fn answer(
 mod tests {
     use std::path::PathBuf;
 
+    use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
@@ -355,17 +361,17 @@ mod tests {
         proposal
     }
 
-    /// The arguments of the last `v5.PartAnswered` of `proposal` that the
+    /// The arguments of the last `v5.ProposalPartAnswered` of `proposal` that the
     /// store's log holds.
     async fn answered(host: &Host, proposal: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event(v5::PartAnswered::NAME, "proposal", proposal))
+            .reading(|reading| reading.event(v5::ProposalPartAnswered::NAME, "proposal", proposal))
             .await
             .unwrap()
     }
 
     /// A yes of a proposal of one part with `--notes "Yes."`: the store
-    /// holds one `v5.PartAnswered`, approved, naming the part's owner, none,
+    /// holds one `v5.ProposalPartAnswered`, approved, naming the part's owner, none,
     /// reading the proposal's last change, with the notes, and the plan
     /// holds the bolt open with its two units queued.
     #[test]
@@ -387,7 +393,7 @@ mod tests {
             assert_eq!(answer.json["state"], "approved");
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.PartAnswered"]
+                ["v1.ProposalMade", "v5.ProposalPartAnswered"]
             );
             let args = answered(&host, &proposal).await.unwrap();
             assert_eq!(args["answer"], "approved");
@@ -395,6 +401,11 @@ mod tests {
             assert_eq!(args["changes"], 0);
             assert_eq!(args["notes"], "Yes.");
             assert_eq!(args["at"], support::NOW);
+            assert_eq!(args["format"], "rollway-act/1");
+            assert_eq!(args["act"], "ProposalPartAnswered");
+            assert_eq!(args["drive"], host.store.drive().as_str());
+            assert_eq!(args["read_up_to"]["number"], 1);
+            assert_eq!(args["signers_last_act"], Value::Null);
             let (standing, _) = host.store.read().await.unwrap();
             let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
             assert_eq!(bolt.state, BoltState::Open);
@@ -415,6 +426,29 @@ mod tests {
                     answer.json["key"].as_str().unwrap()
                 )
             );
+        });
+    }
+
+    /// A member answers two parts, one after the other: the second answer
+    /// names the first by its hash, and both verify.
+    #[test]
+    fn the_second_answer_names_the_first() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = of_two_parts(&host, None).await;
+            let mut signed = Vec::new();
+            for part in [ADA, "none"] {
+                let yes = Answering::Approve;
+                let id = Some(&*proposal);
+                answer(&mut host, yes, id, Some(part), None, Some(&path))
+                    .await
+                    .unwrap();
+                signed.push(answered(&host, &proposal).await.unwrap());
+            }
+            assert_eq!(signed[0]["signers_last_act"], Value::Null);
+            assert_eq!(signed[1]["signers_last_act"], act_hash(&signed[0]));
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&id(0xc1)), None);
         });
     }
 
@@ -451,7 +485,7 @@ mod tests {
     }
 
     /// A send back of `SAM`'s part of a proposal of two parts: the store
-    /// holds one `v5.PartAnswered`, sent back, naming `SAM` and no unit,
+    /// holds one `v5.ProposalPartAnswered`, sent back, naming `SAM` and no unit,
     /// the proposal waits, and the plan stands as it stood.
     #[test]
     fn a_proposal_sent_back() {
@@ -481,7 +515,7 @@ mod tests {
     }
 
     /// A yes of `ADA`'s part of a proposal of two parts, with `--part`
-    /// naming `ADA`: the store holds one `v5.PartAnswered` of `ADA`'s part,
+    /// naming `ADA`: the store holds one `v5.ProposalPartAnswered` of `ADA`'s part,
     /// the answer says that the proposal waits on the other part, and the
     /// plan stands as it stood.
     #[test]
@@ -585,7 +619,7 @@ mod tests {
     }
 
     /// A yes of a proposal of `ADA`'s part and a part of no owner with
-    /// `--part none`: the store holds one `v5.PartAnswered` whose `owner`
+    /// `--part none`: the store holds one `v5.ProposalPartAnswered` whose `owner`
     /// is null, naming the unit of the part of no owner.
     #[test]
     fn the_part_of_no_owner() {
@@ -604,7 +638,11 @@ mod tests {
             .unwrap();
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.ProposalPartsSet", "v5.PartAnswered"]
+                [
+                    "v1.ProposalMade",
+                    "v5.ProposalPartsSet",
+                    "v5.ProposalPartAnswered"
+                ]
             );
             let args = answered(&host, &proposal).await.unwrap();
             assert_eq!(args["owner"], Value::Null);

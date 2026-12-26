@@ -70,12 +70,10 @@ mod tests {
 
     /// Each example of each event file of the pinned published copy, walked
     /// by the generated list of names, reads as its generated event and as
-    /// Rollway's rules read it: `v3.RepositoriesPlanned`, which Rollway does
-    /// not write, as no act, and each example of each of the other
-    /// twenty-two events as the act of its event, the eleven of version 1's
-    /// plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's
-    /// three unit runs as version 1's acts, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`,
-    /// `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`. The
+    /// Rollway's rules read it: `v3.RepositoriesPlanned` and version 5's runs
+    /// of the plan's work, which Rollway does not write, as no act, and each
+    /// example of each other event as the act of its event, a newer event as
+    /// the act of the one that it follows. The
     /// act is held to the event by a `match` of the generated `Event` with
     /// an arm for each variant and no wildcard, so an event that a new
     /// version adds, or a renamed one, fails this test's build; and an event
@@ -108,7 +106,18 @@ mod tests {
                 let event = Event::read(name, example.clone()).unwrap_or_else(|why| {
                     panic!("{name}'s example {n} is not its generated event: {why}")
                 });
-                if let Event::RepositoriesPlanned(_) = event {
+                if matches!(
+                    event,
+                    Event::RepositoriesPlanned(_)
+                        | Event::BoltBranchCreated(_)
+                        | Event::BoltMergeCancelRequested(_)
+                        | Event::BoltMergeRequested(_)
+                        | Event::BoltMergeStatusChanged(_)
+                        | Event::WorkAttemptFinished(_)
+                        | Event::WorkAttemptStarted(_)
+                        | Event::WorkRemoved(_)
+                        | Event::WorkRetryRequested(_)
+                ) {
                     assert_eq!(
                         Act::from_event(name, example.clone()),
                         Err(Unreadable::NoAct((*name).to_owned())),
@@ -129,8 +138,12 @@ mod tests {
                     Event::ElaborationProposed(_) => {
                         (matches!(act, Act::ProposeElaboration(_)), None)
                     }
-                    Event::ProposalAnswered(_) => (matches!(act, Act::Answer(_)), None),
-                    Event::ProposalChanged(_) => (matches!(act, Act::Change(_)), None),
+                    Event::ProposalAnswered(_) | Event::V5ProposalAnswered(_) => {
+                        (matches!(act, Act::Answer(_)), None)
+                    }
+                    Event::ProposalChanged(_) | Event::V5ProposalChanged(_) => {
+                        (matches!(act, Act::Change(_)), None)
+                    }
                     Event::ProposalMade(_) => (matches!(act, Act::Propose(_)), None),
                     Event::UnitAdded(_) => (matches!(act, Act::AddUnit(_)), None),
                     Event::UnitDropped(_) => (matches!(act, Act::DropUnit(_)), None),
@@ -148,10 +161,24 @@ mod tests {
                         matches!(act, Act::StartUnit(_)),
                         Some(v1::UnitStarted::NAME),
                     ),
-                    Event::RepositoriesPlanned(_) => unreachable!("it reads as no act"),
-                    Event::BoltOwned(_) => (matches!(act, Act::OwnBolt(_)), None),
-                    Event::BoltUnowned(_) => (matches!(act, Act::UnownBolt(_)), None),
-                    Event::PartAnswered(_) => (matches!(act, Act::AnswerPart(_)), None),
+                    Event::RepositoriesPlanned(_)
+                    | Event::BoltBranchCreated(_)
+                    | Event::BoltMergeCancelRequested(_)
+                    | Event::BoltMergeRequested(_)
+                    | Event::BoltMergeStatusChanged(_)
+                    | Event::WorkAttemptFinished(_)
+                    | Event::WorkAttemptStarted(_)
+                    | Event::WorkRemoved(_)
+                    | Event::WorkRetryRequested(_) => unreachable!("it reads as no act"),
+                    Event::BoltOwned(_) | Event::BoltOwnerSet(_) => {
+                        (matches!(act, Act::OwnBolt(_)), None)
+                    }
+                    Event::BoltUnowned(_) | Event::BoltOwnerRemoved(_) => {
+                        (matches!(act, Act::UnownBolt(_)), None)
+                    }
+                    Event::PartAnswered(_) | Event::ProposalPartAnswered(_) => {
+                        (matches!(act, Act::AnswerPart(_)), None)
+                    }
                     Event::ProposalPartsSet(_) => (matches!(act, Act::SetParts(_)), None),
                 };
                 assert!(its_act, "{name}'s example {n} is not its act: {act:?}");
@@ -166,7 +193,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 23, "{read:?}");
+        assert_eq!(read.len(), 36, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()
@@ -181,13 +208,13 @@ mod tests {
         );
         assert_eq!(
             read_as(|act| matches!(act, Act::Answer(_))),
-            BTreeSet::from([commands::show::WHOLE_ANSWER]),
-            "the sheet selects the one name that the rules read as a whole answer"
+            BTreeSet::from(store::acts::WHOLE_ANSWERS),
+            "the sheet selects each name that the rules read as a whole answer"
         );
         assert_eq!(
             read_as(|act| matches!(act, Act::AnswerPart(_))),
-            BTreeSet::from([commands::show::PART_ANSWER]),
-            "the sheet selects the one name that the rules read as a part's answer"
+            BTreeSet::from(store::acts::PART_ANSWERS),
+            "the sheet selects each name that the rules read as a part's answer"
         );
         assert_eq!(
             read_as(|act| matches!(
