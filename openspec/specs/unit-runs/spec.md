@@ -144,7 +144,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit once from the store's start, for the places of both. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and once from the store's start for the places of open bolts, started units and answered proposals, where there are any. It SHALL write every run of one read in one commit, in flume's order.
 
 #### Scenario: An end read once
 
@@ -392,7 +392,7 @@ Where flume refuses a call of `rollway run` and prints JSON, flume's words SHALL
 
 ### Requirement: Each call to flume ends at its limit
 
-Rollway SHALL end each read of flume at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
+Rollway SHALL end each read of flume, and each ask that a planning run's place be done, at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
 
 #### Scenario: The limit of each call
 

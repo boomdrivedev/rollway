@@ -10,7 +10,7 @@ use std::rc::Rc;
 use rollway_rules::signed;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
-use weir_resident::kit::{Kit, Scripted};
+use weir_resident::kit::{Answer, Kit, Scripted};
 
 use super::{printed, Host, Refused, Vars};
 use crate::drive::local;
@@ -69,7 +69,7 @@ pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
 /// id from a counter from `0xe0`, no key, a copy of the ledger that holds
-/// no key, and a child call with nothing scripted. A test that scripts it
+/// no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
@@ -88,8 +88,17 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         }),
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
-        run: Box::new(Scripted::default()),
+        run: Box::new(empty_flume()),
     }
+}
+
+/// A child call whose flume holds no launch, and nothing else scripted.
+fn empty_flume() -> Scripted {
+    let flume = Scripted::default();
+    let read = ["launches", "--json", "--drive", "local", "--after", "0"];
+    let none = json!({"launches": {"launches": [], "last": 0}});
+    flume.script("flume", &read, Answer::code(0).stdout(none.to_string()));
+    flume
 }
 
 /// The kind of the error that `outcome` is, and the commands that help with
