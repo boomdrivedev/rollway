@@ -1361,16 +1361,11 @@ pub(crate) mod tests {
 
     /// The name of each event of the store's log, in its order.
     pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
-        let leader = store.leader().expect("the store is open");
-        let db = leader.db().lock().unwrap();
-        let mut statement = db
-            .eventlog_conn()
-            .prepare("SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient")
-            .unwrap();
-        let names = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap();
-        names.map(Result::unwrap).collect()
+        let log = store.log().expect("the store is open");
+        let sql = "SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
+        let rows = log.rows(sql, &[]).unwrap().into_iter();
+        rows.map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
@@ -1430,8 +1425,8 @@ pub(crate) mod tests {
     }
 
     /// A commit that holds an event of version 3 is refused whole, naming
-    /// the store, the event and its version, and the store holds neither
-    /// event.
+    /// the store and the event, as a name that the cloud does not speak, and
+    /// the store holds neither event.
     #[test]
     fn a_commit_of_another_version() {
         kit::run(Setup::default(), |kit| async move {
@@ -1444,7 +1439,7 @@ pub(crate) mod tests {
                 ])
                 .await;
             let words = answer.expect_err("the commit was taken").to_string();
-            for named in ["rollway_local", "v3.BoltHeld", "version 3"] {
+            for named in ["rollway_local", "v3.BoltHeld", "the cloud speaks"] {
                 assert!(words.contains(named), "{named}: {words}");
             }
             assert_eq!(logged(&store), Vec::<String>::new());
@@ -1460,7 +1455,10 @@ pub(crate) mod tests {
     #[test]
     fn the_makers_of_the_stores_events() {
         let spoken = spoken();
-        assert_eq!(spoken.versions, SPOKEN);
+        for name in events::NAMES {
+            let is_third = name.starts_with("v3.");
+            assert_eq!(spoken.names.contains(name), !is_third, "{name}");
+        }
         assert_eq!(SPOKEN, [1, 2, 4, 5]);
         assert!(events::NAMES.contains(&"v4.BoltOwned"));
         let fifth: Vec<&str> = events::NAMES

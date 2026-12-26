@@ -260,7 +260,7 @@ pub async fn answer(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
-    let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
+    let event = Event::write(v5::ProposalPartAnswered::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -315,7 +315,7 @@ mod tests {
         let mut host = support::host(kit, "");
         let keys = SoftKeys::default();
         let path = kit.state().join("id_ed25519_sk");
-        keys.make(&path, Made::SecurityKey);
+        keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
         (host, keys, path)
     }
@@ -744,7 +744,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let keys = SoftKeys::default();
             let path = kit.state().join("id_ed25519_sk");
-            let key: PublicKey = keys.make(&path, Made::SecurityKey);
+            let key: PublicKey = keys.make(&path, Made::Ed25519Sk);
             host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
             answer(
@@ -793,7 +793,7 @@ mod tests {
                 xdg_config_home: Some(config),
             };
             let keys = SoftKeys::default();
-            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::SecurityKey);
+            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::Ed25519Sk);
             host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
             answer(

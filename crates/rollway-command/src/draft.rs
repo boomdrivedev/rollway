@@ -88,7 +88,7 @@ pub struct Against<'a> {
 /// it, in weir's words.
 pub fn proposal(text: &str, against: Against<'_>) -> Result<Event, String> {
     let args = resolved(text, against)?;
-    Event::read(v1::ProposalMade::NAME, args)
+    Event::write(v1::ProposalMade::NAME, args)
         .map_err(|refused| format!("the proposal is refused: {refused}"))
 }
 

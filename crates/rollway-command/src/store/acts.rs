@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn a_field_changed_after_its_signature() {
         let (_, mut acts) = proposed();
-        let yes = answered(&acts, &SoftKey::new(Made::SecurityKey), "approved");
+        let yes = answered(&acts, &SoftKey::new(Made::Ed25519Sk, 1), "approved");
         for field in yes
             .as_object()
             .unwrap()
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn a_unit_changed_by_a_later_yes() {
         let (mut log, acts) = proposed();
-        let key = SoftKey::new(Made::SecurityKey);
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
         log.push(event(
             2,
             "v5.ProposalAnswered",
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn an_act_of_another_log() {
         let (mut log, acts) = proposed();
-        let key = SoftKey::new(Made::SecurityKey);
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
         let yes = answered(&acts, &key, "approved");
         log[0].session = "another".to_owned();
         let checked = Acts::of("local", log.clone()).check("v5.ProposalAnswered", &yes);

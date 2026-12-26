@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v2.BoltApproved")]
-#[serde(deny_unknown_fields)]
 pub struct BoltApproved {
     ///The approver who signed it, by their member id.
     pub approver: Member,
@@ -29,7 +28,6 @@ pub struct BoltApproved {
     Debug
 )]
 #[event(name = "v2.BoltPolicySet")]
-#[serde(deny_unknown_fields)]
 pub struct BoltPolicySet {
     ///When it was set.
     pub at: Time,
@@ -215,7 +213,6 @@ impl ::std::convert::From<::std::string::String> for Time {
     Debug
 )]
 #[event(name = "v2.UnitDropped")]
-#[serde(deny_unknown_fields)]
 pub struct UnitDropped {
     ///When it was dropped.
     pub at: Time,
@@ -234,7 +231,6 @@ pub struct UnitDropped {
     Debug
 )]
 #[event(name = "v2.UnitMerged")]
-#[serde(deny_unknown_fields)]
 pub struct UnitMerged {
     ///When it merged.
     pub at: Time,
@@ -255,7 +251,6 @@ pub struct UnitMerged {
     Debug
 )]
 #[event(name = "v2.UnitStarted")]
-#[serde(deny_unknown_fields)]
 pub struct UnitStarted {
     ///When it started.
     pub at: Time,

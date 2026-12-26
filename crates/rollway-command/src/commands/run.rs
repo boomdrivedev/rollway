@@ -536,7 +536,7 @@ impl Plan {
     /// `run` judged by the rules over the plan, which it moves: its event
     /// and the state that it leaves its unit in, or why it is refused.
     fn judged(&mut self, run: UnitRun) -> Result<(Event, UnitState), String> {
-        let event = Event::read(run.name, run.args.clone()).map_err(|why| why.to_string())?;
+        let event = Event::write(run.name, run.args.clone()).map_err(|why| why.to_string())?;
         let act = Act::from_event(run.name, run.args).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
         let state = match &event {
@@ -568,7 +568,7 @@ impl Plan {
     /// by the rules over the plan, which it moves, or why it is refused.
     fn closed(&mut self, close: Value) -> Result<Event, String> {
         let name = v1::BoltClosed::NAME;
-        let event = Event::read(name, close.clone()).map_err(|why| why.to_string())?;
+        let event = Event::write(name, close.clone()).map_err(|why| why.to_string())?;
         let act = Act::from_event(name, close).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
         Ok(event)
@@ -1745,6 +1745,7 @@ mod fails {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended, Run as Runs};
     use weir_resident::kit::{self, Scripted, Setup};
     use weir_resident::store::DriveId;
@@ -1904,9 +1905,9 @@ mod fails {
     }
 
     impl Runs for Looking {
-        fn output(&self, call: Call) -> io::Result<Ended> {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
             self.read.lock().unwrap().push(units_now(&self.folders));
-            self.script.output(call)
+            self.script.output(call, halt)
         }
     }
 

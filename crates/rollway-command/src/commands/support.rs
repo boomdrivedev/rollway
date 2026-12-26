@@ -9,7 +9,6 @@ use std::rc::Rc;
 
 use rollway_rules::signed;
 use serde_json::{json, Value};
-use ssh_key::HashAlg;
 use time::OffsetDateTime;
 use weir_resident::kit::{Kit, Scripted};
 
@@ -259,7 +258,7 @@ pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], uni
 
 /// A security key of a member, made in software.
 pub(crate) fn a_key() -> SoftKey {
-    SoftKey::new(Made::SecurityKey)
+    SoftKey::new(Made::Ed25519Sk, 1)
 }
 
 /// The arguments of the `v5.ProposalAnswered` that approves the whole
@@ -284,6 +283,6 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
 /// The event's arguments `args`, signed by `key`.
 pub(crate) fn signed_by(key: &SoftKey, mut args: Value) -> Value {
     let bytes = signed::signed_bytes(&args);
-    args["signature"] = json!(key.sign_as(NAMESPACE, HashAlg::Sha512, &bytes));
+    args["signature"] = json!(key.sign(NAMESPACE, &bytes));
     args
 }

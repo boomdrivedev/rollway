@@ -17,8 +17,7 @@ use rollway_command::drive::local;
 use rollway_command::events::Event;
 use rollway_command::store::{open, DriveStore};
 use serde_json::{json, Value};
-use ssh_key::public::{Ed25519PublicKey, KeyData};
-use ssh_key::PublicKey;
+use weir_sign::soft::{Made, SoftKey};
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 
@@ -119,21 +118,9 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
         "{refusal}"
     );
 
-    // A plain `ssh-ed25519` key, made when the test runs
+    // A plain `ssh-ed25519` key, made in software
     // (no-credential-in-the-repository): its public half alone is read.
-    let mut secret = [0u8; 32];
-    getrandom::fill(&mut secret).unwrap();
-    let verifying = ed25519_dalek::SigningKey::from_bytes(&secret).verifying_key();
-    let public = PublicKey::new(
-        KeyData::Ed25519(Ed25519PublicKey(verifying.to_bytes())),
-        "a test's key",
-    );
-    let key = home.join("id_ed25519");
-    std::fs::write(
-        home.join("id_ed25519.pub"),
-        public.to_openssh().unwrap() + "\n",
-    )
-    .unwrap();
+    let key = SoftKey::new(Made::Plain, 1).write(home, "id_ed25519", "a test's key");
     let approved = rollway(home, &["approve", &id, "--key", key.to_str().unwrap()], "");
     assert_eq!(approved.status.code(), Some(1), "{approved:?}");
     let words = String::from_utf8_lossy(&approved.stderr);

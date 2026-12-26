@@ -736,6 +736,7 @@ pub(super) mod world {
     use std::sync::{Arc, Mutex};
 
     use serde_json::Value;
+    use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
 
     use super::*;
@@ -950,7 +951,7 @@ pub(super) mod world {
     }
 
     impl Run for World {
-        fn output(&self, call: Call) -> io::Result<Ended> {
+        fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
             let command = call.command();
             assert_eq!(command.get_program(), "flume");
             let arguments = command

@@ -607,7 +607,7 @@ pub fn composed(
             rule,
             words,
         };
-        let event = match Event::read(name, args) {
+        let event = match Event::write(name, args) {
             Ok(event) => event,
             Err(why) => {
                 clashes.push(refused(None, format!("the schema refuses {name}: {why}")));

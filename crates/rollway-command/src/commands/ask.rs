@@ -25,7 +25,7 @@ use rollway_brief::Brief;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use weir_bounded::{span, TRY_FOR};
+use weir_bounded::{span, Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
@@ -493,7 +493,13 @@ fn launched(
         if let Some(recipient) = recipient {
             arguments.extend(["--recipient".as_ref(), OsStr::new(recipient)]);
         }
-        ran(asking, "flume", "flume launch", &arguments, None)
+        ran(
+            asking,
+            "flume",
+            "flume launch",
+            &arguments,
+            flume::LAUNCH_FOR,
+        )
     };
     let printed = match launch(asked.recipient.as_deref()) {
         Err(Refused::Words(words))
@@ -534,7 +540,7 @@ fn answered<T: DeserializeOwned>(
 ) -> Result<T, Refused> {
     let called = format!("{program} {}", subcommand.join(" "));
     let arguments: Vec<&OsStr> = subcommand.iter().chain(options).map(OsStr::new).collect();
-    let printed = ran(asking, program, &called, &arguments, Some(TRY_FOR))?;
+    let printed = ran(asking, program, &called, &arguments, TRY_FOR)?;
     serde_json::from_slice(&printed)
         .map_err(|error| Refused::Words(format!("the answer of `{called}` does not read: {error}")))
 }
@@ -548,22 +554,18 @@ fn ran(
     program: &str,
     called: &str,
     arguments: &[&OsStr],
-    limit: Option<Duration>,
+    limit: Duration,
 ) -> Result<Vec<u8>, Refused> {
     let mut command = Command::new(program);
     command.args(arguments);
-    let mut call = Call::new(called, command);
-    if let Some(limit) = limit {
-        call = call.with_limit(limit);
-    }
     let ended = asking
         .run
-        .output(call)
+        .output(Call::new(called, command, limit), &Halt::default())
         .map_err(|error| Refused::Words(format!("{program} does not run: {error}")))?;
     if ended.stopped.is_some() {
         return Err(Refused::Words(format!(
             "`{called}` was still going after {}, and was stopped",
-            span(limit.unwrap_or(TRY_FOR))
+            span(limit)
         )));
     }
     match ended.status {
@@ -891,14 +893,18 @@ mod tests {
         }
 
         impl Run for Keeping {
-            fn output(&self, call: Call) -> std::io::Result<weir_resident::children::Ended> {
+            fn output(
+                &self,
+                call: Call,
+                halt: &Halt,
+            ) -> std::io::Result<weir_resident::children::Ended> {
                 let arguments: Vec<String> = call
                     .command()
                     .get_args()
                     .map(|argument| argument.to_str().unwrap().to_owned())
                     .collect();
                 if arguments.first().is_some_and(|first| first == "launch") {
-                    assert_eq!(call.limit(), None, "a launch is never ended partway");
+                    assert_eq!(call.limit(), Duration::from_secs(3600));
                     let file = &arguments[after(&arguments, "--params-file")];
                     self.asks.lock().unwrap().push(Asks {
                         parameters: std::fs::read_to_string(file).unwrap(),
@@ -907,9 +913,9 @@ mod tests {
                     let given: Vec<&str> = arguments.iter().map(String::as_str).collect();
                     self.scripted.script("flume", &given, self.launch.clone());
                 } else {
-                    assert_eq!(call.limit(), Some(TRY_FOR));
+                    assert_eq!(call.limit(), TRY_FOR);
                 }
-                self.scripted.output(call)
+                self.scripted.output(call, halt)
             }
         }
 

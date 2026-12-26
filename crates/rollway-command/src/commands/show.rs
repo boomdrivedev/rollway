@@ -98,8 +98,6 @@ mod tests {
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Scripted, Setup};
 
-    use ssh_key::HashAlg;
-
     use super::*;
     use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
@@ -328,7 +326,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let keys = SoftKeys::default();
             let path = kit.state().join("id_ed25519_sk");
-            let key = keys.make(&path, Made::SecurityKey);
+            let key = keys.make(&path, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             let (made, bolt) = (id(0xa1), id(0xb1));
             support::made(
@@ -402,8 +400,8 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as("rollway", HashAlg::Sha512, b"other bytes");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign("rollway", b"other bytes");
             let dropped = json!({
                 "proposal": made,
                 "owner": null,
@@ -521,8 +519,8 @@ mod tests {
             .await;
             let by_place = points_change(&made, 1, &first, 5, Some(PLACE), None);
             support::write(&host, "v1.ProposalChanged", by_place).await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as(sign::NAMESPACE, HashAlg::Sha512, b"a change");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign(sign::NAMESPACE, b"a change");
             let signed = points_change(&made, 1, &first, 8, None, Some(&signature));
             support::commit(&kit, "v1.ProposalChanged", signed).await;
 

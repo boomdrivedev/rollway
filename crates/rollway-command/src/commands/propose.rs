@@ -133,7 +133,7 @@ fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
         .iter()
         .filter_map(|unit| unit["bolt"].as_str())
         .collect();
-    Event::read(
+    Event::write(
         v5::ProposalPartsSet::NAME,
         json!({
             "proposal": made["proposal"],

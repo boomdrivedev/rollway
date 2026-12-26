@@ -112,7 +112,7 @@ pub async fn approve(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the approval")?;
     args["signature"] = json!(signature);
-    let event = Event::read(v2::BoltApproved::NAME, args.clone())
+    let event = Event::write(v2::BoltApproved::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the approval is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -162,7 +162,7 @@ mod tests {
         let mut host = support::host(kit, "");
         let keys = SoftKeys::default();
         let path = kit.state().join("id_ed25519_sk");
-        let key = keys.make(&path, Made::SecurityKey);
+        let key = keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
         host.ledger = support::ledger(&[(key.clone(), "member-7f3a")]);
         (host, keys, path, key)
