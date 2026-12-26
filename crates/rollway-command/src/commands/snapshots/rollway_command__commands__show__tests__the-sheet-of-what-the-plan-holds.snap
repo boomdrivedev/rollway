@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheet.text
 ---
-Your yes allows 2 units, changes 1 unit, moves 1 unit and drops 1 unit in 1 repository.
+Build these 2 pieces, and change your plan like this?
 why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
 
 boomdrivedev/rollway

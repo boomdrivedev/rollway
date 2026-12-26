@@ -1,6 +1,6 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan, for each command that shows one. Its first
-//! line says what is asked of the person. Then comes a section for each
+//! line asks the person for their answer. Then comes a section for each
 //! repository with its bolts, each by its goal, their units and its
 //! chores, each unit marked with what the proposal does to it, and at last
 //! the proposal's id. A unit gives its title, two lines of its words at
@@ -159,36 +159,32 @@ fn listing(items: &[String]) -> String {
     }
 }
 
-/// What a yes does with the units of `proposed`, in words; of a proposal
-/// that touches none, with its bolts.
-fn does_words(proposed: &Proposed) -> String {
-    let done: Vec<(&str, usize)> = [
-        ("allows", Does::Add),
-        ("changes", Does::Change),
-        ("moves", Does::Move),
-        ("drops", Does::Drop),
-    ]
-    .into_iter()
-    .map(|(word, does)| {
-        let of = proposed.units.iter().filter(|unit| unit.does == does);
-        (word, of.count())
-    })
-    .filter(|(_, count)| *count > 0)
-    .collect();
-    let words: Vec<String> = done
-        .iter()
-        .map(|(word, count)| format!("{word} {}", counted(*count, "unit")))
-        .collect();
-    if words.is_empty() {
-        format!("changes {}", counted(proposed.bolts.len(), "bolt"))
-    } else {
-        listing(&words)
+/// The question that the first line of a waiting proposal's sheet asks, of
+/// `units`, what it touches: whether to build the units that it adds, or to
+/// change the plan where it holds more or other. It promises nothing, for a
+/// yes alone starts nothing. A send-back and a drop ask of the whole.
+fn question(units: &[ProposedUnit], given: Given) -> String {
+    let pieces = |count: usize| match count {
+        1 => "this piece".to_owned(),
+        _ => format!("these {count} pieces"),
+    };
+    let added = units.iter().filter(|unit| unit.does == Does::Add).count();
+    match given {
+        Given::SentBack => "Send this plan back?".to_owned(),
+        Given::Dropped => "Drop this plan?".to_owned(),
+        Given::Approved if added == 0 => "Change your plan like this?".to_owned(),
+        Given::Approved if added == units.len() => format!("Build {}?", pieces(added)),
+        Given::Approved => {
+            format!("Build {}, and change your plan like this?", pieces(added))
+        }
     }
 }
 
 /// The first line of the sheet of `proposal`, read as `proposed`: what is
-/// asked of the person, or what `answering`, the answer that they are about
-/// to sign, does; of an answered proposal, how it was answered.
+/// asked of the person, by `answering`, the answer that they are about to
+/// sign, where there is one; of an answered proposal, how it was answered.
+/// Where they answer one of several `parts`, the question is of that part,
+/// and a second line says whose it is, with its units.
 fn head(
     proposal: &Proposal,
     proposed: &Proposed,
@@ -203,36 +199,21 @@ fn head(
         ProposalState::SentBack => return format!("Sent back: {units} {place}."),
         ProposalState::Dropped => return format!("Dropped: {units} {place}."),
     }
-    let does = does_words(proposed);
-    let acts = |given: Given, yes: &'static str| match given {
-        Given::Approved => yes,
-        Given::SentBack => "This sends back",
-        Given::Dropped => "This drops",
+    let (given, owner) = answering.unwrap_or((Given::Approved, None));
+    let answered = parts
+        .iter()
+        .find(|part| part.part.owner.as_deref() == owner)
+        .filter(|_| answering.is_some() && parts.len() > 1);
+    let Some(PartStanding { part, .. }) = answered else {
+        return question(&proposed.units, given);
     };
-    match answering {
-        Some((given, owner)) if parts.len() > 1 => {
-            let of = parts
-                .iter()
-                .find(|part| part.part.owner.as_deref() == owner);
-            let named: Vec<String> = of
-                .iter()
-                .flat_map(|part| &part.part.units)
-                .map(unit_title)
-                .collect();
-            format!(
-                "{} {}, {}: {}.",
-                acts(given, "Your yes covers"),
-                crate::commands::answer::part_words(owner),
-                counted(named.len(), "unit"),
-                listing(&named)
-            )
-        }
-        None if parts.len() > 1 => {
-            format!("A yes to each of its {} parts {does} {place}.", parts.len())
-        }
-        None | Some((Given::Approved, _)) => format!("Your yes {does} {place}."),
-        Some((given, _)) => format!("{} {units} {place}.", acts(given, "")),
-    }
+    let named: Vec<String> = part.units.iter().map(unit_title).collect();
+    let whose = crate::commands::answer::part_words(owner);
+    format!(
+        "{}\nyou answer {whose}: {}",
+        question(&part.units, given),
+        listing(&named)
+    )
 }
 
 /// Why a proposal is due, in words.

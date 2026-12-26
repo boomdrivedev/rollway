@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheet.text
 ---
-Your yes allows 3 units in 2 repositories.
+Build these 3 pieces?
 made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
 why: it was asked for, the move of the drive from crew
 

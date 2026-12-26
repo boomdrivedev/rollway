@@ -34,7 +34,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its chores | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal: what a yes does, and its units | `rollway show <id or prefix>` |
+| The sheet of one proposal: what it asks of a member, and its units | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
 
 Add `--json` to any command for one JSON object that a program reads.

@@ -258,7 +258,7 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     Your yes allows 3 units in 2 repositories.\n\
+                     Build these 3 pieces?\n\
                      why: it was asked for, the move of the drive from crew\n\
                      \n\
                      {ROLLWAY}\n\

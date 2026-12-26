@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: short.text
 ---
-Your yes allows 3 units in 2 repositories.
+Build these 3 pieces?
 why: it was asked for, the move of the drive from crew
 
 boomdrivedev/flume

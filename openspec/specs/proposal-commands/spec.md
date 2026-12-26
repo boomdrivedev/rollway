@@ -97,14 +97,19 @@ A draft's order of its repositories, as it first names them, of its new bolts, o
 - **WHEN** a draft whose repositories, bolts, units and waits stand in no order of their names is proposed, shown and approved, and the plan is read
 - **THEN** the sheet, its JSON and the plan give each in the draft's order
 
-### Requirement: The sheet's first line says what is asked of the person
+### Requirement: The sheet's first line asks the person
 
-The first line of a sheet SHALL say what the reader's yes does: how many units it allows, changes, moves and drops, in how many repositories. Before a member's answer is signed, it SHALL say what that answer does, naming the part and its units where the proposal has several parts. Of an answered proposal it SHALL say how it was answered.
+The first line of a waiting proposal's sheet SHALL be a question that promises nothing: `Build these <n> pieces?`, or `Build this piece?`, of the units that it adds; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of that part, and the second line SHALL say whose part it is, with its units. The first line of an answered proposal's sheet SHALL say how it was answered.
 
 #### Scenario: Three units wait
 
 - **WHEN** a waiting proposal that adds three units in two repositories is shown
-- **THEN** the first line is `Your yes allows 3 units in 2 repositories.`
+- **THEN** the first line is `Build these 3 pieces?`
+
+#### Scenario: A plan that adds, changes and drops
+
+- **WHEN** a waiting proposal that adds two units, changes one and drops one is shown
+- **THEN** the first line is `Build these 2 pieces, and change your plan like this?`
 
 ### Requirement: The sheet shows each repository's bolts and their units
 

@@ -20,12 +20,16 @@
 //! answer to a proposal that changed since is refused, and says so.
 
 use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart};
 use rollway_rules::signed::made;
 use rollway_rules::{judge, turns, Act, PartState, ProposalPart, ProposalState, Standing};
 use serde_json::json;
+use time::{OffsetDateTime, UtcOffset};
+use weir_resident::children::{Call, Run};
 
 use super::proposals::own;
 use super::signing;
@@ -177,6 +181,37 @@ fn starts_words(before: &Standing, after: &Standing) -> String {
     format!(" The units that can then start: {}.", listed(&started))
 }
 
+/// The host's offset from UTC now, as its program `date` gives it, `+0100`;
+/// none where it gives none. No crate that Rollway builds reads the zone.
+fn zone(run: &dyn Run) -> Option<UtcOffset> {
+    let mut command = Command::new("date");
+    command.arg("+%z");
+    let call = Call::new("date", command).with_limit(Duration::from_secs(2));
+    let ended = run.output(call).ok()?;
+    let said = String::from_utf8(ended.stdout).ok()?;
+    let (sign, digits) = match said.trim().split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    let (hours, minutes) = digits.split_at_checked(2)?;
+    let (hours, minutes): (i8, i8) = (hours.parse().ok()?, minutes.parse().ok()?);
+    UtcOffset::from_hms(sign * hours, sign * minutes, 0).ok()
+}
+
+/// The time of day of `at` for a person, `3:51 PM`, in `zone`, or in UTC,
+/// saying so, where there is none.
+fn time_of_day(at: OffsetDateTime, zone: Option<UtcOffset>) -> String {
+    let local = at.to_offset(zone.unwrap_or(UtcOffset::UTC));
+    let half = if local.hour() < 12 { "AM" } else { "PM" };
+    let hour = match local.hour() % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    let utc = if zone.is_none() { " UTC" } else { "" };
+    format!("{hour}:{:02} {half}{utc}", local.minute())
+}
+
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
 /// the key of Rollway's settings. The member reads the sheet before they
@@ -238,6 +273,7 @@ pub async fn answer(
     let (word, does, done) = answering.words();
     let whose = part_words(owner.as_deref());
     let notes = notes.unwrap_or_default();
+    let at = (host.clock)();
     let own = json!({
         "proposal": id,
         "owner": owner,
@@ -245,7 +281,7 @@ pub async fn answer(
         "changes": changes,
         "units": units,
         "notes": notes,
-        "at": moment((host.clock)()),
+        "at": moment(at),
     });
     let maker = acts.maker(Some(signer.public_key()));
     let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
@@ -282,7 +318,7 @@ pub async fn answer(
             starts_words(&standing, &after)
         )
     } else if approves {
-        // The sheet's first line says it.
+        // The sheet's first line asks it.
         String::new()
     } else {
         format!("{} ", outcome_words(&after, &id, changes))
@@ -312,21 +348,25 @@ pub async fn answer(
     } else {
         String::new()
     };
+    let time = time_of_day(at, zone(&*host.run));
     let approved = state == Some(ProposalState::Approved);
     // On a drive with the cloud the broker starts the units.
     let clouds = host.store.syncing().is_some();
     if approved && clouds {
-        text.push_str("Your yes is signed. The drive's cloud starts the work.\n");
+        text.push_str(&format!(
+            "Yes, signed at {time}. The drive's cloud starts it.\n"
+        ));
     } else if approved {
-        text.push_str("Your yes is signed. The yes alone starts nothing.\n");
+        // A yes alone starts nothing, and this line is where it says so.
+        text.push_str(&format!("Yes, signed at {time}. "));
     } else {
         text.push_str(&format!(
-            "Your answer is signed: {whose} {done}, and {}.\n",
+            "Signed at {time}: {whose} {done}, and {}.\n",
             proposal_words(&after, &id, changes)
         ));
     }
     let next = if approved && !clouds {
-        Some(("This starts the work", "rollway run --follow"))
+        Some(("Start it and watch", "rollway run --follow"))
     } else if state == Some(ProposalState::Waiting) {
         Some(("See what still waits", "rollway show"))
     } else {
@@ -344,11 +384,13 @@ pub async fn answer(
 mod tests {
     use std::path::PathBuf;
 
+    use time::format_description::well_known::Rfc3339;
+
     use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
@@ -425,6 +467,9 @@ mod tests {
     fn a_yes() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
+            let clock = Scripted::default();
+            clock.script("date", &["+%z"], kit::Answer::code(0).stdout("+0651\n"));
+            host.run = Box::new(clock);
             let proposal = waiting(&host).await;
             let answer = answer(
                 &mut host,
@@ -462,19 +507,34 @@ mod tests {
             assert_eq!(states, [UnitState::Queued, UnitState::Queued]);
             assert_eq!(keys.signatures(), 1);
             let told = keys.told();
-            assert!(
-                told.starts_with("Your yes allows 2 units in 1 repository.\n"),
-                "{told}"
-            );
+            assert!(told.starts_with("Build these 2 pieces?\n"), "{told}");
             assert!(
                 told.ends_with(&format!("\n{proposal}\n\nYour key signs it now.\n")),
                 "{told}"
             );
             assert_eq!(
                 answer.text,
-                "Your yes is signed. The yes alone starts nothing.\nThis starts the work: rollway run --follow\n"
+                "Yes, signed at 3:51 PM. Start it and watch: rollway run --follow\n"
             );
         });
+    }
+
+    /// Moments and the offsets that `date` gives: each time as a clock on the
+    /// wall shows it, and in UTC, saying so, where `date` gives no offset.
+    #[test]
+    fn a_time_of_day() {
+        for (at, said, time) in [
+            ("2026-12-11T20:51:09Z", "-0500\n", "3:51 PM"),
+            ("2026-12-11T05:07:00Z", "-0500\n", "12:07 AM"),
+            ("2026-12-11T06:30:00Z", "+0530\n", "12:00 PM"),
+            ("2026-12-11T09:00:00Z", "", "9:00 AM UTC"),
+            ("2026-12-11T09:00:00Z", "EST\n", "9:00 AM UTC"),
+        ] {
+            let run = Scripted::default();
+            run.script("date", &["+%z"], kit::Answer::code(0).stdout(said));
+            let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
+            assert_eq!(time_of_day(at, zone(&run)), time, "{said:?}");
+        }
     }
 
     /// The words that the member is told with every word asked for give the
@@ -627,9 +687,9 @@ mod tests {
                 "{}",
                 answer.text
             );
-            assert!(keys
-                .told()
-                .contains(&format!("Your yes covers the part of {ADA}, 1 unit: ")));
+            assert!(keys.told().contains(&format!(
+                "Build this piece?\nyou answer the part of {ADA}: first\n"
+            )));
             assert!(keys.told().contains(&format!(
                 "The plan does not change with it, and the proposal then waits on the part of {SAM}."
             )));
@@ -650,7 +710,7 @@ mod tests {
             .unwrap();
             assert_eq!(second.json["state"], "approved");
             let told = keys.told();
-            let opens = format!("Your yes covers the part of {SAM}, 1 unit: second.");
+            let opens = format!("Build this piece?\nyou answer the part of {SAM}: second\n");
             let told = &told[told.find(&opens).unwrap()..];
             let first = format!(
                 "  the part of {ADA}   approved\n    units: first\n    notes: Keep it small.\n  the part of {SAM}   waiting\n    units: second\n"
