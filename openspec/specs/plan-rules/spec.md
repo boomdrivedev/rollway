@@ -86,7 +86,7 @@ The rules SHALL close an open bolt that is not held and whose units have each me
 
 ### Requirement: A unit starts once each unit it waits for has merged
 
-The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged.
+The rules SHALL start a queued unit whose bolt is open, or which is a chore, once each unit that it waits for has merged. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged.
 
 #### Scenario: A unit whose wait has not merged
 
