@@ -11,12 +11,12 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 #### Scenario: A draft across two repositories
 
-- **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a chore in `boomdrivedev/flume`, on standard input
-- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the chore in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three units, and the answer names the proposal's id
+- **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a piece with no bolt in `boomdrivedev/flume`, on standard input
+- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the last piece in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three pieces, and the answer names the proposal's id
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
-Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits, made at random. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null makes a chore. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
+Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits, made at random. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null puts it in no bolt. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
 
 #### Scenario: A unit for an open bolt
 
@@ -90,12 +90,12 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-`rollway show` SHALL draw the proposal as its changes leave it: its id, state, counts of repositories, bolts, units and points, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
+`rollway show` SHALL draw the proposal as its changes leave it: its id, state, counts of repositories, bolts, units and points, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it, and the repository's pieces with no bolt. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
 
 #### Scenario: The sheet of a proposal across two repositories
 
-- **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a chore in another repository, is shown
-- **THEN** the sheet gives a section for each repository, the bolt marked new with both units under it, the waiting unit naming the other, and the chore under its repository's chores
+- **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a piece with no bolt in another repository, is shown
+- **THEN** the sheet gives a section for each repository, the bolt marked new with both units under it, the waiting unit naming the other, and the last piece under its repository's pieces with no bolt
 
 ### Requirement: The sheet gives each claim's statement
 
@@ -103,7 +103,7 @@ The sheet that `rollway show`, `ask` and the commands of a member's answer give 
 
 #### Scenario: A sheet with its statements
 
-- **WHEN** a proposal with a bolt of two units of one claim and a chore is shown
+- **WHEN** a proposal with a bolt of two units of one claim and a piece with no bolt is shown
 - **THEN** the sheet gives the bolt's goal, each unit's words and waits, and the claim's statement under each unit, and `boom` is asked for the claim once
 
 ### Requirement: A sheet hides no words from the person who signs
@@ -117,7 +117,7 @@ The text of a sheet SHALL hold no control character but the end of a line and th
 
 ### Requirement: A moved unit shows the bolt that it came from
 
-Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or makes it a chore, the sheet SHALL show the unit under its new bolt or among the chores, with the name of the bolt that it is in now.
+Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the pieces with no bolt, with the name of the bolt that it is in now.
 
 #### Scenario: A unit moved by a change
 
