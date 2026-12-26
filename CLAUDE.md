@@ -63,10 +63,8 @@ gives every claim that stands for Rollway, and `boom search <words>`
 finds a claim by its words. Only an accepted version binds work.
 
 A design or a commit that relies on a claim names it. One that departs
-from a claim names it and says why. A new rule or decision that guides
-other work in its scope (the whole system, a context or this
-repository) is proposed to Boom as a claim, with `boom propose`, naming
-its provenance; what one change builds stays in its OpenSpec change
+from a claim names it and says why.
+Load Boom's `proposing-claims` skill before you propose a claim
 (`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
 A change to a rule or a decision is a new version of the claim that
 covers it, which amends the version that it replaces. The claim stays
