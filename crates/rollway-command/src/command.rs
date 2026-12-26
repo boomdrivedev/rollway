@@ -3,14 +3,17 @@
 //! parses the command line and runs one command, on a runtime of its own,
 //! with what it reads from this host.
 
+use std::future::Future;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::ExitCode;
 
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
+use crate::commands::follow::{Piece, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
-use crate::commands::{self, printed_on, Host, Outcome, Refused, Vars};
+use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
 use crate::ledger;
 use crate::programs::Programs;
@@ -51,7 +54,7 @@ enum Command {
         draft: Option<PathBuf>,
     },
     /// Ask for work in one repository: launch a planning run, through
-    /// flume, for the claims to make hold there
+    /// flume, for the claims to make hold there, and wait for its proposal
     Ask {
         /// The repository, as owner/name
         repository: String,
@@ -67,6 +70,13 @@ enum Command {
         /// and chore
         #[arg(long = "kind")]
         kinds: Vec<String>,
+        /// The recipient of the planning run's ends, a terminal's session or
+        /// a role's address, else the one that flume finds, else rollway
+        #[arg(long)]
+        recipient: Option<String>,
+        /// Answer once the planning run is launched, as --json does
+        #[arg(long)]
+        no_wait: bool,
     },
     /// The proposals that wait
     Proposals {
@@ -76,8 +86,9 @@ enum Command {
     },
     /// The sheet of one proposal
     Show {
-        /// The proposal, by its id or a prefix of it
-        proposal: String,
+        /// The proposal, by its id or a prefix of it, else the one that
+        /// waits
+        proposal: Option<String>,
     },
     /// Each repository's line of open bolts, with their units, and its
     /// chores
@@ -98,9 +109,14 @@ enum Command {
     /// turn has come, and record each start
     Run {
         /// The recipient of each place's ends, a terminal's session or a
-        /// role's address, else the one that flume finds
+        /// role's address, else the one that flume finds, else rollway
         #[arg(long)]
         recipient: Option<String>,
+        /// Go on until nothing of the plan is left to run, make each bolt's
+        /// branch and ask for its landing, and say each change of a piece,
+        /// with --json as one object on a line
+        #[arg(long)]
+        follow: bool,
     },
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
@@ -166,9 +182,9 @@ enum Step {
 /// with `--bolt` of one head of a bolt. `--part` and `--notes` go with a
 /// proposal alone, and `--artifact` and `--repository` with `--bolt` alone.
 #[derive(Args)]
-#[command(group(ArgGroup::new("approved").required(true).args(["proposal", "bolt"])))]
+#[command(group(ArgGroup::new("approved").args(["proposal", "bolt"])))]
 struct Approving {
-    /// The proposal, by its id or a prefix of it
+    /// The proposal, by its id or a prefix of it, else the one that waits
     proposal: Option<String>,
     /// The part, by its owner's member id, or `none` for the part of no
     /// owner; the proposal's one part where it has one
@@ -183,10 +199,10 @@ struct Approving {
     bolt: Option<String>,
     /// The head that the approval lets through, by its full commit id,
     /// else the revision at which the bolt's newest merged unit landed
-    #[arg(long, conflicts_with = "proposal")]
+    #[arg(long, conflicts_with = "proposal", requires = "bolt")]
     artifact: Option<String>,
     /// The repository of the open bolt that the name names, as owner/name
-    #[arg(long, conflicts_with = "proposal")]
+    #[arg(long, conflicts_with = "proposal", requires = "bolt")]
     repository: Option<String>,
     /// Your security key's private key file, else the key of Rollway's
     /// settings
@@ -197,8 +213,8 @@ struct Approving {
 /// The arguments of a member's answer of one part of a proposal.
 #[derive(Args)]
 struct Answering {
-    /// The proposal, by its id or a prefix of it
-    proposal: String,
+    /// The proposal, by its id or a prefix of it, else the one that waits
+    proposal: Option<String>,
     /// The part, by its owner's member id, or `none` for the part of no
     /// owner; the proposal's one part where it has one
     #[arg(long)]
@@ -219,8 +235,14 @@ pub fn main(build: Build) -> ExitCode {
         .ok()
         .and_then(|executable| version::installed(&executable));
     let cli = arguments(version::line(build, installed.as_ref()));
-    let outcome = run(build, cli.drive.as_deref(), cli.command);
-    let printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    let lines = cli.json && matches!(cli.command, Command::Run { follow: true, .. });
+    let outcome = run(build, cli.drive.as_deref(), cli.json, cli.command);
+    let mut printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    if lines {
+        // Each value that a follow prints is one line, its last too.
+        let value: Option<serde_json::Value> = serde_json::from_str(&printed.stdout).ok();
+        printed.stdout = value.map_or(printed.stdout, |value| format!("{value}\n"));
+    }
     let _ = std::io::stdout().write_all(printed.stdout.as_bytes());
     let _ = std::io::stderr().write_all(printed.stderr.as_bytes());
     ExitCode::from(printed.exit)
@@ -237,7 +259,7 @@ fn arguments(line: String) -> Cli {
 /// that `drive`, else `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
 /// where the drive is of no drive's form. A planning run's step takes its
 /// drive from its brief alone.
-fn run(build: Build, drive: Option<&str>, command: Command) -> Outcome {
+fn run(build: Build, drive: Option<&str>, json: bool, command: Command) -> Outcome {
     let command = match command {
         Command::Planning(step) => return planning(build, step),
         command => command,
@@ -250,22 +272,72 @@ fn run(build: Build, drive: Option<&str>, command: Command) -> Outcome {
             claims,
             folder,
             kinds,
+            recipient,
+            no_wait,
         } => {
-            return ask(
-                drive,
-                &Asked {
-                    repository,
-                    claims,
-                    folder,
-                    kinds,
-                },
-            )
+            let asked = Asked {
+                repository,
+                claims,
+                folder,
+                kinds,
+                recipient,
+            };
+            let (answer, planning) = ask(drive.clone(), &asked)?;
+            if json || no_wait {
+                return Ok(answer);
+            }
+            say(&answer, false);
+            let mut host = host(build, drive);
+            return runtime()?.block_on(async {
+                commands::ask::wait(&mut host, &mut screen(false), &planning).await
+            });
         }
         command => command,
     };
+    runtime()?.block_on(dispatch(&mut host(build, drive), json, command))
+}
+
+/// Prints `answer` at once, as text or as one line of JSON.
+fn say(answer: &Answer, json: bool) {
+    let mut out = std::io::stdout().lock();
+    let _ = if json {
+        writeln!(out, "{}", answer.json)
+    } else {
+        out.write_all(answer.text.as_bytes())
+    };
+    let _ = out.flush();
+}
+
+/// This process's terminal, whose Ctrl-C stops a command's waiting. A
+/// program that the command runs is in a process group of its own, so the
+/// Ctrl-C ends none.
+fn screen(json: bool) -> Screen {
+    let stop: Pin<Box<dyn Future<Output = ()>>> = Box::pin(async {
+        // With no signal to hear, the wait goes on and Ctrl-C ends the
+        // process.
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    });
+    Screen {
+        say: Box::new(move |answer| say(answer, json)),
+        stop,
+    }
+}
+
+/// A runtime for one command.
+fn runtime() -> Result<tokio::runtime::Runtime, Refused> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))
+}
+
+/// What a command reads of this host, with the store of `drive`.
+fn host(build: Build, drive: DriveId) -> Host {
     let store = DriveStore::of_host(drive, build.of_store());
     let programs = Programs::new(store.state().map(Path::to_path_buf));
-    let mut host = Host {
+    Host {
         store,
         stdin: Box::new(|| {
             let mut text = String::new();
@@ -277,18 +349,13 @@ fn run(build: Build, drive: Option<&str>, command: Command) -> Outcome {
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
         run: Box::new(programs),
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
-    runtime.block_on(dispatch(&mut host, command))
+    }
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
-/// the `flume` on `PATH`, each through the child call of [`Programs`]. An
-/// ask opens no store.
-fn ask(drive: DriveId, asked: &Asked) -> Outcome {
+/// the `flume` on `PATH`, each through the child call of [`Programs`]. It
+/// opens no store.
+fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
@@ -313,11 +380,7 @@ fn planning(build: Build, step: Step) -> Outcome {
         git: PathBuf::from("git"),
         place: std::env::var_os(FLUME_PLACE_ID).map(|place| place.to_string_lossy().into_owned()),
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
-    runtime.block_on(async {
+    runtime()?.block_on(async {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
@@ -326,13 +389,13 @@ fn planning(build: Build, step: Step) -> Outcome {
 }
 
 /// Runs `command` with `host`.
-async fn dispatch(host: &mut Host, command: Command) -> Outcome {
+async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal } => commands::show::show(host, &proposal).await,
+        Command::Show { proposal } => commands::show::show(host, proposal.as_deref()).await,
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
@@ -358,7 +421,7 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
             ..
         }) => {
             let answering = Answering {
-                proposal: proposal.unwrap_or_default(),
+                proposal,
                 part,
                 notes,
                 key,
@@ -383,7 +446,14 @@ async fn dispatch(host: &mut Host, command: Command) -> Outcome {
             .await
         }
         Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
-        Command::Run { recipient } => commands::run::run(host, recipient.as_deref()).await,
+        Command::Run {
+            recipient,
+            follow: false,
+        } => commands::run::run(host, recipient.as_deref()).await,
+        Command::Run {
+            recipient,
+            follow: true,
+        } => commands::follow::follow(host, recipient.as_deref(), &mut screen(json)).await,
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),
@@ -395,7 +465,7 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome 
     commands::answer::answer(
         host,
         given,
-        &answering.proposal,
+        answering.proposal.as_deref(),
         answering.part.as_deref(),
         answering.notes.as_deref(),
         answering.key.as_deref(),
@@ -412,7 +482,7 @@ mod tests {
         Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied())).is_ok()
     }
 
-    /// `approve` takes a proposal, with `--notes` and `--part`, or
+    /// `approve` takes a proposal, with `--notes` and `--part`, or none, or
     /// `--bolt`, with `--artifact`; `send-back` and `drop` take `--part`;
     /// `bolt policy` takes `--place`. `approve` refuses a proposal and
     /// `--bolt` together, `--artifact` or `--repository` with no `--bolt`,
@@ -426,6 +496,11 @@ mod tests {
             &["approve", "0a1b", "--notes", "Yes."][..],
             &["approve", "0a1b", "--part", "mbr-ada", "--notes", "Yes."],
             &["approve", "0a1b", "--part", "none"],
+            &["approve"],
+            &["send-back"],
+            &["drop"],
+            &["show"],
+            &["run", "--follow", "--recipient", "a/role"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
@@ -437,6 +512,7 @@ mod tests {
             &["approve", "0a1b", "--bolt", "the-bolt"][..],
             &["approve", "--artifact", commit],
             &["approve", "0a1b", "--artifact", commit],
+            &["approve", "--repository", "boomdrivedev/rollway"],
             &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
             &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
             &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
@@ -463,6 +539,14 @@ mod tests {
             &["ask", repository, "a-claim"][..],
             &["ask", repository, "a-claim@3a91c0d2e8f4", "another"],
             &["ask", repository, "a-claim", "--folder", "/clones/trial"],
+            &[
+                "ask",
+                repository,
+                "a-claim",
+                "--no-wait",
+                "--recipient",
+                "me",
+            ],
             &[
                 "ask", repository, "a-claim", "--kind", "change", "--kind", "fix",
             ],

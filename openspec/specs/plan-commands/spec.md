@@ -21,7 +21,7 @@ Each command SHALL read and write the store of the drive that `--drive` names, e
 
 ### Requirement: A command answers as text, or as JSON with --json
 
-Each command SHALL print its answer to standard output as text for a person, or, given `--json`, as one JSON value. It SHALL exit 0 where it did what it was asked.
+Each command SHALL print its answer to standard output as text for a person, or, given `--json`, as one JSON value; `rollway run --follow` prints one on each line. It SHALL exit 0 where it did what it was asked. The text of a waiting proposal's sheet and of a member's answer SHALL end with the command to run next, where one is.
 
 #### Scenario: The plan as JSON
 
@@ -50,6 +50,20 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 - **WHEN** the open bolt A is manual and approved at one head by `member-7f3a`, then at the same head by `member-91c2`, the open bolt B has no policy, and `rollway plan` is run, then `rollway --json plan`
 - **THEN** the text gives A manual, approved at the head's short id by `member-7f3a` and `member-91c2`, and B under its branch's policy; the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers, and B's `policy` and `approved` null
+
+### Requirement: The plan gives where a bolt's merge stands
+
+`rollway plan` SHALL give, for each repository, the five bolts that merged last, each with its commit and its branch. On a drive with no cloud it SHALL ask flume for the place of each open bolt whose units have ended, and SHALL give under that bolt that its merge is under test, or was sent back with the merge queue's words, and the command that answers it where flume waits for the person.
+
+#### Scenario: A merged bolt
+
+- **WHEN** a bolt's close is recorded, and `rollway plan` is run
+- **THEN** the bolt is in no line of open bolts, and is given as merged with its commit
+
+#### Scenario: A bolt sent back
+
+- **WHEN** the merge queue failed a bolt's merge, and flume waits on the person to ask again
+- **THEN** the plan gives, under the open bolt, the merge queue's words and the `flume retry` that answers
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
@@ -86,7 +100,7 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 ### Requirement: The plan gives the acts passed over on bolts and units
 
-`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` and `v5.PartAnswered`, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
+`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
 
 #### Scenario: A hold and a proposal passed over
 

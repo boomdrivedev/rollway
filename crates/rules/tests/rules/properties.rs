@@ -242,6 +242,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
     for offered in &refusal.offer {
         let made = Act::Change(ChangeProposal {
             proposal: change.proposal.clone(),
+            proposal_hash: None,
             number,
             change: offered.clone(),
         });
@@ -249,8 +250,10 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
             .map_err(|refused| format!("{offered:?} is refused: {refused:?}"))?;
         number += 1;
     }
+    // Its maker reads the proposal again, as the offers leave it.
     let again = Act::Change(ChangeProposal {
         number,
+        proposal_hash: rollway_rules::signed::proposal_hash(&trial, &change.proposal),
         ..change.clone()
     });
     judge(&mut trial, &again)
@@ -433,6 +436,7 @@ fn two_units_in_a_bolt() -> (Standing, Vec<String>) {
     let units = standing.yes_units(&proposal, 0).unwrap();
     let yes = Act::Answer(AnswerProposal {
         proposal,
+        proposal_hash: None,
         answer: Answer::Approved,
         changes: 0,
         units: units.clone(),
@@ -543,6 +547,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     let target = proposal.bolts[0].bolt.clone();
     let moved = Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
         number: 1,
         change: Change::Move {
             unit: units[1].clone(),
@@ -639,6 +644,7 @@ fn an_owner_names_its_bolt_before_and_after_the_yes() {
     assert_eq!(owner_of_no_bolt(&standing), None);
     let yes = Act::Answer(AnswerProposal {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
         answer: Answer::Approved,
         changes: 0,
         units: standing.yes_units(&proposal.proposal, 0).unwrap(),
@@ -688,6 +694,8 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
     let yes = |standing: &Standing, owner: &str, changes| {
         Act::AnswerPart(AnswerPart {
             proposal: proposal.proposal.clone(),
+            proposal_hash: None,
+            part_hash: None,
             owner: Some(owner.to_owned()),
             answer: Answer::Approved,
             changes,
@@ -698,6 +706,7 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
     };
     let points = Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
         number: 1,
         change: Change::Points {
             unit: first.clone(),

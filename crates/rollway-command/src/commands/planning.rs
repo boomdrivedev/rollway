@@ -18,7 +18,7 @@ use weir_resident::store::DriveId;
 
 use super::{moment, Answer, Outcome, Refused};
 use crate::draft::is_id;
-use crate::events::{v1, v4, v5, Event};
+use crate::events::{v1, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Clash, Kind};
 use crate::planning::commit::{self, ANSWERS, CLASHES, PROPOSED, QUESTIONS, SETTLED};
@@ -205,7 +205,7 @@ impl Proposed {
         let text = |field: &str| args[field].as_str().unwrap_or_default().to_owned();
         match event.name() {
             v1::ProposalMade::NAME => self.proposal = Some(text("proposal")),
-            v1::ProposalChanged::NAME => self.changes.push(Joined {
+            v5::ProposalChanged::NAME => self.changes.push(Joined {
                 proposal: text("proposal"),
                 number: args["number"].as_u64().unwrap_or_default(),
             }),
@@ -213,7 +213,7 @@ impl Proposed {
                 proposal: text("proposal"),
                 change: args["change"].as_u64().unwrap_or_default(),
             }),
-            v4::BoltOwned::NAME => self.owners.push(ProposedOwner {
+            v5::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
                 bolt: text("bolt"),
                 owner: args["owner"].as_str().map(str::to_owned),
                 from: text("from"),
@@ -309,8 +309,8 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     }
     let answers = read(ANSWERS)?;
     let settled = read(SETTLED)?;
-    let (standing, count) = store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+    let (standing, acts) = store
+        .reading(|reading| Ok((reading.standing()?, reading.acts()?)))
         .await
         .map_err(Refused::Words)?;
     let composed = match answers::checked(
@@ -325,7 +325,7 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
             let at = moment((planning.clock)());
             let against = Against {
                 standing: &standing,
-                count,
+                maker: &acts.maker(None),
                 at: &at,
                 ids: &mut *planning.ids,
             };
@@ -994,7 +994,7 @@ mod tests {
             assert_eq!(
                 grouped,
                 [
-                    vec!["v1.ProposalMade", "v4.BoltOwned", "v5.ProposalPartsSet"],
+                    vec!["v1.ProposalMade", "v5.BoltOwnerSet", "v5.ProposalPartsSet"],
                     vec!["v1.ElaborationProposed"],
                 ]
             );
@@ -1007,7 +1007,7 @@ mod tests {
                 support::logged(&kit).await,
                 [
                     "v1.ProposalMade",
-                    "v4.BoltOwned",
+                    "v5.BoltOwnerSet",
                     "v5.ProposalPartsSet",
                     "v1.ElaborationProposed"
                 ]
@@ -1019,7 +1019,7 @@ mod tests {
             assert_eq!(proposal.units[0].claims, [SIGNS]);
             let bolt = proposal.bolts[0].bolt.clone();
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", &bolt))
+                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", &bolt))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -1147,9 +1147,9 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v1.ProposalChanged",
-                    "v4.BoltOwned",
-                    "v1.ProposalChanged",
+                    "v5.ProposalChanged",
+                    "v5.BoltOwnerSet",
+                    "v5.ProposalChanged",
                     "v5.ProposalPartsSet",
                 ]]
             );
@@ -1161,9 +1161,9 @@ mod tests {
                 [
                     "v1.ProposalMade",
                     "v1.ProposalChanged",
-                    "v1.ProposalChanged",
-                    "v4.BoltOwned",
-                    "v1.ProposalChanged",
+                    "v5.ProposalChanged",
+                    "v5.BoltOwnerSet",
+                    "v5.ProposalChanged",
                     "v5.ProposalPartsSet",
                 ]
             );
@@ -1179,7 +1179,7 @@ mod tests {
             };
             assert_eq!(added.bolt.as_ref(), Some(made));
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v4::BoltOwned::NAME, "bolt", made))
+                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", made))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -1336,8 +1336,8 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v1.ProposalChanged",
-                    "v1.ProposalChanged",
+                    "v5.ProposalChanged",
+                    "v5.ProposalChanged",
                     "v5.ProposalPartsSet",
                 ]]
             );
@@ -1456,7 +1456,7 @@ mod tests {
             let clashed = run_file(&folder, "clashes.json");
             let clash = &clashed["clashes"][0];
             assert_eq!(clash["clash"], "refused");
-            assert_eq!(clash["act"], "v1.ProposalChanged");
+            assert_eq!(clash["act"], "v5.ProposalChanged");
             assert_eq!(clash["rule"], "proposal-not-waiting");
             assert_eq!(clash["questions"], json!([2]));
             assert_eq!(
@@ -1466,7 +1466,7 @@ mod tests {
                     "v1.ProposalAnswered",
                     "v1.ProposalMade",
                     "v1.ProposalMade",
-                    "v4.BoltOwned",
+                    "v5.BoltOwnerSet",
                     "v5.ProposalPartsSet",
                 ]
             );

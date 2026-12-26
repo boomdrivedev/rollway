@@ -16,7 +16,7 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v1.ProposalChanged`, `v2.BoltApproved`, `v4.BoltOwned` or `v5.PartAnswered`, and its `args`. The rules SHALL read the arguments that they judge. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its branch, its time and a unit run's `seq`.
+The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its time and a unit run's `seq`.
 
 #### Scenario: A change with its signature and its time
 
@@ -47,6 +47,15 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 - **WHEN** a JavaScript host gives the module's `judge` a standing whose waiting proposal has two parts, and the JSON text of a yes of one of them
 - **THEN** `judge` gives JSON text whose verdict takes the act, with the part's yes in the standing that it gives and the plan as it stood
+
+### Requirement: The module makes and checks a signed act
+
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. The caller SHALL check the signature itself over that text.
+
+#### Scenario: An act made and checked in a JavaScript host
+
+- **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
+- **THEN** the check takes it, and gives the same signed text
 
 ### Requirement: Text that the rules cannot read is refused with its reason
 
@@ -188,6 +197,29 @@ The module's `part_standings` SHALL take a standing as JSON text and SHALL give 
 
 - **WHEN** a JavaScript host gives the module's `part_standings` a standing whose waiting proposal has a part with a yes, followed by a change to that part's unit
 - **THEN** `part_standings` gives JSON text whose entry holds that part waiting, with its yes as its newest answer and the answer not standing
+
+### Requirement: The module gives what is due of a plan
+
+The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or `{ "request_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
+
+#### Scenario: A bolt whose units have ended
+
+- **WHEN** a JavaScript host gives `due` a bolt with one merged and one dropped unit, its place at `branch-created`
+- **THEN** `due` gives `[{ "request_merge": <the bolt's id> }]`
+
+#### Scenario: A stage that is not known
+
+- **WHEN** a JavaScript host gives `due` a place whose `stage` is `landed`
+- **THEN** it throws an `Error` whose words name the stages
+
+### Requirement: The module gives the brief of a unit's launch
+
+The module's `unit_brief` SHALL take a standing as JSON text and the id of a unit, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. Where the plan holds no such unit it SHALL throw an `Error` that names the id.
+
+#### Scenario: A unit that the plan does not hold
+
+- **WHEN** a JavaScript host gives `unit_brief` the id of no unit of the standing
+- **THEN** it throws an `Error` whose words hold that id
 
 ### Requirement: The module reads each case of the readings as the machine's build does
 

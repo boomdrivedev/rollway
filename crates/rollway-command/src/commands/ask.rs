@@ -8,8 +8,10 @@
 //! as the launch's parameters. So a drive with no cloud gets work planned
 //! (no-open-source-tool-needs-the-cloud).
 //!
-//! It opens no store: the run that it launches reads the plan. Each program
-//! runs through weir-resident's child call
+//! The launch opens no store: the run that it makes reads the plan. [`wait`]
+//! then follows the run by its status, says each of its stages, and reads
+//! Rollway's store once the run ends, for the proposal that it made. Each
+//! program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use std::ffi::OsStr;
@@ -18,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use livestore_schema::Event as _;
 use rollway_brief::Brief;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -26,7 +29,11 @@ use weir_bounded::{span, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
-use super::{Answer, Outcome, Refused};
+use super::follow::{changes, next_look, Change, Piece, Screen, Told};
+use super::show::show;
+use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
+use crate::events::{v1, v5};
+use crate::flume;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
@@ -57,6 +64,9 @@ pub struct Asked {
     pub folder: Option<PathBuf>,
     /// The kinds that a unit may name, else [`KINDS`].
     pub kinds: Vec<String>,
+    /// The recipient of the run's ends, else the one that flume finds,
+    /// else Rollway itself.
+    pub recipient: Option<String>,
 }
 
 /// What `boom repo show` gives, of which an ask reads each repository's
@@ -118,8 +128,9 @@ struct Place {
 }
 
 /// Asks for the work that `asked` names: composes the brief, finds the
-/// repository's folder and launches a planning run in it.
-pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
+/// repository's folder and launches a planning run in it. It gives its
+/// answer, and the run as a person follows it.
+pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refused> {
     let text = composed(asking, asked)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     let folder = match &asked.folder {
@@ -127,7 +138,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
         None => cloned(asking, &asked.repository)?,
     };
     let claims = claims(&brief);
-    let place = launched(asking, &asked.repository, &claims, &folder, &text)?;
+    let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
     let mut words = format!("asked for work in {}, to make hold:\n", asked.repository);
     for claim in &claims {
@@ -137,7 +148,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
         "launched {} at {}, place {}\n",
         place.identity, place.place, place.store_id
     ));
-    Ok(Answer {
+    let answer = Answer {
         text: words,
         json: json!({
             "repository": asked.repository,
@@ -147,7 +158,132 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Outcome {
             "id": place.store_id,
             "brief": brief,
         }),
-    })
+    };
+    let run = Piece {
+        repository: asked.repository.clone(),
+        place: flume::place_name(KIND, &name),
+        name: "planning".to_owned(),
+        id: Some(place.store_id),
+        folder,
+    };
+    Ok((answer, run))
+}
+
+/// Waits until the proposal of the planning run `run` stands, says each
+/// stage of the run and what it asks of the person on `screen`, and gives
+/// the proposal's sheet. It is refused in the run's own words where the run
+/// ends with no proposal. A person who stops the waiting stops that alone.
+pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome {
+    let mut told = Told::default();
+    let mut failed = None;
+    let mut unread: Option<String> = None;
+    let mut look = Duration::ZERO;
+    loop {
+        let mut said: Vec<Change> = Vec::new();
+        match flume::status(&*host.run, &run.folder, &run.place) {
+            Ok(place) => match ended(place.as_ref()) {
+                Ended::No => {
+                    failed = None;
+                    said = place.map_or_else(Vec::new, |place| changes(&mut told, run, &place));
+                }
+                // flume can be about to take a stage that failed to the
+                // next, so a failure counts once two looks find it.
+                Ended::Failed(words) if failed.as_ref() != Some(&words) => failed = Some(words),
+                Ended::Failed(words) => return made(host, run, &words).await,
+                Ended::Over(words) => return made(host, run, &words).await,
+            },
+            Err(why) if unread.as_ref() != Some(&why) => {
+                (screen.say)(&Answer {
+                    text: format!("flume does not give the run: {why}\n"),
+                    json: json!({"words": why}),
+                });
+                unread = Some(why);
+            }
+            Err(_) => {}
+        }
+        for change in &said {
+            (screen.say)(&change.answer());
+        }
+        look = next_look(look, !said.is_empty() || look.is_zero());
+        if screen.stopped_within(look).await {
+            let next = next_command(host, WAITING);
+            return Ok(Answer {
+                text: format!(
+                    "stopped waiting: the planning run goes on. Its proposal comes in: {next}\n"
+                ),
+                json: json!({"next": [next]}),
+            });
+        }
+    }
+}
+
+/// Whether a planning run ended, with why it made nothing.
+enum Ended {
+    No,
+    /// Each of its regions reached its end, or its place is gone.
+    Over(String),
+    /// It waits for a retry of a stage that failed.
+    Failed(String),
+}
+
+/// Whether the run whose place is `place` ended.
+fn ended(place: Option<&flume::Place>) -> Ended {
+    let Some(place) = place else {
+        return Ended::Over("its place is gone".to_owned());
+    };
+    let waits = place.waiting_on.as_ref();
+    if place.statechart.as_ref().is_some_and(|chart| chart.over) {
+        return Ended::Over(printed_last(place).unwrap_or_else(|| "it gave no reason".to_owned()));
+    }
+    match waits {
+        Some(waits) if waits.act == "retry" && waits.why != "answer" => {
+            let words = waits.words.clone().unwrap_or_else(|| waits.why.clone());
+            Ended::Failed(printed_last(place).unwrap_or(words))
+        }
+        _ => Ended::No,
+    }
+}
+
+/// What the last command stage of `place` that ended printed, or none.
+fn printed_last(place: &flume::Place) -> Option<String> {
+    let stages = place.stages.iter().rev();
+    let ran = stages.filter_map(|stage| stage.end.as_ref()?.ran.as_ref());
+    let printed = std::fs::read(&ran.into_iter().next()?.output).ok()?;
+    let words = shown(&printed);
+    let words = words.strip_prefix("rollway: ").unwrap_or(&words);
+    (!words.is_empty()).then(|| words.to_owned())
+}
+
+/// The sheet of the proposal that the ended planning run `run` made or
+/// changed; refused with `why` where it made none.
+async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
+    let place = run.id.clone().unwrap_or_default();
+    let proposal = host
+        .store
+        .reading(|reading| {
+            let made = reading.proposals()?.into_iter();
+            let mut made = made.filter(|made| made.place.as_deref() == Some(&*place));
+            if let Some(made) = made.next() {
+                return Ok(Some(made.proposal));
+            }
+            let changed = match reading.event(v5::ProposalChanged::NAME, "place", &place)? {
+                Some(changed) => Some(changed),
+                None => reading.event(v1::ProposalChanged::NAME, "place", &place)?,
+            };
+            Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
+        })
+        .await
+        .map_err(Refused::Words)?;
+    match proposal {
+        Some(proposal) => {
+            let mut sheet = show(host, Some(&proposal)).await?;
+            sheet.text.insert_str(0, "the plan is here:\n\n");
+            Ok(sheet)
+        }
+        None => Err(Refused::Words(format!(
+            "the planning run ended with no proposal: {why}"
+        ))),
+    }
 }
 
 /// The text of the brief of `asked`: its repository, due because a member
@@ -304,17 +440,18 @@ fn cloned(asking: &Asking, repository: &str) -> Result<PathBuf, Refused> {
     })
 }
 
-/// Launches a planning run in `folder`, whose parameters are `text`, and
-/// gives its place. flume reads the parameters' file once, whole, so the
+/// Launches a planning run of `asked` in `folder`, whose parameters are
+/// `text`, and gives its name and its place. Where the ask names no
+/// recipient and flume finds none, the launch names Rollway itself. flume reads the parameters' file once, whole, so the
 /// file goes once flume has answered. The launch has no limit: one ended
 /// partway can leave a place that the member never hears of.
 fn launched(
     asking: &mut Asking,
-    repository: &str,
+    asked: &Asked,
     claims: &[String],
     folder: &Path,
     text: &str,
-) -> Result<Place, Refused> {
+) -> Result<(String, Place), Refused> {
     let id = (asking.ids)().map_err(Refused::Words)?;
     let unwritten = |error: std::io::Error| {
         Refused::Words(format!(
@@ -331,7 +468,8 @@ fn launched(
 
     let name = format!("ask-{}", id.get(..8).unwrap_or(&id));
     let words = format!(
-        "Plan work in {repository} to make hold: {}.",
+        "Plan work in {} to make hold: {}.",
+        asked.repository,
         claims.join(", ")
     );
     let arguments: [&OsStr; 14] = [
@@ -350,14 +488,40 @@ fn launched(
         "--brief".as_ref(),
         words.as_ref(),
     ];
-    let printed = ran(asking, "flume", "flume launch", &arguments, None)?;
+    let launch = |recipient: Option<&str>| {
+        let mut arguments = arguments.to_vec();
+        if let Some(recipient) = recipient {
+            arguments.extend(["--recipient".as_ref(), OsStr::new(recipient)]);
+        }
+        ran(asking, "flume", "flume launch", &arguments, None)
+    };
+    let printed = match launch(asked.recipient.as_deref()) {
+        Err(Refused::Words(words))
+            if asked.recipient.is_none() && flume::finds_no_recipient(&words) =>
+        {
+            launch(Some(flume::RECIPIENT))
+        }
+        printed => printed,
+    };
+    let printed = printed.map_err(|refused| match refused {
+        Refused::Words(words) => match flume::unlocked(&words) {
+            Some(lock) => Refused::NotFound {
+                words: format!(
+                    "nothing was launched, since no lock of this host holds the planning kind: run `{lock}`, then ask again"
+                ),
+                next: vec![lock],
+            },
+            None => Refused::Words(words),
+        },
+        refused => refused,
+    })?;
     let launched: Launched = serde_json::from_slice(&printed).map_err(|error| {
         Refused::Words(format!(
             "flume launched the run, and its answer does not read: {error}: it printed {}",
             shown(&printed)
         ))
     })?;
-    Ok(launched.launched.place)
+    Ok((name, launched.launched.place))
 }
 
 /// What `program` answers, as JSON, to the subcommand and its words
@@ -440,6 +604,7 @@ mod tests {
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
+    use crate::commands::follow::world::{screen, Step, World};
     use crate::commands::{printed, support};
     use crate::drive::local;
 
@@ -998,7 +1163,8 @@ mod tests {
         #[test]
         fn the_answer_both_ways() {
             let flume = host(Some(FOLDER), place());
-            let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS, FALLS_BACK]));
+            let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS, FALLS_BACK]))
+                .map(|(answer, _)| answer);
             let text = printed(&outcome, false);
             assert_eq!(text.exit, 0);
             assert_eq!(
@@ -1023,6 +1189,159 @@ mod tests {
                     "brief": serde_json::from_str::<Value>(&parameters).unwrap(),
                 })
             );
+        }
+
+        /// Where flume finds nobody to answer the run, the launch names
+        /// `rollway`.
+        #[test]
+        fn a_run_that_nobody_answers() {
+            let world = World::default();
+            world.0.lock().unwrap().nobody = true;
+            let id = "e".repeat(32);
+            let asking = &mut asking(world.clone());
+            asking.ids = Box::new(move || Ok(id.clone()));
+            let (name, _) = launched(asking, &asked(&[GREETS]), &[], Path::new(FOLDER), "{}")
+                .map_err(|refused| panic!("{refused:?}"))
+                .unwrap();
+            assert_eq!(name, "ask-eeeeeeee");
+            let launch = world.calls("launch").pop().unwrap();
+            assert_eq!(launch[launch.len() - 2..], ["--recipient", "rollway"]);
+        }
+
+        /// A planning kind that no lock records: one launch is asked, which
+        /// flume refuses, and the refusal gives the whole command that locks
+        /// the kind.
+        #[test]
+        fn a_kind_that_is_not_locked() {
+            let why = "the kind rollway/plan@2 is recorded in no lock: record it by `flume kinds lock rollway/plan@2` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@2` (155; core.34)";
+            let answer = json!({"refused": {"refusal": {"reason": why}}});
+            let flume = host(
+                Some(FOLDER),
+                kit::Answer::code(1).stdout(answer.to_string()),
+            );
+            let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
+            let lock = "flume kinds lock --host rollway/plan@2 rollway/bolt@1";
+            assert_eq!(
+                support::kind(outcome.clone()),
+                ("not_found".to_owned(), json!([lock]))
+            );
+            assert_eq!(
+                refused(outcome),
+                format!("rollway: refused: nothing was launched, since no lock of this host holds the planning kind: run `{lock}`, then ask again\n")
+            );
+            assert_eq!(flume.asks.lock().unwrap().len(), 1);
+        }
+    }
+
+    /// The wait for the proposal of a run.
+    mod waits {
+        use std::future::pending;
+
+        use weir_resident::kit::Setup;
+
+        use super::*;
+        use crate::commands::support::{chore, id, PLACE};
+
+        const RUN: &str = "plan--ask-1";
+
+        fn run() -> Piece {
+            Piece {
+                repository: REPOSITORY.to_owned(),
+                name: "planning".to_owned(),
+                place: RUN.to_owned(),
+                id: Some(PLACE.to_owned()),
+                folder: "/clones/trial-repo".into(),
+            }
+        }
+
+        /// The run at the session `session` of `program`.
+        fn at(session: &str, program: &str) -> Step {
+            Step::Is(json!({
+                "current": session,
+                "stages": [{"name": session, "state": "begun", "starts": 1}],
+                "agent": {"program": program, "started": "yes"},
+            }))
+        }
+
+        /// Each stage is said once, then the sheet of the proposal that
+        /// the run made, and the command that approves it.
+        #[test]
+        fn a_run_that_proposes() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                world.goes(
+                    RUN,
+                    &[
+                        at("main.walk#1/1", "rollway"),
+                        at("main.answer#1/1", "claude"),
+                        at("main.answer#1/1", "claude"),
+                        at("main.propose#1/1", "rollway"),
+                        Step::Is(json!({"statechart": {"over": true}})),
+                    ],
+                );
+                host.run = Box::new(world);
+                support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                let (mut screen, told) = screen(pending());
+                let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
+                let told = told.lock().unwrap();
+                let said: String = told.iter().map(|each| each.text.clone()).collect();
+                assert_eq!(
+                    said,
+                    "walk      planning  Rollway works\n\
+                     answer    planning  a Claude works\n\
+                     propose   planning  Rollway works\n"
+                );
+                assert!(answer.text.starts_with("the plan is here:\n\nproposal "));
+                let next = "approve it with your key: rollway approve\n";
+                assert!(answer.text.ends_with(next), "{}", answer.text);
+            });
+        }
+
+        /// A run whose last proposal clashes waits for a retry: the wait is
+        /// refused in the words that the run printed, with exit 1.
+        #[test]
+        fn a_run_that_clashes() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                let output = kit.state().join("output.log");
+                std::fs::create_dir_all(kit.state()).unwrap();
+                let clash = "the answers clash, as 1 question names for the larger model:\n  waits (questions 1, 2): each waits for the other";
+                std::fs::write(&output, format!("rollway: {clash}\n")).unwrap();
+                let failed = Step::Is(json!({
+                    "current": "main.propose#2/1",
+                    "stages": [{
+                        "name": "main.propose#2/1", "state": "failed", "starts": 1,
+                        "end": {"ran": {"exit": 3, "output": output}},
+                    }],
+                    "waiting_on": {"act": "retry", "stage": "main.propose#2/1", "why": "failed"},
+                }));
+                world.goes(RUN, &[failed]);
+                host.run = Box::new(world);
+                let (mut screen, _) = screen(pending());
+                let outcome = wait(&mut host, &mut screen, &run()).await;
+                assert_eq!(
+                    refused(outcome),
+                    format!("rollway: refused: the planning run ended with no proposal: {clash}\n")
+                );
+            });
+        }
+
+        /// A person who stops the waiting stops that alone, and is told.
+        #[test]
+        fn a_wait_that_is_stopped() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                world.goes(RUN, &[at("main.answer#1/1", "claude")]);
+                host.run = Box::new(world.clone());
+                let (mut screen, _) = screen(async {});
+                let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
+                assert!(answer.text.contains("the planning run goes on"));
+                let calls = world.0.lock().unwrap().calls.clone();
+                assert!(calls.iter().all(|call| call[0] == "status"), "{calls:?}");
+            });
         }
     }
 }

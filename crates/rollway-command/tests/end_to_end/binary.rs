@@ -466,6 +466,18 @@ launches)
 esac
 "#;
 
+/// The signature of the yes of [`approved_plan`], over its other arguments:
+/// a security key made in software signed it once, and the key is not kept.
+const YES: &str = "\
+-----BEGIN SSH SIGNATURE-----\n\
+U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgDyDP1S\n\
+5tUpcx8AUkYkflEt4vmLE+vtUlLW9xqUZb4v4AAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
+AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQGJKgkmfOX\n\
+KH3EEKi/FBqwQgyrpaAwhaL+Y8gOP7FxSZsTqF8T9kgkmYBXjxJ6b39g0kSQt21iv2akut\n\
+eBll9g8BAAAAAQ==\n\
+-----END SSH SIGNATURE-----\n\
+";
+
 /// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
 /// the drive `local`'s store of the scratch folder `home`.
 fn approved_plan(home: &Path) {
@@ -510,7 +522,7 @@ fn approved_plan(home: &Path) {
                 "changes": 0,
                 "units": [{"unit": unit, "claims": []}],
                 "notes": "",
-                "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n",
+                "signature": YES,
                 "at": at,
             }),
         ),
@@ -569,6 +581,7 @@ fn a_pass_with_a_stand_in_flume() {
         [
             "launches --json --drive local --after 0",
             "clone --json boomdrivedev/rollway",
+            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner",
             "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
             "launches --json --drive local --after 20",
         ]

@@ -1,0 +1,124 @@
+//! What is due next of a plan: which bolt's place starts, which unit
+//! starts, and which bolt's merge is asked for
+//! (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). It reads
+//! the plan and what its caller knows of the bolts' places, and calls
+//! nothing, so the command line on a drive with no cloud and the cloud do
+//! what one function says.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
+use crate::turns::turns;
+
+/// What is known of the place of an open bolt. A bolt that no such record
+/// names has no place yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoltPlace {
+    pub bolt: String,
+    pub stage: BoltStage,
+    /// The last commit of the bolt's branch, which an approval names, or
+    /// none where it is not known.
+    #[serde(default)]
+    pub head_commit: Option<String>,
+}
+
+/// Where the place of a bolt stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BoltStage {
+    /// Its branch stands, and no request for its merge does.
+    BranchCreated,
+    MergeRequested,
+    /// The merge queue sent its merge back.
+    MergeFailed,
+    Merged,
+    /// It ended with nothing merged, and nothing starts it again by itself.
+    Dropped,
+}
+
+/// One thing that is due, with the id of its bolt or its unit.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Due {
+    /// The bolt's place is started, which makes its branch.
+    StartBolt(String),
+    StartUnit(String),
+    /// The merge of the bolt into its repository's branch is asked for.
+    RequestMerge(String),
+}
+
+impl Plan {
+    /// Whether each unit of the bolt `bolt` has merged or was dropped, and
+    /// at least one has merged.
+    pub fn has_ended_units(&self, bolt: &str) -> bool {
+        let units = || self.units.iter().filter(|unit| is_in(unit, bolt));
+        units().all(|unit| !unit.in_work()) && units().any(|unit| unit.state == UnitState::Merged)
+    }
+}
+
+/// What is due of `standing` now, where `places` is what is known of its
+/// bolts: in the order of the repositories' names, each repository's bolts
+/// in the order of its line and then its chores.
+///
+/// A bolt's place is due before its first unit, and its units once its
+/// branch stands and while no request for its merge does. Its merge is due
+/// once its units have ended, and for a manual bolt once an approval names
+/// its head. Of a held bolt nothing is due.
+pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
+    let plan = &standing.plan;
+    let turns = turns(standing);
+    let start = |unit: &&Unit| Due::StartUnit(unit.id.clone());
+    let lines = plan.lines.keys().map(String::as_str);
+    let repositories: BTreeSet<&str> = lines
+        .chain(turns.iter().map(|unit| unit.repository.as_str()))
+        .collect();
+    let mut due = Vec::new();
+    for repository in repositories {
+        for id in plan.lines.get(repository).into_iter().flatten() {
+            let Some(bolt) = plan.bolt(id).filter(|bolt| bolt.is_open() && !bolt.held) else {
+                continue;
+            };
+            let place = places.iter().find(|place| place.bolt == *id);
+            match place.map(|place| place.stage) {
+                None => {
+                    let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
+                    if units.any(|unit| unit.state == UnitState::Queued) {
+                        due.push(Due::StartBolt(id.clone()));
+                    }
+                }
+                Some(stage @ (BoltStage::BranchCreated | BoltStage::MergeFailed)) => {
+                    due.extend(turns.iter().filter(|unit| is_in(unit, id)).map(start));
+                    let head = place.and_then(|place| place.head_commit.as_deref());
+                    if stage == BoltStage::BranchCreated
+                        && plan.has_ended_units(id)
+                        && is_let_through(bolt, head)
+                    {
+                        due.push(Due::RequestMerge(id.clone()));
+                    }
+                }
+                Some(BoltStage::MergeRequested | BoltStage::Merged | BoltStage::Dropped) => {}
+            }
+        }
+        let chores = turns
+            .iter()
+            .filter(|unit| unit.repository == repository && unit.bolt.is_none());
+        due.extend(chores.map(start));
+    }
+    due
+}
+
+fn is_in(unit: &Unit, bolt: &str) -> bool {
+    unit.bolt.as_deref() == Some(bolt)
+}
+
+/// Whether the merge of `bolt` at `head` waits for no approval
+/// (an-approval-lets-through-only-the-artifact-it-names).
+fn is_let_through(bolt: &Bolt, head: Option<&str>) -> bool {
+    bolt.policy != Some(Policy::Manual)
+        || bolt
+            .approvals
+            .iter()
+            .any(|approval| Some(approval.artifact.as_str()) == head)
+}

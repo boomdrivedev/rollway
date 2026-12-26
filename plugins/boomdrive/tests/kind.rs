@@ -1,6 +1,7 @@
 //! The packages of the kind `rollway/plan`, one for each version, read as
 //! flume reads them from the source `rollway`, and their statechart: where
-//! each end of each stage takes the run, and what each agent stage sets. No
+//! each end of each stage takes the run, and what each agent stage sets;
+//! and the package of `rollway/bolt`, a bolt's base place. No
 //! test reads a prompt for its words (no-task-reads-markdown): each is
 //! found by its path alone.
 
@@ -191,5 +192,27 @@ fn each_package_is_read() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     held.sort();
-    assert_eq!(held, VERSIONS.map(|version| format!("plan@{version}")));
+    let plans = VERSIONS.map(|version| format!("plan@{version}"));
+    let kinds: Vec<String> = ["bolt@1".to_owned()].into_iter().chain(plans).collect();
+    assert_eq!(held, kinds);
+}
+
+/// The package of `rollway/bolt@1` read through weir's kinds crate as its
+/// own identity: a base place, with no stage of its own, that lands its
+/// branch `bolt/<name>` and is mended by flume's fix.
+#[test]
+fn the_bolts_package() {
+    let held: Identity = "rollway/bolt@1".parse().unwrap();
+    let folder = rollway_boomdrive::kinds().join("bolt@1");
+    let read = read_package_dir(&folder, &held).unwrap();
+    assert_eq!(read.identity, held);
+    assert!(read.kind.statechart().is_none());
+    let text = std::fs::read_to_string(folder.join("kind.toml")).unwrap();
+    let declared: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(
+        declared["kinds"]["bolt"],
+        value(
+            r#"{ version = 1, branch = "bolt", lands = true, stages = [], landing_fix = "flume/fix@1", max_landing_fixes = 3 }"#
+        )
+    );
 }

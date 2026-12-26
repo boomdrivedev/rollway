@@ -7,12 +7,13 @@
 //! (a-reader-keeps-its-own-position).
 //!
 //! Each read has the family's limit for a try. The launch has none, since a
-//! launch that is killed partway can leave a place that no answer names.
+//! launch that is killed partway can leave a place that no answer names, and
+//! the ask for a landing has none for the same reason.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use weir_bounded::{Stopped, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
@@ -27,8 +28,32 @@ pub const FLUME: &str = "flume";
 pub struct Records {
     /// The number of the last event read, launch or end or not.
     pub last: i64,
-    #[serde(rename = "launches")]
+    #[serde(rename = "launches", deserialize_with = "each_record")]
     pub records: Vec<Record>,
+}
+
+/// Each record of a read. flume's store holds the places of the whole drive,
+/// so one that does not read is [`Fact::Unread`] and spoils no other, and one
+/// with no number or no place is no record.
+fn each_record<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<Record>, D::Error> {
+    let given = Vec::<Value>::deserialize(given)?;
+    let records = given.into_iter().filter_map(|value| {
+        let (number, place) = (
+            value["number"].as_i64()?,
+            value["place"].as_str()?.to_owned(),
+        );
+        let name = value["launch"]["name"].as_str().map(str::to_owned);
+        let read = serde_json::from_value(value);
+        Some(read.unwrap_or_else(|error| Record {
+            number,
+            place,
+            fact: Fact::Unread {
+                name,
+                why: error.to_string(),
+            },
+        }))
+    });
+    Ok(records.collect())
 }
 
 /// One launch or end, by its number in flume's store of the drive, with the
@@ -47,6 +72,13 @@ pub struct Record {
 pub enum Fact {
     Launch(Launched),
     End(End),
+    /// A record of a form that Rollway does not read, with the name that a
+    /// launch gives and why.
+    #[serde(skip)]
+    Unread {
+        name: Option<String>,
+        why: String,
+    },
 }
 
 /// A place's launch, as flume's store holds it.
@@ -55,8 +87,9 @@ pub struct Launched {
     pub name: String,
     /// The kind, `<source>/<name>@<version>`.
     pub kind: String,
-    /// The repository, `<owner>/<name>`.
-    pub repository: String,
+    /// The repository, `<owner>/<name>`, or none where its clone's origin
+    /// is no such address, such as a folder.
+    pub repository: Option<String>,
     /// The branch that the place was cut from.
     pub base: String,
     /// When it was launched, in RFC 3339.
@@ -90,6 +123,196 @@ pub struct Launch {
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
     pub recipient: Option<String>,
+}
+
+/// The recipient that Rollway names where flume finds nobody to answer a
+/// launch: Rollway itself waits for the place's end and says it.
+pub const RECIPIENT: &str = "rollway";
+
+/// Whether flume refused a launch in `words` because it finds nobody to
+/// answer it. It then made nothing.
+pub fn finds_no_recipient(words: &str) -> bool {
+    words.contains("finds no one to answer it") || words.contains("names no recipient")
+}
+
+/// The kinds of Rollway's own plugin that it launches.
+const KINDS: [&str; 2] = ["rollway/plan@2", "rollway/bolt@1"];
+
+/// The command that locks the kind that flume refused a launch of in
+/// `words`, because neither the repository nor the host locks it, and with
+/// a kind of Rollway's own the others too, so that a person locks once; none
+/// for another refusal. flume then made nothing.
+pub fn unlocked(words: &str) -> Option<String> {
+    let (before, _) = words.split_once(" is recorded in no lock")?;
+    let refused = before.rsplit(' ').next()?;
+    let name = |kind: &str| kind.split('@').next().map(str::to_owned);
+    if !KINDS.iter().any(|kind| name(kind) == name(refused)) {
+        return Some(format!("flume kinds lock --host {refused}"));
+    }
+    let kinds = KINDS.map(|kind| {
+        if name(kind) == name(refused) {
+            refused
+        } else {
+            kind
+        }
+    });
+    Some(format!("flume kinds lock --host {}", kinds.join(" ")))
+}
+
+/// A place that flume made for a launch.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Made {
+    /// Its location.
+    pub place: String,
+    /// Its id in flume's store, or none from a flume that names none.
+    #[serde(default)]
+    pub store_id: Option<String>,
+}
+
+/// A place as `flume status` gives it, of which Rollway reads what a person
+/// follows. Whatever else it holds, or lacks, changes nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub store_id: Option<String>,
+    /// The session of the stage that the place started last.
+    pub current: Option<String>,
+    pub stages: Vec<Stage>,
+    pub agent: Option<Agent>,
+    pub submission: Option<Submission>,
+    /// The move that the place waits on its caller for.
+    pub waiting_on: Option<Waiting>,
+    /// The run of a kind with a statechart.
+    pub statechart: Option<Chart>,
+    /// The fixes that flume launched for a base place, each live or ended.
+    pub fixes: Vec<Fix>,
+}
+
+/// A fix that flume launched by itself for a base place whose merge failed
+/// or conflicts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Fix {
+    pub name: String,
+    /// Its location, which flume's commands take as they do a name.
+    pub place: String,
+    /// `live`, `landed`, `dropped` or `refused`.
+    pub ended: String,
+}
+
+impl Place {
+    /// Whether the merge of what the base place holds now is to be asked
+    /// for: nobody asked, which flume says itself, also where a fix has
+    /// landed since the merge queue sent the last request back, and no fix
+    /// is live, whose landing changes what is asked for.
+    pub fn is_unsubmitted(&self) -> bool {
+        let is_live = |fix: &Fix| fix.ended == "live";
+        let waits = self.waiting_on.as_ref();
+        waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
+    }
+}
+
+/// A stage of a place.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Stage {
+    /// Its name, or its session's, `<region>.<stage>#<entry>/<session>`.
+    pub name: String,
+    pub state: String,
+    /// How many times it started.
+    pub starts: u32,
+    pub end: Option<StageEnd>,
+}
+
+/// A stage's end.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct StageEnd {
+    /// What a command stage's run ran to.
+    pub ran: Option<Ran>,
+}
+
+/// What a command stage's run ran to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Ran {
+    /// The file that holds all that it printed.
+    pub output: PathBuf,
+}
+
+/// The agent of a place's current stage.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Agent {
+    pub program: String,
+    /// `yes` once it said that it started.
+    pub started: Value,
+    /// The line that starts it, where no terminal of flume's opens it, so
+    /// that a person runs it.
+    pub printed: Option<String>,
+}
+
+/// A place's submission to the merge queue.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Submission {
+    /// `none`, or what the merge queue holds, under `found`.
+    read: Value,
+}
+
+/// Where a submission stands in the merge queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Queued {
+    UnderTest,
+    /// It failed or it conflicts, in the merge queue's words.
+    Failed(String),
+    Other,
+}
+
+impl Submission {
+    /// The submission's id in the merge queue and where it stands, or none
+    /// where the merge queue holds none.
+    pub fn queued(&self) -> Option<(&str, Queued)> {
+        let held = self.read.pointer("/found/submission")?;
+        let state = &held["state"];
+        let words = ["failed", "conflict"]
+            .iter()
+            .find_map(|word| state[word]["words"].as_str());
+        let queued = match (words, state.as_str()) {
+            (Some(words), _) => Queued::Failed(words.to_owned()),
+            (None, Some("under_test")) => Queued::UnderTest,
+            _ => Queued::Other,
+        };
+        Some((held["id"].as_str()?, queued))
+    }
+}
+
+/// The move that a place waits on its caller for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Waiting {
+    /// `retry`, `done`, `answer` for a dialog, or `decide`.
+    pub act: String,
+    /// The stage that a retry names, or none for the submission.
+    pub stage: Option<String>,
+    /// Why, in one word of flume's.
+    pub why: String,
+    pub words: Option<String>,
+}
+
+impl Waiting {
+    /// Whether a base place waits for the ask for its merge.
+    pub fn is_for_a_request(&self) -> bool {
+        self.why == "unsubmitted"
+    }
+}
+
+/// The run of a statechart.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Chart {
+    /// Whether each region reached its end.
+    pub over: bool,
 }
 
 /// The launches and ends of `drive`'s store past the number `after`.
@@ -126,10 +349,66 @@ pub fn clone(run: &dyn Run, repository: &str) -> Result<Option<PathBuf>, String>
     read::<Answer>("flume clone", answer).map(|answer| answer.clone.folder)
 }
 
-/// Asks flume for `launch`, and gives the id of the place that it launched.
+/// The place that a launch of `kind` and `name` makes, as flume's commands
+/// name it in its repository: the kind with no source and no version.
+pub fn place_name(kind: &str, name: &str) -> String {
+    let kind = kind.split_once('@').map_or(kind, |(kind, _)| kind);
+    let kind = kind.rsplit('/').next().unwrap_or(kind);
+    format!("{kind}--{name}")
+}
+
+/// The place `place`, `<kind>--<name>`, of the repository in `folder`, read
+/// alone, since a read of every place is dear; none where flume holds none.
+pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        status: Status,
+    }
+    #[derive(Deserialize)]
+    struct Status {
+        places: Vec<Place>,
+    }
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", place, "--json", "--repository"])
+        .arg(folder);
+    let answer = match asked(run, Call::new("flume status", command).with_limit(TRY_FOR)) {
+        // flume names what it does not hold in words alone.
+        Err(words) if words.starts_with("no place ") => return Ok(None),
+        answer => answer?,
+    };
+    read::<Answer>("flume status", answer).map(|answer| answer.status.places.into_iter().next())
+}
+
+/// Asks flume to submit the base place `place` of the repository in
+/// `folder`, so that the merge queue lands its branch.
+pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
+    let mut command = Command::new(FLUME);
+    command
+        .args(["retry", place, "--submission", "--json", "--repository"])
+        .arg(folder);
+    asked(run, Call::new("flume retry", command)).map(|_| ())
+}
+
+/// Asks flume for `launch`, and gives the place that it launched. Where the
+/// launch names no recipient and flume finds none, it names [`RECIPIENT`].
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
-pub fn launch(run: &dyn Run, launch: &Launch) -> Result<String, String> {
+pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
+    match launched(run, launch) {
+        Err(words) if launch.recipient.is_none() && finds_no_recipient(&words) => launched(
+            run,
+            &Launch {
+                recipient: Some(RECIPIENT.to_owned()),
+                ..launch.clone()
+            },
+        ),
+        answer => answer,
+    }
+}
+
+/// Asks flume once for `launch`.
+fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     let mut command = Command::new(FLUME);
     command
         .args(["launch", "--json", "--drive", &launch.drive])
@@ -141,17 +420,15 @@ pub fn launch(run: &dyn Run, launch: &Launch) -> Result<String, String> {
     }
     // In one argument, so that a brief that begins with a hyphen is no
     // option.
-    command.arg(format!("--brief={}", launch.brief));
+    if !launch.brief.is_empty() {
+        command.arg(format!("--brief={}", launch.brief));
+    }
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
     let answer = asked(run, Call::new("flume launch", command))?;
-    answer["launched"]["place"]["place"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            format!("flume launched the place, and its answer does not name it: {answer}")
-        })
+    serde_json::from_value(answer["launched"]["place"].clone())
+        .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
 }
 
 /// The JSON that flume answers `call` with, or why there is none: flume did
@@ -331,7 +608,7 @@ mod tests {
                         fact: Fact::Launch(Launched {
                             name: "the-unit".into(),
                             kind: "flume/change@5".into(),
-                            repository: "boomdrivedev/rollway".into(),
+                            repository: Some("boomdrivedev/rollway".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
                         }),
@@ -383,7 +660,11 @@ mod tests {
     fn a_launch_taken() {
         let answer = json!({"launched": {"place": {"place": PLACE, "store_id": "flume_d1"}}});
         let run = answering(Answer::code(0).stdout(answer.to_string()));
-        assert_eq!(launch(&run, &a_launch()), Ok(PLACE.to_owned()));
+        let made = Made {
+            place: PLACE.to_owned(),
+            store_id: Some("flume_d1".to_owned()),
+        };
+        assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(why.starts_with("flume launched the place"), "{why}");

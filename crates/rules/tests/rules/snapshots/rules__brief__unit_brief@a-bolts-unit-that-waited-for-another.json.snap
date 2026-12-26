@@ -1,0 +1,18 @@
+---
+source: crates/rules/tests/rules/brief.rs
+expression: given
+input_file: crates/rules/tests/briefs/a-bolts-unit-that-waited-for-another.json
+---
+Do second.
+
+## Claims
+
+- a-greeting-has-a-default@77c1d4e09b2a
+
+## Merged before this unit
+
+- first
+
+## Bolt
+
+greeting: The goal of greeting.

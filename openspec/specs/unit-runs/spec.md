@@ -7,7 +7,7 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: One pass records, launches and records
 
-`rollway run` SHALL make one pass over its drive and end. It SHALL first record each launch and end of the plan's units that flume's store holds past Rollway's position. It SHALL then ask flume to run each unit whose turn has come. Where it asked for one, it SHALL then record what flume's store holds since its first read.
+`rollway run` without `--follow` SHALL make one pass over its drive and end. It SHALL first record each launch and end of the plan's units that flume's store holds past Rollway's position. It SHALL then ask flume for what is due. Where it asked for a launch, it SHALL then record what flume's store holds since its first read.
 
 #### Scenario: A unit launched and recorded in one pass
 
@@ -43,6 +43,20 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 - **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued chore, none waiting
 - **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the chore
 
+### Requirement: Nothing starts from an approval that does not verify
+
+A pass SHALL start a unit only where the last yes that made or changed it verifies: each newest answer of its proposal, or the act that added it to an open bolt. It SHALL make a bolt's branch only where such a unit waits in it. It SHALL ask for no merge of a bolt whose units a yes that does not verify last changed, nor on an approval that does not. The answer SHALL name each unit and bolt held back so, with why and what to do. The check SHALL be the one that a write and the sheet make.
+
+#### Scenario: A unit that a later yes changed
+
+- **WHEN** a yes that verifies makes a unit, and a later yes that does not verify changes its words
+- **THEN** the unit does not start until a yes that verifies changes it
+
+#### Scenario: A yes with no signature that verifies
+
+- **WHEN** a store holds a yes of a proposal of one unit whose signature names no key, and a pass runs
+- **THEN** flume is asked to run nothing, the unit stays queued, and the answer names it, saying that its approval does not verify and to propose its work again
+
 ### Requirement: Rollway names the branch that a unit starts from
 
 Rollway SHALL ask flume to run a unit under the unit's name and kind, in the unit's repository and on Rollway's drive. For a unit in a bolt it SHALL name the bolt's branch, `bolt/<the bolt's name>`, as the branch to start from. For a chore it SHALL name no branch, so that flume starts it from the repository's default branch. No argument but the branch and the brief SHALL name the bolt.
@@ -65,6 +79,11 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
 - **THEN** the brief holds the unit's words, the claim as `<name>@<version>`, the merged unit's name, and the bolt's name and goal, and not the merged unit's words
+
+#### Scenario: The same brief from both builds
+
+- **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
+- **THEN** each gives the text that the case's snapshot holds
 
 ### Requirement: flume says where a repository's folder is
 
@@ -98,6 +117,11 @@ Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.Unit
 
 Rollway SHALL take a launch in flume's store as a queued unit's where it holds the unit's repository, name and kind, whatever the kind's version, and the unit's bolt's branch as its base, was made no earlier than the unit entered the plan, and did not end `refused` in the same read. Rollway SHALL take an end as a unit's where it ends the place that the unit started in. It SHALL pass over every other record.
 
+#### Scenario: Launches of other places
+
+- **WHEN** a read gives, beside a queued unit's launch, one whose `repository` is null and one with a field of another form
+- **THEN** the pass records the unit's start, and names neither of the others
+
 #### Scenario: A pass that stopped after its launch
 
 - **WHEN** a pass runs, and flume's store holds a launch of a queued unit that an earlier pass asked for and did not record
@@ -120,12 +144,12 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none, and it SHALL keep no other record of it. A pass SHALL ask flume for the launches and ends past that position. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none, and it SHALL keep no other record of it. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit once from the store's start, for the places of both. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
 
 #### Scenario: An end read once
 
 - **WHEN** a pass has recorded a unit's merge read as number 31, and a second pass runs
-- **THEN** the second pass asks flume for the records past 31, and writes no event
+- **THEN** the second pass writes no event
 
 #### Scenario: A start and an end in one read
 
@@ -151,14 +175,160 @@ Where a started unit's place ended with an outcome other than `landed` or `dropp
 - **WHEN** flume's store holds a launch of a queued unit that waits for a started unit
 - **THEN** the pass records no start of it, and the answer names the unit, the number and the rules' words
 
+### Requirement: A started unit whose place ended without a run stays named
+
+Where a started unit's place ended and Rollway holds no run for that end, each pass SHALL name the unit again while it is started, with the command that asks for its work again. A follow SHALL look at the place no more, and SHALL end with exit 1 naming the unit.
+
+#### Scenario: A pass after the end
+
+- **WHEN** a started unit's place ended done, another unit's merge was recorded since, and `rollway run` or a follow is started
+- **THEN** the answer names the unit, the outcome `done` and the `rollway ask` or `rollway propose` that asks for its work again
+
 ### Requirement: A unit that flume does not start stops no other
 
 Where flume refuses to run a unit, the unit SHALL stay queued, and the answer SHALL name it with flume's words. Rollway SHALL go on to the next unit whose turn has come. A later pass SHALL ask for the unit again.
 
 #### Scenario: A bolt whose branch does not stand
 
-- **WHEN** flume refuses the launch of one unit because its base does not stand, and takes the launch of the next
+- **WHEN** flume refuses the launch of one unit because its base is gone, and takes the launch of the next
 - **THEN** the first unit is queued and the answer gives flume's words for it, and the second is started
+
+### Requirement: A launch names a recipient where flume finds none
+
+A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`.
+
+#### Scenario: A plain terminal
+
+- **WHEN** `rollway run` or `rollway ask` launches with no `--recipient`, and flume finds nobody to answer the launch
+- **THEN** the launch that flume takes names `rollway`, and nothing is refused
+
+### Requirement: A follow goes on until nothing of the plan is left to run
+
+`rollway run --follow` SHALL make a pass, then look at flume's store again, and make the next pass where it holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each piece that is left and why.
+
+#### Scenario: A unit that waits for another
+
+- **WHEN** a follow runs over two queued units, the second waiting for the first, and each lands
+- **THEN** it starts the first, then the second once the first has merged, and ends with exit 0
+
+#### Scenario: A held bolt whose units have landed
+
+- **WHEN** a follow runs over an open bolt that is held and whose units have landed
+- **THEN** it ends with exit 1 naming the bolt as held
+
+#### Scenario: Stopped and started again
+
+- **WHEN** a follow is stopped after flume took a unit's launch, and is started again
+- **THEN** flume holds one launch of the unit, and the second follow ends once it lands
+
+### Requirement: A follow looks at the places of the plan alone
+
+Each look of a follow SHALL ask flume for the records past the last that it read, and for the status of each place of the plan that runs, by its name, and of no other. It SHALL look again after 2 seconds where something changed, and wait longer, up to 10 seconds, while nothing does. Where flume does not answer a look, the follow SHALL say so once and look again.
+
+#### Scenario: The places that are read
+
+- **WHEN** a follow runs over the units of one bolt
+- **THEN** each status that it asks of flume names one place
+
+#### Scenario: A later pass that flume does not answer
+
+- **WHEN** flume refuses the first read of a follow's later pass, and answers the next
+- **THEN** the follow says it once, waits as after a look, and goes on until the unit lands
+
+### Requirement: A follow says each change of a piece once
+
+A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, its merge asked for, under test, sent back with the merge queue's words, landed with the commit, dropped, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
+
+#### Scenario: A piece sent back
+
+- **WHEN** the merge queue fails a unit's first submission, and lands its second
+- **THEN** the follow gives the merge queue's words once, then the stage that works again, and then the landing with its commit
+
+#### Scenario: A place that asks
+
+- **WHEN** one place waits on its caller for an answer while another works
+- **THEN** the follow says the question once, with the `flume retry` that answers it, and goes on with the other until it lands
+
+### Requirement: A follow says each change of a bolt's fix
+
+Where flume's status of a bolt whose merge was asked for names a live fix, a follow SHALL look at the fix's place too, and SHALL say its stages, what it asks of the person with the command that answers it, and its end, as it does of a unit. It SHALL name it `fix/<the fix's name>`.
+
+#### Scenario: A fix that asks
+
+- **WHEN** flume launches a fix of a bolt that was sent back, and the fix waits for an answer
+- **THEN** the follow says the question once, with the `flume retry` that answers it, then the stage that works, and then the landing on the bolt's branch
+
+### Requirement: One rule says what is due of a plan
+
+The rules SHALL say what is due of a plan from the plan and what is known of its bolts' places: a bolt's place to start, a unit to start, or a bolt's merge to ask for. The place of an open bolt with a queued unit SHALL be due first, its units while its branch stands and no request for its merge does, and its merge once each unit has merged or was dropped, one has merged, and an approval names a manual bolt's head. Of a held bolt nothing SHALL be due.
+
+#### Scenario: Each case in both builds
+
+- **WHEN** the machine's build and the WebAssembly module's `due` each read a case of `crates/rules/tests/due`
+- **THEN** each gives what the case's snapshot holds
+
+#### Scenario: A new unit while the merge is asked for
+
+- **WHEN** a unit is queued in a bolt whose merge is requested
+- **THEN** nothing of the bolt is due
+
+### Requirement: A pass makes a bolt's branch and asks for its merge
+
+A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge by `flume retry <place> --submission`, only where flume says that nobody asked and names no live fix of the bolt. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
+
+#### Scenario: A bolt of two units
+
+- **WHEN** passes run over a new bolt of two units, or a follow that is stopped at each look and started again
+- **THEN** flume holds one launch of the bolt's place, made first, and each unit starts from `bolt/<bolt>`, and the merge is asked for once, after both have merged
+
+#### Scenario: A bolt that its fix mends
+
+- **WHEN** the merge queue fails a bolt's merge, and the fix that flume launches for it lands
+- **THEN** the merge is asked for a second time, and a follow ends once the bolt has landed
+
+#### Scenario: A live fix of a bolt that waits for its ask
+
+- **WHEN** flume says that nobody asked for a bolt's merge, and names one of the bolt's fixes as live
+- **THEN** the merge is not asked for until that fix has ended
+
+#### Scenario: A pass that does not learn where the merge stands
+
+- **WHEN** flume does not say, at the pass after the last unit's landing, that nobody asked for the bolt's merge, and says so at a later look of a follow
+- **THEN** the follow makes a pass, which asks for the merge once
+
+#### Scenario: A bolt whose place stands
+
+- **WHEN** flume's store holds a live place of the bolt that Rollway did not ask for
+- **THEN** the pass launches no second one, and starts the bolt's unit
+
+#### Scenario: A bolt whose units were all dropped
+
+- **WHEN** each unit of a bolt was dropped
+- **THEN** no merge is asked for, and a follow ends with exit 0
+
+#### Scenario: A manual bolt
+
+- **WHEN** the units of a bolt whose policy is manual have merged, and no approval names its head
+- **THEN** no merge is asked for, and a follow ends with exit 1 naming the `rollway approve --bolt` of that head, also where an approval names an earlier head
+
+#### Scenario: A bolt whose place was dropped
+
+- **WHEN** flume's store ends the bolt's place dropped
+- **THEN** no pass starts it again, and the answer gives the `flume launch` that does, with its repository's folder, the drive and the recipient
+
+### Requirement: A pass closes a bolt that has merged
+
+Where flume's store holds the landed end of a bolt's place, a pass SHALL write `v1.BoltClosed` once, with the branch, the commit and the time of that end. Where the rules refuse the close, the bolt SHALL stay open, and the answer SHALL say that it has merged and why it stays open. A follow SHALL end only once each merge that was asked for has landed.
+
+#### Scenario: A bolt on main
+
+- **WHEN** flume's store holds the landed end of a bolt's place, and a pass runs, and then a second
+- **THEN** the store gains one `v1.BoltClosed`, and `rollway plan` gives the bolt as merged with its commit
+
+#### Scenario: A bolt sent back
+
+- **WHEN** the merge queue sends a bolt's merge back, and flume waits for the person
+- **THEN** a follow gives the merge queue's words and the `flume retry` that answers, and goes on until the bolt lands
 
 ### Requirement: rollway run is refused where the drive has the cloud
 
@@ -194,7 +364,7 @@ Where flume does not answer the first read of a pass, or refuses it, `rollway ru
 
 ### Requirement: The answer gives each unit that the pass moved
 
-The answer of `rollway run` SHALL give each unit started, merged and dropped, with its repository, its name and the number that it was read from, each unit not started with why, and each record that no run holds with why. With `--json` it SHALL give them as one object, with an empty list for each that has none. A pass that did nothing SHALL say so.
+The answer of `rollway run` SHALL give each unit started, merged and dropped, with its repository, its name and the number that it was read from, each unit not started with why, each record that no run holds with why, and each change of a bolt. With `--json` it SHALL give them as one object, with an empty list for each that has none. A pass that did nothing SHALL say so.
 
 #### Scenario: A pass as JSON
 

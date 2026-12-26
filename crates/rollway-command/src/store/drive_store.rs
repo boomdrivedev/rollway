@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use livestore_schema::{Event as _, SqlValue};
-use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
 use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -28,10 +28,11 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
+use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use crate::events::{v1, v2, v5, Event};
+use crate::events::{v1, v2, Event};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -49,8 +50,8 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 
 /// The names of the unit runs that carry the number of the record of
 /// flume's store that each was read from, by their generated types, which
-/// [`Reading::position`] selects. A test holds them to the names whose
-/// schema has `seq`
+/// [`Reading::position`] selects. A test holds them to the names that
+/// the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 3] = [
     v2::UnitStarted::NAME,
@@ -66,6 +67,25 @@ pub struct Runs {
     pub started: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
+    /// Why nothing starts each queued unit whose approval does not verify,
+    /// by its id.
+    pub unverified: BTreeMap<String, String>,
+    /// Why no merge is asked of each bolt whose units an approval that does
+    /// not verify last changed, by its id.
+    pub unverified_bolts: BTreeMap<String, String>,
+    /// The approvals of each bolt whose signatures do not verify, by its id.
+    pub refused_approvals: BTreeMap<String, Vec<Approval>>,
+}
+
+/// Where a bolt merged, as its `v1.BoltClosed` gives it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct MergedBolt {
+    pub bolt: String,
+    /// The branch that it merged into.
+    pub branch: String,
+    /// The commit that it merged as.
+    pub revision: String,
+    pub at: String,
 }
 
 /// Where a started unit runs, as its start names it.
@@ -137,6 +157,7 @@ impl Holding {
 /// each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 pub struct Reading<'a> {
     store: &'a OpenStore,
+    drive: &'a DriveId,
 }
 
 impl Reading<'_> {
@@ -169,6 +190,39 @@ impl Reading<'_> {
     /// Each answer of each part, by proposal and in the store's order.
     pub fn part_answers(&self) -> Result<Vec<PartAnswerColumns>, String> {
         tables::part_answers(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The signed acts of the store's log, each checked, with what the next
+    /// act names.
+    pub fn acts(&self) -> Result<Acts, String> {
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let mut statement = db
+            .eventlog_conn()
+            .prepare(
+                "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
+                 FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal",
+            )
+            .map_err(|error| self.unread(error))?;
+        let log = statement
+            .query_map([], |row| {
+                Ok(weir_tree::Event {
+                    number: row.get::<_, i64>(0)?.unsigned_abs(),
+                    parent: row.get::<_, i64>(1)?.unsigned_abs(),
+                    name: row.get(2)?,
+                    args: Value::String(row.get(3)?),
+                    client: row.get(4)?,
+                    session: row.get(5)?,
+                })
+            })
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(|error| self.unread(error))?;
+        let log = log.into_iter().map(|mut event| {
+            let read = event.args.as_str().map(serde_json::from_str);
+            event.args = read.and_then(Result::ok).unwrap_or_default();
+            event
+        });
+        Ok(Acts::of(self.drive.as_str(), log))
     }
 
     /// How many events the store's log holds.
@@ -261,8 +315,9 @@ impl Reading<'_> {
 
     /// The place and the branch of each started unit, and when each queued
     /// unit entered the plan: the `at` of the `v1.UnitAdded` that added it,
-    /// or of the last `v1.ProposalAnswered` or `v5.PartAnswered`, of those
-    /// that the rules took, of the proposal whose yes made it.
+    /// or of the last answer, of those that the rules took, of the proposal
+    /// whose yes made it; and why nothing starts one whose approval does not
+    /// verify.
     pub fn runs(&self) -> Result<Runs, String> {
         let mut added: BTreeMap<String, String> = BTreeMap::new();
         for (_, args) in self.taken(&[v1::UnitAdded::NAME])? {
@@ -271,12 +326,23 @@ impl Reading<'_> {
             }
         }
         let mut answered: BTreeMap<String, String> = BTreeMap::new();
-        for (_, args) in self.taken(&[v1::ProposalAnswered::NAME, v5::PartAnswered::NAME])? {
+        for (_, args) in self.taken(&[WHOLE_ANSWERS, PART_ANSWERS].concat())? {
             if let (Some(proposal), Some(at)) = (args["proposal"].as_str(), args["at"].as_str()) {
                 answered.insert(proposal.to_owned(), at.to_owned());
             }
         }
+        let acts = self.acts()?;
         let mut runs = Runs::default();
+        for bolt in self.standing()?.plan.bolts {
+            let mut refused = bolt.approvals;
+            refused.retain(|each| !acts.is_approved(&bolt.bolt, &each.artifact, &each.approver));
+            if let Some(why) = acts.unverified_bolt(&bolt.bolt) {
+                runs.unverified_bolts.insert(bolt.bolt.clone(), why);
+            }
+            if !refused.is_empty() {
+                runs.refused_approvals.insert(bolt.bolt, refused);
+            }
+        }
         for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
             match unit.state {
                 UnitState::Started => {
@@ -301,12 +367,30 @@ impl Reading<'_> {
                             unit.unit
                         )
                     })?;
+                    let why = acts.unverified_unit(&unit.unit);
+                    if let Some(why) = why {
+                        runs.unverified.insert(unit.unit.clone(), why);
+                    }
                     runs.entered.insert(unit.unit, at.clone());
                 }
                 UnitState::Merged | UnitState::Dropped => {}
             }
         }
         Ok(runs)
+    }
+
+    /// Each bolt that merged, by its close, the newest last.
+    pub fn merged(&self) -> Result<Vec<MergedBolt>, String> {
+        let closes = self.taken(&[v1::BoltClosed::NAME])?;
+        let closes = closes.into_iter().map(|(name, args)| {
+            serde_json::from_value(args).map_err(|error| {
+                format!(
+                    "an event {name} of {}'s log does not read: {error}",
+                    self.store.id()
+                )
+            })
+        });
+        closes.collect()
     }
 
     /// Each event of the store's log that `names` names and the rules took,
@@ -511,7 +595,8 @@ impl DriveStore {
     /// Writes `events` together: it opens the store, reads the plan and its
     /// proposals at the head of the host's copy once, and judges each
     /// event's act in order against what the acts before it in the write
-    /// leave. Where the rules refuse one, it commits nothing and gives the
+    /// leave. Where the rules refuse one, or a signed act does not verify
+    /// at the head, it commits nothing and gives the
     /// first refusal; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
     /// shuts the store. A write of no event opens no store.
@@ -542,6 +627,24 @@ impl DriveStore {
             for (event, act) in acts.iter().enumerate() {
                 judge(&mut standing, act)
                     .map_err(|refusal| WriteError::Refused { event, refusal })?;
+            }
+            if events.iter().any(|event| signed::is_signed(&event.args())) {
+                let drive = &self.drive;
+                let acts = Reading { store, drive }.acts();
+                let mut acts = acts.map_err(WriteError::Failed)?;
+                for event in events {
+                    let args = event.args();
+                    if signed::is_signed(&args) {
+                        let checked = acts.check(event.name(), &args).verifies;
+                        checked.map_err(|why| {
+                            WriteError::Failed(format!(
+                                "{} is not written, so run the command again if the store changed meanwhile: {why}",
+                                event.name()
+                            ))
+                        })?;
+                    }
+                    acts.judge(event.name(), &args);
+                }
             }
             store
                 .commit(inputs)
@@ -578,6 +681,7 @@ impl DriveStore {
         let holding = self.opened().await?;
         let read = read(&Reading {
             store: &holding.store,
+            drive: &self.drive,
         });
         holding.shut().await;
         read
@@ -737,7 +841,7 @@ mod tests {
         });
     }
 
-    /// The `v4.BoltOwned` of the bolt of the proposal `n`, under
+    /// The `v5.BoltOwnerSet` of the bolt of the proposal `n`, under
     /// `repository`, owned by `mbr-ada` as the drive's member.
     fn owner(n: u8, repository: &str) -> Event {
         let bolt = id(0xb0 + n);
@@ -750,7 +854,7 @@ mod tests {
             AT,
         );
         args["repository"] = json!(repository);
-        Event::read("v4.BoltOwned", args).unwrap()
+        Event::read("v5.BoltOwnerSet", args).unwrap()
     }
 
     /// A write of a proposal that makes a bolt, then that bolt's owner set
@@ -781,7 +885,7 @@ mod tests {
 
     /// A write of a proposal that makes a bolt, then that bolt's owner, to
     /// an empty store: the store holds the `v1.ProposalMade` and then the
-    /// `v4.BoltOwned`, and its tables hold the proposal waiting and the
+    /// `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the
     /// bolt's owner.
     #[test]
     fn a_proposal_and_its_bolts_owner_in_one_write() {
@@ -791,7 +895,7 @@ mod tests {
             store.write_all(&write).await.unwrap();
             assert_eq!(
                 names(&kit, &local()).await,
-                ["v1.ProposalMade", "v4.BoltOwned"]
+                ["v1.ProposalMade", "v5.BoltOwnerSet"]
             );
             let (standing, passed) = store.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1, "{standing:?}");
@@ -1177,7 +1281,7 @@ mod tests {
     }
 
     /// The events that the position selects are those of the generated list
-    /// of names whose schema has `seq`.
+    /// of names that the rules read as an act and whose schema has `seq`.
     #[test]
     fn the_position_selects_each_run_that_carries_a_number() {
         let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
@@ -1188,7 +1292,8 @@ mod tests {
                 let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
                 let path = schema.join(version).join(format!("{event}.schema.json"));
                 let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-                file["properties"].get("seq").is_some()
+                let is_act = Act::from_event(name, file["examples"][0].clone()).is_ok();
+                is_act && file["properties"].get("seq").is_some()
             })
             .collect();
         let sorted = |mut names: Vec<&'static str>| {

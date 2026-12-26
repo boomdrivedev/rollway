@@ -7,12 +7,14 @@
 // insta snapshot holds after its header, or the error that the snapshot
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+// Each case of crates/rules/tests/due is read by its `due`, and each of
+// crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown.
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
-// The machine's build writes the snapshots (tests/rules/cases.rs and
-// tests/rules/readings.rs).
+// The machine's build writes the snapshots (tests/rules/cases.rs,
+// readings.rs, due.rs and brief.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -107,6 +109,35 @@ describe("the module reads each case of the readings as the machine's build does
   }
 });
 
+describe("the module says what is due as the machine's build does", () => {
+  for (const file of table("due")) {
+    test(file, () => {
+      const { standing, places } = JSON.parse(readFileSync(join(tests, "due", file), "utf8"));
+      expectHeld(
+        () => rules.due(text(standing), text(places)),
+        snapshot(snapshots, `rules__due__due@${file}`),
+        refusal,
+      );
+    });
+  }
+});
+
+describe("the module gives a unit's brief as the machine's build does", () => {
+  for (const file of table("briefs")) {
+    test(file, () => {
+      const { standing, unit } = JSON.parse(readFileSync(join(tests, "briefs", file), "utf8"));
+      const held = snapshot(snapshots, `rules__brief__unit_brief@${file}`);
+      const given = () => rules.unit_brief(text(standing), unit);
+      if (held.startsWith(refusal)) {
+        expectHeld(given, held, refusal);
+      } else {
+        // The brief is Markdown, compared as text.
+        expect(given()).toBe(held);
+      }
+    });
+  }
+});
+
 test("the module takes the hold of an open bolt, and gives the bolt held", () => {
   const { standing, act } = read("a-bolt-held.json");
   const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
@@ -148,6 +179,38 @@ test("the module takes a yes of one of two parts, and gives the part's yes with 
     { owner: act.args.owner, answer: "approved", changes: act.args.changes },
   ]);
   expect(verdict.taken.plan).toEqual(standing.plan);
+});
+
+test("the module makes the published yes, gives the bytes that its member signs, and checks it", () => {
+  const { steps } = JSON.parse(readFileSync(join(tests, "signed", "published.json"), "utf8"));
+  const yes = steps.pop().args;
+  const empty = { plan: { bolts: [], units: [], lines: {} }, proposals: [] };
+  const standing = steps.reduce(
+    (before, step) => JSON.parse(rules.judge(JSON.stringify(before), JSON.stringify(step))).taken,
+    empty,
+  );
+  const { proposal, owner, answer, changes, units, notes, at } = yes;
+  const { drive, read_up_to, signers_last_act, signature } = yes;
+  const own = { proposal, owner, answer, changes, units, notes, at };
+  const maker = { drive, read_up_to, signers_last_act };
+  const made = JSON.parse(
+    rules.made_act(
+      JSON.stringify(standing),
+      "ProposalPartAnswered",
+      JSON.stringify(own),
+      JSON.stringify(maker),
+    ),
+  );
+  expect({ ...made.args, signature }).toEqual(yes);
+  const checked = (args) =>
+    rules.check_act(
+      JSON.stringify(standing),
+      JSON.stringify({ name: "v5.ProposalPartAnswered", args }),
+      JSON.stringify({ drive, before: read_up_to.number, head: read_up_to.head, signers_last_act }),
+    );
+  expect(JSON.parse(checked(yes)).signed).toBe(made.signed);
+  const error = thrown(() => checked({ ...yes, drive: "local" }));
+  expect(error.message).toContain('signed for the drive "local"');
 });
 
 test("the module reads a changed proposal, with its unit under its new name", () => {

@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/brief.rs
+expression: given
+input_file: crates/rules/tests/briefs/a-chore-with-no-words-and-no-claim.json
+---
+

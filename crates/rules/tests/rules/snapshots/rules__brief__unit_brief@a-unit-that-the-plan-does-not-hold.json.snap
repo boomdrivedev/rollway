@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/brief.rs
+expression: given
+input_file: crates/rules/tests/briefs/a-unit-that-the-plan-does-not-hold.json
+---
+error: the plan holds no unit ffffffffffffffffffffffffffffffff

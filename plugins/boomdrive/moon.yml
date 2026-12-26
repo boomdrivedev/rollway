@@ -1,6 +1,6 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The package of the kind rollway/plan, read through weir's kinds crate.
+# The packages of the kinds rollway/plan and rollway/bolt, read through weir's kinds crate.
 language: 'rust'
 layer: 'library'
 
