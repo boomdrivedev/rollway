@@ -251,7 +251,8 @@ pub(super) async fn pass(
     })
 }
 
-/// The folder of the host's clone of each repository, asked of flume once.
+/// The folder of the host's clone of each repository, asked of flume once,
+/// and again where flume gave no answer in time.
 #[derive(Default)]
 pub(super) struct Clones(BTreeMap<String, Result<PathBuf, String>>);
 
@@ -263,7 +264,9 @@ impl Clones {
         let folder = flume::clone(run, repository).and_then(|folder| {
             folder.ok_or_else(|| format!("the host keeps no clone of {repository}"))
         });
-        self.0.insert(repository.to_owned(), folder.clone());
+        if !matches!(&folder, Err(why) if flume::is_slow(why)) {
+            self.0.insert(repository.to_owned(), folder.clone());
+        }
         folder
     }
 }
