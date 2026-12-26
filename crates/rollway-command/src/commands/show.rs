@@ -229,6 +229,23 @@ mod tests {
         });
     }
 
+    /// Words that hold an escape, a carriage return or a mark that turns
+    /// the text around stand in the sheet without it, so that nothing hides
+    /// from the person who signs.
+    #[test]
+    fn a_sheet_of_words_that_would_hide_some() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let mut tidy = chore(&id(0xc1), "tidy");
+            tidy["words"] =
+                json!("Drop the store.\u{1b}[2K\rTidy up.\u{9b}1A\u{202e}\n\tThen test.");
+            support::made(&host, &id(0xa1), &[], &[tidy]).await;
+            let sheet = show(&mut host, None).await.unwrap();
+            let words = "        Drop the store.[2KTidy up.1A\n        \tThen test.\n";
+            assert!(sheet.text.contains(words), "{:?}", sheet.text);
+        });
+    }
+
     /// A waiting proposal whose changes, committed with no judge, make the
     /// bolt B, with no owner recorded, and move a queued unit of the open
     /// bolt A to it: the unit stands under B, marked moved, naming A as the

@@ -294,7 +294,20 @@ pub fn drawn(
     if let Some(parts) = parts {
         json["parts"] = json!(parts);
     }
-    Some(Answer { text, json })
+    Some(Answer {
+        text: shown(&text),
+        json,
+    })
+}
+
+/// `text` with no character that a terminal obeys or that turns the text
+/// around: an agent wrote the words, and a person signs what they see.
+fn shown(text: &str) -> String {
+    let hides = |c: char| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    text.chars().filter(|c| !hides(*c)).collect()
 }
 
 /// `items` in words, joined by commas, or `none`.

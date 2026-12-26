@@ -24,7 +24,7 @@ use weir_resident::children::Run;
 
 use super::bolts::{branch, needs_approval, waits_for_approval, Bolts};
 use super::plan::name_in;
-use super::run::{pass, Clones, Made};
+use super::run::{pass, Clones, Made, Unmade};
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::flume::{self, Place, Queued, Waiting};
 
@@ -181,11 +181,8 @@ impl Piece {
     /// The command `flume <act> <place> <more>` in the piece's repository.
     fn flume(&self, act: &str, more: &str) -> String {
         let space = if more.is_empty() { "" } else { " " };
-        let folder = quoted(&self.folder);
-        format!(
-            "flume {act} {}{space}{more} --repository {folder}",
-            self.place
-        )
+        let (place, folder) = (quoted(self.place.as_ref()), quoted(&self.folder));
+        format!("flume {act} {place}{space}{more} --repository {folder}")
     }
 }
 
@@ -275,7 +272,7 @@ fn stage_name(session: &str) -> &str {
 pub fn waits(piece: &Piece, place: &Place) -> Option<Change> {
     if let Some(waiting) = &place.waiting_on {
         // A base place that nobody submitted waits for Rollway's own ask.
-        return (waiting.why != "unsubmitted").then(|| asks(piece, waiting));
+        return (!place.is_unsubmitted()).then(|| asks(piece, waiting));
     }
     let current = place.current.as_deref()?;
     let stage = place.stages.iter().find(|stage| stage.name == current)?;
@@ -326,22 +323,40 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
     let mut clones = Clones::default();
     let mut bolts = Bolts::default();
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
+    let mut fixes: Vec<LiveFix> = Vec::new();
+    let mut has_passed = false;
+    let mut wait = SOON;
     loop {
-        let made = pass(host, recipient, &mut clones, &mut bolts).await?;
+        let made = match pass(host, recipient, &mut clones, &mut bolts).await {
+            Ok(made) => made,
+            // What runs goes on while flume does not answer, so a later
+            // pass is made again as a look is.
+            Err(Unmade::Unread(why)) if has_passed => {
+                say(screen, &unread(&mut told, why));
+                wait = next_look(wait, false);
+                if screen.stopped_within(wait).await {
+                    return Ok(stopped(host));
+                }
+                continue;
+            }
+            Err(unmade) => return Err(unmade.refused()),
+        };
+        has_passed = true;
+        wait = SOON;
+        say(screen, &ended(&mut fixes, &bolts));
         say(screen, &passed(&made, &mut told));
         if turned(&made, &bolts) {
             continue;
         }
         let mut cursor = made.last;
-        let mut wait = SOON;
         loop {
             let pieces = running(&made, &bolts, &mut clones, &*host.run);
             if pieces.is_empty() {
                 return over(host, &made, &bolts);
             }
-            let said = look(&*host.run, &pieces, &mut told);
-            say(screen, &said);
-            wait = next_look(wait, !said.is_empty());
+            let looked = look(&*host.run, &pieces, &mut told, &mut fixes);
+            say(screen, &looked.said);
+            wait = next_look(wait, !looked.said.is_empty());
             if screen.stopped_within(wait).await {
                 return Ok(stopped(host));
             }
@@ -353,14 +368,59 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
                 }
                 // flume's host can be starting again, and the next look
                 // asks it once more.
-                Err(why) => {
-                    let told = told.entry(String::new()).or_default();
-                    let change = Change::of("", "flume's store", What::NotRecorded);
-                    say(screen, &once(told, change.with_words(why)));
-                }
+                Err(why) => say(screen, &unread(&mut told, why)),
+            }
+            // The last pass did not know that nobody asked for the merge,
+            // and the next one asks.
+            if looked.is_unsubmitted {
+                break;
             }
         }
     }
+}
+
+/// The record that flume's store was not read because of `why`, said once.
+fn unread(told: &mut BTreeMap<String, Told>, why: String) -> Vec<Change> {
+    let change = Change::of("", "flume's store", What::NotRecorded);
+    once(
+        told.entry(String::new()).or_default(),
+        change.with_words(why),
+    )
+}
+
+/// A fix of a bolt that a look found live.
+struct LiveFix {
+    piece: Piece,
+    /// Its name in flume's store.
+    name: String,
+    /// The bolt's branch, which it lands on.
+    base: String,
+    /// Whether its end was said: the bolt's status can name it live for a
+    /// moment more.
+    is_over: bool,
+}
+
+/// The end of each of `fixes` that the records which `bolts` holds end,
+/// said once.
+fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
+    let mut said = Vec::new();
+    for fix in fixes.iter_mut().filter(|fix| !fix.is_over) {
+        let Some(end) = bolts.end_on(&fix.piece.repository, &fix.base, &fix.name) else {
+            continue;
+        };
+        fix.is_over = true;
+        match end.outcome.as_str() {
+            "landed" => said.push(Change {
+                branch: Some(fix.base.clone()),
+                commit: end.commit.clone(),
+                ..fix.piece.change(What::Landed)
+            }),
+            "dropped" => said.push(fix.piece.change(What::Dropped)),
+            // The bolt's place then waits, with flume's words.
+            _ => {}
+        }
+    }
+    said
 }
 
 fn say(screen: &mut Screen, changes: &[Change]) {
@@ -497,34 +557,76 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
     running
 }
 
-/// Reads the status of each of `pieces`, and gives what changed.
-fn look(run: &dyn Run, pieces: &[Running], told: &mut BTreeMap<String, Told>) -> Vec<Change> {
-    let mut said = Vec::new();
+/// What a look found.
+#[derive(Default)]
+struct Looked {
+    said: Vec<Change>,
+    /// Whether nobody asked for the merge of a bolt that it looked at.
+    is_unsubmitted: bool,
+}
+
+/// Reads the status of each of `pieces`, and of each live fix that a bolt's
+/// names, which it adds to `fixes`, and gives what changed.
+fn look(
+    run: &dyn Run,
+    pieces: &[Running],
+    told: &mut BTreeMap<String, Told>,
+    fixes: &mut Vec<LiveFix>,
+) -> Looked {
+    let mut looked = Looked::default();
     for Running { id, piece } in pieces {
-        let told = told.entry(id.clone()).or_default();
         let piece = match piece {
             Ok(piece) => piece,
             Err(change) => {
-                said.extend(once(told, change.clone()));
+                let told = told.entry(id.clone()).or_default();
+                looked.said.extend(once(told, change.clone()));
                 continue;
             }
         };
-        let place = match flume::status(run, &piece.folder, &piece.place) {
-            Ok(Some(place)) => place,
-            // Its end is the next record of flume's store.
-            Ok(None) => continue,
-            Err(why) => {
-                let change = piece.change(What::NotRecorded).with_words(why);
-                said.extend(once(told, change));
-                continue;
-            }
-        };
-        if place.store_id.is_some() && place.store_id != piece.id {
+        let told_of = told.entry(id.clone()).or_default();
+        let Some(place) = read(run, piece, told_of, &mut looked.said) else {
             continue;
+        };
+        looked.is_unsubmitted |= place.is_unsubmitted();
+        for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
+            let of_fix = Piece {
+                name: format!("fix/{}", fix.name),
+                place: fix.place.clone(),
+                id: None,
+                ..piece.clone()
+            };
+            let told = told.entry(fix.place.clone()).or_default();
+            read(run, &of_fix, told, &mut looked.said);
+            if !fixes.iter().any(|each| each.piece == of_fix) {
+                fixes.push(LiveFix {
+                    piece: of_fix,
+                    name: fix.name.clone(),
+                    base: piece.name.clone(),
+                    is_over: false,
+                });
+            }
         }
-        said.extend(changes(told, piece, &place));
     }
-    said
+    looked
+}
+
+/// Reads the status of `piece`, and adds to `said` what changed; none where
+/// flume gives no place of it.
+fn read(run: &dyn Run, piece: &Piece, told: &mut Told, said: &mut Vec<Change>) -> Option<Place> {
+    let place = match flume::status(run, &piece.folder, &piece.place) {
+        // Where it is none, its end is the next record of flume's store.
+        Ok(place) => place?,
+        Err(why) => {
+            let change = piece.change(What::NotRecorded).with_words(why);
+            said.extend(once(told, change));
+            return None;
+        }
+    };
+    if piece.id.is_some() && place.store_id.is_some() && place.store_id != piece.id {
+        return None;
+    }
+    said.extend(changes(told, piece, &place));
+    Some(place)
 }
 
 /// The answer once nothing of the plan runs: that nothing is left, or,
@@ -623,6 +725,9 @@ pub(super) mod world {
     use super::*;
     use crate::commands::support::ROLLWAY;
 
+    /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
+    pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
+
     /// What the next look at a place finds.
     #[derive(Clone)]
     pub(in crate::commands) enum Step {
@@ -633,6 +738,13 @@ pub(super) mod world {
         Drops,
         /// It ended before this look.
         Gone,
+        /// flume launches the first fix of the bolt `the-bolt`, whose place
+        /// stands so.
+        Fixes(Value),
+        /// Before the merge of a bolt's place is asked for, flume refuses
+        /// the look with these words, or gives a place that waits on
+        /// nothing.
+        Unasked(Option<&'static str>),
     }
 
     #[derive(Default)]
@@ -652,6 +764,9 @@ pub(super) mod world {
         pub(in crate::commands) nobody: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
+        /// The read of the records that flume does not answer, by its
+        /// number from 1.
+        pub(in crate::commands) slow: Option<usize>,
     }
 
     #[derive(Clone, Default)]
@@ -706,6 +821,10 @@ pub(super) mod world {
             match arguments[0].as_str() {
                 "clone" => Ok(json!({"clone": {"folder": "/clones/rollway"}})),
                 "launches" => {
+                    let reads = self.calls.iter().filter(|call| call[0] == "launches");
+                    if self.slow == Some(reads.count() + 1) {
+                        return Err("the store is held".into());
+                    }
                     let after = after("--after").unwrap().parse().unwrap();
                     Ok(json!({"launches": {
                         "launches": self.records.iter().skip(after).collect::<Vec<_>>(),
@@ -747,6 +866,12 @@ pub(super) mod world {
                 "status" => {
                     let place = arguments[1].clone();
                     if place.starts_with("bolt--") && !self.asked.contains(&place) {
+                        let steps = self.steps.entry(place).or_default();
+                        if let Some(Step::Unasked(why)) = steps.first().cloned() {
+                            steps.remove(0);
+                            let still = json!({"status": {"places": [{}]}});
+                            return why.map_or(Ok(still), |why| Err(why.into()));
+                        }
                         let waits = json!({"act": "retry", "why": "unsubmitted"});
                         return Ok(json!({"status": {"places": [{"waiting_on": waits}]}}));
                     }
@@ -758,6 +883,20 @@ pub(super) mod world {
                     };
                     match step {
                         Step::Is(status) => Ok(json!({"status": {"places": [status]}})),
+                        Step::Fixes(status) => {
+                            let number = self.records.len() + 1;
+                            self.records.push(
+                                json!({"number": number, "place": id_of(FIX), "launch": {
+                                    "name": "the-bolt-1",
+                                    "kind": "flume/fix@1",
+                                    "repository": ROLLWAY,
+                                    "base": "bolt/the-bolt",
+                                    "launched_at": "2026-12-12T10:30:00Z",
+                                }}),
+                            );
+                            Ok(json!({"status": {"places": [status]}}))
+                        }
+                        Step::Unasked(_) => panic!("the merge of {place} was asked for"),
                         Step::Lands(_) | Step::Drops => {
                             let commit = match step {
                                 Step::Lands(commit) => Some(commit),
@@ -850,9 +989,10 @@ pub(super) mod world {
 mod tests {
     use std::future::pending;
 
+    use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::world::{queued, screen, works, Step, World};
+    use super::world::{queued, screen, works, Step, World, FIX};
     use super::*;
     use crate::commands::support::{self, approved, chore, id, made_bolt, unit};
     use crate::flume::Launch;
@@ -876,6 +1016,13 @@ mod tests {
             unit(&first, Some(&bolt), "first", &[]),
             unit(&second, Some(&bolt), "second", &[&first]),
         ];
+        approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+    }
+
+    /// Approves the bolt `the-bolt` with `first` alone.
+    async fn one_unit(host: &Host) {
+        let bolt = id(0xb1);
+        let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
         approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
     }
 
@@ -1094,9 +1241,7 @@ mod tests {
     fn a_bolt_whose_units_were_all_dropped() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let (bolt, first) = (id(0xb1), id(0xc1));
-            let units = [unit(&first, Some(&bolt), "first", &[])];
-            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            one_unit(&host).await;
             world.goes("change--first", &[Step::Drops]);
             let (said, outcome) = followed(&mut host).await;
             assert!(said.ends_with("dropped   first\n"), "{said}");
@@ -1146,6 +1291,116 @@ mod tests {
             );
             done(outcome);
             assert_eq!(world.calls("retry").len(), 1);
+        });
+    }
+
+    /// The bolt `the-bolt` whose merge failed and whose first fix has
+    /// `ended` so, and which waits on its caller for `why`.
+    fn mended(ended: &str, why: Option<&str>) -> Value {
+        json!({
+            "submission": {"read": {"found": {"submission": {
+                "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+            }}}},
+            "fixes": [{
+                "number": 1, "name": "the-bolt-1", "place": FIX,
+                "cause": {"failed": {"submission": "3"}}, "ended": ended,
+            }],
+            "waiting_on": why.map(|why| json!({"act": "retry", "why": why})),
+        })
+    }
+
+    /// A bolt that Sluice sends back is mended by the fix that flume
+    /// launches: the fix is followed as a piece, its question among its
+    /// lines, and once it has landed the merge is asked for again.
+    #[test]
+    fn a_bolt_sent_back_that_its_fix_mends() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            let live = Step::Is(mended("live", None));
+            let steps = [
+                Step::Fixes(mended("live", None)),
+                live.clone(),
+                live.clone(),
+                live,
+                Step::Is(mended("landed", Some("unsubmitted"))),
+                queued("4", json!("under_test")),
+                Step::Lands(C),
+            ];
+            world.goes("bolt--the-bolt", &steps);
+            let asks = Step::Is(json!({"waiting_on": {
+                "act": "retry", "stage": "fix", "why": "answer", "words": "Which one holds?",
+            }}));
+            world.goes(FIX, &[asks, works(2), Step::Lands(B)]);
+
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                said,
+                "started   bolt/the-bolt  from main\n\
+                 started   first  from bolt/the-bolt\n\
+                 landed    first  aaaaaaa on bolt/the-bolt\n\
+                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
+                 sent back bolt/the-bolt  #3 failed on main.\n\
+                 waits     fix/the-bolt-1  at fix  Which one holds?: \
+                 flume retry /places/fix--the-bolt-1 --stage fix --words \"<your answer>\" --repository /clones/rollway\n\
+                 code      fix/the-bolt-1  a Claude works\n\
+                 landed    fix/the-bolt-1  bbbbbbb on bolt/the-bolt\n\
+                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
+                 checks    bolt/the-bolt  Sluice tests it\n\
+                 landed    bolt/the-bolt  ccccccc on main\n"
+            );
+            done(outcome);
+            assert_eq!(world.calls("retry").len(), 2);
+        });
+    }
+
+    /// Where the pass after the last unit's landing does not learn that
+    /// nobody asked for the bolt's merge, the look that learns it leads to
+    /// the ask.
+    #[test]
+    fn a_merge_that_a_pass_did_not_know_of() {
+        for why in [Some("flume status took too long"), None] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                world.goes("change--first", &[Step::Lands(A)]);
+                world.goes("bolt--the-bolt", &[Step::Unasked(why), Step::Lands(C)]);
+                let follow = followed(&mut host);
+                let hour = Duration::from_secs(3600);
+                let (said, outcome) = tokio::time::timeout(hour, follow).await.unwrap();
+                assert!(
+                    said.ends_with("landed    bolt/the-bolt  ccccccc on main\n"),
+                    "{said}"
+                );
+                done(outcome);
+                assert_eq!(world.calls("retry").len(), 1);
+            });
+        }
+    }
+
+    /// A read of flume's records that fails at the start of a later pass is
+    /// said once, and the follow goes on; at the first pass it ends it.
+    #[test]
+    fn a_later_pass_that_cannot_read_flume() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[Step::Lands(A)]);
+            world.0.lock().unwrap().slow = Some(1);
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!((said.as_str(), outcome.is_err()), ("", true));
+
+            // The first pass reads twice, and the look after it once.
+            world.0.lock().unwrap().slow = Some(5);
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                said,
+                "started   tidy  from main\n\
+                 not recorded flume's store  the store is held\n\
+                 landed    tidy  aaaaaaa on main\n"
+            );
+            done(outcome);
         });
     }
 

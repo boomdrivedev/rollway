@@ -202,6 +202,11 @@ Each look of a follow SHALL ask flume for the records past the last that it read
 - **WHEN** a follow runs over the units of one bolt
 - **THEN** each status that it asks of flume names one place
 
+#### Scenario: A later pass that flume does not answer
+
+- **WHEN** flume refuses the first read of a follow's later pass, and answers the next
+- **THEN** the follow says it once, waits as after a look, and goes on until the unit lands
+
 ### Requirement: A follow says each change of a piece once
 
 A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, its merge asked for, under test, sent back with the merge queue's words, landed with the commit, dropped, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
@@ -215,6 +220,15 @@ A follow SHALL print one record for each change of a unit or a bolt: started, th
 
 - **WHEN** one place waits on its caller for an answer while another works
 - **THEN** the follow says the question once, with the `flume retry` that answers it, and goes on with the other until it lands
+
+### Requirement: A follow says each change of a bolt's fix
+
+Where flume's status of a bolt whose merge was asked for names a live fix, a follow SHALL look at the fix's place too, and SHALL say its stages, what it asks of the person with the command that answers it, and its end, as it does of a unit. It SHALL name it `fix/<the fix's name>`.
+
+#### Scenario: A fix that asks
+
+- **WHEN** flume launches a fix of a bolt that was sent back, and the fix waits for an answer
+- **THEN** the follow says the question once, with the `flume retry` that answers it, then the stage that works, and then the landing on the bolt's branch
 
 ### Requirement: One rule says what is due of a plan
 
@@ -232,12 +246,22 @@ The rules SHALL say what is due of a plan from the plan and what is known of its
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
 
-A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units, and SHALL ask for its merge by `flume retry <place> --submission`, only where flume says that nobody asked. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
+A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units, and SHALL ask for its merge by `flume retry <place> --submission`, only where flume says that nobody asked, as it does again once a fix of a failed merge has landed. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
 
 #### Scenario: A bolt of two units
 
 - **WHEN** passes run over a new bolt of two units, or a follow that is stopped at each look and started again
 - **THEN** flume holds one launch of the bolt's place, made first, and each unit starts from `bolt/<bolt>`, and the merge is asked for once, after both have merged
+
+#### Scenario: A bolt that its fix mends
+
+- **WHEN** the merge queue fails a bolt's merge, and the fix that flume launches for it lands
+- **THEN** the merge is asked for a second time, and a follow ends once the bolt has landed
+
+#### Scenario: A pass that does not learn where the merge stands
+
+- **WHEN** flume does not say, at the pass after the last unit's landing, that nobody asked for the bolt's merge, and says so at a later look of a follow
+- **THEN** the follow makes a pass, which asks for the merge once
 
 #### Scenario: A bolt whose place stands
 

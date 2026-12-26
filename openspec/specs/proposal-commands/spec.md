@@ -106,6 +106,15 @@ The sheet that `rollway show`, `ask` and the commands of a member's answer give 
 - **WHEN** a proposal with a bolt of two units of one claim and a chore is shown
 - **THEN** the sheet gives the bolt's goal, each unit's words and waits, and the claim's statement under each unit, and `boom` is asked for the claim once
 
+### Requirement: A sheet hides no words from the person who signs
+
+The text of a sheet SHALL hold no control character but the end of a line and the tab, and no mark that turns the direction of the text, whatever words it draws. The rest of the words SHALL stand.
+
+#### Scenario: Words that hold an escape
+
+- **WHEN** a proposal is shown whose unit's words hold an escape sequence that erases a line, a carriage return and a mark that turns the text
+- **THEN** the sheet gives the words without those characters
+
 ### Requirement: A moved unit shows the bolt that it came from
 
 Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or makes it a chore, the sheet SHALL show the unit under its new bolt or among the chores, with the name of the bolt that it is in now.

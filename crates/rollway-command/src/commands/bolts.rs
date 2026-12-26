@@ -82,18 +82,17 @@ pub(super) fn piece(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<P
 
 /// Where the live place `place` of a bolt stands, by its request to the
 /// merge queue.
+///
+/// That nobody asked comes first: the merge queue's newest request is still
+/// the failed one once a fix of it has landed. flume says it itself, so an
+/// ask that the merge queue has not taken yet is not made twice.
 fn stage(place: &Place) -> BoltStage {
-    let queued = place.submission.as_ref().and_then(|given| given.queued());
-    let waits = place.waiting_on.as_ref();
-    match queued {
+    if place.is_unsubmitted() {
+        return BoltStage::BranchCreated;
+    }
+    match place.submission.as_ref().and_then(|given| given.queued()) {
         Some((_, Queued::Failed(_))) => BoltStage::MergeFailed,
-        Some(_) => BoltStage::MergeRequested,
-        // flume says itself that nobody asked, so that an ask that the
-        // merge queue has not taken yet is not made twice.
-        None if waits.is_some_and(|waiting| waiting.why == "unsubmitted") => {
-            BoltStage::BranchCreated
-        }
-        None => BoltStage::MergeRequested,
+        _ => BoltStage::MergeRequested,
     }
 }
 
@@ -316,6 +315,17 @@ impl Bolts {
             Newest::Live(place) => Some(place),
             _ => None,
         }
+    }
+
+    /// The end of the newest place named `name` on the branch `base` of
+    /// `repository`, or none while it is live.
+    pub(super) fn end_on(&self, repository: &str, base: &str, name: &str) -> Option<&End> {
+        let newest = self.places.iter().rev().find(|(_, launch, _)| {
+            launch.name == name
+                && launch.base == base
+                && launch.repository.as_deref() == Some(repository)
+        })?;
+        newest.2.as_ref()
     }
 
     /// The branch that the place of `bolt` was made from.

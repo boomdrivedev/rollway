@@ -51,7 +51,8 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
         &mut Clones::default(),
         &mut Bolts::default(),
     )
-    .await?;
+    .await
+    .map_err(Unmade::refused)?;
     Ok(made.pass.answer())
 }
 
@@ -65,6 +66,28 @@ pub(super) struct Made {
     pub(super) last: i64,
 }
 
+/// Why a pass did nothing.
+pub(super) enum Unmade {
+    /// flume did not answer the pass's first read, for these words.
+    Unread(String),
+    Refused(Refused),
+}
+
+impl Unmade {
+    pub(super) fn refused(self) -> Refused {
+        match self {
+            Unmade::Unread(why) => Refused::Words(why),
+            Unmade::Refused(refused) => refused,
+        }
+    }
+}
+
+impl From<Refused> for Unmade {
+    fn from(refused: Refused) -> Unmade {
+        Unmade::Refused(refused)
+    }
+}
+
 /// Makes one pass, over what is known of the plan's `bolts`.
 ///
 /// It is refused until its first read is written. From the first launch
@@ -75,13 +98,14 @@ pub(super) async fn pass(
     recipient: Option<&str>,
     clones: &mut Clones,
     bolts: &mut Bolts,
-) -> Result<Made, Refused> {
+) -> Result<Made, Unmade> {
     let drive = host.store.drive().as_str().to_owned();
     if let Some(host_toml) = host.store.syncing() {
         return Err(Refused::Words(format!(
             "{} attaches the drive {drive} to the cloud, whose broker runs the drive's units",
             host_toml.display()
-        )));
+        ))
+        .into());
     }
     let (standing, runs, position) = host
         .store
@@ -98,7 +122,7 @@ pub(super) async fn pass(
     } else {
         position
     };
-    let mut first = flume::launches(&*host.run, &drive, after).map_err(Refused::Words)?;
+    let mut first = flume::launches(&*host.run, &drive, after).map_err(Unmade::Unread)?;
     let mut last = first.last;
     bolts.take(&first.records);
     bolts.read |= after == 0;

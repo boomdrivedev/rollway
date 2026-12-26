@@ -184,6 +184,30 @@ pub struct Place {
     pub waiting_on: Option<Waiting>,
     /// The run of a kind with a statechart.
     pub statechart: Option<Chart>,
+    /// The fixes that flume launched for a base place, each live or ended.
+    pub fixes: Vec<Fix>,
+}
+
+/// A fix that flume launched by itself for a base place whose merge failed
+/// or conflicts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Fix {
+    pub name: String,
+    /// Its location, which flume's commands take as they do a name.
+    pub place: String,
+    /// `live`, `landed`, `dropped` or `refused`.
+    pub ended: String,
+}
+
+impl Place {
+    /// Whether nobody asked for the merge of what the base place holds now.
+    /// flume says so itself, also where a fix has landed since the merge
+    /// queue sent the last request back.
+    pub fn is_unsubmitted(&self) -> bool {
+        let waits = self.waiting_on.as_ref();
+        waits.is_some_and(|waiting| waiting.why == "unsubmitted")
+    }
 }
 
 /// A stage of a place.
