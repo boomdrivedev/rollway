@@ -15,22 +15,27 @@
 //! steps of [`signing`] that an approval of a bolt shares, with no store
 //! open while the key waits for its touch
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it). It writes
-//! `v5.PartAnswered`, which the rules judge again at the head. The answer
-//! reads the changes up to the last that the member was told, so a change
-//! that arrives after the read is no part of a yes.
+//! `v5.ProposalPartAnswered`, which the rules judge again at the head. It
+//! names the proposal and the part by the hashes that the member read, so an
+//! answer to a proposal that changed since is refused, and says so.
 
 use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart};
+use rollway_rules::signed::made;
 use rollway_rules::{judge, turns, Act, PartState, ProposalPart, ProposalState, Standing};
 use serde_json::json;
+use time::{OffsetDateTime, UtcOffset};
+use weir_resident::children::{Call, Run};
 
 use super::proposals::own;
 use super::signing;
 use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
-use crate::sheet::{self, Statements};
+use crate::sheet::{self, Look, Statements};
 use crate::sign;
 use crate::store::drive_store::WriteError;
 
@@ -176,9 +181,41 @@ fn starts_words(before: &Standing, after: &Standing) -> String {
     format!(" The units that can then start: {}.", listed(&started))
 }
 
+/// The host's offset from UTC now, as its program `date` gives it, `+0100`;
+/// none where it gives none. No crate that Rollway builds reads the zone.
+fn zone(run: &dyn Run) -> Option<UtcOffset> {
+    let mut command = Command::new("date");
+    command.arg("+%z");
+    let call = Call::new("date", command).with_limit(Duration::from_secs(2));
+    let ended = run.output(call).ok()?;
+    let said = String::from_utf8(ended.stdout).ok()?;
+    let (sign, digits) = match said.trim().split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    let (hours, minutes) = digits.split_at_checked(2)?;
+    let (hours, minutes): (i8, i8) = (hours.parse().ok()?, minutes.parse().ok()?);
+    UtcOffset::from_hms(sign * hours, sign * minutes, 0).ok()
+}
+
+/// The time of day of `at` for a person, `3:51 PM`, in `zone`, or in UTC,
+/// saying so, where there is none.
+fn time_of_day(at: OffsetDateTime, zone: Option<UtcOffset>) -> String {
+    let local = at.to_offset(zone.unwrap_or(UtcOffset::UTC));
+    let half = if local.hour() < 12 { "AM" } else { "PM" };
+    let hour = match local.hour() % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    let utc = if zone.is_none() { " UTC" } else { "" };
+    format!("{hour}:{:02} {half}{utc}", local.minute())
+}
+
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
-/// the key of Rollway's settings.
+/// the key of Rollway's settings. The member reads the sheet before they
+/// sign, with every word where `full`.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,
@@ -186,6 +223,7 @@ pub async fn answer(
     part: Option<&str>,
     notes: Option<&str>,
     key: Option<&Path>,
+    full: bool,
 ) -> Outcome {
     let read = host
         .store
@@ -196,11 +234,11 @@ pub async fn answer(
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            Ok(Ok((standing, id, columns)))
+            Ok(Ok((standing, id, columns, reading.acts()?)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns) = read?;
+    let (standing, id, columns, acts) = read?;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -220,6 +258,8 @@ pub async fn answer(
     };
     let act = Act::AnswerPart(AnswerPart {
         proposal: id.clone(),
+        proposal_hash: None,
+        part_hash: None,
         owner: owner.clone(),
         answer: answering.given(),
         changes,
@@ -233,29 +273,65 @@ pub async fn answer(
     let (word, does, done) = answering.words();
     let whose = part_words(owner.as_deref());
     let notes = notes.unwrap_or_default();
-    let mut args = json!({
+    let at = (host.clock)();
+    let own = json!({
         "proposal": id,
         "owner": owner,
         "answer": word,
         "changes": changes,
         "units": units,
         "notes": notes,
-        "at": moment((host.clock)()),
+        "at": moment(at),
     });
+    let maker = acts.maker(Some(signer.public_key()));
+    let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
-    let statements = Statements::of(host, &standing, &id);
-    let sheet = sheet::drawn(&standing, &id, &columns, &statements, None, &[], &[], "")
-        .map(|sheet| sheet.text)
-        .unwrap_or_default();
-    let words = format!(
-        "{sheet}\nThis {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} The key {fingerprint} signs it now.\n",
-        units.len(),
-        outcome_words(&after, &id, changes),
-        starts_words(&standing, &after)
-    );
+    let statements = if full {
+        Statements::of(host, &standing, &id)
+    } else {
+        Statements::default()
+    };
+    let look = Look {
+        answering: Some((answering.given(), owner.as_deref())),
+        ..Look::of(host, &id, full)
+    };
+    let sheet = sheet::drawn(
+        &standing,
+        &id,
+        &columns,
+        &statements,
+        &acts.answers(&id),
+        &[],
+        "",
+        &look,
+    )
+    .map(|sheet| sheet.text)
+    .unwrap_or_default();
+    let approves = after
+        .proposal(&id)
+        .is_some_and(|proposal| proposal.state == ProposalState::Approved);
+    let does = if full {
+        format!(
+            "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} ",
+            units.len(),
+            outcome_words(&after, &id, changes),
+            starts_words(&standing, &after)
+        )
+    } else if approves {
+        // The sheet's first line asks it.
+        String::new()
+    } else {
+        format!("{} ", outcome_words(&after, &id, changes))
+    };
+    let key_words = if full {
+        format!("The key {fingerprint} signs it now.")
+    } else {
+        "Your key signs it now.".to_owned()
+    };
+    let words = format!("{sheet}\n{does}{key_words}\n");
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
-    let event = Event::read(v5::PartAnswered::NAME, args.clone())
+    let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -267,14 +343,30 @@ pub async fn answer(
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
-    let mut text = format!(
-        "{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}; {}\n",
-        proposal_words(&after, &id, changes)
-    );
+    let mut text = if full {
+        format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}\n")
+    } else {
+        String::new()
+    };
+    let time = time_of_day(at, zone(&*host.run));
+    let approved = state == Some(ProposalState::Approved);
     // On a drive with the cloud the broker starts the units.
-    let starts = state == Some(ProposalState::Approved) && host.store.syncing().is_none();
-    let next = if starts {
-        Some(("It starts with", "rollway run --follow"))
+    let clouds = host.store.syncing().is_some();
+    if approved && clouds {
+        text.push_str(&format!(
+            "Yes, signed at {time}. The drive's cloud starts it.\n"
+        ));
+    } else if approved {
+        // A yes alone starts nothing, and this line is where it says so.
+        text.push_str(&format!("Yes, signed at {time}. "));
+    } else {
+        text.push_str(&format!(
+            "Signed at {time}: {whose} {done}, and {}.\n",
+            proposal_words(&after, &id, changes)
+        ));
+    }
+    let next = if approved && !clouds {
+        Some(("Start it and watch", "rollway run --follow"))
     } else if state == Some(ProposalState::Waiting) {
         Some(("See what still waits", "rollway show"))
     } else {
@@ -292,10 +384,13 @@ pub async fn answer(
 mod tests {
     use std::path::PathBuf;
 
+    use time::format_description::well_known::Rfc3339;
+
+    use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
@@ -355,23 +450,26 @@ mod tests {
         proposal
     }
 
-    /// The arguments of the last `v5.PartAnswered` of `proposal` that the
+    /// The arguments of the last `v5.ProposalPartAnswered` of `proposal` that the
     /// store's log holds.
     async fn answered(host: &Host, proposal: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event(v5::PartAnswered::NAME, "proposal", proposal))
+            .reading(|reading| reading.event(v5::ProposalPartAnswered::NAME, "proposal", proposal))
             .await
             .unwrap()
     }
 
     /// A yes of a proposal of one part with `--notes "Yes."`: the store
-    /// holds one `v5.PartAnswered`, approved, naming the part's owner, none,
+    /// holds one `v5.ProposalPartAnswered`, approved, naming the part's owner, none,
     /// reading the proposal's last change, with the notes, and the plan
     /// holds the bolt open with its two units queued.
     #[test]
     fn a_yes() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
+            let clock = Scripted::default();
+            clock.script("date", &["+%z"], kit::Answer::code(0).stdout("+0651\n"));
+            host.run = Box::new(clock);
             let proposal = waiting(&host).await;
             let answer = answer(
                 &mut host,
@@ -380,6 +478,7 @@ mod tests {
                 None,
                 Some("Yes."),
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -387,7 +486,7 @@ mod tests {
             assert_eq!(answer.json["state"], "approved");
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.PartAnswered"]
+                ["v1.ProposalMade", "v5.ProposalPartAnswered"]
             );
             let args = answered(&host, &proposal).await.unwrap();
             assert_eq!(args["answer"], "approved");
@@ -395,6 +494,11 @@ mod tests {
             assert_eq!(args["changes"], 0);
             assert_eq!(args["notes"], "Yes.");
             assert_eq!(args["at"], support::NOW);
+            assert_eq!(args["format"], "rollway-act/1");
+            assert_eq!(args["act"], "ProposalPartAnswered");
+            assert_eq!(args["drive"], host.store.drive().as_str());
+            assert_eq!(args["read_up_to"]["number"], 1);
+            assert_eq!(args["signers_last_act"], Value::Null);
             let (standing, _) = host.store.read().await.unwrap();
             let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
             assert_eq!(bolt.state, BoltState::Open);
@@ -402,19 +506,86 @@ mod tests {
                 standing.plan.units.iter().map(|unit| unit.state).collect();
             assert_eq!(states, [UnitState::Queued, UnitState::Queued]);
             assert_eq!(keys.signatures(), 1);
-            assert!(keys.told().contains(&format!(
-                "This approves the part of no owner of proposal {proposal}"
-            )));
-            assert!(keys
-                .told()
-                .contains("With it the plan changes. The units that can then start: "));
+            let told = keys.told();
+            assert!(told.starts_with("Build these 2 pieces?\n"), "{told}");
+            assert!(
+                told.ends_with(&format!("\n{proposal}\n\nYour key signs it now.\n")),
+                "{told}"
+            );
             assert_eq!(
                 answer.text,
-                format!(
-                    "the part of no owner of proposal {proposal} is approved, reading its changes up to 0, signed by {}; the proposal is approved\nIt starts with: rollway run --follow\n",
-                    answer.json["key"].as_str().unwrap()
-                )
+                "Yes, signed at 3:51 PM. Start it and watch: rollway run --follow\n"
             );
+        });
+    }
+
+    /// Moments and the offsets that `date` gives: each time as a clock on the
+    /// wall shows it, and in UTC, saying so, where `date` gives no offset.
+    #[test]
+    fn a_time_of_day() {
+        for (at, said, time) in [
+            ("2026-12-11T20:51:09Z", "-0500\n", "3:51 PM"),
+            ("2026-12-11T05:07:00Z", "-0500\n", "12:07 AM"),
+            ("2026-12-11T06:30:00Z", "+0530\n", "12:00 PM"),
+            ("2026-12-11T09:00:00Z", "", "9:00 AM UTC"),
+            ("2026-12-11T09:00:00Z", "EST\n", "9:00 AM UTC"),
+        ] {
+            let run = Scripted::default();
+            run.script("date", &["+%z"], kit::Answer::code(0).stdout(said));
+            let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
+            assert_eq!(time_of_day(at, zone(&run)), time, "{said:?}");
+        }
+    }
+
+    /// The words that the member is told with every word asked for give the
+    /// full sheet and what the answer does, and what the key signs is what it
+    /// signs without them.
+    #[test]
+    fn a_yes_that_reads_every_word() {
+        let (say, said) = std::sync::mpsc::channel();
+        for full in [false, true] {
+            let say = say.clone();
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let proposal = waiting(&host).await;
+                let yes = Answering::Approve;
+                answer(&mut host, yes, None, None, None, Some(&path), full)
+                    .await
+                    .unwrap();
+                let told = keys.told();
+                let does = format!("This approves the part of no owner of proposal {proposal}");
+                assert_eq!(told.contains(&does), full, "{told}");
+                assert_eq!(told.contains(support::CLAIM), full, "{told}");
+                let mut args = answered(&host, &proposal).await.unwrap();
+                // Each kit makes a key and a store of its own.
+                args["signature"] = Value::Null;
+                args["read_up_to"]["head"] = Value::Null;
+                say.send(args).unwrap();
+            });
+        }
+        assert_eq!(said.recv().unwrap(), said.recv().unwrap());
+    }
+
+    /// A member answers two parts, one after the other: the second answer
+    /// names the first by its hash, and both verify.
+    #[test]
+    fn the_second_answer_names_the_first() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = of_two_parts(&host, None).await;
+            let mut signed = Vec::new();
+            for part in [ADA, "none"] {
+                let yes = Answering::Approve;
+                let id = Some(&*proposal);
+                answer(&mut host, yes, id, Some(part), None, Some(&path), false)
+                    .await
+                    .unwrap();
+                signed.push(answered(&host, &proposal).await.unwrap());
+            }
+            assert_eq!(signed[0]["signers_last_act"], Value::Null);
+            assert_eq!(signed[1]["signers_last_act"], act_hash(&signed[0]));
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&id(0xc1)), None);
         });
     }
 
@@ -426,11 +597,11 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             let yes = Answering::Approve;
-            let none = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let none = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(support::kind(none).0, "not_found");
 
             let proposal = waiting(&host).await;
-            let answered = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let answered = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(answered.unwrap().json["proposal"], json!(proposal));
             assert_eq!(keys.signatures(), 1);
 
@@ -441,7 +612,7 @@ mod tests {
                 tidy["repository"] = json!(repository);
                 support::made(&host, proposal, &[], &[tidy]).await;
             }
-            let two = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let two = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let Err(Refused::Ambiguous { words, .. }) = two else {
                 panic!("{two:?}");
             };
@@ -451,7 +622,7 @@ mod tests {
     }
 
     /// A send back of `SAM`'s part of a proposal of two parts: the store
-    /// holds one `v5.PartAnswered`, sent back, naming `SAM` and no unit,
+    /// holds one `v5.ProposalPartAnswered`, sent back, naming `SAM` and no unit,
     /// the proposal waits, and the plan stands as it stood.
     #[test]
     fn a_proposal_sent_back() {
@@ -466,6 +637,7 @@ mod tests {
                 Some(SAM),
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -481,7 +653,7 @@ mod tests {
     }
 
     /// A yes of `ADA`'s part of a proposal of two parts, with `--part`
-    /// naming `ADA`: the store holds one `v5.PartAnswered` of `ADA`'s part,
+    /// naming `ADA`: the store holds one `v5.ProposalPartAnswered` of `ADA`'s part,
     /// the answer says that the proposal waits on the other part, and the
     /// plan stands as it stood.
     #[test]
@@ -495,8 +667,9 @@ mod tests {
                 Answering::Approve,
                 Some(&proposal),
                 Some(ADA),
-                None,
+                Some("Keep it small."),
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -510,12 +683,12 @@ mod tests {
             assert!(
                 answer
                     .text
-                    .ends_with(&format!("; the proposal waits on the part of {SAM}\nSee what still waits: rollway show\n")),
+                    .ends_with(&format!("the part of {ADA} is approved, and the proposal waits on the part of {SAM}.\nSee what still waits: rollway show\n")),
                 "{}",
                 answer.text
             );
             assert!(keys.told().contains(&format!(
-                "This approves the part of {ADA} of proposal {proposal}"
+                "Build this piece?\nyou answer the part of {ADA}: first\n"
             )));
             assert!(keys.told().contains(&format!(
                 "The plan does not change with it, and the proposal then waits on the part of {SAM}."
@@ -523,6 +696,26 @@ mod tests {
             let (after, _) = host.store.read().await.unwrap();
             assert_eq!(after.plan, before.plan);
             assert!(after.proposals[0].waits());
+            // The next one to answer reads the first's yes and its notes.
+            let second = super::answer(
+                &mut host,
+                Answering::Approve,
+                Some(&proposal),
+                Some(SAM),
+                None,
+                Some(&path),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(second.json["state"], "approved");
+            let told = keys.told();
+            let opens = format!("Build this piece?\nyou answer the part of {SAM}: second\n");
+            let told = &told[told.find(&opens).unwrap()..];
+            let first = format!(
+                "  the part of {ADA}   approved\n    units: first\n    notes: Keep it small.\n  the part of {SAM}   waiting\n    units: second\n"
+            );
+            assert!(told.contains(&first), "{told}");
         });
     }
 
@@ -541,6 +734,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -574,7 +768,8 @@ mod tests {
             ] {
                 let given = &proposal[..31];
                 let yes = Answering::Approve;
-                let outcome = answer(&mut host, yes, Some(given), part, None, Some(&path)).await;
+                let outcome =
+                    answer(&mut host, yes, Some(given), part, None, Some(&path), false).await;
                 assert_eq!(
                     support::kind(outcome),
                     (expected.to_owned(), sheet.clone()),
@@ -585,7 +780,7 @@ mod tests {
     }
 
     /// A yes of a proposal of `ADA`'s part and a part of no owner with
-    /// `--part none`: the store holds one `v5.PartAnswered` whose `owner`
+    /// `--part none`: the store holds one `v5.ProposalPartAnswered` whose `owner`
     /// is null, naming the unit of the part of no owner.
     #[test]
     fn the_part_of_no_owner() {
@@ -599,12 +794,17 @@ mod tests {
                 Some("none"),
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.ProposalPartsSet", "v5.PartAnswered"]
+                [
+                    "v1.ProposalMade",
+                    "v5.ProposalPartsSet",
+                    "v5.ProposalPartAnswered"
+                ]
             );
             let args = answered(&host, &proposal).await.unwrap();
             assert_eq!(args["owner"], Value::Null);
@@ -639,6 +839,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -681,6 +882,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -716,6 +918,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -765,6 +968,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             )
             .await
             .unwrap();
@@ -796,6 +1000,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             )
             .await
             .unwrap_err();
@@ -828,6 +1033,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -856,6 +1062,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();

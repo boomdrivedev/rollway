@@ -62,7 +62,7 @@ input_file: crates/rollway-command/tests/answers/units-of-two-owners-in-one-bolt
     }
   },
   {
-    "name": "v4.BoltOwned",
+    "name": "v5.BoltOwnerSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "bolt": "00000000000000000000000000000001",

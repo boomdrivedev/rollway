@@ -7,15 +7,19 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use rollway_rules::signed;
 use serde_json::{json, Value};
+use ssh_key::HashAlg;
 use time::OffsetDateTime;
 use weir_resident::kit::{Kit, Scripted};
 
-use super::{printed, Host, Refused, Vars};
+use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::Ledger;
-use crate::sign::{Key, Keys, PublicKey, SignError, Signer};
+use crate::sign::soft::{Made, SoftKey};
+use crate::sign::{Key, Keys, PublicKey, SignError, Signer, NAMESPACE};
+use crate::store::drive_store::Reading;
 use crate::store::open::{
     self,
     tests::{build, folders},
@@ -86,6 +90,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
         run: Box::new(Scripted::default()),
+        width: WIDTH,
     }
 }
 
@@ -246,23 +251,40 @@ pub(crate) async fn made(host: &Host, proposal: &str, bolts: &[Value], units: &[
 }
 
 /// Makes the proposal `proposal` with `bolts` and `units`, and approves it
-/// at its making, with a signature that no key made.
+/// at its making, signed by a member's key made in software.
 pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], units: &[Value]) {
     made(host, &proposal, bolts, units).await;
-    let (standing, _) = host.store.read().await.unwrap();
-    let units = standing.yes_units(&proposal, 0).unwrap();
-    write(
-        host,
-        "v1.ProposalAnswered",
-        json!({
-            "proposal": proposal,
-            "answer": "approved",
-            "changes": 0,
-            "units": units,
-            "notes": "",
-            "signature": SIGNATURE,
-            "at": AT,
-        }),
-    )
-    .await;
+    let yes = yes_of(host, &proposal, &a_key()).await;
+    write(host, "v5.ProposalAnswered", yes).await;
+}
+
+/// A security key of a member, made in software.
+pub(crate) fn a_key() -> SoftKey {
+    SoftKey::new(Made::SecurityKey)
+}
+
+/// The arguments of the `v5.ProposalAnswered` that approves the whole
+/// proposal `proposal` as the host's store holds it, signed by `key`.
+pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let changes = standing.proposal(proposal).unwrap().last_change();
+    let own = json!({
+        "proposal": proposal,
+        "answer": "approved",
+        "changes": changes,
+        "units": standing.yes_units(proposal, changes).unwrap(),
+        "notes": "",
+        "at": AT,
+    });
+    let maker = acts.maker(Some(&key.public_key()));
+    let yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
+    signed_by(key, yes)
+}
+
+/// The event's arguments `args`, signed by `key`.
+pub(crate) fn signed_by(key: &SoftKey, mut args: Value) -> Value {
+    let bytes = signed::signed_bytes(&args);
+    args["signature"] = json!(key.sign_as(NAMESPACE, HashAlg::Sha512, &bytes));
+    args
 }

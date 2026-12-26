@@ -1,5 +1,5 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its twenty-two events, of versions 1, 2, 4 and 5. Each event, of the
+//! of its twenty-seven events, of versions 1, 2, 4 and 5. Each event, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
@@ -40,7 +40,9 @@ pub fn schema() -> SchemaBuilder {
     builder
         .materialize::<v1::ProposalMade, _>(|_, context| judged(context))
         .materialize::<v1::ProposalChanged, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalChanged, _>(|_, context| judged(context))
         .materialize::<v1::ProposalAnswered, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalAnswered, _>(|_, context| judged(context))
         .materialize::<v1::UnitAdded, _>(|_, context| judged(context))
         .materialize::<v1::BoltMoved, _>(|_, context| judged(context))
         .materialize::<v1::BoltHeld, _>(|_, context| judged(context))
@@ -57,9 +59,12 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v2::UnitMerged, _>(|_, context| judged(context))
         .materialize::<v2::UnitDropped, _>(|_, context| judged(context))
         .materialize::<v4::BoltOwned, _>(|_, context| judged(context))
+        .materialize::<v5::BoltOwnerSet, _>(|_, context| judged(context))
         .materialize::<v5::ProposalPartsSet, _>(|_, context| judged(context))
         .materialize::<v5::PartAnswered, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalPartAnswered, _>(|_, context| judged(context))
         .materialize::<v5::BoltUnowned, _>(|_, context| judged(context))
+        .materialize::<v5::BoltOwnerRemoved, _>(|_, context| judged(context))
 }
 
 /// The statements of an event: it reads the standing through
@@ -149,10 +154,13 @@ fn named_at(name: &str) -> Option<Named> {
     const SIGNATURE: Option<&[&str]> = Some(&["signature"]);
     Some(match name {
         v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
-        v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
-        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => {
-            [PROPOSAL, None, None, None, None, SIGNATURE]
+        v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => {
+            [PROPOSAL, None, None, PLACE, None, SIGNATURE]
         }
+        v1::ProposalAnswered::NAME
+        | v5::ProposalAnswered::NAME
+        | v5::PartAnswered::NAME
+        | v5::ProposalPartAnswered::NAME => [PROPOSAL, None, None, None, None, SIGNATURE],
         v5::ProposalPartsSet::NAME => [PROPOSAL, None, None, None, None, None],
         v1::UnitAdded::NAME => [
             None,
@@ -167,9 +175,11 @@ fn named_at(name: &str) -> Option<Named> {
             [None, BOLT, None, None, BY, None]
         }
         v2::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
-        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
-            [None, BOLT, None, None, None, None]
-        }
+        v1::BoltClosed::NAME
+        | v4::BoltOwned::NAME
+        | v5::BoltOwnerSet::NAME
+        | v5::BoltUnowned::NAME
+        | v5::BoltOwnerRemoved::NAME => [None, BOLT, None, None, None, None],
         v1::UnitStarted::NAME
         | v2::UnitStarted::NAME
         | v1::UnitDropped::NAME

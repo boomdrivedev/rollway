@@ -51,6 +51,15 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 - **WHEN** the open bolt A is manual and approved at one head by `member-7f3a`, then at the same head by `member-91c2`, the open bolt B has no policy, and `rollway plan` is run, then `rollway --json plan`
 - **THEN** the text gives A manual, approved at the head's short id by `member-7f3a` and `member-91c2`, and B under its branch's policy; the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers, and B's `policy` and `approved` null
 
+### Requirement: The plan stands in the order in which it was made
+
+`rollway plan` SHALL give a bolt's units, and a repository's chores, in the order of their ids, which sort in the order in which Rollway made them. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+
+#### Scenario: An approved draft in the plan
+
+- **WHEN** a draft that names `boomdrivedev/rollway` before `boomdrivedev/flume`, and the unit `zinc` before the unit `iron` of one bolt, is proposed and approved, and `rollway plan` is run
+- **THEN** the plan gives `boomdrivedev/rollway` first, and `zinc` before `iron`
+
 ### Requirement: The plan gives where a bolt's merge stands
 
 `rollway plan` SHALL give, for each repository, the five bolts that merged last, each with its commit and its branch. On a drive with no cloud it SHALL ask flume for the place of each open bolt whose units have ended, and SHALL give under that bolt that its merge is under test, or was sent back with the merge queue's words, and the command that answers it where flume waits for the person.
@@ -100,7 +109,7 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 ### Requirement: The plan gives the acts passed over on bolts and units
 
-`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` and `v5.PartAnswered`, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
+`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
 
 #### Scenario: A hold and a proposal passed over
 

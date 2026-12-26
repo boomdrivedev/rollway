@@ -63,7 +63,7 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 
 #### Scenario: The pinned copy and its Rust
 
-- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`
+- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ad8063053e4d960c1691b1bd02e07dbdc42d166d`
 - **THEN** `moon run command:test` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
 
 #### Scenario: A schema changed and its Rust not
@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned`, which Rollway does not write, reads as no act, and each example of each of the other twenty-two events reads as the act of its event: the eleven of version 1's plan, `v1.ElaborationProposed`, `v1.ElaborationAnswered`, version 2's three unit runs as version 1's, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned`, `v5.ProposalPartsSet`, `v5.PartAnswered` and `v5.BoltUnowned`
+- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts, which Rollway does not write, read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+
+### Requirement: Rollway writes the newer of two events and reads both
+
+Rollway SHALL write `v5.ProposalChanged`, `v5.ProposalAnswered`, `v5.ProposalPartAnswered`, `v5.BoltOwnerSet` and `v5.BoltOwnerRemoved` for the acts that `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.PartAnswered`, `v4.BoltOwned` and `v5.BoltUnowned` were, and SHALL write none of those. It SHALL read each older event as the same act, so that a store that holds them opens and gives the same plan.
+
+#### Scenario: A store of the older events
+
+- **WHEN** the rules read a store's older events, and the same acts as the newer events
+- **THEN** the two standings are equal
 
 ### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
 
@@ -97,7 +106,7 @@ Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `ma
 
 #### Scenario: A proposal and a bolt's owner in one commit
 
-- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` that makes a bolt, and a `v4.BoltOwned` of that bolt, in one commit
+- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` that makes a bolt, and a `v5.BoltOwnerSet` of that bolt, in one commit
 - **THEN** the store takes the commit, and its log holds both events in that order
 
 #### Scenario: A proposal and its parts in one commit
@@ -127,7 +136,16 @@ Rollway SHALL judge each act of a write by its rules, in the write's order. It S
 #### Scenario: A proposal and its bolt's owner in one write
 
 - **WHEN** a write gives a proposal that makes a bolt, then that bolt's owner set, to an empty store
-- **THEN** the store holds the `v1.ProposalMade` and then the `v4.BoltOwned`, and its tables hold the proposal waiting and the bolt's owner
+- **THEN** the store holds the `v1.ProposalMade` and then the `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the bolt's owner
+
+### Requirement: A signed act is written only where it verifies at the head
+
+Before a write commits a signed act of the form `rollway-act/1`, Rollway SHALL check it at the head of the host's copy: its signature, its drive, its proposal's and its part's hashes, the head that it read and its signer's last act. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
+
+#### Scenario: An act that names another head
+
+- **WHEN** an act names a head that the store's log did not have at that number
+- **THEN** it does not verify, though its signature does
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 
@@ -245,4 +263,4 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 #### Scenario: The sheet selects each answer
 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a whole answer, and which as a part's answer
-- **THEN** the one is `v1.ProposalAnswered` and the other `v5.PartAnswered`, the events that a proposal's sheet selects
+- **THEN** the one are `v1.ProposalAnswered` and `v5.ProposalAnswered`, and the other `v5.PartAnswered` and `v5.ProposalPartAnswered`, the events that a proposal's sheet selects

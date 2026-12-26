@@ -18,6 +18,7 @@ use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
+use crate::signed::{self, Log, Maker};
 
 /// An event as the log holds it: its name, such as `v1.UnitAdded`, and its
 /// arguments.
@@ -136,6 +137,44 @@ pub fn unit_brief_json(standing: &str, unit: &str) -> Result<String, String> {
     let held = standing.plan.unit(unit);
     let held = held.ok_or_else(|| format!("the plan holds no unit {unit}"))?;
     Ok(unit_brief(&standing, held))
+}
+
+/// Makes the act on a proposal whose name is `act`, such as
+/// `ProposalPartAnswered`, over the standing whose text is `standing`: `own`
+/// is the text of the act's own fields, and `maker` that of `{ "drive",
+/// "read_up_to": { "number", "head" }, "signers_last_act" }`. It gives the
+/// text of `{ "args", "signed" }`: the event's arguments with a null
+/// `signature`, and the text whose UTF-8 bytes the member signs; or the
+/// words that say why there is none.
+pub fn made_act_json(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let own = serde_json::from_str(own).map_err(|error| unread("the act's fields", &error))?;
+    let maker: Maker =
+        serde_json::from_str(maker).map_err(|error| unread("what its maker read", &error))?;
+    let args = signed::made(&standing, act, own, &maker)?;
+    let bytes = signed::signed_bytes(&args);
+    let made = serde_json::json!({"args": args, "signed": String::from_utf8_lossy(&bytes)});
+    Ok(made.to_string())
+}
+
+/// Checks the signed act whose text is `act`, an event as the log holds it,
+/// against the standing that the events before it leave, whose text is
+/// `standing`, and what the store's log gives, the text `log` of `{ "drive",
+/// "before", "head", "signers_last_act" }`. It gives the text of `{ "signed",
+/// "hash" }`: the text whose UTF-8 bytes its signature is over, which its
+/// caller checks, and the hash by which the member's next act names it; or
+/// the words that say what does not hold.
+pub fn check_act_json(standing: &str, act: &str, log: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let event: Event = serde_json::from_str(act).map_err(|error| unread("the act", &error))?;
+    let log: Log =
+        serde_json::from_str(log).map_err(|error| unread("what the log gives", &error))?;
+    signed::check(&standing, &event.name, &event.args, &log)?;
+    let checked = serde_json::json!({
+        "signed": String::from_utf8_lossy(&signed::signed_bytes(&event.args)),
+        "hash": signed::act_hash(&event.args),
+    });
+    Ok(checked.to_string())
 }
 
 /// The standing whose text is `standing`, or the words that say why it

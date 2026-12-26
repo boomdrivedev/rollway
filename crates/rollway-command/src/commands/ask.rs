@@ -32,7 +32,7 @@ use weir_resident::store::DriveId;
 use super::follow::{changes, next_look, Change, Piece, Screen, Told};
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
-use crate::events::v1;
+use crate::events::{v1, v5};
 use crate::flume;
 use crate::programs;
 
@@ -266,14 +266,17 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
             if let Some(made) = made.next() {
                 return Ok(Some(made.proposal));
             }
-            let changed = reading.event(v1::ProposalChanged::NAME, "place", &place)?;
+            let changed = match reading.event(v5::ProposalChanged::NAME, "place", &place)? {
+                Some(changed) => Some(changed),
+                None => reading.event(v1::ProposalChanged::NAME, "place", &place)?,
+            };
             Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
         })
         .await
         .map_err(Refused::Words)?;
     match proposal {
         Some(proposal) => {
-            let mut sheet = show(host, Some(&proposal)).await?;
+            let mut sheet = show(host, Some(&proposal), false).await?;
             sheet.text.insert_str(0, "the plan is here:\n\n");
             Ok(sheet)
         }
@@ -1289,7 +1292,7 @@ mod tests {
                      answer    planning  a Claude works\n\
                      propose   planning  Rollway works\n"
                 );
-                assert!(answer.text.starts_with("the plan is here:\n\nproposal "));
+                assert!(answer.text.starts_with("the plan is here:\n\n"));
                 let next = "approve it with your key: rollway approve\n";
                 assert!(answer.text.ends_with(next), "{}", answer.text);
             });

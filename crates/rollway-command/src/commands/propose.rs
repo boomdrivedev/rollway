@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
-use crate::sheet::{self, Statements};
+use crate::sheet::{self, Look, Statements};
 use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -97,10 +97,10 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
                 &id,
                 &columns,
                 &Statements::of(host, &after, &id),
-                None,
                 &[],
                 &[],
                 "",
+                &Look::of(host, &id, false),
             )
         })
         .flatten();
@@ -154,8 +154,10 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+    use crate::sign::soft::{Made, SoftKeys};
 
     const FLUME: &str = "boomdrivedev/flume";
 
@@ -220,7 +222,7 @@ mod tests {
             );
             let (standing, _) = host.store.read().await.unwrap();
             let proposal = standing.proposal(&made).unwrap();
-            assert_eq!(proposal.repositories, [FLUME, ROLLWAY]);
+            assert_eq!(proposal.repositories, [ROLLWAY, FLUME]);
             assert_eq!(proposal.bolts.len(), 1);
             assert!(proposal.bolts[0].new);
             let bolt = Some(proposal.bolts[0].bolt.clone());
@@ -256,36 +258,118 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     proposal {made}   waiting   2 repositories, 1 bolt, 3 units, 9 pts\n\
-                     made by no place, after 0 events\n\
-                     due: asked, the move of the drive from crew\n\
+                     Build these 3 pieces?\n\
+                     why: it was asked for, the move of the drive from crew\n\
+                     \n\
+                     {ROLLWAY}\n\
+                     \x20 A drive plans with Rollway's commands.\n\
+                     \x20   new\n\
+                     \x20   + rollways commands       change, 5 points\n\
+                     \x20       An agent proposes, and a member answers.\n\
+                     \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
+                     \x20   + signed answers          change, 3 points\n\
+                     \x20       A member's key signs the answer.\n\
+                     \x20       after: rollways commands\n\
                      \n\
                      {FLUME}\n\
-                     \x20 chores\n\
-                     \x20   + move-to-the-next-parser   chore   1 pt\n\
-                     {ROLLWAY}\n\
-                     \x20 bolt a-drive-plans-in-rollway   new\n\
-                     \x20   goal: A drive plans with Rollway's commands.\n\
-                     \x20   owner: not recorded\n\
-                     \x20   + rollways-commands   change   5 pts\n\
-                     \x20       An agent proposes, and a member answers.\n\
-                     \x20       {claim}\n\
-                     \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
-                     \x20       A member's key signs the answer.\n\
+                     \x20 + move to the next parser   chore, 1 point\n\
                      \n\
-                     boom gave no statement of some claims: boom does not run: the call `boom show {claim} --drive local --json` was not scripted\n\
-                     \n\
-                     parts:\n\
-                     \x20 the part of no owner   waiting\n\
-                     \x20   intents: none\n\
-                     \x20   bolts: a-drive-plans-in-rollway\n\
-                     \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
-                     \x20   answer: none\n\
-                     \n\
-                     changes: none\n",
-                    claim = "a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"
+                     {made}\n"
                 )
             );
+        });
+    }
+
+    /// A draft whose repositories, bolts, units and waits stand in no order
+    /// of their names, proposed under the host's own ids: the sheet and its
+    /// JSON, read from the store, give each in the draft's order, and so
+    /// does the plan once the proposal is approved.
+    #[test]
+    fn the_drafts_order_stands() {
+        const LAST: &str = "boomdrivedev/a-tool";
+        kit::run(Setup::default(), |kit| async move {
+            let bolts = [(ROLLWAY, "the-second"), (ROLLWAY, "a-first"), (LAST, "one")];
+            let units: [(&str, &str, &str, &[&str]); 6] = [
+                (ROLLWAY, "a-first", "zinc", &[]),
+                (ROLLWAY, "a-first", "iron", &[]),
+                (ROLLWAY, "a-first", "gold", &[]),
+                (ROLLWAY, "a-first", "tin", &["gold", "zinc", "iron"]),
+                (ROLLWAY, "the-second", "lead", &[]),
+                (LAST, "one", "brass", &[]),
+            ];
+            let draft = json!({
+                "bolts": bolts.map(|(repository, name)| {
+                    json!({"repository": repository, "name": name, "goal": "A goal."})
+                }),
+                "units": units.map(|(repository, bolt, name, waits)| json!({
+                    "repository": repository,
+                    "bolt": bolt,
+                    "name": name,
+                    "kind": "change",
+                    "words": "",
+                    "points": 1,
+                    "waits": waits,
+                })),
+            });
+            let mut host = support::host(&kit, &draft.to_string());
+            host.ids = Box::new(crate::commands::new_id);
+            let made = propose(&mut host, None, None).await.unwrap();
+            let named = |sections: &Value| -> Vec<String> {
+                let mut names = Vec::new();
+                for section in sections.as_array().unwrap() {
+                    names.push(section["repository"].as_str().unwrap().to_owned());
+                    for bolt in section["bolts"].as_array().unwrap() {
+                        names.push(bolt["name"].as_str().unwrap().to_owned());
+                        for unit in bolt["units"].as_array().unwrap() {
+                            names.push(unit["name"].as_str().unwrap().to_owned());
+                            for wait in unit["waits"].as_array().unwrap() {
+                                names.push(format!("< {}", wait["name"].as_str().unwrap()));
+                            }
+                        }
+                    }
+                }
+                names
+            };
+            let order = [
+                ROLLWAY,
+                "the-second",
+                "lead",
+                "a-first",
+                "zinc",
+                "iron",
+                "gold",
+                "tin",
+                "< gold",
+                "< zinc",
+                "< iron",
+                LAST,
+                "one",
+                "brass",
+            ];
+            let sheet = crate::commands::show::show(&mut host, None, false)
+                .await
+                .unwrap();
+            assert_eq!(named(&made.json["sheet"]["sections"]), order);
+            assert_eq!(named(&sheet.json["sections"]), order);
+            assert_eq!(sheet.json["repositories"], json!([ROLLWAY, LAST]));
+
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::SecurityKey);
+            host.keys = Box::new(keys);
+            answer(
+                &mut host,
+                Answering::Approve,
+                None,
+                None,
+                None,
+                Some(&key),
+                false,
+            )
+            .await
+            .unwrap();
+            let plan = crate::commands::plan::plan(&mut host).await.unwrap();
+            assert_eq!(named(&plan.json["repositories"]), order);
         });
     }
 
