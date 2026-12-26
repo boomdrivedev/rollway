@@ -189,6 +189,20 @@ The module's `part_standings` SHALL take a standing as JSON text and SHALL give 
 - **WHEN** a JavaScript host gives the module's `part_standings` a standing whose waiting proposal has a part with a yes, followed by a change to that part's unit
 - **THEN** `part_standings` gives JSON text whose entry holds that part waiting, with its yes as its newest answer and the answer not standing
 
+### Requirement: The module gives what is due of a plan
+
+The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or `{ "request_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
+
+#### Scenario: A bolt whose units have ended
+
+- **WHEN** a JavaScript host gives `due` a bolt with one merged and one dropped unit, its place at `branch-created`
+- **THEN** `due` gives `[{ "request_merge": <the bolt's id> }]`
+
+#### Scenario: A stage that is not known
+
+- **WHEN** a JavaScript host gives `due` a place whose `stage` is `landed`
+- **THEN** it throws an `Error` whose words name the stages
+
 ### Requirement: The module reads each case of the readings as the machine's build does
 
 Each case of the rules' table of the readings' cases SHALL be read by both readings of the machine's build, whose two answers the case's two snapshots hold, and by the WebAssembly module's `proposed` and `part_standings`, built for size by `crates/rules/build-wasm.sh`, whose answers SHALL equal the snapshots'.

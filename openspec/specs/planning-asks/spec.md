@@ -87,7 +87,7 @@ Where the composition refuses the brief, `boom` or `flume` does not run, refuses
 #### Scenario: A kind that is not locked
 
 - **WHEN** flume refuses the launch because no lock records the kind `rollway/plan@2`
-- **THEN** the ask exits 1, says that nothing was launched, and gives the whole command `flume kinds lock --host rollway/plan@2`
+- **THEN** the ask exits 1, says that nothing was launched, and gives the whole command `flume kinds lock --host rollway/plan@2 rollway/bolt@1`, which locks the bolt's kind too
 
 #### Scenario: A program that is not there
 

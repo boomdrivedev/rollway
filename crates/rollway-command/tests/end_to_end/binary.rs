@@ -569,6 +569,7 @@ fn a_pass_with_a_stand_in_flume() {
         [
             "launches --json --drive local --after 0",
             "clone --json boomdrivedev/rollway",
+            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner",
             "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
             "launches --json --drive local --after 20",
         ]

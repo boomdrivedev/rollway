@@ -135,13 +135,28 @@ pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
 }
 
+/// The kinds of Rollway's own plugin that it launches.
+const KINDS: [&str; 2] = ["rollway/plan@2", "rollway/bolt@1"];
+
 /// The command that locks the kind that flume refused a launch of in
-/// `words`, because neither the repository nor the host locks it; none for
-/// another refusal. flume then made nothing.
+/// `words`, because neither the repository nor the host locks it, and with
+/// a kind of Rollway's own the others too, so that a person locks once; none
+/// for another refusal. flume then made nothing.
 pub fn unlocked(words: &str) -> Option<String> {
     let (before, _) = words.split_once(" is recorded in no lock")?;
-    let kind = before.rsplit(' ').next()?;
-    Some(format!("flume kinds lock --host {kind}"))
+    let refused = before.rsplit(' ').next()?;
+    let name = |kind: &str| kind.split('@').next().map(str::to_owned);
+    if !KINDS.iter().any(|kind| name(kind) == name(refused)) {
+        return Some(format!("flume kinds lock --host {refused}"));
+    }
+    let kinds = KINDS.map(|kind| {
+        if name(kind) == name(refused) {
+            refused
+        } else {
+            kind
+        }
+    });
+    Some(format!("flume kinds lock --host {}", kinds.join(" ")))
 }
 
 /// A place that flume made for a launch.

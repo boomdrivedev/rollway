@@ -1,6 +1,6 @@
 //! `rollway plan`: each repository's line of open bolts, each with its
-//! owner and its units, and its chores, as the host's copy holds them, then
-//! each act on no proposal that the store passed over. A
+//! owner and its units, its chores, and the bolts that merged last, as the
+//! host's copy holds them, then each act on no proposal that the store passed over. A
 //! unit takes its bolt's owner, and Rollway records no owner of a chore
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
@@ -10,35 +10,52 @@
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! an-approval-lets-through-only-the-artifact-it-names;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//!
+//! Where a bolt's units have ended and the drive has no cloud, flume says
+//! where the bolt's merge stands, since Rollway's store holds its end alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::{Bolt, OwnerSource, Plan, Policy, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
+use super::bolts;
+use super::follow::Change;
 use super::{Answer, Host, Outcome, Refused};
 use crate::passed;
+use crate::store::drive_store::MergedBolt;
 use crate::store::tables::{ApprovalColumns, PassedOver};
 
-/// The plan of the host's store: each repository with an open bolt or a
-/// chore in work, by its name; its open bolts in the order of its line,
+/// How many of the bolts of a repository that merged the plan shows, the
+/// newest.
+const MERGED: usize = 5;
+
+/// The plan of the host's store: each repository with an open bolt, a chore
+/// in work or a merged bolt, by its name; its open bolts in the order of its line,
 /// each with its policy, its approved artifact and its units; and its
 /// queued and started chores; then each act on no proposal that the store
 /// passed over, in the store's order.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, approvals, over, client) = host
+    let (standing, approvals, merged, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
+                reading.merged()?,
                 reading.passed_over()?,
                 reading.client().to_owned(),
             ))
         })
         .await
         .map_err(Refused::Words)?;
-    Ok(drawn(&standing, &approvals, &over, &client))
+    let merges = match host.store.syncing() {
+        None => bolts::merges(host, &standing),
+        Some(_) => BTreeMap::new(),
+    };
+    Ok(drawn(
+        &standing, &approvals, &merged, &merges, &over, &client,
+    ))
 }
 
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
@@ -77,11 +94,14 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
 }
 
 /// The answer that draws the plan of `standing`, with each bolt's owner
-/// and its approvals of `approvals`, and the acts of `over` on no
-/// proposal, as read by the copy whose client id is `client`.
+/// and its approvals of `approvals`, each bolt that merged by `merged`, where
+/// the merge of an open bolt stands by `merges`, and the acts of `over` on
+/// no proposal, as read by the copy whose client id is `client`.
 pub fn drawn(
     standing: &Standing,
     approvals: &[ApprovalColumns],
+    merged: &[MergedBolt],
+    merges: &BTreeMap<String, Vec<Change>>,
     over: &[PassedOver],
     client: &str,
 ) -> Answer {
@@ -97,6 +117,16 @@ pub fn drawn(
             .into_iter()
             .map(|unit| unit.repository.as_str()),
     );
+    let merged_of = |repository: &str| {
+        let newest = merged.iter().rev();
+        let named = newest.filter_map(|merge| Some((plan.bolt(&merge.bolt)?, merge)));
+        named
+            .filter(|(bolt, _)| bolt.repository == repository)
+            .take(MERGED)
+            .collect::<Vec<_>>()
+    };
+    let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
+    repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
     let mut text = String::new();
     let mut listed = Vec::new();
     for repository in repositories {
@@ -129,6 +159,15 @@ pub fn drawn(
             ));
             let rows: Vec<Vec<String>> = units.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
+            let merge = merges.get(&bolt.bolt).map(Vec::as_slice);
+            let merge: Vec<Answer> = merge
+                .unwrap_or_default()
+                .iter()
+                .map(Change::answer)
+                .collect();
+            for change in &merge {
+                text.push_str(&format!("    {}", change.text));
+            }
             let owner = owner_json(standing, &bolt.bolt);
             bolts.push(json!({
                 "bolt": bolt.bolt,
@@ -144,6 +183,7 @@ pub fn drawn(
                         .collect::<Vec<_>>(),
                 })),
                 "owner": owner,
+                "merge": merge.into_iter().map(|change| change.json).collect::<Vec<_>>(),
                 "units": units
                     .iter()
                     .map(|unit| unit_json(plan, unit, &owner))
@@ -156,9 +196,28 @@ pub fn drawn(
             let rows: Vec<Vec<String>> = chores.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
         }
+        let merged = merged_of(repository);
+        for (bolt, merge) in &merged {
+            let short = merge.revision.get(..7).unwrap_or(&merge.revision);
+            text.push_str(&format!(
+                "  bolt {}   merged   {short} on {}\n",
+                bolt.name, merge.branch
+            ));
+        }
         listed.push(json!({
             "repository": repository,
             "bolts": bolts,
+            "merged": merged
+                .iter()
+                .map(|(bolt, merge)| json!({
+                    "bolt": bolt.bolt,
+                    "name": bolt.name,
+                    "goal": bolt.goal,
+                    "branch": merge.branch,
+                    "commit": merge.revision,
+                    "at": merge.at,
+                }))
+                .collect::<Vec<_>>(),
             "chores": chores
                 .iter()
                 .map(|unit| unit_json(plan, unit, &Value::Null))
@@ -480,7 +539,8 @@ mod tests {
                         "policy": null,
                         "approved": null,
                         "owner": null,
-                        "units": [{
+                        "merge": [],
+                            "units": [{
                             "id": first,
                             "name": "first",
                             "kind": "change",
@@ -492,7 +552,8 @@ mod tests {
                             "owner": null,
                         }],
                     }],
-                    "chores": [],
+                    "merged": [],
+                        "chores": [],
                 }], "passed_over": []})
             );
         });

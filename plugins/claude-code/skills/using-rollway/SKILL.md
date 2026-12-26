@@ -301,27 +301,29 @@ flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
    pass, and records each unit's start, merge and drop.
-2. It asks flume to run each unit whose turn has come. A unit's turn
-   comes once each unit that it waits for has merged, while its bolt is
-   open and not held.
-3. It reads flume's store again, and records each start.
+2. It closes in the plan each bolt that has merged.
+3. It asks flume for the place of each new bolt, which makes the bolt's
+   branch, for each unit whose turn has come, and for the merge of each
+   bolt whose units have ended. A unit's turn comes once each unit that it
+   waits for has merged, while its bolt has a branch and is not held.
+4. It reads flume's store again, and records each start.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a chore
 from its repository's default branch. `--recipient <recipient>` names who
 flume wakes for the ends of the places. Without it, flume finds one, and
 else the launch names `rollway`.
 
-`rollway run --follow` goes on until nothing of the plan is left to run. It
-makes a new bolt's branch, asks for the bolt's landing once its units have
-landed, and says each change of a piece on a line, with `--json` as one
-object. It says what waits for a person with the command that answers it.
+`rollway run --follow` goes on until nothing of the plan is left to run and
+each bolt is on its repository's branch. It says each change of a piece on
+a line, with `--json` as one object. It says what waits for a person with the command that answers it.
 It can take hours, so run it in the background, or leave it to the member.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks
 for it again. It names each record that Rollway could not record, with
-why. Read those words before you run it again: a unit whose bolt's branch
-does not stand is not started until the branch stands.
+why. Read those words before you run it again: no unit of a bolt starts
+until flume has made the bolt's place. Where no lock records its kind, a
+person runs `flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.

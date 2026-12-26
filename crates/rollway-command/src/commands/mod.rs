@@ -26,6 +26,7 @@ use crate::store::DriveStore;
 pub mod answer;
 pub mod approval;
 pub mod ask;
+mod bolts;
 pub mod follow;
 pub mod plan;
 pub mod planning;

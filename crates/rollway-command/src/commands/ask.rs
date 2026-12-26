@@ -1217,7 +1217,7 @@ mod tests {
                 kit::Answer::code(1).stdout(answer.to_string()),
             );
             let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
-            let lock = "flume kinds lock --host rollway/plan@2";
+            let lock = "flume kinds lock --host rollway/plan@2 rollway/bolt@1";
             assert_eq!(
                 support::kind(outcome.clone()),
                 ("not_found".to_owned(), json!([lock]))

@@ -51,7 +51,8 @@ gives JSON text, and which bun holds to the machine's answers. Beside
 repositories and its state as its changes leave the plan, and
 `part_standings`, where each part of each
 proposal stands, each as JSON text, for a materializer that folds each
-event.
+event, and `due`, what is due of a plan: a bolt's place, a unit, or a
+bolt's merge.
 
 **The brief.** `rollway-brief` composes the brief of each planning run
 from what is due, as JSON text of at most 16,384 characters, the most
@@ -81,7 +82,8 @@ launched rollway/plan@2 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan
 
 flume launches the kind at the version that the repository's lock or the
 host's records. Where neither does, the ask is refused and gives the
-command that locks it, `flume kinds lock --host rollway/plan@2`.
+command that locks it and the kind of a bolt's place,
+`flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
 
 **From an ask to main, by hand.** On a drive with no cloud, three commands
 take an ask to main, with no id to copy, and each names the next:
@@ -92,10 +94,11 @@ rollway approve
 rollway run --follow
 ```
 
-The follow makes each new bolt's branch, starts each unit once its turn
-comes, and asks for the bolt's landing once its units have landed. Its
-repository declares the kind `bolt` in `.config/flume.toml`, a base place
-with no stages. A bolt whose policy is `manual` waits for
+The follow makes each new bolt's branch, by a place of the kind
+`rollway/bolt`, starts each unit once its turn comes, asks for the bolt's
+merge once its units have merged, and ends once the bolt is on main.
+`rollway run` makes one pass of the same work, and `rollway plan` then
+gives the bolt as merged with its commit. A bolt whose policy is `manual` waits for
 `rollway approve --bolt`. Where flume opens no terminal, the ask and the
 follow print the command that starts each agent. Ctrl-C ends the following
 alone, and the same command goes on from there. With `--json` it prints one

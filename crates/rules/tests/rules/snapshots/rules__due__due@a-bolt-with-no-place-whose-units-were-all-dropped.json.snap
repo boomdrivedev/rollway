@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-bolt-with-no-place-whose-units-were-all-dropped.json
+---
+[]

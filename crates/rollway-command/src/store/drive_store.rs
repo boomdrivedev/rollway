@@ -68,6 +68,17 @@ pub struct Runs {
     pub entered: BTreeMap<String, String>,
 }
 
+/// Where a bolt merged, as its `v1.BoltClosed` gives it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct MergedBolt {
+    pub bolt: String,
+    /// The branch that it merged into.
+    pub branch: String,
+    /// The commit that it merged as.
+    pub revision: String,
+    pub at: String,
+}
+
 /// Where a started unit runs, as its start names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
@@ -307,6 +318,20 @@ impl Reading<'_> {
             }
         }
         Ok(runs)
+    }
+
+    /// Each bolt that merged, by its close, the newest last.
+    pub fn merged(&self) -> Result<Vec<MergedBolt>, String> {
+        let closes = self.taken(&[v1::BoltClosed::NAME])?;
+        let closes = closes.into_iter().map(|(name, args)| {
+            serde_json::from_value(args).map_err(|error| {
+                format!(
+                    "an event {name} of {}'s log does not read: {error}",
+                    self.store.id()
+                )
+            })
+        });
+        closes.collect()
     }
 
     /// Each event of the store's log that `names` names and the rules took,
