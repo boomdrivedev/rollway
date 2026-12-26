@@ -68,7 +68,8 @@ accepts for the repository, composes the brief, and asks `flume` to
 launch the kind `rollway/plan` in the host's clone of the repository, or
 in the folder that `--folder` names. `--kind`, given once for each, names
 the kinds that a unit may name, else `change` and `chore`. It runs the
-`boom` and the `flume` on `PATH`. It then waits, with a line for each
+`boom` and the `flume` on `PATH`. On the drive `local` it names no drive
+to `boom`, which answers from the drive that it reads by default. It then waits, with a line for each
 stage of the planning run, until the run's proposal stands, and prints
 its sheet. `--no-wait` and `--json` answer with the place that flume made,
 and open no store of Rollway's:

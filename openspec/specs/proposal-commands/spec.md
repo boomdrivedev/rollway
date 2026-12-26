@@ -99,7 +99,7 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 
 ### Requirement: The sheet gives each claim's statement
 
-The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
+The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version, on the command's drive, or on the drive that Boom reads by default where the command's is `local`. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
 
 #### Scenario: A sheet with its statements
 

@@ -272,7 +272,7 @@ mod tests {
                      \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
                      \x20       A member's key signs the answer.\n\
                      \n\
-                     boom gave no statement of some claims: boom does not run: the call `boom show {claim} --drive local --json` was not scripted\n\
+                     boom gave no statement of some claims: boom does not run: the call `boom show {claim} --json` was not scripted\n\
                      \n\
                      parts:\n\
                      \x20 the part of no owner   waiting\n\
