@@ -1,17 +1,22 @@
 //! Rollway's command line, which the program `rollway` runs on each host
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone). It
 //! parses the command line and runs one command, on a runtime of its own,
-//! with what it reads from this host.
+//! with what it reads from this host. A command that waits prints to this
+//! process's standard output, whose last line, in a terminal that shows text,
+//! says what goes on now.
 
+use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::future::Future;
-use std::io::{Read as _, Write as _};
+use std::io::{IsTerminal as _, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
-use crate::commands::follow::{Piece, Screen};
+use crate::commands::follow::{Last, Piece, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
@@ -286,7 +291,7 @@ fn run(build: Build, drive: Option<&str>, json: bool, command: Command) -> Outco
             if json || no_wait {
                 return Ok(answer);
             }
-            say(&answer, false);
+            say(&mut std::io::stdout(), &answer, false);
             let mut host = host(build, drive);
             return runtime()?.block_on(async {
                 commands::ask::wait(&mut host, &mut screen(false), &planning).await
@@ -297,9 +302,8 @@ fn run(build: Build, drive: Option<&str>, json: bool, command: Command) -> Outco
     runtime()?.block_on(dispatch(&mut host(build, drive), json, command))
 }
 
-/// Prints `answer` at once, as text or as one line of JSON.
-fn say(answer: &Answer, json: bool) {
-    let mut out = std::io::stdout().lock();
+/// Prints `answer` to `out` at once, as text or as one line of JSON.
+fn say(out: &mut impl Write, answer: &Answer, json: bool) {
     let _ = if json {
         writeln!(out, "{}", answer.json)
     } else {
@@ -308,8 +312,8 @@ fn say(answer: &Answer, json: bool) {
     let _ = out.flush();
 }
 
-/// This process's terminal, whose Ctrl-C stops a command's waiting. A
-/// program that the command runs is in a process group of its own, so the
+/// This process's terminal, whose Ctrl-C stops a command's waiting, and
+/// whose last line says what goes on now where it shows text. A program that the command runs is in a process group of its own, so the
 /// Ctrl-C ends none.
 fn screen(json: bool) -> Screen {
     let stop: Pin<Box<dyn Future<Output = ()>>> = Box::pin(async {
@@ -319,10 +323,49 @@ fn screen(json: bool) -> Screen {
             std::future::pending::<()>().await;
         }
     });
+    let out = std::io::stdout();
+    let term = std::env::var_os("TERM");
+    let has_last = has_last_line(json, out.is_terminal(), term.as_deref());
+    screen_over(out, json, has_last, stop)
+}
+
+/// Whether a command draws a last line: where it prints text to a terminal
+/// that can draw a line in place.
+fn has_last_line(json: bool, is_terminal: bool, term: Option<&OsStr>) -> bool {
+    !json && is_terminal && term != Some(OsStr::new("dumb"))
+}
+
+/// The screen that writes to `out`, with a last line where `has_last` holds.
+fn screen_over(
+    out: impl Write + 'static,
+    json: bool,
+    has_last: bool,
+    stop: Pin<Box<dyn Future<Output = ()>>>,
+) -> Screen {
+    let out = Rc::new(RefCell::new(out));
+    let last = has_last.then(|| last_line(Rc::clone(&out)));
     Screen {
-        say: Box::new(move |answer| say(answer, json)),
+        say: Box::new(move |answer| say(&mut *out.borrow_mut(), answer, json)),
+        last,
         stop,
     }
+}
+
+/// Draws a line on `out` in the place of the one that it drew last, with the
+/// terminal's wrap off, so that a line longer than the terminal is cut and
+/// stays one line; or takes that one away.
+fn last_line(out: Rc<RefCell<impl Write + 'static>>) -> Last {
+    let mut is_drawn = false;
+    Box::new(move |line| {
+        let mut out = out.borrow_mut();
+        let _ = match line {
+            Some(line) => write!(out, "\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h"),
+            None if is_drawn => write!(out, "\r\u{1b}[2K"),
+            None => return,
+        };
+        let _ = out.flush();
+        is_drawn = line.is_some();
+    })
 }
 
 /// A runtime for one command.
@@ -527,6 +570,63 @@ mod tests {
         ] {
             assert!(!parses(args), "{args:?} parses");
         }
+    }
+
+    /// The bytes of the last line in a terminal: a line, the next in its
+    /// place, a record that takes its place, and a line that is gone once
+    /// the screen is. `--json`, a pipe and a dumb terminal have none.
+    #[test]
+    fn the_last_line_of_a_terminal() {
+        #[derive(Clone, Default)]
+        struct Kept(Rc<RefCell<Vec<u8>>>);
+        impl Write for Kept {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.borrow_mut().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Kept {
+            fn taken(&self) -> String {
+                String::from_utf8(self.0.take()).unwrap()
+            }
+        }
+        let record = Answer {
+            text: "landed    tidy\n".into(),
+            json: serde_json::json!({"piece": "tidy"}),
+        };
+        let kept = Kept::default();
+        let stop = || Box::pin(std::future::pending());
+        let mut screen = screen_over(kept.clone(), false, true, stop());
+        let draw = |screen: &mut Screen, line: &str| {
+            screen.last.as_mut().unwrap()(Some(line));
+        };
+        draw(&mut screen, "at work for 1s");
+        let drawn = |line: &str| format!("\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h");
+        assert_eq!(kept.taken(), drawn("at work for 1s"));
+        draw(&mut screen, "at work for 2s");
+        assert_eq!(kept.taken(), drawn("at work for 2s"));
+        screen.says(&record);
+        assert_eq!(kept.taken(), "\r\u{1b}[2Klanded    tidy\n");
+        screen.says(&record);
+        assert_eq!(kept.taken(), "landed    tidy\n");
+        draw(&mut screen, "at work");
+        kept.taken();
+        drop(screen);
+        assert_eq!(kept.taken(), "\r\u{1b}[2K");
+
+        let mut plain = screen_over(kept.clone(), true, false, stop());
+        assert!(plain.last.is_none());
+        plain.says(&record);
+        drop(plain);
+        assert_eq!(kept.taken(), "{\"piece\":\"tidy\"}\n");
+
+        let xterm = Some(OsStr::new("xterm-256color"));
+        assert!(has_last_line(false, true, xterm) && has_last_line(false, true, None));
+        assert!(!has_last_line(true, true, xterm), "--json");
+        assert!(!has_last_line(false, false, xterm), "no terminal");
+        assert!(!has_last_line(false, true, Some(OsStr::new("dumb"))));
     }
 
     /// `ask` takes a repository, then one claim or more, a folder, and a

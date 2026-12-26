@@ -12,6 +12,7 @@ pub use rollway_rules::events;
 pub mod boom;
 mod command;
 pub mod commands;
+pub mod commits;
 pub mod draft;
 pub mod drive;
 pub mod flume;

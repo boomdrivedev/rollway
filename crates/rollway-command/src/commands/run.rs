@@ -251,7 +251,8 @@ pub(super) async fn pass(
     })
 }
 
-/// The folder of the host's clone of each repository, asked of flume once.
+/// The folder of the host's clone of each repository, asked of flume once,
+/// and again where flume gave no answer in time.
 #[derive(Default)]
 pub(super) struct Clones(BTreeMap<String, Result<PathBuf, String>>);
 
@@ -263,7 +264,9 @@ impl Clones {
         let folder = flume::clone(run, repository).and_then(|folder| {
             folder.ok_or_else(|| format!("the host keeps no clone of {repository}"))
         });
-        self.0.insert(repository.to_owned(), folder.clone());
+        if !matches!(&folder, Err(why) if flume::is_slow(why)) {
+            self.0.insert(repository.to_owned(), folder.clone());
+        }
         folder
     }
 }
@@ -598,7 +601,10 @@ impl Plan {
                 flume::launch(&*host.run, &launch)
             });
             match taken {
-                Ok(_) => asked.launched.push(Named::of(unit)),
+                Ok(_) => {
+                    pass.launched.push(unit.id.clone());
+                    asked.launched.push(Named::of(unit));
+                }
                 Err(why) => pass.not_started.push((Named::of(unit), why)),
             }
         }
@@ -707,6 +713,8 @@ pub(super) struct Pass {
     /// Each unit that flume did not start, with why.
     pub(super) not_started: Vec<(Named, String)>,
     pub(super) unrecorded: Vec<Unrecorded>,
+    /// Each unit whose launch flume took from this pass, by its id.
+    pub(super) launched: Vec<String>,
     /// What changed of each bolt, by its id, with how many units had moved
     /// before it.
     pub(super) bolts: Vec<(usize, String, Change)>,

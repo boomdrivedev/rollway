@@ -9,9 +9,10 @@
 //! (no-open-source-tool-needs-the-cloud).
 //!
 //! The launch opens no store: the run that it makes reads the plan. [`wait`]
-//! then follows the run by its status, says each of its stages, and reads
-//! Rollway's store once the run ends, for the proposal that it made. Each
-//! program runs through weir-resident's child call
+//! then follows the run by its status, says each of its stages and what its
+//! agent does as a follow says a unit's, with the last line of a terminal and
+//! the same wait for a slow flume ([`super::follow`]), and reads Rollway's
+//! store once the run ends, for the proposal that it made. Each program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use std::ffi::OsStr;
@@ -29,7 +30,9 @@ use weir_bounded::{span, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, next_look, Change, Piece, Screen, Told};
+use super::follow::{
+    changed, next_look, say, silence, Change, Given, Piece, Screen, Silence, Told, Waited,
+};
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::boom;
@@ -168,26 +171,42 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
         name: "planning".to_owned(),
         id: Some(place.store_id),
         folder,
+        given: Some(Given {
+            plans: true,
+            claims,
+        }),
     };
     Ok((answer, run))
 }
 
 /// Waits until the proposal of the planning run `run` stands, says each
-/// stage of the run and what it asks of the person on `screen`, and gives
-/// the proposal's sheet. It is refused in the run's own words where the run
-/// ends with no proposal. A person who stops the waiting stops that alone.
+/// stage of the run, what its agent does and what it asks of the person on
+/// `screen`, and gives the proposal's sheet. It is refused in the run's own
+/// words where the run ends with no proposal, and where flume stays silent.
+/// A person who stops the waiting stops that alone.
 pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome {
     let mut told = Told::default();
     let mut failed = None;
     let mut unread: Option<String> = None;
     let mut look = Duration::ZERO;
+    let mut silence = Silence::new();
     loop {
         let mut said: Vec<Change> = Vec::new();
-        match flume::status(&*host.run, &run.folder, &run.place) {
+        let status = flume::status(&*host.run, &run.folder, &run.place);
+        if matches!(&status, Err(why) if flume::is_slow(why)) {
+            match silence.wait(screen, &host.clock).await {
+                Waited::Over => continue,
+                Waited::Stopped => return Ok(stopped(host)),
+                Waited::Silent => return Err(silent(host)),
+            }
+        }
+        silence.is_broken();
+        match status {
             Ok(place) => match ended(place.as_ref()) {
                 Ended::No => {
                     failed = None;
-                    said = place.map_or_else(Vec::new, |place| changes(&mut told, run, &place));
+                    said =
+                        place.map_or_else(Vec::new, |place| changed(host, run, &mut told, &place));
                 }
                 // flume can be about to take a stage that failed to the
                 // next, so a failure counts once two looks find it.
@@ -196,7 +215,7 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
                 Ended::Over(words) => return made(host, run, &words).await,
             },
             Err(why) if unread.as_ref() != Some(&why) => {
-                (screen.say)(&Answer {
+                screen.says(&Answer {
                     text: format!("flume does not give the run: {why}\n"),
                     json: json!({"words": why}),
                 });
@@ -204,20 +223,34 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
             }
             Err(_) => {}
         }
-        for change in &said {
-            (screen.say)(&change.answer());
-        }
+        say(screen, &said);
         look = next_look(look, !said.is_empty() || look.is_zero());
-        if screen.stopped_within(look).await {
-            let next = next_command(host, WAITING);
-            return Ok(Answer {
-                text: format!(
-                    "stopped waiting: the planning run goes on. Its proposal comes in: {next}\n"
-                ),
-                json: json!({"next": [next]}),
-            });
+        let line = || {
+            let told = failed.is_none().then_some(&told);
+            told.and_then(|told| told.last_line((host.clock)()))
+        };
+        if screen.stopped_within(look, &line).await {
+            return Ok(stopped(host));
         }
     }
+}
+
+/// The answer to a person who stopped the waiting.
+fn stopped(host: &Host) -> Answer {
+    let next = next_command(host, WAITING);
+    Answer {
+        text: format!("stopped waiting: the planning run goes on. Its proposal comes in: {next}\n"),
+        json: json!({"next": [next]}),
+    }
+}
+
+/// The refusal of a wait that flume answers nothing.
+fn silent(host: &Host) -> Refused {
+    Refused::Words(format!(
+        "{}, so the wait ends. The planning run goes on. Its proposal comes in: {}",
+        silence(),
+        next_command(host, WAITING)
+    ))
 }
 
 /// Whether a planning run ended, with why it made nothing.
@@ -611,7 +644,7 @@ mod tests {
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
-    use crate::commands::follow::world::{screen, Step, World};
+    use crate::commands::follow::world::{self, screen, Step, World};
     use crate::commands::{printed, support};
     use crate::drive::local;
 
@@ -1292,6 +1325,10 @@ mod tests {
                 place: RUN.to_owned(),
                 id: Some(PLACE.to_owned()),
                 folder: "/clones/trial-repo".into(),
+                given: Some(Given {
+                    plans: true,
+                    claims: vec![GREETS_ACCEPTED.to_owned()],
+                }),
             }
         }
 
@@ -1304,20 +1341,39 @@ mod tests {
             }))
         }
 
-        /// Each stage is said once, then the sheet of the proposal that
-        /// the run made, and the command that approves it.
+        /// The status of the run at `stages`, each by its name, its state and
+        /// the head at its end, the last of which `program` works at.
+        fn stages(stages: &[(&str, &str, Option<&str>)], program: &str, head: &str) -> Step {
+            let stages = stages
+                .iter()
+                .map(|(name, state, end)| (*name, *state, 1, *end));
+            let stages: Vec<_> = stages.collect();
+            Step::Is(world::at(&stages, program, head))
+        }
+
+        const WROTE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
+
+        /// Each stage of the run's own is one line, and the agent's start,
+        /// its commit and its end one each, then the sheet of the proposal
+        /// that the run made, and the command that approves it.
         #[test]
         fn a_run_that_proposes() {
             kit::run(Setup::default(), |kit| async move {
                 let mut host = support::host(&kit, "");
                 let world = World::default();
+                world.0.lock().unwrap().branch = vec![(WROTE, "docs: answer the questions")];
+                let walked = ("main.walk#1/1", "delivered", Some("base"));
+                let answers = ("main.answer#1/1", "begun", None);
+                let answered = ("main.answer#1/1", "delivered", Some(WROTE));
+                let proposes = ("main.propose#1/1", "begun", None);
                 world.goes(
                     RUN,
                     &[
-                        at("main.walk#1/1", "rollway"),
-                        at("main.answer#1/1", "claude"),
-                        at("main.answer#1/1", "claude"),
-                        at("main.propose#1/1", "rollway"),
+                        stages(&[("main.walk#1/1", "begun", None)], "rollway", "base"),
+                        stages(&[walked, answers], "claude", "base"),
+                        stages(&[walked, answers], "claude", WROTE),
+                        stages(&[walked, answered, proposes], "rollway", WROTE),
                         Step::Is(json!({"statechart": {"over": true}})),
                     ],
                 );
@@ -1330,12 +1386,65 @@ mod tests {
                 assert_eq!(
                     said,
                     "walk      planning  Rollway works\n\
-                     answer    planning  a Claude works\n\
+                     answer    planning  a Claude plans, with the rule the-greeting-names-its-reader\n\
+                     answer    planning  a Claude wrote: docs: answer the questions\n\
+                     answer    planning  a Claude is done, 1 commit in 0s\n\
                      propose   planning  Rollway works\n"
                 );
                 assert!(answer.text.starts_with("the plan is here:\n\nproposal "));
                 let next = "approve it with your key: rollway approve\n";
                 assert!(answer.text.ends_with(next), "{}", answer.text);
+            });
+        }
+
+        /// A run whose agent works, and whose reads `stops` of its status get
+        /// no answer in time.
+        async fn slowly(
+            kit: &kit::Kit,
+            steps: &[Step],
+            stops: std::ops::Range<usize>,
+        ) -> (String, Outcome) {
+            let mut host = support::host(kit, "");
+            let world = World::default();
+            world.goes(RUN, steps);
+            world.0.lock().unwrap().stops = vec![("status", stops)];
+            host.run = Box::new(world);
+            support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            let (mut screen, told) = screen(pending());
+            let outcome = wait(&mut host, &mut screen, &run()).await;
+            let told = told.lock().unwrap();
+            let said = told.iter().map(|each| each.text.clone()).collect();
+            (said, outcome)
+        }
+
+        const PLANS: &str =
+            "answer    planning  a Claude plans, with the rule the-greeting-names-its-reader\n";
+
+        #[test]
+        fn an_ask_of_a_slow_flume_that_answers_again() {
+            kit::run(Setup::default(), |kit| async move {
+                let over = Step::Is(json!({"statechart": {"over": true}}));
+                let steps = [at("main.answer#1/1", "claude"), over];
+                let (said, outcome) = slowly(&kit, &steps, 2..3).await;
+                assert_eq!(said, format!("{PLANS}{SLOWLY}"));
+                let text = outcome.unwrap().text;
+                assert!(text.starts_with("the plan is here:\n\nproposal "), "{text}");
+            });
+        }
+
+        #[test]
+        fn an_ask_of_a_slow_flume_that_stays_silent() {
+            kit::run(Setup::default(), |kit| async move {
+                let start = tokio::time::Instant::now();
+                let steps = [at("main.answer#1/1", "claude")];
+                let (said, outcome) = slowly(&kit, &steps, 2..usize::MAX).await;
+                assert_eq!(said, format!("{PLANS}{SLOWLY}"));
+                assert_eq!(
+                    refused(outcome),
+                    "rollway: refused: flume gave no answer for 30 minutes, so the wait ends. \
+                     The planning run goes on. Its proposal comes in: rollway proposals\n"
+                );
+                assert!(start.elapsed() >= Duration::from_secs(1800));
             });
         }
 
