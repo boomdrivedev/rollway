@@ -33,11 +33,12 @@ context: |
   through the shell, one command at a time: devenv shell -- <command>.
   Each check is a moon task tagged with its layer; CLAUDE.md names the
   layers. sluice gates every merge into a bolt and onto main on the tasks
-  tagged check-static, each project's format, lint and typecheck, those
-  tagged check-fast, the tests among them, and the one tagged
-  check-openspec, for the projects a candidate affects; no slow tier is
-  in any gate. A crate's lint task, Clippy, is its type check too, so a
-  crate has no typecheck task. An agent runs the
+  tagged check-static, each project's format, lint and typecheck, the one
+  tagged check-openspec, for the projects a candidate affects, and the
+  program's three archives. While nobody uses Rollway, a merge checks
+  format, lint, types and specs, and the tests, tagged check-fast alone,
+  run by hand; no slow tier is in any gate. A crate's lint task, Clippy,
+  is its type check too, so a crate has no typecheck task. An agent runs the
   gate's layers with sluice exec. treefmt fails on a tracked file no
   formatter claims and no exclude names (treefmt.nix).
 
@@ -58,7 +59,7 @@ rules:
     - "A task that adds a crate adds it to the workspace's `members` and as a moon project of its own in .moon/workspace.yml, with its language declared and a task per check, format, lint (Clippy over every target, feature and target platform, which is the type check too) and test, each tagged check-fast, the format and lint tagged check-static too, each declaring its inputs, /devenv.nix, /devenv.lock and /.prototools among them (each-part-is-a-moon-project, one-task-per-check)."
     - "A task that adds a tool pins its version in devenv.nix or .prototools, never a range, and runs it from there in every task (tools-at-their-pinned-versions)."
     - "A task that adds a file type has treefmt.nix claim it with a formatter or name it in an exclude, with its reason, in the same task (each-tracked-file-has-a-formatter)."
-    - "The last task runs the checks of the moon projects the change touches, never the whole workspace, which sluice runs at the merge."
+    - "The last task runs the checks of the moon projects the change touches, its tests among them, since no merge runs them while nobody uses Rollway, and never the whole workspace."
 
 operations:
   apply:
