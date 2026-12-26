@@ -27,7 +27,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// The store's sixteen tables, in the order in which a materializer gives
+/// The store's eighteen tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -62,6 +62,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("approver"))
             .column(Column::text("at").nullable())
             .column(Column::text("signature").nullable()),
+        // A unit of the plan, with when it entered the plan: the time of the
+        // act that added it, or of the answer that made it.
         Table::new("units")
             .column(Column::text("unit").primary_key())
             .column(Column::text("repository"))
@@ -74,7 +76,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("proposal").nullable())
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
-            .column(Column::text("revision").nullable()),
+            .column(Column::text("revision").nullable())
+            .column(Column::text("entered").nullable()),
         Table::new("unit_claims")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
@@ -198,7 +201,33 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("member").nullable())
             .column(Column::text("signature").nullable()),
+        // The position in flume's store of the drive, in one row, whose
+        // `id` is 0: the greatest `seq` of the store's unit runs, of one
+        // that the rules passed over too (a-reader-keeps-its-own-position).
+        Table::new("flume_position")
+            .column(Column::integer("id").primary_key())
+            .column(Column::integer("seq")),
     ]
+}
+
+/// The statement that raises the position to `seq` where that is greater.
+pub fn raised(seq: i64) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT INTO flume_position (id, seq) VALUES (0, ?) \
+         ON CONFLICT (id) DO UPDATE SET seq = max(seq, excluded.seq)",
+        [SqlValue::Integer(seq)],
+    )
+}
+
+/// The position in flume's store, or 0 where no run gave one, read through
+/// `query`.
+pub fn flume_position<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<i64, String> {
+    let table = "flume_position";
+    let rows = read(&query, table, "SELECT seq FROM flume_position")?;
+    rows.first()
+        .map_or(Ok(0), |row| number_of(table, row, "seq"))
 }
 
 /// An event that the rules refused, or could not read, in the store's
@@ -1093,6 +1122,8 @@ pub struct UnitColumns {
     pub place: Option<String>,
     /// The branch that its start named.
     pub branch: Option<String>,
+    /// When it entered the plan, in RFC 3339.
+    pub entered: Option<String>,
 }
 
 /// Each unit's own columns, in the order of their ids, read through
@@ -1104,7 +1135,7 @@ pub fn unit_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, state, proposal, place, branch FROM units ORDER BY unit",
+        "SELECT unit, state, proposal, place, branch, entered FROM units ORDER BY unit",
     )?
     .into_iter()
     .map(|row| {
@@ -1114,6 +1145,7 @@ pub fn unit_columns<E: Display>(
             proposal: optional_of(table, &row, "proposal")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
+            entered: optional_of(table, &row, "entered")?,
         })
     })
     .collect()

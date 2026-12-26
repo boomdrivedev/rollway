@@ -37,6 +37,6 @@ whole gate runs once, after the last task, and is no task here.
 
 ## 5. The position and the runs from tables
 
-- [ ] 5.1 Add the table of the position to `store/tables.rs`, raised in `store/materialize.rs` by each event of `RUNS`, one that the rules pass over too, and have `Reading::position` read it (design 5). Correct the comment that counts the tables. Check: `sluice exec main -- moon run command:test-files -- the_position`.
-- [ ] 5.2 Add to `units` the column of when the unit entered the plan, set by the act that adds the unit and by the answer that makes a proposal's units, and have `Reading::runs` read the units' entries and starts from `units` alone. The check of the signed acts still reads the log. Check: `sluice exec main -- moon run command:test-files -- when_a_unit_entered_the_plan`.
-- [ ] 5.3 The tables still hold what the rules leave, after any sequence of acts. Check: `sluice exec main -- moon run command:test-files -- the_tables_hold_what_the_rules_leave`.
+- [x] 5.1 Add the table of the position to `store/tables.rs`, raised in `store/materialize.rs` by each event of `RUNS`, one that the rules pass over too, and have `Reading::position` read it (design 5). Correct the comment that counts the tables. Check: `sluice exec main -- moon run command:test-files -- the_position`.
+- [x] 5.2 Add to `units` the column of when the unit entered the plan, set by the act that adds the unit and by the answer that makes a proposal's units, and have `Reading::runs` read the units' entries and starts from `units` alone. The check of the signed acts still reads the log. Check: `sluice exec main -- moon run command:test-files -- when_a_unit_entered_the_plan`.
+- [x] 5.3 The tables still hold what the rules leave, after any sequence of acts. Check: `sluice exec main -- moon run command:test-files -- the_tables_hold_what_the_rules_leave`.

@@ -29,7 +29,7 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
+use super::acts::Acts;
 use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
@@ -50,9 +50,9 @@ const LOOKS_EVERY: Duration = Duration::from_millis(100);
 pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME];
 
 /// The names of the unit runs that carry the number of the record of
-/// flume's store that each was read from, by their generated types, which
-/// [`Reading::position`] selects. A test holds them to the names that
-/// the rules read as an act and whose schema has `seq`
+/// flume's store that each was read from, by their generated types, each of
+/// which raises the position in the store's tables. A test holds them to
+/// the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 3] = [
     v2::UnitStarted::NAME,
@@ -258,34 +258,17 @@ impl Reading<'_> {
     }
 
     /// The position in flume's store of the drive that this store's runs
-    /// were read to: the greatest `seq` of the events of the store's log
-    /// that [`RUNS`] names, or 0 where it holds none
+    /// were read to, as the tables hold it: the greatest `seq` of the unit
+    /// runs that [`RUNS`] names, or 0 where the store holds none
     /// (a-reader-keeps-its-own-position).
     pub fn position(&self) -> Result<i64, String> {
-        let runs = self.store.events(&RUNS);
-        let runs = runs.map_err(|error| error.to_string())?;
-        let numbers = runs.iter().filter_map(|run| run.args["seq"].as_i64());
-        Ok(numbers.max().unwrap_or_default())
+        tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
     /// The place and the branch of each started unit, and when each queued
-    /// unit entered the plan: the `at` of the `v1.UnitAdded` that added it,
-    /// or of the last answer, of those that the rules took, of the proposal
-    /// whose yes made it; and why nothing starts one whose approval does not
-    /// verify.
+    /// unit entered the plan, as the row of each holds them; and why nothing
+    /// starts one whose approval does not verify, by the log's signed acts.
     pub fn runs(&self) -> Result<Runs, String> {
-        let mut added: BTreeMap<String, String> = BTreeMap::new();
-        for (_, args) in self.taken(&[v1::UnitAdded::NAME])? {
-            if let (Some(unit), Some(at)) = (args["unit"]["id"].as_str(), args["at"].as_str()) {
-                added.insert(unit.to_owned(), at.to_owned());
-            }
-        }
-        let mut answered: BTreeMap<String, String> = BTreeMap::new();
-        for (_, args) in self.taken(&[WHOLE_ANSWERS, PART_ANSWERS].concat())? {
-            if let (Some(proposal), Some(at)) = (args["proposal"].as_str(), args["at"].as_str()) {
-                answered.insert(proposal.to_owned(), at.to_owned());
-            }
-        }
         let acts = self.acts()?;
         let mut runs = Runs::default();
         for bolt in self.standing()?.plan.bolts {
@@ -311,22 +294,17 @@ impl Reading<'_> {
                     runs.started.insert(unit.unit, Started { place, branch });
                 }
                 UnitState::Queued => {
-                    let at = match &unit.proposal {
-                        Some(proposal) => answered.get(proposal),
-                        None => added.get(&unit.unit),
-                    };
-                    let at = at.ok_or_else(|| {
+                    let at = unit.entered.ok_or_else(|| {
                         format!(
-                            "{}'s log holds no event that added the unit {}",
+                            "{} does not hold when the unit {} entered the plan",
                             self.store.id(),
                             unit.unit
                         )
                     })?;
-                    let why = acts.unverified_unit(&unit.unit);
-                    if let Some(why) = why {
+                    if let Some(why) = acts.unverified_unit(&unit.unit) {
                         runs.unverified.insert(unit.unit.clone(), why);
                     }
-                    runs.entered.insert(unit.unit, at.clone());
+                    runs.entered.insert(unit.unit, at);
                 }
                 UnitState::Merged | UnitState::Dropped => {}
             }
