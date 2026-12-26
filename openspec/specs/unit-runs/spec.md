@@ -130,7 +130,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none, and it SHALL keep no other record of it. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt once from the store's start, for the bolts' places. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none, and it SHALL keep no other record of it. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit once from the store's start, for the places of both. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
 
 #### Scenario: An end read once
 
@@ -161,6 +161,15 @@ Where a started unit's place ended with an outcome other than `landed` or `dropp
 - **WHEN** flume's store holds a launch of a queued unit that waits for a started unit
 - **THEN** the pass records no start of it, and the answer names the unit, the number and the rules' words
 
+### Requirement: A started unit whose place ended without a run stays named
+
+Where a started unit's place ended and Rollway holds no run for that end, each pass SHALL name the unit again while it is started, with the command that asks for its work again. A follow SHALL look at the place no more, and SHALL end with exit 1 naming the unit.
+
+#### Scenario: A pass after the end
+
+- **WHEN** a started unit's place ended done, another unit's merge was recorded since, and `rollway run` or a follow is started
+- **THEN** the answer names the unit, the outcome `done` and the `rollway ask` or `rollway propose` that asks for its work again
+
 ### Requirement: A unit that flume does not start stops no other
 
 Where flume refuses to run a unit, the unit SHALL stay queued, and the answer SHALL name it with flume's words. Rollway SHALL go on to the next unit whose turn has come. A later pass SHALL ask for the unit again.
@@ -187,6 +196,11 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 
 - **WHEN** a follow runs over two queued units, the second waiting for the first, and each lands
 - **THEN** it starts the first, then the second once the first has merged, and ends with exit 0
+
+#### Scenario: A held bolt whose units have landed
+
+- **WHEN** a follow runs over an open bolt that is held and whose units have landed
+- **THEN** it ends with exit 1 naming the bolt as held
 
 #### Scenario: Stopped and started again
 
@@ -246,7 +260,7 @@ The rules SHALL say what is due of a plan from the plan and what is known of its
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
 
-A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units, and SHALL ask for its merge by `flume retry <place> --submission`, only where flume says that nobody asked, as it does again once a fix of a failed merge has landed. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
+A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge by `flume retry <place> --submission`, only where flume says that nobody asked and names no live fix of the bolt. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
 
 #### Scenario: A bolt of two units
 
@@ -257,6 +271,11 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 
 - **WHEN** the merge queue fails a bolt's merge, and the fix that flume launches for it lands
 - **THEN** the merge is asked for a second time, and a follow ends once the bolt has landed
+
+#### Scenario: A live fix of a bolt that waits for its ask
+
+- **WHEN** flume says that nobody asked for a bolt's merge, and names one of the bolt's fixes as live
+- **THEN** the merge is not asked for until that fix has ended
 
 #### Scenario: A pass that does not learn where the merge stands
 
@@ -276,12 +295,12 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 #### Scenario: A manual bolt
 
 - **WHEN** the units of a bolt whose policy is manual have merged, and no approval names its head
-- **THEN** no merge is asked for, and a follow ends with exit 1 naming the `rollway approve --bolt` of that head
+- **THEN** no merge is asked for, and a follow ends with exit 1 naming the `rollway approve --bolt` of that head, also where an approval names an earlier head
 
 #### Scenario: A bolt whose place was dropped
 
 - **WHEN** flume's store ends the bolt's place dropped
-- **THEN** no pass starts it again, and the answer gives the `flume launch` that does
+- **THEN** no pass starts it again, and the answer gives the `flume launch` that does, with its repository's folder, the drive and the recipient
 
 ### Requirement: A pass closes a bolt that has merged
 

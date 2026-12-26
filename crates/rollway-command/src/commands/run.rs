@@ -37,7 +37,7 @@ use weir_resident::children::Run;
 
 use super::bolts::{change_of, needs_approval, waits_for_approval, Bolts};
 use super::follow::{Change, What};
-use super::{Answer, Host, Outcome, Refused};
+use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Fact, Launch, Launched, Record};
 use crate::store::drive_store::{Runs, Started, WriteError};
@@ -114,10 +114,11 @@ pub(super) async fn pass(
         .map_err(Refused::Words)?;
     let mut plan = Plan { standing, runs };
 
-    // The launch of a bolt's place is no unit's run, so the position can be
-    // past it.
-    let has_bolts = plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open());
-    let after = if has_bolts && !bolts.read {
+    // The launch of a bolt's place is no unit's run, and no run holds each
+    // end of a started unit's place, so the position can be past them.
+    let has_places =
+        plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open()) || !plan.runs.started.is_empty();
+    let after = if has_places && !bolts.read {
         0
     } else {
         position
@@ -128,8 +129,10 @@ pub(super) async fn pass(
     bolts.read |= after == 0;
     bolts.begin();
     first.records.retain(|record| record.number > position);
+    let mut records = bolts.unheld(&plan.runs.started, position);
+    records.append(&mut first.records);
     let mut pass = Pass::default();
-    let taken = plan.take(&first.records);
+    let taken = plan.take(&records);
     host.store
         .write_all(&taken.events)
         .await
@@ -167,7 +170,13 @@ pub(super) async fn pass(
         }
     }
 
-    let mut places = bolts.known(&*host.run, &plan.standing, &plan.runs.entered, clones);
+    let mut places = bolts.known(
+        &*host.run,
+        &plan.standing,
+        &plan.runs.entered,
+        (&drive, recipient),
+        clones,
+    );
     let mut any = false;
     for next in due(&plan.standing, &places) {
         let Due::StartBolt(id) = next else { continue };
@@ -306,6 +315,16 @@ pub(super) struct Unrecorded {
     pub(super) unit: Named,
     number: Option<i64>,
     pub(super) why: String,
+    /// Whether the record ends the place that the unit runs in, so that the
+    /// unit stays started and nothing more comes of it.
+    is_end: bool,
+}
+
+impl Unrecorded {
+    /// Whether it is the end of the started unit `unit`.
+    pub(super) fn is_end_of(&self, unit: &str) -> bool {
+        self.is_end && self.unit.unit == unit
+    }
 }
 
 impl Named {
@@ -370,11 +389,16 @@ impl Plan {
                         commit,
                     });
                 }
-                Err(why) => taken.unrecorded.push(Unrecorded {
-                    unit,
-                    number: Some(record.number),
-                    why,
-                }),
+                Err(why) => {
+                    let started = self.runs.started.get(&unit.unit);
+                    let is_end = started.is_some_and(|started| started.place == record.place);
+                    taken.unrecorded.push(Unrecorded {
+                        unit,
+                        number: Some(record.number),
+                        why,
+                        is_end,
+                    });
+                }
             }
         }
         taken
@@ -605,6 +629,23 @@ fn launch_of(
     }
 }
 
+/// What a person does about the started unit `unit`, whose place ended in a
+/// way that no run holds, with the command where its claims give one.
+fn todo(host: &Host, standing: &Standing, unit: &Named) -> String {
+    let claims = standing.plan.unit(&unit.unit).map(|unit| &unit.claims[..]);
+    let (by, command) = match claims {
+        Some(claims @ [_, ..]) => (
+            "ask for",
+            format!("ask {} {}", unit.repository, claims.join(" ")),
+        ),
+        _ => ("propose", "propose <draft>".to_owned()),
+    };
+    format!(
+        "; it stays started and nothing that waits for it starts, so {by} its work again under another name: {}",
+        next_command(host, &format!("rollway {command}"))
+    )
+}
+
 /// What a pass did.
 #[derive(Default)]
 pub(super) struct Pass {
@@ -636,6 +677,9 @@ impl Pass {
         for (id, change) in &bolts.refused {
             self.of_bolt(id, change.clone());
         }
+        for ended in self.unrecorded.iter_mut().filter(|each| each.is_end) {
+            ended.why.push_str(&todo(host, standing, &ended.unit));
+        }
         for place in places {
             let bolt = standing.plan.bolt(&place.bolt);
             if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
@@ -665,6 +709,7 @@ impl Pass {
                 unit: run.unit,
                 number: Some(run.number),
                 why: why.to_owned(),
+                is_end: false,
             }));
     }
 
@@ -680,6 +725,7 @@ impl Pass {
                     unit: unit.clone(),
                     number: None,
                     why: format!("flume launched it, and its start is not recorded: {why}"),
+                    is_end: false,
                 });
             }
         }
@@ -716,7 +762,10 @@ impl Pass {
         }
         json["not_started"] = Value::Array(listed);
         let mut listed = Vec::new();
-        for Unrecorded { unit, number, why } in &self.unrecorded {
+        for Unrecorded {
+            unit, number, why, ..
+        } in &self.unrecorded
+        {
             let record =
                 number.map_or_else(String::new, |number| format!(", flume's record {number}"));
             text.push_str(&format!(
