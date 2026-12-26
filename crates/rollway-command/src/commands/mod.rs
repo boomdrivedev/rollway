@@ -12,6 +12,7 @@
 //! exits 3, so that the run reaches its larger model.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 use rollway_rules::{Bolt, Refusal, Rule, Standing};
 use serde_json::{json, Value};
@@ -20,6 +21,7 @@ use time::OffsetDateTime;
 use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
+use crate::sheet;
 use crate::sign::Keys;
 use crate::store::DriveStore;
 
@@ -59,6 +61,22 @@ pub struct Host {
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
+    /// How many columns wide a sheet's words are.
+    pub width: usize,
+}
+
+/// The columns of a sheet where no terminal shows it.
+pub const WIDTH: usize = 100;
+
+/// The columns of the terminal that shows an answer, or [`WIDTH`] where
+/// there is none.
+pub fn width() -> usize {
+    rustix::termios::tcgetwinsize(std::io::stdout())
+        .or_else(|_| rustix::termios::tcgetwinsize(std::io::stderr()))
+        .ok()
+        .map(|size| usize::from(size.ws_col))
+        .filter(|columns| *columns > 0)
+        .unwrap_or(WIDTH)
 }
 
 /// The variables that a command reads, each none where it is unset or
@@ -144,7 +162,8 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
 /// What `outcome` prints, as JSON where `json` holds: an answer on
 /// standard output with exit 0; and an error on standard error, or on
 /// standard output as the JSON of [`error`], with exit 3 where a planning
-/// run's answers clash and 1 for any other. `drive` is what `--drive` gave
+/// run's answers clash and 1 for any other. Text holds no character that a
+/// terminal obeys, for an agent wrote some of it. `drive` is what `--drive` gave
 /// the command, an empty one taken as none, which each command of Rollway's
 /// that helps then names.
 pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed {
@@ -154,7 +173,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
                 stdout: if json {
                     pretty(&answer.json)
                 } else {
-                    answer.text.clone()
+                    sheet::shown(&answer.text)
                 },
                 stderr: String::new(),
                 exit: 0,
@@ -175,7 +194,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
     } else {
         Printed {
             stdout: String::new(),
-            stderr: text(refused),
+            stderr: sheet::shown(&text(refused)),
             exit,
         }
     }
@@ -486,12 +505,25 @@ pub fn moment(at: OffsetDateTime) -> String {
         .expect("a moment in UTC is always written in RFC 3339")
 }
 
-/// The host's source of ids: 32 lowercase hexadecimal digits from 16
-/// random bytes, as version 1's `id` gives them.
-pub fn random_id() -> Result<String, String> {
+/// The host's source of ids: 32 lowercase hexadecimal digits, as version
+/// 1's `id` gives them, of the moment in milliseconds and ten random bytes.
+/// Each id that a process makes sorts after the one before it, so what the
+/// rules hold by id stands in the order in which it was made.
+pub fn new_id() -> Result<String, String> {
+    static LAST: Mutex<u128> = Mutex::new(0);
     let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|error| format!("no random bytes for an id: {error}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    getrandom::fill(&mut bytes[6..])
+        .map_err(|error| format!("no random bytes for an id: {error}"))?;
+    let random = u128::from_be_bytes(bytes);
+    let millis = now().unix_timestamp_nanos().unsigned_abs() / 1_000_000;
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let made = (millis << 80) | random;
+    *last = if made > *last {
+        made
+    } else {
+        *last + 1 + (random >> 16)
+    };
+    Ok(format!("{:032x}", *last))
 }
 
 #[cfg(test)]
@@ -796,12 +828,14 @@ mod tests {
     fn a_moment_and_an_id() {
         let at = OffsetDateTime::from_unix_timestamp(1_796_115_600).unwrap();
         assert_eq!(moment(at), "2026-12-01T09:00:00Z");
-        let id = random_id().unwrap();
+        let id = new_id().unwrap();
         assert_eq!(id.len(), 32);
         assert!(
             id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
             "{id}"
         );
-        assert_ne!(id, random_id().unwrap());
+        let mut made = vec![id];
+        made.extend((0..1000).map(|_| new_id().unwrap()));
+        assert!(made.is_sorted_by(|a, b| a < b), "{made:?}");
     }
 }

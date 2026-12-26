@@ -82,7 +82,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("version").nullable()),
         Table::new("unit_waits")
             .column(Column::text("unit").primary_key())
-            .column(Column::text("waits_for").primary_key()),
+            .column(Column::text("waits_for").primary_key())
+            .column(Column::integer("position")),
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
@@ -123,7 +124,8 @@ pub fn tables() -> Vec<Table> {
         Table::new("proposal_waits")
             .column(Column::text("proposal").primary_key())
             .column(Column::text("unit").primary_key())
-            .column(Column::text("waits_for").primary_key()),
+            .column(Column::text("waits_for").primary_key())
+            .column(Column::integer("position")),
         Table::new("proposal_changes")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("number").primary_key())
@@ -274,7 +276,7 @@ const SHAPES: [Shape; 13] = [
     Shape {
         table: "unit_waits",
         keys: &["unit", "waits_for"],
-        columns: &[],
+        columns: &["position"],
     },
     Shape {
         table: "proposals",
@@ -307,7 +309,7 @@ const SHAPES: [Shape; 13] = [
     Shape {
         table: "proposal_waits",
         keys: &["proposal", "unit", "waits_for"],
-        columns: &[],
+        columns: &["position"],
     },
     Shape {
         table: "proposal_changes",
@@ -440,8 +442,11 @@ fn rows(standing: &Standing) -> [Rows; 13] {
         for (index, cited) in unit.claims.iter().enumerate() {
             tables[2].insert(vec![key(&unit.id), position(index)], claim(cited).into());
         }
-        for waits_for in &unit.waits {
-            tables[3].insert(vec![key(&unit.id), key(waits_for)], vec![]);
+        for (index, waits_for) in unit.waits.iter().enumerate() {
+            tables[3].insert(
+                vec![key(&unit.id), key(waits_for)],
+                vec![position(index).value()],
+            );
         }
     }
     for proposal in &standing.proposals {
@@ -480,8 +485,11 @@ fn rows(standing: &Standing) -> [Rows; 13] {
                     claim(cited).into(),
                 );
             }
-            for waits_for in &unit.waits {
-                tables[8].insert(vec![key(id), key(&unit.id), key(waits_for)], vec![]);
+            for (index, waits_for) in unit.waits.iter().enumerate() {
+                tables[8].insert(
+                    vec![key(id), key(&unit.id), key(waits_for)],
+                    vec![position(index).value()],
+                );
             }
         }
         for change in &proposal.changes {
@@ -706,7 +714,7 @@ fn read<E: Display>(
 /// The standing that the tables hold, the plan, its proposals, the next
 /// elaborations and the owners, read through `query`, which gives the rows
 /// of an SQL query with its values: each list in the order of its ids,
-/// each waits list sorted, each line by its place, each proposal's changes
+/// each waits list in its own order, each line by its place, each proposal's changes
 /// by number, its parts sets by change and each part's newest answer in
 /// the order of its answers, as the rules leave a standing.
 pub fn standing<E: Display>(
@@ -781,7 +789,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT unit, waits_for FROM unit_waits ORDER BY unit, waits_for",
+        "SELECT unit, waits_for FROM unit_waits ORDER BY unit, position",
     )? {
         waits
             .entry(text_of(table, &row, "unit")?)
@@ -847,7 +855,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, unit, waits_for FROM proposal_waits ORDER BY proposal, unit, waits_for",
+        "SELECT proposal, unit, waits_for FROM proposal_waits ORDER BY proposal, unit, position",
     )? {
         unit_waits
             .entry((
@@ -2018,7 +2026,7 @@ pub(crate) mod tests {
             assert_eq!(claims[0]["version"], "0123456789ab");
             assert_eq!(
                 rows(&store, "unit_waits"),
-                [json!({"unit": second, "waits_for": first})]
+                [json!({"unit": second, "waits_for": first, "position": 0})]
             );
             let proposals = rows(&store, "proposals");
             assert_eq!(proposals.len(), 1, "{proposals:?}");

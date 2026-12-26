@@ -16,7 +16,7 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
-Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits, made at random. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null makes a chore. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
+Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null makes a chore. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
 
 #### Scenario: A unit for an open bolt
 
@@ -88,27 +88,113 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 - **WHEN** a member approves with no id while one proposal waits, while none does, and while two do
 - **THEN** the first is approved, and the others are refused, the last naming both ids
 
+### Requirement: A proposal stands in its draft's order
+
+A draft's order of its repositories, as it first names them, of its new bolts, of its units and of each unit's waits SHALL stand in the proposal, in its sheet, and in the plan once the proposal is approved. Each id that Rollway gives SHALL hold the moment and random digits, and SHALL sort after each id that the command gave before it.
+
+#### Scenario: The draft's order stands
+
+- **WHEN** a draft whose repositories, bolts, units and waits stand in no order of their names is proposed, shown and approved, and the plan is read
+- **THEN** the sheet, its JSON and the plan give each in the draft's order
+
+### Requirement: The sheet's first line asks the person
+
+The first line of a waiting proposal's sheet SHALL be a question that promises nothing: `Build these <n> pieces?`, or `Build this piece?`, of the units that it adds; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of that part, and the second line SHALL say whose part it is, with its units. The first line of an answered proposal's sheet SHALL say how it was answered.
+
+#### Scenario: Three units wait
+
+- **WHEN** a waiting proposal that adds three units in two repositories is shown
+- **THEN** the first line is `Build these 3 pieces?`
+
+#### Scenario: A plan that adds, changes and drops
+
+- **WHEN** a waiting proposal that adds two units, changes one and drops one is shown
+- **THEN** the first line is `Build these 2 pieces, and change your plan like this?`
+
 ### Requirement: The sheet shows each repository's bolts and their units
 
-`rollway show` SHALL draw the proposal as its changes leave it: its id, state, counts of repositories, bolts, units and points, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its chores, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.
 
 #### Scenario: The sheet of a proposal across two repositories
 
 - **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a chore in another repository, is shown
-- **THEN** the sheet gives a section for each repository, the bolt marked new with both units under it, the waiting unit naming the other, and the chore under its repository's chores
+- **THEN** the sheet gives a section for each repository, both units under the bolt's goal, the waiting unit after the other, and the chore under its repository
 
-### Requirement: The sheet gives each claim's statement
+### Requirement: A unit's title is the first line of its words
 
-The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
+The title of a unit on a sheet SHALL be the first line of its words, where that line has 72 characters at most and an empty line follows it, and the unit's words SHALL then stand without it. Else it SHALL be the unit's name in plain words.
+
+#### Scenario: Words that open with a title
+
+- **WHEN** a proposal is shown with a unit whose words open with a line of 25 characters and an empty line, and one whose first line has 73
+- **THEN** the first unit stands under that line, and the second under its name in plain words
+
+### Requirement: A sheet says what the plan holds already
+
+A sheet SHALL say beside a unit that the proposal changes, moves or drops `changed`, `moved` or `dropped`. It SHALL say of each bolt that it is new or open already, and that it goes to main by itself only where the bolt's policy is `auto`. Where the proposal gives a reason, one line SHALL say in plain words why the plan is asked for.
+
+#### Scenario: A proposal on an open bolt
+
+- **WHEN** a proposal is shown that changes, moves and drops a unit of an open bolt whose policy is `auto`
+- **THEN** each unit stands with its word, and the bolt as open already and going to main by itself
+
+### Requirement: A sheet gives each owner's part
+
+Where a proposal has several parts, a sheet SHALL give each with its owner, its state, its units, and its newest answer's notes, and SHALL say where that answer no longer stands. A sheet of one part SHALL give the notes of its answer, and an answer that no longer stands.
+
+#### Scenario: The second of two owners
+
+- **WHEN** member A approves their part of a proposal of two parts with notes, and member B then answers theirs
+- **THEN** the words told to B before the signature give A's part approved with its notes, and B's waiting
+
+### Requirement: The sheet gives two lines of a unit's words
+
+A sheet SHALL give two lines of a unit's words at most. Where a unit has more, the second line SHALL end with `...`, and the end of the sheet SHALL say that the agents get more words than are shown, with the command that prints them all, `rollway show <id> --full`.
+
+#### Scenario: Words longer than two lines
+
+- **WHEN** a proposal is shown whose unit's words take three lines
+- **THEN** the sheet gives two, the second ending with `...`, and names `rollway show <id> --full`
+
+### Requirement: The full sheet gives every word
+
+Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with every word of each unit, each claim by its version, the name and id of each bolt and unit, each bolt's owner, the proposal's place, point, parts and answers, the numbers of the log, each key's fingerprint, and its changes in order. What the member signs SHALL not change by it.
+
+#### Scenario: A yes that reads every word
+
+- **WHEN** a member approves a proposal with `--full`, and another member the same proposal in another store without it
+- **THEN** the first is told each claim by its version and the second by its name, and the arguments that the two sign differ in the store's head alone
+
+### Requirement: A sheet leaves out what says nothing
+
+A sheet's text SHALL give no line for a place where no place made the proposal and it follows no event, for an owner that the standing does not hold, for changes, notes or intents where there are none, or for the one part of a proposal where it has no owner and no answer. The sheet's JSON SHALL give each field, with `--full` and without it.
+
+#### Scenario: A proposal made from a draft in an empty store
+
+- **WHEN** a draft is proposed with no place in an empty store, and the proposal is shown with `--full`, then with `--json`
+- **THEN** the text gives no place, point, owner, parts or changes, and the JSON gives each
+
+### Requirement: The sheet's words fit the terminal
+
+A sheet SHALL break its text between two words where a line would pass the terminal's width, or 100 columns where no terminal shows it. Each piece SHALL stand under the start of the first.
+
+#### Scenario: A narrow terminal
+
+- **WHEN** a proposal whose unit's words are longer than a line is shown in a terminal of 60 columns
+- **THEN** each line of the unit's words is of 60 columns at most, each under the start of the first
+
+### Requirement: The full sheet gives each claim's statement
+
+The sheet that a command gives with `--full` SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
 
 #### Scenario: A sheet with its statements
 
-- **WHEN** a proposal with a bolt of two units of one claim and a chore is shown
+- **WHEN** a proposal with a bolt of two units of one claim and a chore is shown with `--full`
 - **THEN** the sheet gives the bolt's goal, each unit's words and waits, and the claim's statement under each unit, and `boom` is asked for the claim once
 
 ### Requirement: A sheet hides no words from the person who signs
 
-The text of a sheet SHALL hold no control character but the end of a line and the tab, and no mark that turns the direction of the text, whatever words it draws. The rest of the words SHALL stand.
+The text of a sheet SHALL hold no control character but the end of a line and the tab, and no mark that turns the direction of the text, whatever words it draws, with `--full` and without it. The rest of the words that it draws SHALL stand. The same SHALL hold for each text that a command prints, an error's too, and for the words told before a key signs.
 
 #### Scenario: Words that hold an escape
 
@@ -117,34 +203,34 @@ The text of a sheet SHALL hold no control character but the end of a line and th
 
 ### Requirement: A moved unit shows the bolt that it came from
 
-Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or makes it a chore, the sheet SHALL show the unit under its new bolt or among the chores, with the name of the bolt that it is in now.
+Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or makes it a chore, the sheet SHALL show the unit under its new bolt or among the chores, with the name in plain words of the bolt that it is in now.
 
 #### Scenario: A unit moved by a change
 
 - **WHEN** a waiting proposal's change moves a queued unit of the open bolt A to a new bolt B, and the proposal is shown
 - **THEN** the unit stands under B, marked moved, naming A as the bolt that it came from
 
-### Requirement: The sheet gives each bolt's owner
+### Requirement: The full sheet gives each bolt's owner
 
-`rollway show` SHALL give each bolt that the sheet draws, new or open, with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, the sheet SHALL say that Rollway recorded none.
+`rollway show --full` SHALL give each bolt that the sheet draws, new or open, with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent.
 
 #### Scenario: A new bolt and an open bolt
 
-- **WHEN** a proposal that makes a bolt owned by member A from `drive`, and that adds a unit to an open bolt with no owner recorded, is shown
-- **THEN** the sheet gives the new bolt with A as its owner, from the drive's member for its repository, and the open bolt with no owner recorded
+- **WHEN** a proposal that makes a bolt owned by member A from `drive`, and that adds a unit to an open bolt with no owner recorded, is shown with `--full`
+- **THEN** the sheet gives the new bolt with A as its owner, from the drive's member for its repository, and the open bolt with no line of an owner
 
-### Requirement: The sheet gives each part of the proposal
+### Requirement: The full sheet gives each part of the proposal
 
-`rollway show` SHALL give each part of the proposal at its last change, or at the change that its last answer read once it is answered: its owner, its intents, its bolts and units by name, its state, and its newest answer with whether it stands. A proposal that a whole answer answered SHALL draw no part.
+`rollway show --full` SHALL give each part of the proposal at its last change, or at the change that its last answer read once it is answered: its owner, its intents, its bolts and units by name, its state, and its newest answer with whether it stands. A proposal that a whole answer answered SHALL draw no part.
 
 #### Scenario: A proposal of two parts and a bolt in both
 
-- **WHEN** a waiting proposal whose one new bolt holds a unit of member A's part and a unit of member B's part, A's part approved, is shown
+- **WHEN** a waiting proposal whose one new bolt holds a unit of member A's part and a unit of member B's part, A's part approved, is shown with `--full`
 - **THEN** the sheet gives A's part, approved, and B's part, waiting, each with its intents, the bolt and its own unit by name
 
 #### Scenario: An answer that no longer stands
 
-- **WHEN** a waiting proposal whose member A's part was approved at change 0, and whose change 1 then set the points of A's unit, is shown
+- **WHEN** a waiting proposal whose member A's part was approved at change 0, and whose change 1 then set the points of A's unit, is shown with `--full`
 - **THEN** the sheet gives A's part waiting, with its yes at change 0 marked as no longer standing
 
 ### Requirement: The list of proposals gives the acts passed over on proposals

@@ -13,7 +13,7 @@ use ssh_key::HashAlg;
 use time::OffsetDateTime;
 use weir_resident::kit::{Kit, Scripted};
 
-use super::{printed, Host, Refused, Vars};
+use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::Ledger;
@@ -90,6 +90,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
         run: Box::new(Scripted::default()),
+        width: WIDTH,
     }
 }
 

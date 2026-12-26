@@ -109,12 +109,13 @@ pub fn resolved(text: &str, against: Against<'_>) -> Result<Value, String> {
             ));
         }
     }
-    let repositories: BTreeSet<&str> = draft
-        .bolts
-        .iter()
-        .map(|bolt| bolt.repository.as_str())
-        .chain(draft.units.iter().map(|unit| unit.repository.as_str()))
-        .collect();
+    let mut repositories: Vec<&str> = Vec::new();
+    let of_bolts = draft.bolts.iter().map(|bolt| &bolt.repository);
+    for repository in of_bolts.chain(draft.units.iter().map(|unit| &unit.repository)) {
+        if !repositories.contains(&repository.as_str()) {
+            repositories.push(repository);
+        }
+    }
     if repositories.is_empty() {
         return Err("the draft names no repository: it gives no bolt and no unit".to_owned());
     }

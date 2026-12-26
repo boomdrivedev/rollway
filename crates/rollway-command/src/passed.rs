@@ -70,12 +70,17 @@ pub fn section<'a>(
 }
 
 /// The two lines of `act`, read by the copy whose client id is `client`:
-/// its number, its event, what it is on, who took it and its host, then
-/// its rule and its words.
+/// its number, then what [`unnumbered`] gives.
 pub fn lines(act: &PassedOver, plan: Option<&Plan>, client: &str) -> String {
+    format!("  {}   {}", act.number, unnumbered(act, plan, client))
+}
+
+/// `act` with no number of the log, read by the copy whose client id is
+/// `client`: its event, what it is on, who took it and its host, then on a
+/// second line its rule and its words.
+pub fn unnumbered(act: &PassedOver, plan: Option<&Plan>, client: &str) -> String {
     format!(
-        "  {}   {}   {}   {}   {}\n      {}: {}\n",
-        act.number,
+        "{}   {}   {}   {}\n      {}: {}\n",
         act.event,
         on(act, plan),
         by(act),
