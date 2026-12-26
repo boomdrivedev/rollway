@@ -74,7 +74,7 @@ input_file: crates/rollway-command/tests/answers/two-repositories-one-claim-each
     }
   },
   {
-    "name": "v4.BoltOwned",
+    "name": "v5.BoltOwnerSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "bolt": "00000000000000000000000000000001",
@@ -86,7 +86,7 @@ input_file: crates/rollway-command/tests/answers/two-repositories-one-claim-each
     }
   },
   {
-    "name": "v4.BoltOwned",
+    "name": "v5.BoltOwnerSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "bolt": "00000000000000000000000000000003",

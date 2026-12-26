@@ -17,6 +17,7 @@ use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+use crate::signed::unchanged;
 use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
@@ -554,6 +555,7 @@ pub(crate) fn change(
             ),
         ));
     }
+    unchanged(standing, proposal, change.proposal_hash.as_deref(), None)?;
     let plan = &standing.plan;
     let view = View::of(proposal, plan, last);
     touches(plan, &view, proposal, &change.change)?;
@@ -847,6 +849,7 @@ fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> 
             proposal: change.proposal.clone(),
             number,
             change: each.clone(),
+            proposal_hash: None,
         });
         if take(&mut trial, &act, false).is_err() {
             return Vec::new();
@@ -871,6 +874,8 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
         return Err(not_waiting(proposal));
     }
     read_change(proposal, answer.changes)?;
+    let named = answer.proposal_hash.as_deref();
+    unchanged(standing, proposal, named, Some(answer.changes))?;
     if proposal.has_parts() {
         return Err(Refusal::new(
             Rule::ProposalHasParts,
@@ -1099,6 +1104,7 @@ mod tests {
             }),
             Act::Change(ChangeProposal {
                 proposal: p.clone(),
+                proposal_hash: None,
                 number: 1,
                 change: Change::NewBolt {
                     bolt: b.clone(),
@@ -1109,6 +1115,7 @@ mod tests {
             }),
             Act::Change(ChangeProposal {
                 proposal: p,
+                proposal_hash: None,
                 number: 2,
                 change: Change::Move {
                     unit: u,

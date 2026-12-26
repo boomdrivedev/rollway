@@ -60,6 +60,10 @@ pub enum Rule {
     ChangeOutOfOrder,
     /// An answer that names a change past the last.
     ChangeUnknown,
+    /// An answer to a proposal, or a change of one, that changed after its
+    /// maker read it: a hash that it names is no longer the proposal's or its
+    /// part's.
+    ProposalChangedSince,
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
     /// A proposal that names one bolt or one unit twice.
@@ -132,7 +136,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 38] = [
+    pub const ALL: [Rule; 39] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -140,6 +144,7 @@ impl Rule {
         Rule::RepositoryNotCovered,
         Rule::ChangeOutOfOrder,
         Rule::ChangeUnknown,
+        Rule::ProposalChangedSince,
         Rule::AnswerUnitsDiffer,
         Rule::NamedTwice,
         Rule::BoltExists,

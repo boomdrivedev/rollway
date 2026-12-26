@@ -65,3 +65,27 @@ pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
 pub fn unit_brief(standing: &str, unit: &str) -> Result<String, JsError> {
     crate::unit_brief_json(standing, unit).map_err(|words| JsError::new(&words))
 }
+
+/// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over
+/// the standing whose JSON text is `standing`, from the JSON text `own` of
+/// its own fields and the JSON text `maker` of `{ "drive", "read_up_to",
+/// "signers_last_act" }`. It gives the JSON text of `{ "args", "signed" }`:
+/// the event's arguments with a null `signature`, and the text whose UTF-8
+/// bytes the member's key signs. Throws an `Error` whose words say why where
+/// there is none.
+#[wasm_bindgen]
+pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, JsError> {
+    crate::made_act_json(standing, act, own, maker).map_err(|words| JsError::new(&words))
+}
+
+/// Checks the signed act whose JSON text is `act`, an event as the log holds
+/// it, against the standing that the events before it leave and the JSON
+/// text `log` of `{ "drive", "before", "head", "signers_last_act" }`. It
+/// gives the JSON text of `{ "signed", "hash" }`: the text whose UTF-8 bytes
+/// the signature is over, which the caller checks, and the hash by which the
+/// member's next act names it. Throws an `Error` whose words say what does
+/// not hold.
+#[wasm_bindgen]
+pub fn check_act(standing: &str, act: &str, log: &str) -> Result<String, JsError> {
+    crate::check_act_json(standing, act, log).map_err(|words| JsError::new(&words))
+}

@@ -181,6 +181,38 @@ test("the module takes a yes of one of two parts, and gives the part's yes with 
   expect(verdict.taken.plan).toEqual(standing.plan);
 });
 
+test("the module makes the published yes, gives the bytes that its member signs, and checks it", () => {
+  const { steps } = JSON.parse(readFileSync(join(tests, "signed", "published.json"), "utf8"));
+  const yes = steps.pop().args;
+  const empty = { plan: { bolts: [], units: [], lines: {} }, proposals: [] };
+  const standing = steps.reduce(
+    (before, step) => JSON.parse(rules.judge(JSON.stringify(before), JSON.stringify(step))).taken,
+    empty,
+  );
+  const { proposal, owner, answer, changes, units, notes, at } = yes;
+  const { drive, read_up_to, signers_last_act, signature } = yes;
+  const own = { proposal, owner, answer, changes, units, notes, at };
+  const maker = { drive, read_up_to, signers_last_act };
+  const made = JSON.parse(
+    rules.made_act(
+      JSON.stringify(standing),
+      "ProposalPartAnswered",
+      JSON.stringify(own),
+      JSON.stringify(maker),
+    ),
+  );
+  expect({ ...made.args, signature }).toEqual(yes);
+  const checked = (args) =>
+    rules.check_act(
+      JSON.stringify(standing),
+      JSON.stringify({ name: "v5.ProposalPartAnswered", args }),
+      JSON.stringify({ drive, before: read_up_to.number, head: read_up_to.head, signers_last_act }),
+    );
+  expect(JSON.parse(checked(yes)).signed).toBe(made.signed);
+  const error = thrown(() => checked({ ...yes, drive: "local" }));
+  expect(error.message).toContain('signed for the drive "local"');
+});
+
 test("the module reads a changed proposal, with its unit under its new name", () => {
   const standing = standingOf("a-changed-proposal.json");
   const [proposal] = standing.proposals;
