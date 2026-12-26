@@ -256,7 +256,7 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     proposal {made}   waiting   2 repositories\n\
+                     proposal {made}   waiting   2 repositories, 1 bolt, 3 units, 9 pts\n\
                      made by no place, after 0 events\n\
                      due: asked, the move of the drive from crew\n\
                      \n\

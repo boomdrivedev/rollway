@@ -107,6 +107,30 @@ pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec
     Some((at, standing.part_standings(&proposal.proposal, at)?))
 }
 
+/// How much `proposal`, read as `proposed`, holds, in words: its
+/// repositories, bolts and units, the chores among them, and the points of
+/// the units that it does not drop.
+fn counts(proposal: &Proposal, proposed: &Proposed) -> String {
+    let counted = |count: usize, one: &str, more: &str| {
+        (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { more }))
+    };
+    let bolts: BTreeSet<&String> = proposed
+        .units
+        .iter()
+        .filter_map(|unit| unit.bolt.as_ref())
+        .chain(proposed.bolts.iter().map(|bolt| &bolt.bolt))
+        .collect();
+    let kept = proposed.units.iter().filter(|unit| unit.does != Does::Drop);
+    let points = kept.map(|unit| unit.points).sum();
+    let parts = [
+        counted(proposal.repositories.len(), "repository", "repositories"),
+        counted(bolts.len(), "bolt", "bolts"),
+        counted(proposed.units.len(), "unit", "units"),
+        Some(points_words(points)),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
 /// Why a proposal is due, in words.
 fn due(reasons: &[Reason]) -> String {
     if reasons.is_empty() {
@@ -151,13 +175,10 @@ pub fn drawn(
     let proposed = standing.proposed(id, proposal.last_change())?;
     let plan = &standing.plan;
     let (state, state_json) = state_words(proposal.state);
-    let count = proposal.repositories.len();
-    let covered = if count == 1 {
-        "repository"
-    } else {
-        "repositories"
-    };
-    let mut text = format!("proposal {id}   {state}   {count} {covered}\n");
+    let mut text = format!(
+        "proposal {id}   {state}   {}\n",
+        counts(proposal, &proposed)
+    );
     let by = columns
         .place
         .as_deref()

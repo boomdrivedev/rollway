@@ -90,7 +90,7 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-`rollway show` SHALL draw the proposal as its changes leave it: its id, state, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
+`rollway show` SHALL draw the proposal as its changes leave it: its id, state, counts of repositories, bolts, units and points, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
 
 #### Scenario: The sheet of a proposal across two repositories
 

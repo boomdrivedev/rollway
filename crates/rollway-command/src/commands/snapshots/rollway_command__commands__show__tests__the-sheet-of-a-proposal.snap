@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheet.text
 ---
-proposal 000000000000000000000000000000a1   waiting   2 repositories
+proposal 000000000000000000000000000000a1   waiting   2 repositories, 1 bolt, 3 units, 7 pts
 made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
 due: asked, the move of the drive from crew
 
