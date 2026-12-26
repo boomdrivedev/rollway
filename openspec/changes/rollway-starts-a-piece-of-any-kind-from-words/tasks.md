@@ -25,4 +25,4 @@ merge queue runs them.
 
 ## 3. Format
 
-- [ ] 3.1 Format what the change touched with `cargo fmt -p rollway-command -p rollway-rules`, and lint the crate that gained code. Check: `sluice exec main -- moon run command:lint`.
+- [x] 3.1 Format what the change touched with `cargo fmt -p rollway-command -p rollway-rules`, and lint the crate that gained code. Check: `sluice exec main -- moon run command:lint`.
