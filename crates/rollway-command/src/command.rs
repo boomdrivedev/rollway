@@ -1,0 +1,480 @@
+//! Rollway's command line, which the program `rollway` runs on each host
+//! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone). It
+//! parses the command line and runs one command, on a runtime of its own,
+//! with what it reads from this host.
+
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use crate::commands::answer::Answering as Given;
+use crate::commands::ask::{Asked, Asking};
+use crate::commands::planning::{Planning, FLUME_PLACE_ID};
+use crate::commands::{self, printed_on, Host, Outcome, Refused, Vars};
+use crate::drive::{self, ROLLWAY_DRIVE};
+use crate::ledger;
+use crate::programs::Programs;
+use crate::sign::SshKeygen;
+use crate::store::{open, DriveStore};
+use clap::{
+    ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
+};
+use rollway_rules::Policy;
+use weir_resident::store::DriveId;
+
+use crate::version::{self, Build};
+
+/// Rollway, the family's planning tool: a drive's plan, and the proposals
+/// that change it.
+#[derive(Parser)]
+#[command(name = "rollway", version)]
+struct Cli {
+    /// The drive, else ROLLWAY_DRIVE, else `local`
+    #[arg(long, global = true)]
+    drive: Option<String>,
+    /// Answer as JSON
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Propose the bolts, units and chores of a draft, from a file or
+    /// standard input
+    Propose {
+        /// The place that proposes, by its id
+        #[arg(long)]
+        place: Option<String>,
+        /// The draft's file, else standard input
+        draft: Option<PathBuf>,
+    },
+    /// Ask for work in one repository: launch a planning run, through
+    /// flume, for the claims to make hold there
+    Ask {
+        /// The repository, as owner/name
+        repository: String,
+        /// Each decision or invariant that Boom accepts for the repository,
+        /// by its name, or by its version, name@version
+        #[arg(required = true)]
+        claims: Vec<String>,
+        /// The folder of the repository, else the host's clone of it that
+        /// flume knows
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// A kind that a unit may name, given again for each, else change
+        /// and chore
+        #[arg(long = "kind")]
+        kinds: Vec<String>,
+    },
+    /// The proposals that wait
+    Proposals {
+        /// Every proposal, each answered one with its answer
+        #[arg(long)]
+        all: bool,
+    },
+    /// The sheet of one proposal
+    Show {
+        /// The proposal, by its id or a prefix of it
+        proposal: String,
+    },
+    /// Each repository's line of open bolts, with their units, and its
+    /// chores
+    Plan,
+    /// Approve one part of a waiting proposal, or with --bolt one head of a
+    /// bolt, signed by your security key
+    Approve(Approving),
+    /// Send one part of a waiting proposal back, signed by your security
+    /// key
+    SendBack(Answering),
+    /// Drop one part of a waiting proposal, signed by your security key
+    Drop(Answering),
+    /// Act on a bolt
+    #[command(subcommand)]
+    Bolt(OnBolt),
+    /// One pass over a drive with no cloud: record each launch and end of
+    /// the plan's units from flume's store, ask flume to run each unit whose
+    /// turn has come, and record each start
+    Run {
+        /// The recipient of each place's ends, a terminal's session or a
+        /// role's address, else the one that flume finds
+        #[arg(long)]
+        recipient: Option<String>,
+    },
+    /// A planning run's steps, each on the brief that its launch gives,
+    /// which names its drive
+    #[command(subcommand)]
+    Planning(Step),
+}
+
+/// The acts on a bolt.
+#[derive(Subcommand)]
+enum OnBolt {
+    /// Set a bolt's promotion policy, as a member, or as an agent with its
+    /// place
+    Policy {
+        /// The bolt, by its id or an open bolt's name
+        bolt: String,
+        /// The policy: auto lands it once its checks pass, manual also
+        /// waits for an approval of its head
+        policy: Promotion,
+        /// The place that sets it, by its id, else the member whom the
+        /// ledger holds the key of Rollway's settings for
+        #[arg(long)]
+        place: Option<String>,
+        /// The repository of the open bolt that the name names, as
+        /// owner/name
+        #[arg(long)]
+        repository: Option<String>,
+    },
+}
+
+/// A bolt's promotion policy, as the command line names it.
+#[derive(Clone, Copy, ValueEnum)]
+enum Promotion {
+    Auto,
+    Manual,
+}
+
+impl From<Promotion> for Policy {
+    fn from(promotion: Promotion) -> Policy {
+        match promotion {
+            Promotion::Auto => Policy::Auto,
+            Promotion::Manual => Policy::Manual,
+        }
+    }
+}
+
+/// A planning run's command stages.
+#[derive(Subcommand)]
+enum Step {
+    /// Walk the brief and the plan, and commit one question for each thing
+    /// touched
+    Walk {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Propose from the answers, or commit the answers that clash
+    Propose {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+}
+
+/// The arguments of an approval: of one part of a waiting proposal, or
+/// with `--bolt` of one head of a bolt. `--part` and `--notes` go with a
+/// proposal alone, and `--artifact` and `--repository` with `--bolt` alone.
+#[derive(Args)]
+#[command(group(ArgGroup::new("approved").required(true).args(["proposal", "bolt"])))]
+struct Approving {
+    /// The proposal, by its id or a prefix of it
+    proposal: Option<String>,
+    /// The part, by its owner's member id, or `none` for the part of no
+    /// owner; the proposal's one part where it has one
+    #[arg(long, conflicts_with = "bolt")]
+    part: Option<String>,
+    /// The answer's notes
+    #[arg(long, conflicts_with = "bolt")]
+    notes: Option<String>,
+    /// The bolt, by its id or an open bolt's name, one head of which the
+    /// approval lets through
+    #[arg(long)]
+    bolt: Option<String>,
+    /// The head that the approval lets through, by its full commit id,
+    /// else the revision at which the bolt's newest merged unit landed
+    #[arg(long, conflicts_with = "proposal")]
+    artifact: Option<String>,
+    /// The repository of the open bolt that the name names, as owner/name
+    #[arg(long, conflicts_with = "proposal")]
+    repository: Option<String>,
+    /// Your security key's private key file, else the key of Rollway's
+    /// settings
+    #[arg(long)]
+    key: Option<PathBuf>,
+}
+
+/// The arguments of a member's answer of one part of a proposal.
+#[derive(Args)]
+struct Answering {
+    /// The proposal, by its id or a prefix of it
+    proposal: String,
+    /// The part, by its owner's member id, or `none` for the part of no
+    /// owner; the proposal's one part where it has one
+    #[arg(long)]
+    part: Option<String>,
+    /// The answer's notes
+    #[arg(long)]
+    notes: Option<String>,
+    /// Your security key's private key file, else the key of Rollway's
+    /// settings
+    #[arg(long)]
+    key: Option<PathBuf>,
+}
+
+/// Runs the command line of this process's arguments for the program whose
+/// build is `build`, prints its answer, and gives the code to exit with.
+pub fn main(build: Build) -> ExitCode {
+    let installed = std::env::current_exe()
+        .ok()
+        .and_then(|executable| version::installed(&executable));
+    let cli = arguments(version::line(build, installed.as_ref()));
+    let outcome = run(build, cli.drive.as_deref(), cli.command);
+    let printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    let _ = std::io::stdout().write_all(printed.stdout.as_bytes());
+    let _ = std::io::stderr().write_all(printed.stderr.as_bytes());
+    ExitCode::from(printed.exit)
+}
+
+/// The arguments of this process, whose `--version` prints `line` after the
+/// program's name. It ends the process where clap answers them itself.
+fn arguments(line: String) -> Cli {
+    let matches = Cli::command().version(line).get_matches();
+    Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+}
+
+/// Runs `command` on the store, opened with the build `build`, of the drive
+/// that `drive`, else `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
+/// where the drive is of no drive's form. A planning run's step takes its
+/// drive from its brief alone.
+fn run(build: Build, drive: Option<&str>, command: Command) -> Outcome {
+    let command = match command {
+        Command::Planning(step) => return planning(build, step),
+        command => command,
+    };
+    let variable = std::env::var(ROLLWAY_DRIVE).ok();
+    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::InvalidInput)?;
+    let command = match command {
+        Command::Ask {
+            repository,
+            claims,
+            folder,
+            kinds,
+        } => {
+            return ask(
+                drive,
+                &Asked {
+                    repository,
+                    claims,
+                    folder,
+                    kinds,
+                },
+            )
+        }
+        command => command,
+    };
+    let store = DriveStore::of_host(drive, build.of_store());
+    let programs = Programs::new(store.state().map(Path::to_path_buf));
+    let mut host = Host {
+        store,
+        stdin: Box::new(|| {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text).map(|_| text)
+        }),
+        vars: Vars::of_process(),
+        clock: Box::new(commands::now),
+        ids: Box::new(commands::random_id),
+        keys: Box::new(SshKeygen::default()),
+        ledger: Box::new(ledger::host),
+        run: Box::new(programs),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
+    runtime.block_on(dispatch(&mut host, command))
+}
+
+/// Asks for the work that `asked` names on `drive`, through the `boom` and
+/// the `flume` on `PATH`, each through the child call of [`Programs`]. An
+/// ask opens no store.
+fn ask(drive: DriveId, asked: &Asked) -> Outcome {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
+    let mut asking = Asking {
+        drive,
+        run: Box::new(Programs::new(state)),
+        ids: Box::new(commands::random_id),
+    };
+    commands::ask::ask(&mut asking, asked)
+}
+
+/// Runs a planning run's `step` in the current folder, the place's tree,
+/// on the store of the drive that its brief names, with the place's id that
+/// flume gives the run.
+fn planning(build: Build, step: Step) -> Outcome {
+    let folder = std::env::current_dir()
+        .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
+    let mut planning = Planning {
+        folder,
+        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
+        clock: Box::new(commands::now),
+        ids: Box::new(commands::random_id),
+        git: PathBuf::from("git"),
+        place: std::env::var_os(FLUME_PLACE_ID).map(|place| place.to_string_lossy().into_owned()),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))?;
+    runtime.block_on(async {
+        match step {
+            Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
+            Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
+        }
+    })
+}
+
+/// Runs `command` with `host`.
+async fn dispatch(host: &mut Host, command: Command) -> Outcome {
+    match command {
+        Command::Propose { place, draft } => {
+            commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
+        }
+        Command::Proposals { all } => commands::proposals::proposals(host, all).await,
+        Command::Show { proposal } => commands::show::show(host, &proposal).await,
+        Command::Plan => commands::plan::plan(host).await,
+        Command::Approve(Approving {
+            bolt: Some(bolt),
+            artifact,
+            repository,
+            key,
+            ..
+        }) => {
+            commands::approval::approve(
+                host,
+                &bolt,
+                artifact.as_deref(),
+                repository.as_deref(),
+                key.as_deref(),
+            )
+            .await
+        }
+        Command::Approve(Approving {
+            proposal,
+            part,
+            notes,
+            key,
+            ..
+        }) => {
+            let answering = Answering {
+                proposal: proposal.unwrap_or_default(),
+                part,
+                notes,
+                key,
+            };
+            answer(host, Given::Approve, answering).await
+        }
+        Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
+        Command::Drop(answering) => answer(host, Given::Drop, answering).await,
+        Command::Bolt(OnBolt::Policy {
+            bolt,
+            policy,
+            place,
+            repository,
+        }) => {
+            commands::policy::policy(
+                host,
+                &bolt,
+                policy.into(),
+                place.as_deref(),
+                repository.as_deref(),
+            )
+            .await
+        }
+        Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
+        Command::Run { recipient } => commands::run::run(host, recipient.as_deref()).await,
+        Command::Planning(_) => Err(Refused::Words(
+            "a planning run's step takes its drive from its brief".to_owned(),
+        )),
+    }
+}
+
+/// Runs a member's answer `given` with its arguments `answering`.
+async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome {
+    commands::answer::answer(
+        host,
+        given,
+        &answering.proposal,
+        answering.part.as_deref(),
+        answering.notes.as_deref(),
+        answering.key.as_deref(),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether `args`, after `rollway`, parse as a command line.
+    fn parses(args: &[&str]) -> bool {
+        Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied())).is_ok()
+    }
+
+    /// `approve` takes a proposal, with `--notes` and `--part`, or
+    /// `--bolt`, with `--artifact`; `send-back` and `drop` take `--part`;
+    /// `bolt policy` takes `--place`. `approve` refuses a proposal and
+    /// `--bolt` together, `--artifact` or `--repository` with no `--bolt`,
+    /// and `--notes` or `--part` with `--bolt`, and `bolt policy` refuses
+    /// `--key`.
+    #[test]
+    fn approve_takes_a_proposal_or_a_bolt() {
+        let commit = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+        let place = "0af7651916cd43dd8448eb211c80319c";
+        for args in [
+            &["approve", "0a1b", "--notes", "Yes."][..],
+            &["approve", "0a1b", "--part", "mbr-ada", "--notes", "Yes."],
+            &["approve", "0a1b", "--part", "none"],
+            &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
+            &["drop", "0a1b", "--part", "none"],
+            &["approve", "--bolt", "the-bolt", "--artifact", commit],
+            &["bolt", "policy", "the-bolt", "manual", "--place", place],
+        ] {
+            assert!(parses(args), "{args:?} does not parse");
+        }
+        for args in [
+            &["approve", "0a1b", "--bolt", "the-bolt"][..],
+            &["approve", "--artifact", commit],
+            &["approve", "0a1b", "--artifact", commit],
+            &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
+            &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
+            &[
+                "bolt",
+                "policy",
+                "the-bolt",
+                "manual",
+                "--key",
+                "/h/.ssh/id_ed25519_sk",
+            ],
+        ] {
+            assert!(!parses(args), "{args:?} parses");
+        }
+    }
+
+    /// `ask` takes a repository, then one claim or more, a folder, and a
+    /// kind each time that `--kind` is given; it refuses an ask with no
+    /// claim, and one of nothing.
+    #[test]
+    fn ask_takes_a_repository_and_claims() {
+        let repository = "boomdrivedev/trial-repo";
+        for args in [
+            &["ask", repository, "a-claim"][..],
+            &["ask", repository, "a-claim@3a91c0d2e8f4", "another"],
+            &["ask", repository, "a-claim", "--folder", "/clones/trial"],
+            &[
+                "ask", repository, "a-claim", "--kind", "change", "--kind", "fix",
+            ],
+        ] {
+            assert!(parses(args), "{args:?} does not parse");
+        }
+        for args in [
+            &["ask", repository][..],
+            &["ask", repository, "--kind", "change"],
+            &["ask"],
+        ] {
+            assert!(!parses(args), "{args:?} parses");
+        }
+    }
+}

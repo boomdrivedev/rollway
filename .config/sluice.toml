@@ -7,7 +7,12 @@ kind = "sandbox"
 network = "localhost"
 
 [systems]
+# deneb is macos-arm64, and the pool's Mac is pool-macos-arm64, so the pool takes
+# none of the runs that a branch's systems name, and deneb builds no archive.
 macos-arm64 = { os = "macos", arch = "aarch64" }
+pool-macos-arm64 = { os = "macos", arch = "aarch64" }
+linux-x64 = { os = "linux", arch = "x86_64" }
+linux-arm64 = { os = "linux", arch = "aarch64" }
 
 # Naming a signer keeps every branch with a remote on it, its state there beside
 # the branch, so the host that keeps main on origin takes main's pull requests
@@ -16,33 +21,73 @@ macos-arm64 = { os = "macos", arch = "aarch64" }
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 systems = ["macos-arm64"]
 
-# A bolt requires each output task that main requires. Rollway packs no output,
-# so main requires none.
+[signers.forge]
+github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
+
+# `action` is the commit that each step of sluice's action names, in both
+# workflows. `sluice init actions --force` writes it there, and sluice
+# refuses a comment it did not write, so the version stands here alone.
+[pools.forge]
+github = { workflow = ".github/workflows/sluice.yml", action = "75d2ebbfb17e05ddce3367d74c13dc93c9114bbe" } # v2.0.0
+signer = "forge"
+runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
+setup = "proto"
+
+# A bolt requires each output task that main requires, so a bolt's version
+# carries the files that a version of main does.
 [branches."bolt/*"]
-require = ["#check-static", "#check-fast", "#check-openspec"]
+require = [
+  "#check-static",
+  "#check-fast",
+  "#check-openspec",
+  "rollway:dist-x86_64-linux",
+  "rollway:dist-aarch64-linux",
+  "rollway:dist-aarch64-darwin",
+]
 systems = ["macos-arm64"]
-trust = ["sessions"]
+trust = ["sessions", "forge"]
 parallel = 2
 batch = false
 flaky = "fail"
-timeout = "10m"
+timeout = "20m"
 remote = "origin"
 
+[branches."bolt/*".systems_for]
+"rollway:dist-x86_64-linux" = ["linux-x64"]
+"rollway:dist-aarch64-linux" = ["linux-arm64"]
+"rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+
 [branches.main]
-require = ["#check-static", "#check-fast", "#check-openspec"]
+require = [
+  "#check-static",
+  "#check-fast",
+  "#check-openspec",
+  "rollway:dist-x86_64-linux",
+  "rollway:dist-aarch64-linux",
+  "rollway:dist-aarch64-darwin",
+]
 systems = ["macos-arm64"]
-trust = ["sessions"]
+trust = ["sessions", "forge"]
 parallel = 2
 batch = false
 flaky = "fail"
-timeout = "10m"
+timeout = "20m"
 remote = "origin"
 
 [branches.main.pull_requests]
 reviews = 0
 
+[branches.main.systems_for]
+"rollway:dist-x86_64-linux" = ["linux-x64"]
+"rollway:dist-aarch64-linux" = ["linux-arm64"]
+"rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+
+# A key names a check as a branch requires it, a tag or a task.
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
 "#check-openspec" = ["hosts"]
+"rollway:dist-x86_64-linux" = ["forge"]
+"rollway:dist-aarch64-linux" = ["forge"]
+"rollway:dist-aarch64-darwin" = ["forge"]
 "nix:*" = ["hosts"]

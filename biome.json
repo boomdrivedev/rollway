@@ -14,9 +14,9 @@
       "crates/rules/tests/cases/**",
       "crates/rules/tests/readings/**",
       "crates/rules/tests/wasm/**",
-      "crates/rollway/tests/answers/**",
-      "crates/rollway/tests/drafts/**",
-      "crates/rollway/tests/settings/**",
+      "crates/rollway-command/tests/answers/**",
+      "crates/rollway-command/tests/drafts/**",
+      "crates/rollway-command/tests/settings/**",
       "plugins/claude-code/**"
     ]
   },

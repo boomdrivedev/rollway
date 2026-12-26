@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-auto-bolt-set-auto-again.json
+---
+{
+  "refused": {
+    "rule": "policy-unchanged",
+    "words": "bolt b0000000000000000000000000000001 (the-rules-judge) is auto already",
+    "offer": []
+  }
+}

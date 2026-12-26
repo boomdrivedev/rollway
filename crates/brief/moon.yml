@@ -10,14 +10,10 @@ tasks:
     inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     script: 'cargo clippy -p rollway-brief --all-targets --all-features -- -D warnings && cargo clippy -p rollway-brief --target wasm32-unknown-unknown -- -D warnings && biome lint crates/brief/tests/wasm'
-    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  typecheck:
-    script: 'cargo check -p rollway-brief --all-targets --all-features && cargo check -p rollway-brief --target wasm32-unknown-unknown'
-    inputs: ['/crates/brief/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/brief/Cargo.toml', '/crates/brief/{src,tests}/**/*.rs', '/crates/brief/tests/wasm/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The module's build is the rules' script, its bun test takes the rules' helpers,
@@ -27,7 +23,7 @@ tasks:
     inputs: ['/crates/brief/**/*', '/crates/rules/build-wasm.sh', '/crates/rules/tests/wasm/held.mjs', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The tests named after `--`, as `moon run brief:test-files -- --test briefs`.
+  # The tests named after `--`, as `moon run brief:test-files -- --test brief briefs::`.
   test-files:
     command: 'cargo test -p rollway-brief'
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

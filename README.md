@@ -38,8 +38,10 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they
 stand. It takes
-the act whole, or it refuses it with the rule, its words and the
-changes that it offers, and the command writes nothing and exits 1.
+the act whole, or it refuses it, and the command writes nothing and
+exits 1 with an error of kind `refused`, whose `message` says why, whose
+`rule` names the rule, and whose `offer` holds the changes that the rules
+offer ([Errors and exit codes](#errors-and-exit-codes)).
 The command line runs it for the machine, and it builds for
 `wasm32-unknown-unknown`, for the page and the cloud to run: a module
 built for size by `crates/rules/build-wasm.sh`, whose `judge` takes and
@@ -100,14 +102,63 @@ tool of the family keeps that copy yet, so on a host today
 `rollway approve --bolt`, and `rollway bolt policy` with no
 `--place`, are refused before any key signs.
 
+## Errors and exit codes
+
+With `--json`, a command that gives no answer prints one object, `error`,
+on standard output, and nothing on standard error. Every tool of the
+family prints this form
+(`every-tool-prints-an-error-in-one-json-form`):
+
+```json
+{
+  "error": {
+    "kind": "refused",
+    "message": "unit 01 (sign-in) waits for unit 02 (keys), which is neither in bolt 0a nor merged",
+    "next": ["rollway plan"],
+    "rule": "wait-across-bolts",
+    "offer": [{"act": "move", "unit": "02", "bolt": "0a"}]
+  }
+}
+```
+
+`kind` names the error for a program, `message` gives the reason for a
+person, and `next` lists the commands that help, each a whole command
+line, on the drive that `--drive` named. It is empty where none helps.
+Without `--json`, the reason is text on standard error.
+
+| `kind` | What it means |
+|---|---|
+| `refused` | Rollway's rules do not take the act on the plan as it stands |
+| `invalid_input` | something that the command was given does not read, or is not of its form, such as a draft, a brief or an id |
+| `not_found` | nothing has the name or the id that the command was given |
+| `ambiguous` | more than one thing has the name that the command was given, or a choice between several is missing |
+| `conflict` | the answers of a planning run contradict each other or the plan, and the run committed each clash |
+| `failed` | any other error: a store, a key, a file or another program did not do what the command needed |
+
+`rule` and `offer` come with `refused` alone, and `offer` is an empty list
+where the rules offer nothing. `clashes`, `written` and `committed` come
+with `conflict` alone: each clash, what the run wrote before it, and the
+file that it committed. A later version can add a kind or a member, so a
+reader takes a `kind` that it does not know as an error of no known kind,
+and passes over a member that it does not know.
+
+| Exit code | What it means |
+|---|---|
+| 0 | an answer |
+| 1 | an error of any kind but `conflict` |
+| 2 | the command line does not read: why and the usage, as text on standard error, with `--json` too |
+| 3 | an error of kind `conflict` |
+
 ## Installing
 
 A version of Rollway is the name that git-cliff gives a landing of main
 in timber's publish, and timber tags the commit that main landed. No
 file of the tree carries a version: the manifests name none, and
 `cliff.toml` is only the template of the notes. `rollway --version`
-names the revision the binary was built from and the build that made
-it, never a version.
+names the version that an installer wrote in `rollway.version` beside the
+program, where one did, then the tree of files the program was built from
+and the build that made it. `git log --all --format='%H %T'` lists the
+commits that hold a tree.
 
 A landing makes a version of Rollway where it changes what Rollway's
 flake builds, or the plugins that a host takes at the tag, as
@@ -118,14 +169,22 @@ At each push to `main`, the workflow `timber` runs timber's publish
 and then its follow by the one step of timber's own action,
 `boomdrivedev/timber-action@v1`, signed as `main`, the signer that
 `.config/timber.toml` lists. `timber init actions` writes it from that
-policy, and `.github/workflows/` holds no other. `v0.2.2`'s GitHub release holds its
-binaries for x86_64 and aarch64 Linux and aarch64 macOS. A version after
-`v0.2.2` carries no binary. A machine installs each version from the
-flake at its tag:
+policy. Beside it, `sluice.yml` and `sluice-pr.yml` are sluice's pool,
+which `sluice init actions --force` writes from `.config/sluice.toml`.
+
+From the first version after v0.6.0 on, each version's GitHub release
+holds the program as three archives, each
+`rollway` alone: `rollway-x86_64-linux.tar.gz`,
+`rollway-aarch64-linux.tar.gz` and `rollway-aarch64-darwin.tar.gz`, for a
+Mac with Apple silicon. A Linux one is static, and the Mac's links the
+system's libraries alone, so each runs with nothing else installed. The
+checks of a merge build them on GitHub's machines, and the publish takes
+those files. A release follows the channel `beta`. A machine with Nix
+installs a version from the flake at its tag:
 
 ```sh
-nix profile install github:boomdrivedev/rollway/v0.2.2
-rollway --version   # rollway revision <commit>, built by <rustc> for <target>
+nix profile install github:boomdrivedev/rollway/v<x.y.z>
+rollway --version   # rollway tree <id>, built by <rustc> for <target>
 ```
 
 The flake gives `rollway-claude-plugin` beside `rollway`, from one

@@ -221,18 +221,38 @@ they stand. They take the act whole, or they refuse it. A refused
 command writes nothing and exits 1.
 
 Without `--json`, the refusal is on standard error: the rule, its
-words, and each change that it offers, in order. With `--json`, it is
-on standard output:
+words, and each change that it offers, in order. With `--json`, each
+error is one object, `error`, on standard output:
 
 ```json
-{"refused": {"rule": "wait-across-bolts", "words": "...", "offer": [{"act": "move", "unit": "...", "bolt": "..."}]}}
+{"error": {"kind": "refused", "message": "...", "next": ["rollway plan"], "rule": "wait-across-bolts", "offer": [{"act": "move", "unit": "...", "bolt": "..."}]}}
 ```
 
-A refusal for a draft that does not read, or for a name that the plan
-does not hold, has no rule (`null`) and offers nothing. Read the words
-and the offer, change your draft, and propose again.
+Read `kind` first. Then read `message`, which says why, and run the
+commands in `next`, which show what the error is about. `next` is empty
+where no command helps.
 
-Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`.
+- `refused`: Rollway's rules do not take the act. This kind alone has
+  `rule` and `offer`, the changes that the rules offer. Change your draft
+  by them, and propose again.
+- `invalid_input`: something that you gave does not read, or is not of
+  its form, such as a draft or a place's id. Correct it, and run the
+  command again.
+- `not_found`: nothing has the name or the id that you gave. Look it up
+  with the command in `next`.
+- `ambiguous`: several have the name that you gave, or you named none of
+  several. Say which one: more of the id, `--repository` or `--part`.
+- `conflict`: the answers of a planning run clash. `clashes` holds each
+  clash, and the command exits 3.
+- `failed`: anything else, such as a store, a key or another program.
+  Read `message`.
+
+Take a `kind` that is not in this list as an error, and read its
+`message`. A command line that Rollway does not understand prints its
+usage as text and exits 2, with `--json` too.
+
+Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`,
+`every-tool-prints-an-error-in-one-json-form`.
 
 ## The acts that are a member's
 

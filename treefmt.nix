@@ -42,15 +42,20 @@ in
     # insta's snapshots of the brief's tables of cases, of the rules' and of
     # the command line's tables of cases and its signature's, as insta writes
     # them.
-    "crates/brief/tests/snapshots/*.snap"
-    "crates/rules/tests/snapshots/*.snap"
-    "crates/rollway/tests/snapshots/*.snap"
-    "crates/rollway/src/snapshots/*.snap"
+    "crates/brief/tests/brief/snapshots/*.snap"
+    "crates/rules/tests/rules/snapshots/*.snap"
+    "crates/rollway-command/tests/rollway/snapshots/*.snap"
+    "crates/rollway-command/src/snapshots/*.snap"
     # The store's events as weir's generator prints them into the rules from
-    # the published schemas that devenv.yaml pins, which rollway:schema-generated holds byte for byte to what weir writes
+    # the published schemas that devenv.yaml pins, which command:test holds byte
+    # for byte to what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
     "crates/rules/src/events/**"
+    # The answers of rollway:dist-cases, which it compares byte for byte with
+    # what crates/rollway/dist.sh answers over each case.
+    "crates/rollway/dist-cases/*/said.txt"
     # Build outputs and caches.
+    "crates/rollway/dist/**"
     "target/**"
     ".devenv/**"
     ".moon/cache/**"
@@ -81,7 +86,7 @@ in
   # readings', and the test of their WebAssembly module, the command line's tables of cases of a planning
   # run's answers, of a draft and of the settings, and the Claude Code
   # plugin's manifest, by the settings biome.json holds, the ones
-  # brief:format, brief:lint, rules:format, rules:lint, rollway:format,
+  # brief:format, brief:lint, rules:format, rules:lint, command:format,
   # claude-code:format and claude-code:lint check by, so the two never
   # differ. Biome is the
   # package devenv.nix puts in the shell.
@@ -100,9 +105,9 @@ in
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"
-      "crates/rollway/tests/answers/*.json"
-      "crates/rollway/tests/drafts/*.json"
-      "crates/rollway/tests/settings/*.json"
+      "crates/rollway-command/tests/answers/*.json"
+      "crates/rollway-command/tests/drafts/*.json"
+      "crates/rollway-command/tests/settings/*.json"
       "plugins/claude-code/.claude-plugin/*.json"
     ];
   };
@@ -115,6 +120,14 @@ in
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # The pool's two workflows, kept as `sluice init actions` writes them:
+  # yamlfmt moves the two comments that open and close the room for the
+  # repository's own steps to another indentation, and sluice then reads the
+  # workflow as one it does not write. actionlint still reads them.
+  settings.formatter.yamlfmt.excludes = [
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
+  ];
   # actionlint reads the keys and the expressions of each workflow of
   # .github/workflows, which yamlfmt only lays out: a key, a permission or
   # an expression that GitHub cannot read fails the format.

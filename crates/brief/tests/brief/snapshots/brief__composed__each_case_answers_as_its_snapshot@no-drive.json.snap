@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/no-drive.json
+---
+refused: what is due does not read at drive: missing field `drive` at line 1 column 680

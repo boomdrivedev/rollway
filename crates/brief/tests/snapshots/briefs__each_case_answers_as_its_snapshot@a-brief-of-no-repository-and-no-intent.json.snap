@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/briefs.rs
-expression: answer(&case)
-input_file: crates/brief/tests/briefs/a-brief-of-no-repository-and-no-intent.json
----
-refused: the brief gives no repository and no intent: a planning run plans one or the other

@@ -5,17 +5,15 @@
 # plugins-come-from-the-tools-flake). The development shell is devenv's
 # (devenv.nix); everything else of the flake's is under nix/, the moon
 # project `nix`. Rust is the version .prototools names, so the package is
-# built by the compiler the checks ran with. The binaries of v0.1.0 to
-# v0.2.2 were cargo's, on their GitHub releases, to run on a host with no
-# Nix, and not this package, which links against the store. A version
-# after v0.2.2 carries no binary, as .config/timber.toml declares, so a
-# host takes rollway from this flake at the version's tag. The flake reads
-# no version, since no file of the tree
-# carries one (no-file-of-a-tree-carries-a-version), and no package it
-# gives names one. The package carries the flake's revision, the commit it
+# built by the compiler the checks ran with. The archives on a version's
+# GitHub release, which .config/timber.toml declares, are cargo's, to run on
+# a host with no Nix, and not this package, which links against the store. A
+# host with Nix takes rollway from this flake at the version's tag. The flake
+# reads no version, since no file of the tree carries one
+# (no-file-of-a-tree-carries-a-version), and no package it gives names one. The package carries the flake's revision, the commit it
 # is evaluated at, as `revision`, and its build takes nothing from outside
-# its tree but that revision, which the binary names with the build that
-# made it, since a nix build has no `.git`
+# its tree: the binary names the tree id of the flake's source with the
+# build that made it, so two commits of the same files give one package
 # (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree). A
 # consumer takes a version as the tag it pins: `nix build
 # github:boomdrivedev/rollway/v<x.y.z>` builds the commit that tag names,

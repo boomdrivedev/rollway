@@ -2451,6 +2451,35 @@ dependencies = [
 name = "rollway"
 version = "0.0.0"
 dependencies = [
+ "rollway-command",
+ "weir-git-tree",
+]
+
+[[package]]
+name = "rollway-boomdrive"
+version = "0.0.0"
+dependencies = [
+ "toml",
+ "weir-kinds",
+]
+
+[[package]]
+name = "rollway-brief"
+version = "0.0.0"
+dependencies = [
+ "insta",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "wasm-bindgen",
+ "weir-drive-id",
+]
+
+[[package]]
+name = "rollway-command"
+version = "0.0.0"
+dependencies = [
  "clap",
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -2475,27 +2504,6 @@ dependencies = [
  "weir-resident",
  "weir-schema",
  "weir-sign",
-]
-
-[[package]]
-name = "rollway-boomdrive"
-version = "0.0.0"
-dependencies = [
- "toml",
- "weir-kinds",
-]
-
-[[package]]
-name = "rollway-brief"
-version = "0.0.0"
-dependencies = [
- "insta",
- "proptest",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "wasm-bindgen",
- "weir-drive-id",
 ]
 
 [[package]]
@@ -3810,6 +3818,11 @@ dependencies = [
  "time",
  "toml",
 ]
+
+[[package]]
+name = "weir-git-tree"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=b3a12ed09e39a29def2a326c390894f74bc5ea65#b3a12ed09e39a29def2a326c390894f74bc5ea65"
 
 [[package]]
 name = "weir-instance"

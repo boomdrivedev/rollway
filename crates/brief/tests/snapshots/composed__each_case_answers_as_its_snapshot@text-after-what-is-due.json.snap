@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/composed.rs
-expression: answer(&case)
-input_file: crates/brief/tests/composed/text-after-what-is-due.json
----
-refused: what is due is not JSON: trailing characters at line 1 column 698

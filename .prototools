@@ -1,3 +1,7 @@
 # devenv.nix pins the other tools, proto among them.
 moon = "2.6.1"
 rust = "1.99.1"
+# They build rollway's archives (crates/rollway/dist.sh), at the releases that
+# headwater's, timber's and weir's are built with.
+zig = "0.17.1"
+"cargo:cargo-zigbuild" = "0.24.1"

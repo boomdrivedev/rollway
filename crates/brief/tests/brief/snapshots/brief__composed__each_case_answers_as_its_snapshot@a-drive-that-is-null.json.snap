@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-drive-that-is-null.json
+---
+refused: what is due does not read at drive: invalid type: null, expected a string at line 1 column 13

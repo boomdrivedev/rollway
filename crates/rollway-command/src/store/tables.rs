@@ -1,0 +1,2529 @@
+//! The tables of Rollway's store: the plan, its proposals with their parts
+//! and each part's answers, the intents' next elaborations and the bolts'
+//! owners as the rules leave them in the store's order, with what each
+//! event adds, and the events passed over, each with the copy that
+//! committed it, what it names and who made it
+//! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order;
+//! planning-objects-are-fixed-in-code;
+//! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//!
+//! A table's columns are of two sorts. The standing's columns hold the
+//! plan, its proposals, the next elaborations and the owners as the rules
+//! give them, and one reader reads the standing back from them. The event's columns hold what an event adds
+//! that the rules do not read, such as where a unit started, and only the
+//! event that names a row sets them.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
+
+use livestore_schema::{Column, SqlStatement, SqlValue, Table};
+use rollway_rules::act::Answer;
+use rollway_rules::{
+    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Owner,
+    OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal, ProposalState, ProposedBolt,
+    ProposedUnit, Standing, Unit, UnitState,
+};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+/// The store's sixteen tables, in the order in which a materializer gives
+/// their statements.
+pub fn tables() -> Vec<Table> {
+    vec![
+        // A bolt, with its promotion policy, `auto`, `manual` or null where
+        // it takes its branch's, and who set it and when
+        // (a-stores-gate-records-use-the-gates-words).
+        Table::new("bolts")
+            .column(Column::text("bolt").primary_key())
+            .column(Column::text("repository"))
+            .column(Column::text("name"))
+            .column(Column::text("goal"))
+            .column(Column::text("state"))
+            .column(Column::boolean("held"))
+            .column(Column::integer("line").nullable())
+            .column(Column::text("proposal").nullable())
+            .column(Column::text("branch").nullable())
+            .column(Column::text("revision").nullable())
+            .column(Column::text("policy").nullable())
+            .column(Column::text("policy_by").nullable())
+            .column(Column::text("policy_at").nullable()),
+        // Each approval of one head of a bolt, by its number in the store's
+        // order, with the artifact that it lets through, its approver, when
+        // it was approved and its signature
+        // (a-stores-gate-records-use-the-gates-words;
+        // an-approval-lets-through-only-the-artifact-it-names). The rules
+        // only add approvals, so the materializer of a taken approval
+        // writes its row whole, and no standing's diff writes one.
+        Table::new("bolt_approvals")
+            .column(Column::text("bolt").primary_key())
+            .column(Column::integer("number").primary_key())
+            .column(Column::text("artifact"))
+            .column(Column::text("approver"))
+            .column(Column::text("at").nullable())
+            .column(Column::text("signature").nullable()),
+        Table::new("units")
+            .column(Column::text("unit").primary_key())
+            .column(Column::text("repository"))
+            .column(Column::text("bolt").nullable())
+            .column(Column::text("name"))
+            .column(Column::text("kind"))
+            .column(Column::text("words"))
+            .column(Column::integer("points"))
+            .column(Column::text("state"))
+            .column(Column::text("proposal").nullable())
+            .column(Column::text("place").nullable())
+            .column(Column::text("branch").nullable())
+            .column(Column::text("revision").nullable()),
+        Table::new("unit_claims")
+            .column(Column::text("unit").primary_key())
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("claim"))
+            .column(Column::text("version").nullable()),
+        Table::new("unit_waits")
+            .column(Column::text("unit").primary_key())
+            .column(Column::text("waits_for").primary_key()),
+        Table::new("proposals")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::json("repositories"))
+            .column(Column::text("state"))
+            .column(Column::text("place").nullable())
+            .column(Column::integer("point").nullable())
+            .column(Column::integer("changes").nullable())
+            .column(Column::text("notes").nullable())
+            .column(Column::text("signature").nullable()),
+        Table::new("proposal_reasons")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("why"))
+            .column(Column::text("link").nullable()),
+        Table::new("proposal_bolts")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::text("bolt").primary_key())
+            .column(Column::text("repository"))
+            .column(Column::text("name"))
+            .column(Column::text("goal"))
+            .column(Column::boolean("new")),
+        Table::new("proposal_units")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::text("unit").primary_key())
+            .column(Column::text("does"))
+            .column(Column::text("repository"))
+            .column(Column::text("bolt").nullable())
+            .column(Column::text("name"))
+            .column(Column::text("kind"))
+            .column(Column::text("words"))
+            .column(Column::integer("points")),
+        Table::new("proposal_claims")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::text("unit").primary_key())
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("claim"))
+            .column(Column::text("version").nullable()),
+        Table::new("proposal_waits")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::text("unit").primary_key())
+            .column(Column::text("waits_for").primary_key()),
+        Table::new("proposal_changes")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::integer("number").primary_key())
+            .column(Column::json("change"))
+            .column(Column::text("place").nullable())
+            .column(Column::text("signature").nullable())
+            .column(Column::text("at").nullable()),
+        // Each part of each parts set of a proposal, by the change that it
+        // follows and its place in the set, with its owner, intents, bolts
+        // and units as the rules leave them, and the time of the event that
+        // set it. A set at a change replaces that change's rows
+        // (a-unit-is-in-the-part-of-each-owner-of-its-intents).
+        Table::new("proposal_parts")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::integer("change").primary_key())
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("owner").nullable())
+            .column(Column::json("intents"))
+            .column(Column::json("bolts"))
+            .column(Column::json("units"))
+            .column(Column::text("at").nullable()),
+        // Each answer of a part of a proposal, by its number in the store's
+        // order, with the owner that names the part, what it answered, the
+        // last change that it read, its notes, signature and time
+        // (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
+        // The standing keeps each part's newest answer alone, so the
+        // materializer of a taken answer writes its row whole, and no
+        // standing's diff writes one, as for an approval.
+        Table::new("part_answers")
+            .column(Column::text("proposal").primary_key())
+            .column(Column::integer("number").primary_key())
+            .column(Column::text("owner").nullable())
+            .column(Column::text("answer"))
+            .column(Column::integer("changes"))
+            .column(Column::text("notes").nullable())
+            .column(Column::text("signature").nullable())
+            .column(Column::text("at").nullable()),
+        // An intent's next elaboration: its intent, kind and state as the
+        // rules leave them, its place and when it was proposed, and once it
+        // is answered the member's notes, signature and when they answered
+        // (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
+        Table::new("next_elaborations")
+            .column(Column::text("elaboration").primary_key())
+            .column(Column::text("intent"))
+            .column(Column::text("kind"))
+            .column(Column::text("place").nullable())
+            .column(Column::text("state"))
+            .column(Column::text("at").nullable())
+            .column(Column::text("notes").nullable())
+            .column(Column::text("signature").nullable())
+            .column(Column::text("answered").nullable()),
+        // A bolt's owner: the member or none, where it came from and its
+        // intent as the rules leave them, and the branch and the time of
+        // the event that set it
+        // (work-takes-the-owner-of-the-intent-it-comes-from).
+        Table::new("bolt_owners")
+            .column(Column::text("bolt").primary_key())
+            .column(Column::text("owner").nullable())
+            .column(Column::text("from"))
+            .column(Column::text("intent").nullable())
+            .column(Column::text("branch").nullable())
+            .column(Column::text("at").nullable()),
+        Table::new("passed_over")
+            .column(Column::integer("number").primary_key())
+            .column(Column::text("event"))
+            .column(Column::text("rule"))
+            .column(Column::text("words"))
+            .column(Column::text("client"))
+            .column(Column::text("proposal").nullable())
+            .column(Column::text("bolt").nullable())
+            .column(Column::text("unit").nullable())
+            .column(Column::text("place").nullable())
+            .column(Column::text("member").nullable())
+            .column(Column::text("signature").nullable()),
+    ]
+}
+
+/// An event that the rules refused, or could not read, in the store's
+/// order: a row of `passed_over`. Each field from `proposal` on is the
+/// event's argument that names it, where that argument is text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PassedOver {
+    /// The event's number in the store's order.
+    pub number: i64,
+    /// The event's name, `v<N>.<Name>`.
+    pub event: String,
+    /// The rule that refused it, as one kebab-case word, or `unreadable`.
+    pub rule: String,
+    /// Why, in words.
+    pub words: String,
+    /// The client id of the copy that committed it.
+    pub client: String,
+    /// The proposal that it names, or none.
+    pub proposal: Option<String>,
+    /// The bolt that it names, or none.
+    pub bolt: Option<String>,
+    /// The unit that it names, or none.
+    pub unit: Option<String>,
+    /// The place that it names, or none.
+    pub place: Option<String>,
+    /// The member's id that its `by` names, or none.
+    pub member: Option<String>,
+    /// The signature that it carries, as written, or none.
+    pub signature: Option<String>,
+}
+
+/// A table's standing columns: its name, its key's columns, and the
+/// standing's columns beside the key.
+struct Shape {
+    table: &'static str,
+    keys: &'static [&'static str],
+    columns: &'static [&'static str],
+}
+
+/// The tables that hold the standing, in the order of [`tables`].
+const SHAPES: [Shape; 13] = [
+    Shape {
+        table: "bolts",
+        keys: &["bolt"],
+        columns: &[
+            "repository",
+            "name",
+            "goal",
+            "state",
+            "held",
+            "line",
+            "policy",
+        ],
+    },
+    Shape {
+        table: "units",
+        keys: &["unit"],
+        columns: &[
+            "repository",
+            "bolt",
+            "name",
+            "kind",
+            "words",
+            "points",
+            "state",
+        ],
+    },
+    Shape {
+        table: "unit_claims",
+        keys: &["unit", "position"],
+        columns: &["claim", "version"],
+    },
+    Shape {
+        table: "unit_waits",
+        keys: &["unit", "waits_for"],
+        columns: &[],
+    },
+    Shape {
+        table: "proposals",
+        keys: &["proposal"],
+        columns: &["repositories", "state"],
+    },
+    Shape {
+        table: "proposal_bolts",
+        keys: &["proposal", "bolt"],
+        columns: &["repository", "name", "goal", "new"],
+    },
+    Shape {
+        table: "proposal_units",
+        keys: &["proposal", "unit"],
+        columns: &[
+            "does",
+            "repository",
+            "bolt",
+            "name",
+            "kind",
+            "words",
+            "points",
+        ],
+    },
+    Shape {
+        table: "proposal_claims",
+        keys: &["proposal", "unit", "position"],
+        columns: &["claim", "version"],
+    },
+    Shape {
+        table: "proposal_waits",
+        keys: &["proposal", "unit", "waits_for"],
+        columns: &[],
+    },
+    Shape {
+        table: "proposal_changes",
+        keys: &["proposal", "number"],
+        columns: &["change"],
+    },
+    Shape {
+        table: "proposal_parts",
+        keys: &["proposal", "change", "position"],
+        columns: &["owner", "intents", "bolts", "units"],
+    },
+    Shape {
+        table: "next_elaborations",
+        keys: &["elaboration"],
+        columns: &["intent", "kind", "state"],
+    },
+    Shape {
+        table: "bolt_owners",
+        keys: &["bolt"],
+        columns: &["owner", "from", "intent"],
+    },
+];
+
+/// One part of a row's key, ordered as SQLite orders it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    Number(i64),
+    Text(String),
+}
+
+impl Key {
+    fn value(&self) -> SqlValue {
+        match self {
+            Key::Number(number) => SqlValue::Integer(*number),
+            Key::Text(text) => SqlValue::Text(text.clone()),
+        }
+    }
+}
+
+/// The rows of one table by key, each with its standing's columns.
+type Rows = BTreeMap<Vec<Key>, Vec<SqlValue>>;
+
+fn key(text: &str) -> Key {
+    Key::Text(text.to_string())
+}
+
+fn position(index: usize) -> Key {
+    Key::Number(number(index as u64))
+}
+
+fn number(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn text(value: &str) -> SqlValue {
+    SqlValue::Text(value.to_string())
+}
+
+fn optional(value: Option<&str>) -> SqlValue {
+    value.map_or(SqlValue::Null, text)
+}
+
+fn boolean(value: bool) -> SqlValue {
+    SqlValue::Integer(i64::from(value))
+}
+
+/// `value` as the JSON text that a column keeps.
+fn json(value: &impl Serialize) -> SqlValue {
+    SqlValue::Text(serde_json::to_string(value).expect("a standing's value writes as JSON"))
+}
+
+/// `value`, a state or a kind of the rules, as the word that it writes.
+fn word(value: &impl Serialize) -> SqlValue {
+    match serde_json::to_value(value).expect("a word writes as JSON") {
+        Value::String(word) => SqlValue::Text(word),
+        other => SqlValue::Text(other.to_string()),
+    }
+}
+
+/// A claim as Boom cites it, split at its last `@` into the claim and its
+/// version; a claim with no `@` has no version.
+fn claim(cited: &str) -> [SqlValue; 2] {
+    match cited.rsplit_once('@') {
+        Some((name, version)) => [text(name), text(version)],
+        None => [text(cited), SqlValue::Null],
+    }
+}
+
+/// The rows of each table of [`SHAPES`] that `standing` gives.
+fn rows(standing: &Standing) -> [Rows; 13] {
+    let mut tables: [Rows; 13] = Default::default();
+    let plan = &standing.plan;
+    let mut lines = BTreeMap::new();
+    for line in plan.lines.values() {
+        for (index, bolt) in line.iter().enumerate() {
+            lines.insert(bolt.as_str(), index);
+        }
+    }
+    for bolt in &plan.bolts {
+        tables[0].insert(
+            vec![key(&bolt.bolt)],
+            vec![
+                text(&bolt.repository),
+                text(&bolt.name),
+                text(&bolt.goal),
+                word(&bolt.state),
+                boolean(bolt.held),
+                lines
+                    .get(bolt.bolt.as_str())
+                    .map_or(SqlValue::Null, |index| {
+                        SqlValue::Integer(number(*index as u64))
+                    }),
+                bolt.policy.as_ref().map_or(SqlValue::Null, word),
+            ],
+        );
+    }
+    for unit in &plan.units {
+        tables[1].insert(
+            vec![key(&unit.id)],
+            vec![
+                text(&unit.repository),
+                optional(unit.bolt.as_deref()),
+                text(&unit.name),
+                text(&unit.kind),
+                text(&unit.words),
+                SqlValue::Integer(i64::from(unit.points)),
+                word(&unit.state),
+            ],
+        );
+        for (index, cited) in unit.claims.iter().enumerate() {
+            tables[2].insert(vec![key(&unit.id), position(index)], claim(cited).into());
+        }
+        for waits_for in &unit.waits {
+            tables[3].insert(vec![key(&unit.id), key(waits_for)], vec![]);
+        }
+    }
+    for proposal in &standing.proposals {
+        let id = &proposal.proposal;
+        tables[4].insert(
+            vec![key(id)],
+            vec![json(&proposal.repositories), word(&proposal.state)],
+        );
+        for bolt in &proposal.bolts {
+            tables[5].insert(
+                vec![key(id), key(&bolt.bolt)],
+                vec![
+                    text(&bolt.repository),
+                    text(&bolt.name),
+                    text(&bolt.goal),
+                    boolean(bolt.new),
+                ],
+            );
+        }
+        for unit in &proposal.units {
+            tables[6].insert(
+                vec![key(id), key(&unit.id)],
+                vec![
+                    word(&unit.does),
+                    text(&unit.repository),
+                    optional(unit.bolt.as_deref()),
+                    text(&unit.name),
+                    text(&unit.kind),
+                    text(&unit.words),
+                    SqlValue::Integer(i64::from(unit.points)),
+                ],
+            );
+            for (index, cited) in unit.claims.iter().enumerate() {
+                tables[7].insert(
+                    vec![key(id), key(&unit.id), position(index)],
+                    claim(cited).into(),
+                );
+            }
+            for waits_for in &unit.waits {
+                tables[8].insert(vec![key(id), key(&unit.id), key(waits_for)], vec![]);
+            }
+        }
+        for change in &proposal.changes {
+            tables[9].insert(
+                vec![key(id), Key::Number(number(change.number))],
+                vec![json(&change.change)],
+            );
+        }
+        for set in &proposal.parts {
+            for (index, part) in set.parts.iter().enumerate() {
+                tables[10].insert(
+                    vec![key(id), Key::Number(number(set.change)), position(index)],
+                    vec![
+                        optional(part.owner.as_deref()),
+                        json(&part.intents),
+                        json(&part.bolts),
+                        json(&part.units),
+                    ],
+                );
+            }
+        }
+    }
+    for elaboration in &standing.elaborations {
+        tables[11].insert(
+            vec![key(&elaboration.elaboration)],
+            vec![
+                text(&elaboration.intent),
+                text(&elaboration.kind),
+                word(&elaboration.state),
+            ],
+        );
+    }
+    for owner in &standing.owners {
+        tables[12].insert(
+            vec![key(&owner.bolt)],
+            vec![
+                optional(owner.owner.as_deref()),
+                word(&owner.from),
+                optional(owner.intent.as_deref()),
+            ],
+        );
+    }
+    tables
+}
+
+/// `column` quoted as an SQL name, since a column such as `from` is a word
+/// of SQL's own.
+fn quoted(column: &str) -> String {
+    format!("\"{column}\"")
+}
+
+/// The statement that writes the row `key` of `shape` with the standing's
+/// columns `values`, keeping the event's columns of a row already there.
+fn upsert(shape: &Shape, key: &[Key], values: &[SqlValue]) -> SqlStatement {
+    let names: Vec<String> = shape
+        .keys
+        .iter()
+        .chain(shape.columns)
+        .map(|column| quoted(column))
+        .collect();
+    let keys: Vec<String> = shape.keys.iter().map(|column| quoted(column)).collect();
+    let marks = vec!["?"; names.len()].join(", ");
+    let set = if shape.columns.is_empty() {
+        "NOTHING".to_string()
+    } else {
+        let assigned: Vec<String> = shape
+            .columns
+            .iter()
+            .map(|column| {
+                let column = quoted(column);
+                format!("{column} = excluded.{column}")
+            })
+            .collect();
+        format!("UPDATE SET {}", assigned.join(", "))
+    };
+    SqlStatement::new(
+        format!(
+            "INSERT INTO {} ({}) VALUES ({marks}) ON CONFLICT ({}) DO {set}",
+            shape.table,
+            names.join(", "),
+            keys.join(", ")
+        ),
+        key.iter()
+            .map(Key::value)
+            .chain(values.iter().cloned())
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The statement that deletes the row `key` of `shape`.
+fn delete(shape: &Shape, key: &[Key]) -> SqlStatement {
+    let matched: Vec<String> = shape
+        .keys
+        .iter()
+        .map(|column| format!("{} = ?", quoted(column)))
+        .collect();
+    SqlStatement::new(
+        format!(
+            "DELETE FROM {} WHERE {}",
+            shape.table,
+            matched.join(" AND ")
+        ),
+        key.iter().map(Key::value).collect::<Vec<_>>(),
+    )
+}
+
+/// The statements that bring the rows of the standing's columns from
+/// `before` to `after`, by key: a write of each row that is new or that
+/// differs, and a delete of each row that is gone. They come in a fixed
+/// order, the tables in the order of [`tables`] and the rows of each by
+/// key, so that one pair of standings gives one list.
+pub fn brought(before: &Standing, after: &Standing) -> Vec<SqlStatement> {
+    let (before, after) = (rows(before), rows(after));
+    let mut statements = Vec::new();
+    for (shape, (before, after)) in SHAPES.iter().zip(before.iter().zip(after.iter())) {
+        let keys: BTreeSet<&Vec<Key>> = before.keys().chain(after.keys()).collect();
+        for key in keys {
+            match (before.get(key), after.get(key)) {
+                (was, Some(now)) if was != Some(now) => statements.push(upsert(shape, key, now)),
+                (Some(_), None) => statements.push(delete(shape, key)),
+                _ => {}
+            }
+        }
+    }
+    statements
+}
+
+/// Why a row of `table` does not read.
+fn unread(table: &str, why: impl Display) -> String {
+    format!("a row of {table} does not read: {why}")
+}
+
+/// The text of the column `column` of `row`.
+fn text_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<String, String> {
+    row.get(column)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| unread(table, format!("{column} holds no text")))
+}
+
+/// The text of the column `column` of `row`, or none where it is null.
+fn optional_of(
+    table: &str,
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<Option<String>, String> {
+    match row.get(column) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => text_of(table, row, column).map(Some),
+    }
+}
+
+/// The whole number of the column `column` of `row`.
+fn number_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<i64, String> {
+    row.get(column)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| unread(table, format!("{column} holds no whole number")))
+}
+
+/// The truth of the column `column` of `row`, kept as 0 or 1.
+fn boolean_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<bool, String> {
+    match row.get(column) {
+        Some(Value::Bool(truth)) => Ok(*truth),
+        Some(Value::Number(number)) => Ok(number.as_i64() != Some(0)),
+        _ => Err(unread(table, format!("{column} holds no truth"))),
+    }
+}
+
+/// The value that the column `column` of `row` holds as JSON text.
+fn json_of<T: DeserializeOwned>(
+    table: &str,
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<T, String> {
+    let written = text_of(table, row, column)?;
+    serde_json::from_str(&written).map_err(|error| unread(table, format!("{column}: {error}")))
+}
+
+/// The value that the column `column` of `row` holds as the word that it
+/// writes.
+fn word_of<T: DeserializeOwned>(
+    table: &str,
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<T, String> {
+    let written = text_of(table, row, column)?;
+    serde_json::from_value(Value::String(written))
+        .map_err(|error| unread(table, format!("{column}: {error}")))
+}
+
+/// The points of the column `column` of `row`.
+fn points_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<u32, String> {
+    u32::try_from(number_of(table, row, column)?)
+        .map_err(|error| unread(table, format!("{column}: {error}")))
+}
+
+/// A claim read back whole from its columns `claim` and `version`.
+fn claim_of(table: &str, row: &Map<String, Value>) -> Result<String, String> {
+    let name = text_of(table, row, "claim")?;
+    Ok(match optional_of(table, row, "version")? {
+        Some(version) => format!("{name}@{version}"),
+        None => name,
+    })
+}
+
+/// Reads the rows that `sql` gives through `query`, each a JSON object.
+fn read<E: Display>(
+    query: &impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+    table: &str,
+    sql: &str,
+) -> Result<Vec<Map<String, Value>>, String> {
+    query(sql, &[])
+        .map_err(|error| format!("{table} does not read: {error}"))?
+        .into_iter()
+        .map(|row| match row {
+            Value::Object(row) => Ok(row),
+            other => Err(unread(table, format!("{other} is no row"))),
+        })
+        .collect()
+}
+
+/// The standing that the tables hold, the plan, its proposals, the next
+/// elaborations and the owners, read through `query`, which gives the rows
+/// of an SQL query with its values: each list in the order of its ids,
+/// each waits list sorted, each line by its place, each proposal's changes
+/// by number, its parts sets by change and each part's newest answer in
+/// the order of its answers, as the rules leave a standing.
+pub fn standing<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Standing, String> {
+    let mut plan = Plan::default();
+    let mut approvals: BTreeMap<String, Vec<Approval>> = BTreeMap::new();
+    let table = "bolt_approvals";
+    for row in read(
+        &query,
+        table,
+        "SELECT bolt, number, artifact, approver FROM bolt_approvals ORDER BY bolt, number",
+    )? {
+        approvals
+            .entry(text_of(table, &row, "bolt")?)
+            .or_default()
+            .push(Approval {
+                artifact: text_of(table, &row, "artifact")?,
+                approver: text_of(table, &row, "approver")?,
+            });
+    }
+    let mut lines: BTreeMap<String, Vec<(i64, String)>> = BTreeMap::new();
+    let table = "bolts";
+    for row in read(
+        &query,
+        table,
+        "SELECT bolt, repository, name, goal, state, held, line, policy FROM bolts ORDER BY bolt",
+    )? {
+        let id = text_of(table, &row, "bolt")?;
+        let policy = match optional_of(table, &row, "policy")? {
+            Some(_) => Some(word_of::<Policy>(table, &row, "policy")?),
+            None => None,
+        };
+        let bolt = Bolt {
+            repository: text_of(table, &row, "repository")?,
+            name: text_of(table, &row, "name")?,
+            goal: text_of(table, &row, "goal")?,
+            state: word_of::<BoltState>(table, &row, "state")?,
+            held: boolean_of(table, &row, "held")?,
+            policy,
+            approvals: approvals.remove(&id).unwrap_or_default(),
+            bolt: id,
+        };
+        if let Some(line) = row.get("line").and_then(Value::as_i64) {
+            lines
+                .entry(bolt.repository.clone())
+                .or_default()
+                .push((line, bolt.bolt.clone()));
+        }
+        plan.bolts.push(bolt);
+    }
+    for (repository, mut line) in lines {
+        line.sort();
+        plan.lines
+            .insert(repository, line.into_iter().map(|(_, bolt)| bolt).collect());
+    }
+
+    let mut claims: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let table = "unit_claims";
+    for row in read(
+        &query,
+        table,
+        "SELECT unit, position, claim, version FROM unit_claims ORDER BY unit, position",
+    )? {
+        claims
+            .entry(text_of(table, &row, "unit")?)
+            .or_default()
+            .push(claim_of(table, &row)?);
+    }
+    let mut waits: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let table = "unit_waits";
+    for row in read(
+        &query,
+        table,
+        "SELECT unit, waits_for FROM unit_waits ORDER BY unit, waits_for",
+    )? {
+        waits
+            .entry(text_of(table, &row, "unit")?)
+            .or_default()
+            .push(text_of(table, &row, "waits_for")?);
+    }
+    let table = "units";
+    for row in read(
+        &query,
+        table,
+        "SELECT unit, repository, bolt, name, kind, words, points, state FROM units ORDER BY unit",
+    )? {
+        let id = text_of(table, &row, "unit")?;
+        plan.units.push(Unit {
+            repository: text_of(table, &row, "repository")?,
+            bolt: optional_of(table, &row, "bolt")?,
+            name: text_of(table, &row, "name")?,
+            kind: text_of(table, &row, "kind")?,
+            words: text_of(table, &row, "words")?,
+            points: points_of(table, &row, "points")?,
+            claims: claims.remove(&id).unwrap_or_default(),
+            waits: waits.remove(&id).unwrap_or_default(),
+            state: word_of::<UnitState>(table, &row, "state")?,
+            id,
+        });
+    }
+
+    let mut bolts: BTreeMap<String, Vec<ProposedBolt>> = BTreeMap::new();
+    let table = "proposal_bolts";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, bolt, repository, name, goal, new FROM proposal_bolts ORDER BY proposal, bolt",
+    )? {
+        bolts
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(ProposedBolt {
+                bolt: text_of(table, &row, "bolt")?,
+                repository: text_of(table, &row, "repository")?,
+                name: text_of(table, &row, "name")?,
+                goal: text_of(table, &row, "goal")?,
+                new: boolean_of(table, &row, "new")?,
+            });
+    }
+    let mut unit_claims: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let table = "proposal_claims";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, unit, position, claim, version FROM proposal_claims ORDER BY proposal, unit, position",
+    )? {
+        unit_claims
+            .entry((
+                text_of(table, &row, "proposal")?,
+                text_of(table, &row, "unit")?,
+            ))
+            .or_default()
+            .push(claim_of(table, &row)?);
+    }
+    let mut unit_waits: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let table = "proposal_waits";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, unit, waits_for FROM proposal_waits ORDER BY proposal, unit, waits_for",
+    )? {
+        unit_waits
+            .entry((
+                text_of(table, &row, "proposal")?,
+                text_of(table, &row, "unit")?,
+            ))
+            .or_default()
+            .push(text_of(table, &row, "waits_for")?);
+    }
+    let mut units: BTreeMap<String, Vec<ProposedUnit>> = BTreeMap::new();
+    let table = "proposal_units";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, unit, does, repository, bolt, name, kind, words, points FROM proposal_units ORDER BY proposal, unit",
+    )? {
+        let proposal = text_of(table, &row, "proposal")?;
+        let id = text_of(table, &row, "unit")?;
+        let both = (proposal.clone(), id.clone());
+        units.entry(proposal).or_default().push(ProposedUnit {
+            does: word_of::<Does>(table, &row, "does")?,
+            repository: text_of(table, &row, "repository")?,
+            bolt: optional_of(table, &row, "bolt")?,
+            name: text_of(table, &row, "name")?,
+            kind: text_of(table, &row, "kind")?,
+            words: text_of(table, &row, "words")?,
+            points: points_of(table, &row, "points")?,
+            claims: unit_claims.remove(&both).unwrap_or_default(),
+            waits: unit_waits.remove(&both).unwrap_or_default(),
+            id,
+        });
+    }
+    let mut changes: BTreeMap<String, Vec<NumberedChange>> = BTreeMap::new();
+    let table = "proposal_changes";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, number, change FROM proposal_changes ORDER BY proposal, number",
+    )? {
+        let number = u64::try_from(number_of(table, &row, "number")?)
+            .map_err(|error| unread(table, format!("number: {error}")))?;
+        changes
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(NumberedChange {
+                number,
+                change: json_of::<Change>(table, &row, "change")?,
+            });
+    }
+    let mut parts: BTreeMap<String, Vec<PartsSet>> = BTreeMap::new();
+    let table = "proposal_parts";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, change, position, owner, intents, bolts, units FROM proposal_parts ORDER BY proposal, change, position",
+    )? {
+        let change = u64::try_from(number_of(table, &row, "change")?)
+            .map_err(|error| unread(table, format!("change: {error}")))?;
+        let part = Part {
+            owner: optional_of(table, &row, "owner")?,
+            intents: json_of(table, &row, "intents")?,
+            bolts: json_of(table, &row, "bolts")?,
+            units: json_of(table, &row, "units")?,
+        };
+        let sets = parts.entry(text_of(table, &row, "proposal")?).or_default();
+        match sets.last_mut() {
+            Some(set) if set.change == change => set.parts.push(part),
+            _ => sets.push(PartsSet {
+                change,
+                parts: vec![part],
+            }),
+        }
+    }
+    let mut answers: BTreeMap<String, Vec<PartAnswer>> = BTreeMap::new();
+    let table = "part_answers";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, number, owner, answer, changes FROM part_answers ORDER BY proposal, number",
+    )? {
+        let answer = PartAnswer {
+            owner: optional_of(table, &row, "owner")?,
+            answer: word_of::<Answer>(table, &row, "answer")?,
+            changes: u64::try_from(number_of(table, &row, "changes")?)
+                .map_err(|error| unread(table, format!("changes: {error}")))?,
+        };
+        let newest = answers.entry(text_of(table, &row, "proposal")?).or_default();
+        newest.retain(|each| each.owner != answer.owner);
+        newest.push(answer);
+    }
+    let mut proposals = Vec::new();
+    let table = "proposals";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, repositories, state FROM proposals ORDER BY proposal",
+    )? {
+        let id = text_of(table, &row, "proposal")?;
+        proposals.push(Proposal {
+            repositories: json_of(table, &row, "repositories")?,
+            bolts: bolts.remove(&id).unwrap_or_default(),
+            units: units.remove(&id).unwrap_or_default(),
+            changes: changes.remove(&id).unwrap_or_default(),
+            state: word_of::<ProposalState>(table, &row, "state")?,
+            parts: parts.remove(&id).unwrap_or_default(),
+            answers: answers.remove(&id).unwrap_or_default(),
+            proposal: id,
+        });
+    }
+
+    let mut elaborations = Vec::new();
+    let table = "next_elaborations";
+    for row in read(
+        &query,
+        table,
+        "SELECT elaboration, intent, kind, state FROM next_elaborations ORDER BY elaboration",
+    )? {
+        elaborations.push(Elaboration {
+            elaboration: text_of(table, &row, "elaboration")?,
+            intent: text_of(table, &row, "intent")?,
+            kind: text_of(table, &row, "kind")?,
+            state: word_of::<ElaborationState>(table, &row, "state")?,
+        });
+    }
+
+    let mut owners = Vec::new();
+    let table = "bolt_owners";
+    for row in read(
+        &query,
+        table,
+        "SELECT bolt, owner, \"from\", intent FROM bolt_owners ORDER BY bolt",
+    )? {
+        owners.push(Owner {
+            bolt: text_of(table, &row, "bolt")?,
+            owner: optional_of(table, &row, "owner")?,
+            from: word_of::<OwnerSource>(table, &row, "from")?,
+            intent: optional_of(table, &row, "intent")?,
+        });
+    }
+
+    let mut standing = Standing {
+        plan,
+        proposals,
+        elaborations,
+        owners,
+    };
+    standing.normalize();
+    Ok(standing)
+}
+
+/// Why a proposal is due, as a row of `proposal_reasons` holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Reason {
+    /// What made the repository due, as one kebab-case word.
+    pub why: String,
+    /// What it names, or none.
+    pub link: Option<String>,
+}
+
+/// A proposal's own columns: what its making and its answer give it that
+/// the rules do not read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProposalColumns {
+    pub proposal: String,
+    /// The place that made it, or none.
+    pub place: Option<String>,
+    /// How many events of the store's log it was made after.
+    pub point: Option<i64>,
+    /// The last change that its answer read, once it is answered.
+    pub changes: Option<i64>,
+    /// Its answer's notes, once it is answered.
+    pub notes: Option<String>,
+    /// Its answer's signature, once it is answered.
+    pub signature: Option<String>,
+    /// Why it is due, in its order.
+    pub reasons: Vec<Reason>,
+}
+
+/// The whole number of the column `column` of `row`, or none where it is
+/// null.
+fn optional_number_of(
+    table: &str,
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<Option<i64>, String> {
+    match row.get(column) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => number_of(table, row, column).map(Some),
+    }
+}
+
+/// Each proposal's own columns, in the order of their ids, read through
+/// `query`.
+pub fn proposal_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<ProposalColumns>, String> {
+    let mut reasons: BTreeMap<String, Vec<Reason>> = BTreeMap::new();
+    let table = "proposal_reasons";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, position, why, link FROM proposal_reasons ORDER BY proposal, position",
+    )? {
+        reasons
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(Reason {
+                why: text_of(table, &row, "why")?,
+                link: optional_of(table, &row, "link")?,
+            });
+    }
+    let table = "proposals";
+    read(
+        &query,
+        table,
+        "SELECT proposal, place, point, changes, notes, signature FROM proposals ORDER BY proposal",
+    )?
+    .into_iter()
+    .map(|row| {
+        let proposal = text_of(table, &row, "proposal")?;
+        Ok(ProposalColumns {
+            place: optional_of(table, &row, "place")?,
+            point: optional_number_of(table, &row, "point")?,
+            changes: optional_number_of(table, &row, "changes")?,
+            notes: optional_of(table, &row, "notes")?,
+            signature: optional_of(table, &row, "signature")?,
+            reasons: reasons.remove(&proposal).unwrap_or_default(),
+            proposal,
+        })
+    })
+    .collect()
+}
+
+/// A unit's own columns, which its row of `units` holds beside what the
+/// rules keep of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitColumns {
+    pub unit: String,
+    pub state: UnitState,
+    /// The proposal whose yes made it, or none where a member added it.
+    pub proposal: Option<String>,
+    /// The place that its start named.
+    pub place: Option<String>,
+    /// The branch that its start named.
+    pub branch: Option<String>,
+}
+
+/// Each unit's own columns, in the order of their ids, read through
+/// `query`.
+pub fn unit_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<UnitColumns>, String> {
+    let table = "units";
+    read(
+        &query,
+        table,
+        "SELECT unit, state, proposal, place, branch FROM units ORDER BY unit",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(UnitColumns {
+            unit: text_of(table, &row, "unit")?,
+            state: word_of::<UnitState>(table, &row, "state")?,
+            proposal: optional_of(table, &row, "proposal")?,
+            place: optional_of(table, &row, "place")?,
+            branch: optional_of(table, &row, "branch")?,
+        })
+    })
+    .collect()
+}
+
+/// An approval of one head of a bolt, as a row of `bolt_approvals` holds
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApprovalColumns {
+    pub bolt: String,
+    /// The approval's number in the store's order.
+    pub number: i64,
+    /// The head that it lets through, a full commit id.
+    pub artifact: String,
+    /// The approver, by their member id.
+    pub approver: String,
+    /// When it was approved.
+    pub at: Option<String>,
+    /// Its signature.
+    pub signature: Option<String>,
+}
+
+/// Each approval of each bolt, by bolt and in the store's order, read
+/// through `query`.
+pub fn approvals<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<ApprovalColumns>, String> {
+    let table = "bolt_approvals";
+    read(
+        &query,
+        table,
+        "SELECT bolt, number, artifact, approver, at, signature FROM bolt_approvals ORDER BY bolt, number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(ApprovalColumns {
+            bolt: text_of(table, &row, "bolt")?,
+            number: number_of(table, &row, "number")?,
+            artifact: text_of(table, &row, "artifact")?,
+            approver: text_of(table, &row, "approver")?,
+            at: optional_of(table, &row, "at")?,
+            signature: optional_of(table, &row, "signature")?,
+        })
+    })
+    .collect()
+}
+
+/// An answer of a part of a proposal, as a row of `part_answers` holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartAnswerColumns {
+    pub proposal: String,
+    /// The answer's number in the store's order.
+    pub number: i64,
+    /// The owner that names the part, or none for the part of no owner.
+    pub owner: Option<String>,
+    /// What it answered, as one kebab-case word.
+    pub answer: String,
+    /// The last change that it read.
+    pub changes: i64,
+    /// Its notes.
+    pub notes: Option<String>,
+    /// Its signature.
+    pub signature: Option<String>,
+    /// When it was answered.
+    pub at: Option<String>,
+}
+
+/// Each answer of each part, by proposal and in the store's order, read
+/// through `query`.
+pub fn part_answers<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<PartAnswerColumns>, String> {
+    let table = "part_answers";
+    read(
+        &query,
+        table,
+        "SELECT proposal, number, owner, answer, changes, notes, signature, at FROM part_answers ORDER BY proposal, number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(PartAnswerColumns {
+            proposal: text_of(table, &row, "proposal")?,
+            number: number_of(table, &row, "number")?,
+            owner: optional_of(table, &row, "owner")?,
+            answer: text_of(table, &row, "answer")?,
+            changes: number_of(table, &row, "changes")?,
+            notes: optional_of(table, &row, "notes")?,
+            signature: optional_of(table, &row, "signature")?,
+            at: optional_of(table, &row, "at")?,
+        })
+    })
+    .collect()
+}
+
+/// The events passed over, in the store's order, read through `query`.
+pub fn passed_over<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<PassedOver>, String> {
+    let table = "passed_over";
+    read(
+        &query,
+        table,
+        "SELECT number, event, rule, words, client, proposal, bolt, unit, place, member, signature FROM passed_over ORDER BY number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(PassedOver {
+            number: number_of(table, &row, "number")?,
+            event: text_of(table, &row, "event")?,
+            rule: text_of(table, &row, "rule")?,
+            words: text_of(table, &row, "words")?,
+            client: text_of(table, &row, "client")?,
+            proposal: optional_of(table, &row, "proposal")?,
+            bolt: optional_of(table, &row, "bolt")?,
+            unit: optional_of(table, &row, "unit")?,
+            place: optional_of(table, &row, "place")?,
+            member: optional_of(table, &row, "member")?,
+            signature: optional_of(table, &row, "signature")?,
+        })
+    })
+    .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use livestore_schema::EventInput;
+    use rollway_rules::Rule;
+    use serde_json::json;
+    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::store::OpenStore;
+
+    use super::*;
+    use crate::drive::local;
+    use crate::events::{self, Event};
+    use crate::store::open::{
+        self,
+        tests::{build, folders},
+    };
+    use crate::store::{materialize, query, spoken, MAKERS, SPOKEN};
+
+    /// The client id of another host's copy of the drive's store.
+    pub(crate) const OTHER: &str = "9f86d081884c7d659a2feaa0c55ad015";
+
+    /// The client id of the drive `local`'s copy in Rollway's
+    /// folder `tools`, as the file `client-id` of its folder keeps it.
+    pub(crate) fn client_of(tools: &std::path::Path) -> String {
+        std::fs::read_to_string(
+            tools
+                .join("stores/rollway_local")
+                .join(weir_resident::store::CLIENT_ID),
+        )
+        .unwrap()
+        .trim()
+        .to_string()
+    }
+
+    /// Makes the drive `local`'s copy in Rollway's folder `tools` the copy
+    /// whose client id is `client`, while the store is shut: the events
+    /// that its next opening commits carry `client`, as a sync leaves
+    /// another host's events in the store's order.
+    pub(crate) fn client_is(tools: &std::path::Path, client: &str) {
+        let folder = tools.join("stores/rollway_local");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(weir_resident::store::CLIENT_ID),
+            format!("{client}\n"),
+        )
+        .unwrap();
+    }
+
+    pub(crate) const ROLLWAY: &str = "boomdrivedev/rollway";
+    pub(crate) const AT: &str = "2026-12-10T09:00:00Z";
+    pub(crate) const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+    pub(crate) const SIGNATURE: &str =
+        "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n";
+    pub(crate) const CLAIM: &str = "rollway-keeps-the-plan@0123456789ab";
+
+    /// The id `n`, as Rollway gives one: 32 hexadecimal digits.
+    pub(crate) fn id(n: u8) -> String {
+        format!("{n:032x}")
+    }
+
+    /// Rollway's store for the drive `local`, opened in the kit's data
+    /// folder or state folder with its schema, as the cloud speaks it and
+    /// with Rollway's build.
+    async fn opened(kit: &Kit) -> OpenStore {
+        open::open(
+            &folders(kit),
+            build(),
+            &local(),
+            None,
+            kit.tasks().tracker(),
+            kit.tasks().token().child_token(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+    }
+
+    /// LiveStore's input of the event `name` with `args`, once it passes its
+    /// check.
+    fn input(name: &str, args: Value) -> EventInput {
+        Event::read(name, args)
+            .and_then(|event| event.input())
+            .unwrap_or_else(|refused| panic!("{name} is refused: {refused}"))
+    }
+
+    /// Shuts `store`, and opens it again as the copy whose client id is
+    /// `client`.
+    async fn on_host(kit: &Kit, store: OpenStore, client: &str) -> OpenStore {
+        store.shut().await.unwrap();
+        drop(store);
+        client_is(kit.data(), client);
+        opened(kit).await
+    }
+
+    /// Commits the event `name` with `args` alone, with no judge at the
+    /// head.
+    async fn committed(store: &OpenStore, name: &str, args: Value) {
+        store
+            .commit(vec![input(name, args)])
+            .await
+            .unwrap_or_else(|error| panic!("{name} was not committed: {error}"));
+    }
+
+    fn held(store: &OpenStore) -> Standing {
+        standing(|sql, binds| query(store, sql, binds)).unwrap()
+    }
+
+    fn passed(store: &OpenStore) -> Vec<PassedOver> {
+        passed_over(|sql, binds| query(store, sql, binds)).unwrap()
+    }
+
+    /// Every row of `table`, in the order of its key.
+    fn rows(store: &OpenStore, table: &str) -> Vec<Value> {
+        query(store, &format!("SELECT * FROM {table} ORDER BY 1, 2"), &[]).unwrap()
+    }
+
+    /// Every row of every table.
+    fn every_row(store: &OpenStore) -> Vec<(String, Vec<Value>)> {
+        tables()
+            .iter()
+            .map(|table| (table.name.clone(), rows(store, &table.name)))
+            .collect()
+    }
+
+    /// The name of each event of the store's log, in its order.
+    pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
+        let leader = store.leader().expect("the store is open");
+        let db = leader.db().lock().unwrap();
+        let mut statement = db
+            .eventlog_conn()
+            .prepare("SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient")
+            .unwrap();
+        let names = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap();
+        names.map(Result::unwrap).collect()
+    }
+
+    /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
+    pub(crate) fn unit(unit: &str, bolt: &str, name: &str, waits: &[&str]) -> Value {
+        json!({
+            "id": unit,
+            "repository": ROLLWAY,
+            "bolt": bolt,
+            "name": name,
+            "kind": "change",
+            "words": format!("The words of {name}."),
+            "points": 3,
+            "claims": [CLAIM],
+            "waits": waits,
+        })
+    }
+
+    /// The arguments of `v1.ProposalMade` of `proposal` for `ROLLWAY`, which
+    /// makes the bolt `bolt` with `units`, each added.
+    pub(crate) fn proposal_made(proposal: &str, bolt: &str, units: &[Value]) -> Value {
+        let units: Vec<Value> = units
+            .iter()
+            .map(|unit| {
+                let mut unit = unit.clone();
+                unit["does"] = json!("add");
+                unit
+            })
+            .collect();
+        json!({
+            "proposal": proposal,
+            "repositories": [ROLLWAY],
+            "place": PLACE,
+            "point": 7,
+            "reasons": [{"why": "asked", "link": null}, {"why": "not-holding", "link": CLAIM}],
+            "bolts": [{
+                "bolt": bolt,
+                "repository": ROLLWAY,
+                "name": format!("bolt-{bolt}"),
+                "goal": "The plan is kept.",
+                "new": true,
+            }],
+            "units": units,
+            "at": AT,
+        })
+    }
+
+    /// The standing that the rules leave over `events`, each judged in
+    /// turn, passing over each that they refuse.
+    fn judged(events: &[(&str, Value)]) -> Standing {
+        let mut standing = Standing::default();
+        for (name, args) in events {
+            if let Ok(act) = rollway_rules::Act::from_event(name, args.clone()) {
+                let _ = rollway_rules::judge(&mut standing, &act);
+            }
+        }
+        standing
+    }
+
+    /// A commit that holds an event of version 3 is refused whole, naming
+    /// the store, the event and its version, and the store holds neither
+    /// event.
+    #[test]
+    fn a_commit_of_another_version() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let hold = json!({"bolt": id(1), "by": "member-7f3a", "at": AT});
+            let answer = store
+                .commit(vec![
+                    input("v1.BoltHeld", hold.clone()),
+                    EventInput::raw("v3.BoltHeld", hold),
+                ])
+                .await;
+            let words = answer.expect_err("the commit was taken").to_string();
+            for named in ["rollway_local", "v3.BoltHeld", "version 3"] {
+                assert!(words.contains(named), "{named}: {words}");
+            }
+            assert_eq!(logged(&store), Vec::<String>::new());
+            assert_eq!(held(&store), Standing::default());
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// The store speaks versions 1, 2, 4 and 5, and a bolt's hold and its
+    /// release each name their maker by `by`, as the cloud names them; no
+    /// other event names a maker, no event of version 2, not
+    /// `v4.BoltOwned` and no event of version 5.
+    #[test]
+    fn the_makers_of_the_stores_events() {
+        let spoken = spoken();
+        assert_eq!(spoken.versions, SPOKEN);
+        assert_eq!(SPOKEN, [1, 2, 4, 5]);
+        assert!(events::NAMES.contains(&"v4.BoltOwned"));
+        let fifth: Vec<&str> = events::NAMES
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with("v5."))
+            .collect();
+        assert_eq!(
+            fifth,
+            ["v5.BoltUnowned", "v5.PartAnswered", "v5.ProposalPartsSet"]
+        );
+        for name in fifth {
+            assert!(
+                spoken.makers.iter().all(|(event, _)| *event != name),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            spoken.makers,
+            [("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")]
+        );
+        assert_eq!(spoken.makers, MAKERS);
+        for name in events::NAMES {
+            let maker = spoken.makers.iter().find(|(event, _)| event == name);
+            match *name {
+                "v1.BoltHeld" | "v1.BoltReleased" => assert!(maker.is_some(), "{name}"),
+                _ => assert_eq!(maker, None, "{name}"),
+            }
+        }
+        let second: Vec<&str> = events::NAMES
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with("v2."))
+            .collect();
+        assert_eq!(second.len(), 5, "{second:?}");
+        for name in second {
+            assert!(
+                spoken.makers.iter().all(|(event, _)| *event != name),
+                "{name}"
+            );
+        }
+    }
+
+    /// Each version that the store speaks is one that the pinned published
+    /// copy holds, and its `marks.json` marks it stable
+    /// (each-tool-offers-only-schema-versions-the-cloud-speaks). Version 3
+    /// is in the copy and is not spoken.
+    #[test]
+    fn each_spoken_version_is_marked_stable() {
+        assert_eq!(events::VERSIONS, [1, 2, 3, 4, 5]);
+        let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
+        let marks: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(schema.join("marks.json")).unwrap()).unwrap();
+        for spoken in SPOKEN {
+            assert!(events::VERSIONS.contains(spoken), "{spoken}");
+            let mark = marks
+                .iter()
+                .find(|mark| mark["version"] == *spoken)
+                .unwrap_or_else(|| panic!("marks.json marks no version {spoken}"));
+            assert_eq!(mark["mark"], "stable", "version {spoken}: {mark}");
+        }
+    }
+
+    /// The first example of the published file of the event `name`, as the
+    /// pinned published copy holds it.
+    fn example(name: &str) -> Value {
+        let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+        let path = crate::check::schema()
+            .unwrap_or_else(|why| panic!("{why}"))
+            .join(version)
+            .join(format!("{event}.schema.json"));
+        let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["examples"][0].clone()
+    }
+
+    /// The first example of `v2.BoltPolicySet` and the first of
+    /// `v2.BoltApproved` in one commit: the store takes the commit, and its
+    /// log holds both events in that order.
+    #[test]
+    fn a_policy_and_an_approval_in_one_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            store
+                .commit(vec![
+                    input("v2.BoltPolicySet", example("v2.BoltPolicySet")),
+                    input("v2.BoltApproved", example("v2.BoltApproved")),
+                ])
+                .await
+                .unwrap_or_else(|error| panic!("the commit was refused: {error}"));
+            assert_eq!(logged(&store), ["v2.BoltPolicySet", "v2.BoltApproved"]);
+        });
+    }
+
+    /// The arguments of `v4.BoltOwned` of `bolt` of `ROLLWAY` on `branch`
+    /// at `at`: `owner`, from `from`, naming `intent`.
+    pub(crate) fn bolt_owned(
+        bolt: &str,
+        branch: &str,
+        owner: Option<&str>,
+        from: &str,
+        intent: Option<&str>,
+        at: &str,
+    ) -> Value {
+        json!({
+            "bolt": bolt,
+            "repository": ROLLWAY,
+            "branch": branch,
+            "owner": owner,
+            "from": from,
+            "intent": intent,
+            "at": at,
+        })
+    }
+
+    /// A proposal that makes a bolt, and that bolt's owner, in one commit:
+    /// the store takes it, its log holds both events in that order, and its
+    /// tables hold the proposal waiting and the bolt's owner.
+    #[test]
+    fn a_proposal_and_a_bolts_owner_in_one_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt) = (id(0xa0), id(0xb0));
+            let made = proposal_made(&proposal, &bolt, &[unit(&id(0xc1), &bolt, "one", &[])]);
+            let owned = bolt_owned(
+                &bolt,
+                &format!("bolt/bolt-{bolt}"),
+                Some("mbr-ada"),
+                "drive",
+                None,
+                AT,
+            );
+            store
+                .commit(vec![
+                    input("v1.ProposalMade", made.clone()),
+                    input("v4.BoltOwned", owned.clone()),
+                ])
+                .await
+                .unwrap_or_else(|error| panic!("the commit was refused: {error}"));
+
+            assert_eq!(logged(&store), ["v1.ProposalMade", "v4.BoltOwned"]);
+            let standing = held(&store);
+            assert_eq!(
+                standing,
+                judged(&[("v1.ProposalMade", made), ("v4.BoltOwned", owned)])
+            );
+            assert!(standing.proposals[0].waits());
+            assert_eq!(
+                rows(&store, "bolt_owners"),
+                [json!({
+                    "bolt": bolt,
+                    "owner": "mbr-ada",
+                    "from": "drive",
+                    "intent": null,
+                    "branch": format!("bolt/bolt-{bolt}"),
+                    "at": AT,
+                })]
+            );
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// The arguments of `v5.ProposalPartsSet` of `proposal` as of `change`,
+    /// with `parts`, at `at`.
+    pub(crate) fn parts_set(proposal: &str, change: u64, parts: Value, at: &str) -> Value {
+        json!({"proposal": proposal, "change": change, "parts": parts, "at": at})
+    }
+
+    /// The arguments of `v5.PartAnswered` of the part of `owner` of
+    /// `proposal`, which read its changes up to `changes`: `answer`, naming
+    /// `units`, with `notes`, at `at`.
+    pub(crate) fn part_answered(
+        proposal: &str,
+        owner: Option<&str>,
+        answer: &str,
+        changes: u64,
+        units: Value,
+        notes: &str,
+        at: &str,
+    ) -> Value {
+        json!({
+            "proposal": proposal,
+            "owner": owner,
+            "answer": answer,
+            "changes": changes,
+            "units": units,
+            "notes": notes,
+            "signature": SIGNATURE,
+            "at": at,
+        })
+    }
+
+    /// A proposal and its parts set at change 0 in one commit: the store
+    /// takes it, its log holds both events in that order, and its tables
+    /// hold the proposal waiting with its part.
+    #[test]
+    fn a_proposal_and_its_parts_in_one_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt, one) = (id(0xa0), id(0xb0), id(0xc1));
+            let made = proposal_made(&proposal, &bolt, &[unit(&one, &bolt, "one", &[])]);
+            let set = parts_set(
+                &proposal,
+                0,
+                json!([{"owner": "mbr-ada", "intents": [], "bolts": [bolt], "units": [one]}]),
+                AT,
+            );
+            store
+                .commit(vec![
+                    input("v1.ProposalMade", made.clone()),
+                    input("v5.ProposalPartsSet", set.clone()),
+                ])
+                .await
+                .unwrap_or_else(|error| panic!("the commit was refused: {error}"));
+
+            assert_eq!(logged(&store), ["v1.ProposalMade", "v5.ProposalPartsSet"]);
+            let standing = held(&store);
+            assert_eq!(
+                standing,
+                judged(&[("v1.ProposalMade", made), ("v5.ProposalPartsSet", set)])
+            );
+            assert!(standing.proposals[0].waits());
+            assert_eq!(standing.proposals[0].parts.len(), 1);
+            assert_eq!(
+                rows(&store, "proposal_parts"),
+                [json!({
+                    "proposal": proposal,
+                    "change": 0,
+                    "position": 0,
+                    "owner": "mbr-ada",
+                    "intents": "[]",
+                    "bolts": format!("[\"{bolt}\"]"),
+                    "units": format!("[\"{one}\"]"),
+                    "at": AT,
+                })]
+            );
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// A proposal made with two parts, A's and B's, A's part sent back with
+    /// notes and then approved, and B's part approved: the tables give the
+    /// proposal approved, its parts set with each part's owner, intents,
+    /// bolts and units, and each part's answers in the store's order, each
+    /// with its notes, signature and time, and the standing's reader gives
+    /// each part's newest answer.
+    #[test]
+    fn a_proposals_parts_and_answers_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt, one, two) = (id(0xa0), id(0xb0), id(0xc1), id(0xc2));
+            let (ada, sam) = ("mbr-ada", "mbr-sam");
+            let (intent, other) = (
+                "every-act-is-signed@4b6d8f0a2c1e",
+                "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d",
+            );
+            let notes = "Make it a unit of the parser's bolt.";
+            let (back, yes, last) = (
+                "2026-12-10T10:00:00Z",
+                "2026-12-10T10:10:00Z",
+                "2026-12-10T10:20:00Z",
+            );
+            let units = [unit(&one, &bolt, "one", &[]), unit(&two, &bolt, "two", &[])];
+            let events = [
+                ("v1.ProposalMade", proposal_made(&proposal, &bolt, &units)),
+                (
+                    "v5.ProposalPartsSet",
+                    parts_set(
+                        &proposal,
+                        0,
+                        json!([
+                            {"owner": ada, "intents": [intent], "bolts": [bolt], "units": [one]},
+                            {"owner": sam, "intents": [other], "bolts": [bolt], "units": [two]},
+                        ]),
+                        AT,
+                    ),
+                ),
+                (
+                    "v5.PartAnswered",
+                    part_answered(&proposal, Some(ada), "sent-back", 0, json!([]), notes, back),
+                ),
+                (
+                    "v5.PartAnswered",
+                    part_answered(
+                        &proposal,
+                        Some(ada),
+                        "approved",
+                        0,
+                        json!([{"unit": one, "claims": [CLAIM]}]),
+                        "",
+                        yes,
+                    ),
+                ),
+                (
+                    "v5.PartAnswered",
+                    part_answered(
+                        &proposal,
+                        Some(sam),
+                        "approved",
+                        0,
+                        json!([{"unit": two, "claims": [CLAIM]}]),
+                        "Yes.",
+                        last,
+                    ),
+                ),
+            ];
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            let proposals = rows(&store, "proposals");
+            assert_eq!(proposals[0]["state"], "approved");
+            let parts = rows(&store, "proposal_parts");
+            assert_eq!(parts.len(), 2, "{parts:?}");
+            assert_eq!(parts[0]["owner"], ada);
+            assert_eq!(parts[0]["intents"], format!("[\"{intent}\"]"));
+            assert_eq!(parts[0]["bolts"], format!("[\"{bolt}\"]"));
+            assert_eq!(parts[0]["units"], format!("[\"{one}\"]"));
+            assert_eq!(parts[1]["owner"], sam);
+            assert_eq!(parts[1]["units"], format!("[\"{two}\"]"));
+            assert_eq!(
+                rows(&store, "part_answers"),
+                [
+                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
+                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "notes": "", "signature": SIGNATURE, "at": yes}),
+                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
+                ]
+            );
+            let units = rows(&store, "units");
+            assert_eq!(units.len(), 2, "{units:?}");
+            assert_eq!(units[0]["proposal"], json!(proposal));
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            let newest: Vec<(Option<&str>, Answer)> = standing.proposals[0]
+                .answers
+                .iter()
+                .map(|answer| (answer.owner.as_deref(), answer.answer))
+                .collect();
+            assert_eq!(
+                newest,
+                [(Some(ada), Answer::Approved), (Some(sam), Answer::Approved)]
+            );
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// An open bolt owned by A from `intent`, left with no owner by a
+    /// `v5.BoltUnowned`: the tables give the bolt with no owner, from
+    /// `left`, with no intent, and the branch and the time of the
+    /// `v5.BoltUnowned`.
+    #[test]
+    fn a_bolt_left_with_no_owner_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, left) = (id(0xb1), "2026-12-14T11:00:00Z");
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &id(0xc1));
+            events.extend([
+                (
+                    "v4.BoltOwned",
+                    bolt_owned(
+                        &bolt,
+                        "bolt/the-bolt",
+                        Some("mbr-ada"),
+                        "intent",
+                        Some("rollways-work-has-one-owner@3c1d9e0a7b52"),
+                        AT,
+                    ),
+                ),
+                (
+                    "v5.BoltUnowned",
+                    json!({
+                        "bolt": bolt,
+                        "repository": ROLLWAY,
+                        "branch": "bolt/the-bolt-after",
+                        "member": "mbr-ada",
+                        "entry": format!("sha256:{}", "4d".repeat(32)),
+                        "units": [{"unit": id(0xc1), "name": "the-unit"}],
+                        "at": left,
+                    }),
+                ),
+            ]);
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            assert_eq!(
+                rows(&store, "bolt_owners"),
+                [json!({
+                    "bolt": bolt,
+                    "owner": null,
+                    "from": "left",
+                    "intent": null,
+                    "branch": "bolt/the-bolt-after",
+                    "at": left,
+                })]
+            );
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert_eq!(
+                standing.owners,
+                [Owner {
+                    bolt: bolt.clone(),
+                    owner: None,
+                    from: OwnerSource::Left,
+                    intent: None,
+                }]
+            );
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// A proposal that makes a bolt, made with the bolt's owner from
+    /// `intent`, the bolt owned again from `drive`, and the proposal
+    /// approved: the tables give the bolt open, with its newest owner, from
+    /// `drive`, and the branch and the time of the second `v4.BoltOwned`.
+    #[test]
+    fn a_bolts_owner_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt, first) = (id(0xa0), id(0xb0), id(0xc1));
+            let intent = "rollways-work-has-one-owner@3c1d9e0a7b52";
+            let again = "2026-12-10T10:30:00Z";
+            let events = [
+                (
+                    "v1.ProposalMade",
+                    proposal_made(&proposal, &bolt, &[unit(&first, &bolt, "one", &[])]),
+                ),
+                (
+                    "v4.BoltOwned",
+                    bolt_owned(
+                        &bolt,
+                        "bolt/first-name",
+                        Some("mbr-sam"),
+                        "intent",
+                        Some(intent),
+                        AT,
+                    ),
+                ),
+                (
+                    "v4.BoltOwned",
+                    bolt_owned(
+                        &bolt,
+                        "bolt/second-name",
+                        Some("mbr-ada"),
+                        "drive",
+                        None,
+                        again,
+                    ),
+                ),
+                (
+                    "v1.ProposalAnswered",
+                    json!({
+                        "proposal": proposal,
+                        "answer": "approved",
+                        "changes": 0,
+                        "units": [{"unit": first, "claims": [CLAIM]}],
+                        "notes": "",
+                        "signature": SIGNATURE,
+                        "at": again,
+                    }),
+                ),
+            ];
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            let bolts = rows(&store, "bolts");
+            assert_eq!(bolts.len(), 1, "{bolts:?}");
+            assert_eq!(bolts[0]["state"], "open");
+            assert_eq!(
+                rows(&store, "bolt_owners"),
+                [json!({
+                    "bolt": bolt,
+                    "owner": "mbr-ada",
+                    "from": "drive",
+                    "intent": null,
+                    "branch": "bolt/second-name",
+                    "at": again,
+                })]
+            );
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert_eq!(
+                standing.owners,
+                [Owner {
+                    bolt: bolt.clone(),
+                    owner: Some("mbr-ada".to_owned()),
+                    from: OwnerSource::Drive,
+                    intent: None,
+                }]
+            );
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// A proposal that makes a bolt with two units, approved, and one unit
+    /// started and merged: the tables give the bolt open at the head of its
+    /// line, made by the proposal, the merged unit with its place, branch
+    /// and revision, the other unit queued, and the proposal approved.
+    #[test]
+    fn read_back_as_written() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt, first, second) = (id(0xa0), id(0xb0), id(0xc1), id(0xc2));
+            let units = [
+                unit(&first, &bolt, "first-unit", &[]),
+                unit(&second, &bolt, "second-unit", &[&first]),
+            ];
+            let revision = "a".repeat(40);
+            let events = [
+                ("v1.ProposalMade", proposal_made(&proposal, &bolt, &units)),
+                (
+                    "v1.ProposalAnswered",
+                    json!({
+                        "proposal": proposal,
+                        "answer": "approved",
+                        "changes": 0,
+                        "units": [
+                            {"unit": first, "claims": [CLAIM]},
+                            {"unit": second, "claims": [CLAIM]},
+                        ],
+                        "notes": "Yes.",
+                        "signature": SIGNATURE,
+                        "at": AT,
+                    }),
+                ),
+                (
+                    "v1.UnitStarted",
+                    json!({"unit": first, "place": PLACE, "branch": "unit/first-unit", "at": AT}),
+                ),
+                (
+                    "v1.UnitMerged",
+                    json!({"unit": first, "branch": format!("bolt/bolt-{bolt}"), "revision": revision, "at": AT}),
+                ),
+            ];
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            let bolts = rows(&store, "bolts");
+            assert_eq!(bolts.len(), 1, "{bolts:?}");
+            assert_eq!(bolts[0]["bolt"], json!(bolt));
+            assert_eq!(bolts[0]["state"], "open");
+            assert_eq!(bolts[0]["line"], 0);
+            assert_eq!(bolts[0]["held"], 0);
+            assert_eq!(bolts[0]["proposal"], json!(proposal));
+            let units = rows(&store, "units");
+            assert_eq!(units.len(), 2, "{units:?}");
+            assert_eq!(units[0]["unit"], json!(first));
+            assert_eq!(units[0]["state"], "merged");
+            assert_eq!(units[0]["place"], PLACE);
+            assert_eq!(units[0]["branch"], "unit/first-unit");
+            assert_eq!(units[0]["revision"], json!(revision));
+            assert_eq!(units[0]["proposal"], json!(proposal));
+            assert_eq!(units[1]["unit"], json!(second));
+            assert_eq!(units[1]["state"], "queued");
+            assert_eq!(units[1]["place"], Value::Null);
+            let claims = rows(&store, "unit_claims");
+            assert_eq!(claims[0]["claim"], "rollway-keeps-the-plan");
+            assert_eq!(claims[0]["version"], "0123456789ab");
+            assert_eq!(
+                rows(&store, "unit_waits"),
+                [json!({"unit": second, "waits_for": first})]
+            );
+            let proposals = rows(&store, "proposals");
+            assert_eq!(proposals.len(), 1, "{proposals:?}");
+            assert_eq!(proposals[0]["state"], "approved");
+            assert_eq!(proposals[0]["place"], PLACE);
+            assert_eq!(proposals[0]["point"], 7);
+            assert_eq!(proposals[0]["changes"], 0);
+            assert_eq!(proposals[0]["notes"], "Yes.");
+            assert_eq!(proposals[0]["signature"], SIGNATURE);
+            let reasons = rows(&store, "proposal_reasons");
+            assert_eq!(reasons.len(), 2, "{reasons:?}");
+            assert_eq!(reasons[1]["why"], "not-holding");
+            assert_eq!(reasons[1]["link"], CLAIM);
+
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert_eq!(standing.plan.lines[ROLLWAY], std::slice::from_ref(&bolt));
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// The events that make the bolt `bolt` of `ROLLWAY` with the queued
+    /// unit `unit`, by a proposal and its yes.
+    fn a_bolt_with_a_unit(proposal: &str, bolt: &str, unit_id: &str) -> Vec<(&'static str, Value)> {
+        vec![
+            (
+                "v1.ProposalMade",
+                proposal_made(proposal, bolt, &[unit(unit_id, bolt, "the-unit", &[])]),
+            ),
+            (
+                "v1.ProposalAnswered",
+                json!({
+                    "proposal": proposal,
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": unit_id, "claims": [CLAIM]}],
+                    "notes": "",
+                    "signature": SIGNATURE,
+                    "at": AT,
+                }),
+            ),
+        ]
+    }
+
+    /// An open bolt set manual by `member-7f3a`, then approved at one head
+    /// by `member-7f3a` and at the same head by `member-91c2`: the tables
+    /// give the bolt manual, set by `member-7f3a` at the policy's time, and
+    /// both approvals in the store's order, each with its artifact, its
+    /// approver, its time and its signature.
+    #[test]
+    fn a_policy_and_two_approvals_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, head) = (id(0xb1), "4e1f0a29c0de".repeat(3) + "4e1f");
+            let (set, first, second) = (
+                "2026-12-12T09:00:00Z",
+                "2026-12-12T09:30:00Z",
+                "2026-12-12T09:40:00Z",
+            );
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &id(0xc1));
+            events.extend([
+                (
+                    "v2.BoltPolicySet",
+                    json!({"bolt": bolt, "policy": "manual", "by": "member-7f3a", "at": set}),
+                ),
+                (
+                    "v2.BoltApproved",
+                    json!({"bolt": bolt, "artifact": head, "approver": "member-7f3a", "at": first, "signature": SIGNATURE}),
+                ),
+                (
+                    "v2.BoltApproved",
+                    json!({"bolt": bolt, "artifact": head, "approver": "member-91c2", "at": second, "signature": SIGNATURE}),
+                ),
+            ]);
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            let bolts = rows(&store, "bolts");
+            assert_eq!(bolts.len(), 1, "{bolts:?}");
+            assert_eq!(bolts[0]["policy"], "manual");
+            assert_eq!(bolts[0]["policy_by"], "member-7f3a");
+            assert_eq!(bolts[0]["policy_at"], set);
+            assert_eq!(
+                rows(&store, "bolt_approvals"),
+                [
+                    json!({"bolt": bolt, "number": 4, "artifact": head, "approver": "member-7f3a", "at": first, "signature": SIGNATURE}),
+                    json!({"bolt": bolt, "number": 5, "artifact": head, "approver": "member-91c2", "at": second, "signature": SIGNATURE}),
+                ]
+            );
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert_eq!(standing.plan.bolts[0].policy, Some(Policy::Manual));
+            let approvers: Vec<&str> = standing.plan.bolts[0]
+                .approvals
+                .iter()
+                .map(|approval| approval.approver.as_str())
+                .collect();
+            assert_eq!(approvers, ["member-7f3a", "member-91c2"]);
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// A queued unit started by a `v2.UnitStarted` and merged by a
+    /// `v2.UnitMerged`, each with its `seq`: the tables give the unit merged
+    /// with its place, branch and revision, as the same runs of version 1
+    /// give it.
+    #[test]
+    fn a_unit_run_of_version_2() {
+        let (bolt, unit_id) = (id(0xb1), id(0xc1));
+        let revision = "a".repeat(40);
+        let started = json!({"unit": unit_id, "place": PLACE, "branch": "unit/the-unit", "at": AT});
+        let merged = json!({"unit": unit_id, "branch": format!("bolt/bolt-{bolt}"), "revision": revision, "at": AT});
+        let with_seq = |args: &Value, seq: u64| {
+            let mut args = args.clone();
+            args["seq"] = json!(seq);
+            args
+        };
+        let runs = [
+            [
+                ("v1.UnitStarted", started.clone()),
+                ("v1.UnitMerged", merged.clone()),
+            ],
+            [
+                ("v2.UnitStarted", with_seq(&started, 20)),
+                ("v2.UnitMerged", with_seq(&merged, 21)),
+            ],
+        ];
+        let mut units = Vec::new();
+        for run in runs {
+            let (bolt, unit_id) = (bolt.clone(), unit_id.clone());
+            units.push(kit::run(Setup::default(), |kit| async move {
+                let store = opened(&kit).await;
+                let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+                events.extend(run);
+                for (name, args) in &events {
+                    committed(&store, name, args.clone()).await;
+                }
+                assert_eq!(held(&store), judged(&events));
+                assert_eq!(passed(&store), Vec::new());
+                rows(&store, "units")
+            }));
+        }
+        assert_eq!(units[0].len(), 1, "{:?}", units[0]);
+        assert_eq!(units[0][0]["state"], "merged");
+        assert_eq!(units[0][0]["place"], PLACE);
+        assert_eq!(units[0][0]["branch"], "unit/the-unit");
+        assert_eq!(units[0][0]["revision"], json!(revision));
+        assert_eq!(units[1], units[0]);
+    }
+
+    /// Two proposals for one repository in the store's order, each made at
+    /// one head on its own host, the second under another client id: the
+    /// tables hold the first, waiting, and no row of the second, which
+    /// `passed_over` holds under `repository-waits`, with the client id of
+    /// the second host's copy, the second proposal's id and its place.
+    #[test]
+    fn two_hosts_propose_for_one_repository() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (one, two) = (id(0xa1), id(0xa2));
+            let first = proposal_made(&one, &id(0xb1), &[unit(&id(0xc1), &id(0xb1), "one", &[])]);
+            let mut second =
+                proposal_made(&two, &id(0xb2), &[unit(&id(0xc2), &id(0xb2), "two", &[])]);
+            let place = "5e884898da28047151d0e56f8dc62927";
+            second["place"] = json!(place);
+            committed(&store, "v1.ProposalMade", first).await;
+            let this = store.client_id().to_string();
+            assert_ne!(this, OTHER);
+            let store = on_host(&kit, store, OTHER).await;
+            committed(&store, "v1.ProposalMade", second).await;
+
+            let standing = held(&store);
+            assert_eq!(standing.proposals.len(), 1, "{standing:?}");
+            assert_eq!(standing.proposals[0].proposal, one);
+            assert!(standing.proposals[0].waits());
+            for table in [
+                "proposals",
+                "proposal_bolts",
+                "proposal_units",
+                "proposal_reasons",
+            ] {
+                for row in rows(&store, table) {
+                    assert_eq!(row["proposal"], json!(one), "{table}: {row}");
+                }
+            }
+            let over = passed(&store);
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0].number, 2);
+            assert_eq!(over[0].event, "v1.ProposalMade");
+            assert_eq!(
+                Value::String(over[0].rule.clone()),
+                serde_json::to_value(Rule::RepositoryWaits).unwrap()
+            );
+            assert_eq!(over[0].rule, "repository-waits");
+            assert!(over[0].words.contains(&one), "{}", over[0].words);
+            assert_eq!(
+                over[0],
+                PassedOver {
+                    number: 2,
+                    event: "v1.ProposalMade".into(),
+                    rule: "repository-waits".into(),
+                    words: over[0].words.clone(),
+                    client: OTHER.into(),
+                    proposal: Some(two.clone()),
+                    place: Some(place.into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert_eq!(logged(&store), ["v1.ProposalMade", "v1.ProposalMade"]);
+        });
+    }
+
+    /// An open bolt held by a member on one host and again by a member on
+    /// another, and a waiting proposal changed by a change numbered 1 on
+    /// each host, each signed: `passed_over` holds the second hold under
+    /// `bolt-held`, with its bolt, its member and no place, and the second
+    /// change under `change-out-of-order`, with its proposal, its signature
+    /// and no place, each with the client id of the copy that committed it.
+    #[test]
+    fn what_an_event_passed_over_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let this = store.client_id().to_string();
+            let (approved, waiting) = (id(0xa1), id(0xa2));
+            let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
+            let made = proposal_made(&approved, &bolt, &[unit(&first, &bolt, "one", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            let answer = json!({
+                "proposal": approved,
+                "answer": "approved",
+                "changes": 0,
+                "units": [{"unit": first, "claims": [CLAIM]}],
+                "notes": "",
+                "signature": SIGNATURE,
+                "at": AT,
+            });
+            committed(&store, "v1.ProposalAnswered", answer).await;
+            let next = proposal_made(&waiting, &id(0xb2), &[unit(&second, &id(0xb2), "two", &[])]);
+            committed(&store, "v1.ProposalMade", next).await;
+            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
+            let other_signature =
+                "-----BEGIN SSH SIGNATURE-----\nT1RIRVI=\n-----END SSH SIGNATURE-----\n";
+            let change = |points: u32, signature: &str| {
+                json!({
+                    "proposal": waiting,
+                    "number": 1,
+                    "change": {"act": "points", "unit": second, "points": points},
+                    "place": null,
+                    "signature": signature,
+                    "at": AT,
+                })
+            };
+            committed(&store, "v1.BoltHeld", hold("m1")).await;
+            let store = on_host(&kit, store, OTHER).await;
+            committed(&store, "v1.ProposalChanged", change(5, other_signature)).await;
+            committed(&store, "v1.BoltHeld", hold("m2")).await;
+            let store = on_host(&kit, store, &this).await;
+            committed(&store, "v1.ProposalChanged", change(8, SIGNATURE)).await;
+
+            let over = passed(&store);
+            assert_eq!(over.len(), 2, "{over:?}");
+            assert_eq!(
+                over[0],
+                PassedOver {
+                    number: 6,
+                    event: "v1.BoltHeld".into(),
+                    rule: "bolt-held".into(),
+                    words: over[0].words.clone(),
+                    client: OTHER.into(),
+                    bolt: Some(bolt.clone()),
+                    member: Some("m2".into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(over[0].words.contains(&bolt), "{}", over[0].words);
+            assert_eq!(
+                over[1],
+                PassedOver {
+                    number: 7,
+                    event: "v1.ProposalChanged".into(),
+                    rule: "change-out-of-order".into(),
+                    words: over[1].words.clone(),
+                    client: this.clone(),
+                    proposal: Some(waiting.clone()),
+                    signature: Some(SIGNATURE.into()),
+                    ..PassedOver::default()
+                }
+            );
+            assert!(over[1].words.contains(&waiting), "{}", over[1].words);
+            let standing = held(&store);
+            assert!(standing.plan.bolt(&bolt).unwrap().held);
+            assert_eq!(standing.proposal(&waiting).unwrap().changes.len(), 1);
+        });
+    }
+
+    /// An event whose arguments the rules cannot read names each column
+    /// whose argument is text, and an event that is no act names none.
+    #[test]
+    fn what_an_event_that_does_not_read_names() {
+        let named = |name: &str, args: Value| materialize::named(name, &args);
+        assert_eq!(
+            named(
+                "v1.UnitAdded",
+                json!({"unit": {"id": 7, "bolt": "b"}, "signature": "s"})
+            ),
+            [
+                SqlValue::Null,
+                SqlValue::Text("b".into()),
+                SqlValue::Null,
+                SqlValue::Null,
+                SqlValue::Null,
+                SqlValue::Text("s".into()),
+            ]
+        );
+        assert_eq!(
+            named("v9.Unknown", json!({"proposal": "p"})),
+            vec![SqlValue::Null; 6]
+        );
+    }
+
+    /// Each event of the generated list of names of a version that the store
+    /// speaks, by each example of its schema: it names each proposal, bolt,
+    /// unit, place and signature that the example gives as text, and as its
+    /// member who took the act, the text of `by` or `approver`. So an event that a new version adds, or
+    /// a renamed one, fails here until it is named
+    /// (a-reader-names-each-event-by-its-stores-generated-definition).
+    #[test]
+    fn what_each_event_of_the_definition_names() {
+        let spoken = |name: &&&str| {
+            SPOKEN
+                .iter()
+                .any(|version| name.starts_with(&format!("v{version}.")))
+        };
+        for name in events::NAMES.iter().filter(spoken) {
+            let (version, event) = name.split_once('.').unwrap();
+            let path = crate::check::schema()
+                .unwrap_or_else(|why| panic!("{why}"))
+                .join(version)
+                .join(format!("{event}.schema.json"));
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let examples = file["examples"].as_array().unwrap();
+            assert!(!examples.is_empty(), "{name} gives no example");
+            for example in examples {
+                let given = |pointers: &[&str]| {
+                    pointers
+                        .iter()
+                        .find_map(|pointer| example.pointer(pointer).and_then(Value::as_str))
+                        .map_or(SqlValue::Null, |text| SqlValue::Text(text.into()))
+                };
+                assert_eq!(
+                    materialize::named(name, example),
+                    [
+                        given(&["/proposal"]),
+                        given(&["/bolt", "/unit/bolt"]),
+                        given(&["/unit", "/unit/id"]),
+                        given(&["/place"]),
+                        given(&["/by", "/approver"]),
+                        given(&["/signature"]),
+                    ],
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    /// The arguments of `v1.ElaborationProposed` of `elaboration` for
+    /// `intent`, of the kind `research`, from the place `PLACE`.
+    fn elaboration_proposed(elaboration: &str, intent: &str) -> Value {
+        json!({
+            "elaboration": elaboration,
+            "intent": intent,
+            "kind": "research",
+            "place": PLACE,
+            "at": AT,
+        })
+    }
+
+    /// An intent's next elaboration proposed beside a waiting proposal, and
+    /// a member's yes to it with notes: the table holds one row, the
+    /// elaboration approved with its intent, its kind, its place, when it
+    /// was proposed, the notes, the signature and when it was answered, and
+    /// the rows of the plan and the proposals are as the proposal left them.
+    #[test]
+    fn an_elaboration_read_back_as_written() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = proposal_made(
+                &id(0xa1),
+                &id(0xb1),
+                &[unit(&id(0xc1), &id(0xb1), "one", &[])],
+            );
+            committed(&store, "v1.ProposalMade", made.clone()).await;
+            let before: Vec<(String, Vec<Value>)> = every_row(&store)
+                .into_iter()
+                .filter(|(table, _)| table != "next_elaborations")
+                .collect();
+
+            let (elaboration, intent) = (id(0xe1), "members-sign-every-act@5e6f7a8b9c0d");
+            let answered = "2026-12-10T10:05:00Z";
+            let events = [
+                ("v1.ProposalMade", made),
+                (
+                    "v1.ElaborationProposed",
+                    elaboration_proposed(&elaboration, intent),
+                ),
+                (
+                    "v1.ElaborationAnswered",
+                    json!({
+                        "elaboration": elaboration,
+                        "answer": "approved",
+                        "notes": "Run it as research.",
+                        "signature": SIGNATURE,
+                        "at": answered,
+                    }),
+                ),
+            ];
+            for (name, args) in &events[1..] {
+                committed(&store, name, args.clone()).await;
+            }
+
+            assert_eq!(
+                rows(&store, "next_elaborations"),
+                [json!({
+                    "elaboration": elaboration,
+                    "intent": intent,
+                    "kind": "research",
+                    "place": PLACE,
+                    "state": "approved",
+                    "at": AT,
+                    "notes": "Run it as research.",
+                    "signature": SIGNATURE,
+                    "answered": answered,
+                })]
+            );
+            let after: Vec<(String, Vec<Value>)> = every_row(&store)
+                .into_iter()
+                .filter(|(table, _)| table != "next_elaborations")
+                .collect();
+            assert_eq!(after, before);
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(passed(&store), Vec::new());
+            assert_eq!(
+                logged(&store),
+                [
+                    "v1.ProposalMade",
+                    "v1.ElaborationProposed",
+                    "v1.ElaborationAnswered"
+                ]
+            );
+        });
+    }
+
+    /// Two next elaborations of one intent in the store's order, the second
+    /// at another version and committed under another client id, as a
+    /// second host's copy gives it: the table holds the first, waiting, and
+    /// no row of the second, which `passed_over` holds under `intent-waits`.
+    #[test]
+    fn two_hosts_propose_for_one_intent() {
+        kit::run(Setup::default(), |kit| async move {
+            let (first, second) = (id(0xe1), id(0xe2));
+            let store = opened(&kit).await;
+            committed(
+                &store,
+                "v1.ElaborationProposed",
+                elaboration_proposed(&first, "members-sign-every-act@5e6f7a8b9c0d"),
+            )
+            .await;
+            let (folder, client) = (store.folder().to_path_buf(), store.client_id().to_owned());
+            store.shut().await.unwrap();
+            std::fs::write(
+                folder.join(weir_resident::store::CLIENT_ID),
+                "0123456789abcdef0123456789abcdef\n",
+            )
+            .unwrap();
+
+            let store = opened(&kit).await;
+            assert_ne!(store.client_id(), client);
+            committed(
+                &store,
+                "v1.ElaborationProposed",
+                elaboration_proposed(&second, "members-sign-every-act@0a1b2c3d4e5f"),
+            )
+            .await;
+
+            let held_rows = rows(&store, "next_elaborations");
+            assert_eq!(held_rows.len(), 1, "{held_rows:?}");
+            assert_eq!(held_rows[0]["elaboration"], json!(first));
+            assert_eq!(held_rows[0]["state"], "waiting");
+            let over = passed(&store);
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0].number, 2);
+            assert_eq!(over[0].event, "v1.ElaborationProposed");
+            assert_eq!(over[0].rule, "intent-waits");
+            assert!(over[0].words.contains(&first), "{}", over[0].words);
+            assert_eq!(
+                logged(&store),
+                ["v1.ElaborationProposed", "v1.ElaborationProposed"]
+            );
+        });
+    }
+}

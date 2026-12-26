@@ -6,8 +6,8 @@ names one, nothing in the tree makes or tags one, `cliff.toml` gives the
 notes and names no output, and only git-cliff, in timber's publish,
 names a version (no-file-of-a-tree-carries-a-version;
 a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
-`.github/workflows/` holds timber's one workflow alone, and the workflow
-`timber` publishes each landing. The gate checks each commit's message.
+`.github/workflows/` holds timber's one workflow and the two of sluice's
+pool, and the workflow `timber` publishes each landing. The gate checks each commit's message.
 
 ## Requirements
 
@@ -34,19 +34,19 @@ No script, workflow or task of the tree SHALL reckon a version, write one into a
 - **WHEN** the case reads, each in place of the tree's, `timber.yml` with the line `git tag "$TAG"`, the line `git push origin refs/tags/v1.0.0`, the line `gh release create "$TAG"`, the line `git-cliff --bump` or the line `sh set-version.sh`; a script `release.sh` with the line `git tag "$TAG"`; and a root `moon.yml` with a task `release`
 - **THEN** it reports a line for each, naming the file and the break
 
-### Requirement: Rollway's one workflow is timber's
+### Requirement: Rollway's workflows are timber's and sluice's
 
-`.github/workflows/` SHALL hold `timber.yml`, timber's one workflow, and no other file, and a case of `nix:test` SHALL name it where it is missing, and each file beside it (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+`.github/workflows/` SHALL hold `timber.yml`, timber's one workflow, `sluice.yml` and `sluice-pr.yml`, sluice's pool, and no other file, and a case of `nix:test` SHALL name each that is missing, and each file beside them (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
-#### Scenario: The workflow as it lands
+#### Scenario: The workflows as they land
 
 - **WHEN** `nix:test` reads the names of the files of `.github/workflows/`
-- **THEN** `timber.yml` is the one file, and the case reports nothing
+- **THEN** `timber.yml`, `sluice.yml` and `sluice-pr.yml` are the files, and the case reports nothing
 
 #### Scenario: A second workflow, or none of timber's
 
-- **WHEN** the case reads, each in place of the tree's, the workflows with a second file `ci.yml`, and the workflows with no `timber.yml`
-- **THEN** it reports a line for each, naming `ci.yml` beside `timber.yml`, or the `timber.yml` that the folder does not hold
+- **WHEN** the case reads, each in place of the tree's, the workflows with a file `ci.yml` too, and the workflows with no `timber.yml`
+- **THEN** it reports a line for each, naming `ci.yml` beside the three, or the `timber.yml` that the folder does not hold
 
 ### Requirement: cliff.toml is the template of Rollway's notes
 
@@ -85,32 +85,60 @@ No script, workflow or task of the tree SHALL reckon a version, write one into a
 - **WHEN** `cliff.toml` is read
 - **THEN** its `[changelog]` names no `output`, and the tree holds no `CHANGELOG.md`
 
-### Requirement: timber's policy declares Rollway as one component of no output
+### Requirement: timber's policy declares Rollway as one component of three archives
 
-`.config/timber.toml` SHALL declare one `[[component]]`, named `rollway`, with no output, no projection and the prefix `v`, and SHALL declare no `[build.outputs]`, so that a version of Rollway is a name and a tag on the commit that main landed. A case of `nix:test` SHALL hold the policy to this, with a line that names the table or the key for each break (`a-version-belongs-to-a-declared-component@599ce9146994`).
+`.config/timber.toml` SHALL declare one `[[component]]`, named `rollway`, with the prefix `v` and the outputs `rollway-x86_64-linux.tar.gz`, `rollway-aarch64-linux.tar.gz` and `rollway-aarch64-darwin.tar.gz`, each projected as a file and built by its task `rollway:dist-<system>` (`a-version-belongs-to-a-declared-component@599ce9146994`). A case of `nix:test` SHALL name the table or the key of each break.
 
 #### Scenario: The component as it lands
 
 - **WHEN** `nix:test` reads the tree's `.config/timber.toml` as TOML
-- **THEN** it finds one `[[component]]`, `rollway`, with `outputs = []`, no `projections` and `prefix = "v"`, and no `[build.outputs]`, and the case reports nothing
+- **THEN** it finds one `[[component]]`, `rollway`, with the three archives, their projections, their tasks and `prefix = "v"`, and the case reports nothing
 
-#### Scenario: A policy that is not one component of no output
+#### Scenario: A policy that is not one component of the three archives
 
-- **WHEN** the case reads, each in place of the tree's policy, a policy with no `[[component]]`, one with a second `[[component]]`, the component named `cli`, `outputs = ["rollway.tar.gz"]`, `prefix = "rollway-v"`, and a `[build.outputs]` table
-- **THEN** it reports a line for each, naming `[[component]]` with the component's name and the key, or naming `[build.outputs]`
+- **WHEN** the case reads, each in place of the tree's policy, a policy with no `[[component]]`, one with a second `[[component]]`, the component named `cli`, `outputs = ["rollway.tar.gz"]`, the projection `image`, `prefix = "rollway-v"`, and an archive built by the task `rollway:dist`
+- **THEN** it reports a line for each, naming `[[component]]` with the component's name and the key, or `[build.outputs]`
+
+### Requirement: Each version's GitHub release follows beta and holds the archives
+
+`.config/timber.toml`'s `[installations.rollway.github]` SHALL follow the channel `beta` and hold the three archives as the assets of the version's GitHub release (`every-family-tool-has-a-command-line-for-each-system-and-a-site@1c08e84c50cd`). A case of `nix:test` SHALL name the table and the key of each break.
+
+#### Scenario: The release as it lands
+
+- **WHEN** `nix:test` reads the tree's `.config/timber.toml`
+- **THEN** the installation follows `beta`, its assets are the three archives, and the case reports nothing
+
+#### Scenario: A release that leaves out an archive, or follows stable
+
+- **WHEN** the case reads, each in place of the tree's policy, one whose assets leave out an archive, and one whose installation follows `stable`
+- **THEN** it reports a line for each, naming `[installations.rollway.github]` and the key
+
+### Requirement: timber's policy takes each archive on the pool's verdict
+
+`.config/timber.toml` SHALL list the signer `forge` as `https://github.com/boomdrivedev/rollway/.github/workflows/sluice.yml@refs/heads/main`, of the kind `verdict`, for the three tasks `rollway:dist-<system>`, and its `[acceptance]` SHALL require `forge`'s verdict of each, so a publish builds none (`each-file-is-built-once-and-taken-everywhere-by-its-digest@97508fb9185e`). A case of `nix:test` SHALL name the table of each break.
+
+#### Scenario: The signer as it lands
+
+- **WHEN** `nix:test` reads the tree's `.config/timber.toml` and the names of the files of `.github/workflows/`
+- **THEN** the policy lists `forge` as this requirement says, `sluice.yml` is among the files, and the case reports nothing
+
+#### Scenario: An archive with no verdict
+
+- **WHEN** the case reads, each in place of the tree's policy, a policy with no `[signers.forge]`, one whose `forge` leaves out an archive's task, one whose `[acceptance]` leaves out the verdict of each task in turn, and the tree's policy with no `sluice.yml`
+- **THEN** it reports a line for each, naming `[signers.forge]` or `[acceptance]` and the break
 
 ### Requirement: The component's paths are what a host takes of Rollway at its tag
 
-The paths of the component `rollway` SHALL hold each file that Rollway's flake builds `rollway` and its Claude Code plugin from, with the Boomdrive plugin's crate and its kind, and SHALL hold no file of the specs, the docs or the shell's tools, and neither `cliff.toml` nor the policy. A path matches as timber matches it, `*` matching `/` too. A case of `nix:test` SHALL report each file that falls on the wrong side.
+The paths of the component `rollway` SHALL hold each file that Rollway's flake builds `rollway` and its Claude Code plugin from, with the Boomdrive plugin's crate and its kind, with `rust-toolchain.toml`, which gives the archives' build its targets, and SHALL hold no file of the specs, the docs or the shell's tools, and neither `cliff.toml` nor the policy. A path matches as timber matches it, `*` matching `/` too. A case of `nix:test` SHALL report each file that falls on the wrong side.
 
 #### Scenario: The files that a version is made from
 
-- **WHEN** `nix:test` matches `flake.nix`, `flake.lock`, `nix/packages/rollway.nix`, `nix/packages/claude-plugin.nix`, `nix/packages/git-crates.nix`, `Cargo.toml`, `Cargo.lock`, `.prototools`, `crates/rollway/src/main.rs`, `crates/rollway/build.rs`, `crates/rules/src/events/v1.rs`, `crates/rules/src/lib.rs`, `plugins/boomdrive/Cargo.toml`, `plugins/boomdrive/kinds/plan@1/kind.toml`, `plugins/claude-code/.claude-plugin/plugin.json` and `plugins/claude-code/skills/using-rollway/SKILL.md` against the paths of the tree's policy
+- **WHEN** `nix:test` matches `flake.nix`, `flake.lock`, `nix/packages/rollway.nix`, `nix/packages/claude-plugin.nix`, `nix/packages/git-crates.nix`, `Cargo.toml`, `Cargo.lock`, `.prototools`, `crates/rollway/src/main.rs`, `crates/rollway/build.rs`, `crates/rules/src/events/v1.rs`, `crates/rules/src/lib.rs`, `plugins/boomdrive/Cargo.toml`, `plugins/boomdrive/kinds/plan@1/kind.toml`, `plugins/claude-code/.claude-plugin/plugin.json` `plugins/claude-code/skills/using-rollway/SKILL.md` and `rust-toolchain.toml` against the paths of the tree's policy
 - **THEN** each lies under a path, and the case reports nothing
 
 #### Scenario: The files that no host takes
 
-- **WHEN** `nix:test` matches `README.md`, `CLAUDE.md`, `AGENTS.md`, `openspec/config.yaml`, `cliff.toml`, `.config/timber.toml`, `.config/sluice.toml`, `devenv.nix`, `rust-toolchain.toml`, `moon.yml`, `treefmt.nix` and `deny.toml` against the paths of the tree's policy
+- **WHEN** `nix:test` matches `README.md`, `CLAUDE.md`, `AGENTS.md`, `openspec/config.yaml`, `cliff.toml`, `.config/timber.toml`, `.config/sluice.toml`, `devenv.nix`, `moon.yml`, `treefmt.nix` and `deny.toml` against the paths of the tree's policy
 - **THEN** none lies under a path, and the case reports nothing
 
 #### Scenario: Paths that leave out what a version is made from
@@ -134,12 +162,12 @@ The paths of the component `rollway` SHALL hold each file that Rollway's flake b
 
 ### Requirement: The workflow timber publishes each landing through timber's action
 
-`.github/workflows/timber.yml` SHALL be what `timber init actions` writes, with the one `registry` input that timber-action's current major requires: one job, `timber`, run on a push to `main` and on no pull request, whose one step is `boomdrivedev/timber-action`, given the registry, the drive and the credentials, and no step that runs a command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+`.github/workflows/timber.yml` SHALL be what `timber init actions` writes, with the `registry` input that timber-action's current major requires and the credential `rollway-releases`, the job's own token: one job, `timber`, run on a push to `main` and on no pull request, whose one step is `boomdrivedev/timber-action`, given the registry, the drive and the credentials, and no step that runs a command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 #### Scenario: The workflow as it lands
 
 - **WHEN** `nix:test` reads `.github/workflows/timber.yml` line by line
-- **THEN** it runs on a push to `main` and on no pull request, its own permissions are `{}`, its one job `timber` is granted `contents: write`, `deployments: write`, `id-token: write` and `packages: write`, with `cancel-in-progress: false`, its one step uses `boomdrivedev/timber-action` with `registry: ${{ vars.TIMBER_REGISTRY }}`, `drive: ${{ vars.TIMBER_DRIVE }}` and `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, no line holds `run:`, and the case reports nothing
+- **THEN** it runs on a push to `main` and on no pull request, its own permissions are `{}`, its one job `timber` is granted `contents: write`, `deployments: write`, `id-token: write` and `packages: write`, with `cancel-in-progress: false`, its one step uses `boomdrivedev/timber-action` with `registry: ${{ vars.TIMBER_REGISTRY }}`, `drive: ${{ vars.TIMBER_DRIVE }}` and `credentials` of `${{ secrets.TIMBER_CREDENTIALS }}` and `rollway-releases=${{ github.token }}`, no line holds `run:`, and the case reports nothing
 
 #### Scenario: A workflow with another event, job or step
 

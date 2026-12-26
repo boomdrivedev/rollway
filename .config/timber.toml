@@ -1,8 +1,13 @@
-# rollway packs no output: a host takes it through its flake at the version's
-# tag. Its paths are what the flake builds rollway and its plugins from.
+# The program, one archive for each system. The paths are what the archives and
+# the flake's packages are built from, and the inputs of the tasks that build the
+# archives.
 [[component]]
 name = "rollway"
-outputs = []
+outputs = [
+  "rollway-x86_64-linux.tar.gz",
+  "rollway-aarch64-linux.tar.gz",
+  "rollway-aarch64-darwin.tar.gz",
+]
 paths = [
   ".prototools",
   "Cargo.lock",
@@ -12,17 +17,61 @@ paths = [
   "flake.nix",
   "nix/**",
   "plugins/**",
+  "rust-toolchain.toml",
 ]
 prefix = "v"
+projections = { "rollway-x86_64-linux.tar.gz" = "file", "rollway-aarch64-linux.tar.gz" = "file", "rollway-aarch64-darwin.tar.gz" = "file" }
 
 # While Rollway's major version is 0, a breaking change bumps the minor version.
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
 
+[build.outputs."rollway-x86_64-linux.tar.gz"]
+task = "rollway:dist-x86_64-linux"
+
+[build.outputs."rollway-aarch64-linux.tar.gz"]
+task = "rollway:dist-aarch64-linux"
+
+[build.outputs."rollway-aarch64-darwin.tar.gz"]
+task = "rollway:dist-aarch64-darwin"
+
+[signers.forge]
+workflow = "https://github.com/boomdrivedev/rollway/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = [
+  "rollway:dist-x86_64-linux",
+  "rollway:dist-aarch64-linux",
+  "rollway:dist-aarch64-darwin",
+]
+
 [signers.main]
 workflow = "https://github.com/boomdrivedev/rollway/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
 [acceptance]
-require = [{ kind = "provenance", signers = ["main"] }]
+require = [
+  { kind = "provenance", signers = [
+    "main",
+  ] },
+  { kind = "verdict", check = "rollway:dist-x86_64-linux", signers = [
+    "forge",
+  ] },
+  { kind = "verdict", check = "rollway:dist-aarch64-linux", signers = [
+    "forge",
+  ] },
+  { kind = "verdict", check = "rollway:dist-aarch64-darwin", signers = [
+    "forge",
+  ] },
+]
+
+# Each version is a release on Rollway's GitHub page. The credential is the job's
+# own token, which .github/workflows/timber.yml passes by this name.
+[installations.rollway.github]
+channel = "beta"
+runs = { ci = "github-actions" }
+target.github_release = { credential = "rollway-releases", assets = [
+  "rollway-x86_64-linux.tar.gz",
+  "rollway-aarch64-linux.tar.gz",
+  "rollway-aarch64-darwin.tar.gz",
+] }

@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/sign.rs
+expression: answer
+---
+refused: a key of type ssh-ed25519 signs without showing its person present; a person's act takes sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com

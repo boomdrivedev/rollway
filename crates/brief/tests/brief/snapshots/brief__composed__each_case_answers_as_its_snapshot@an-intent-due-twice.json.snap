@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/an-intent-due-twice.json
+---
+refused: what is due gives one intent twice, a-reader-feels-welcome@5e6f7a8b9c0d at intents[0] and a-reader-feels-welcome@5e6f7a8b9c0d at intents[1]

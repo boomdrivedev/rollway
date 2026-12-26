@@ -1,4 +1,4 @@
-# Rollway's crates: the command line, its rules, which build for the
+# Rollway's crates: the program, the command line's library, its rules, which build for the
 # machine and for the browser
 # (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), the planning
 # brief's composition and reading, which build for the machine and for the
@@ -11,6 +11,7 @@ resolver = "2"
 members = [
   "crates/brief",
   "crates/rollway",
+  "crates/rollway-command",
   "crates/rules",
   "plugins/boomdrive",
 ]
@@ -73,6 +74,12 @@ weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e0
 # The bindings of each of Rollway's WebAssembly modules for a JavaScript
 # host. The wasm-bindgen CLI that devenv.nix pins is this release.
 wasm-bindgen = "=0.2.127"
+# The tree id that names the program's build, which the package `rollway`
+# alone takes in its build script. It is in weir from v0.13.0 on, and the
+# crates above stay at d9d6029e: a newer weir takes LiveStore at a newer
+# revision, a change of its own. The crate needs no other package, so a
+# build holds one copy of each crate all the same.
+weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "b3a12ed09e39a29def2a326c390894f74bc5ea65" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -88,8 +95,9 @@ tokio = { version = "1", features = ["rt", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 # The file of an ask's brief, and scratch folders for the store's tests.
 tempfile = "3"
-# The command line's arguments, at Boom's version.
-clap = { version = "4.6.8", features = ["derive"] }
+# The command line's arguments, at Boom's version. `string` lets --version print
+# the line that is made as the program runs.
+clap = { version = "4.6.8", features = ["derive", "string"] }
 # The SSH signatures that the unit tests' keys made in software write, at
 # the version weir-sign takes, with the two curves of a security key.
 ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
@@ -103,6 +111,16 @@ toml = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
+
+# Line tables for Rollway's own crates, so a backtrace names each frame's
+# file and line, and no debug information for the others, as flume builds: a
+# clean build of the tests is faster and its target folder smaller. For a
+# debugger's variables, build with CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # The build of each of Rollway's WebAssembly modules, the rules' and the
 # brief's, which crates/rules/build-wasm.sh builds with
