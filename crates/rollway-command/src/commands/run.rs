@@ -601,7 +601,10 @@ impl Plan {
                 flume::launch(&*host.run, &launch)
             });
             match taken {
-                Ok(_) => asked.launched.push(Named::of(unit)),
+                Ok(_) => {
+                    pass.launched.push(unit.id.clone());
+                    asked.launched.push(Named::of(unit));
+                }
                 Err(why) => pass.not_started.push((Named::of(unit), why)),
             }
         }
@@ -710,6 +713,8 @@ pub(super) struct Pass {
     /// Each unit that flume did not start, with why.
     pub(super) not_started: Vec<(Named, String)>,
     pub(super) unrecorded: Vec<Unrecorded>,
+    /// Each unit whose launch flume took from this pass, by its id.
+    pub(super) launched: Vec<String>,
     /// What changed of each bolt, by its id, with how many units had moved
     /// before it.
     pub(super) bolts: Vec<(usize, String, Change)>,

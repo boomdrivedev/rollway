@@ -1,12 +1,14 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
-//! clone, and the launch of a place. Each is the program `flume` of the
+//! clone, the launch of a place, and a place's status: its stages, the head
+//! of its branch, its tasks, and what its agent does. Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call), and
 //! flume's store is read through flume alone
 //! (a-reader-keeps-its-own-position).
 //!
-//! Each read has the family's limit for a try. The launch has none, since a
+//! Each read has the family's limit for a try, and [`is_slow`] knows the
+//! words of one that got no answer within it. The launch has none, since a
 //! launch that is killed partway can leave a place that no answer names, and
 //! the ask for a landing has none for the same reason.
 
