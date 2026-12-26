@@ -10,16 +10,17 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # Evaluates each system's packages and holds each git crate's hash to its tree
   # at the revision Cargo.lock names, so a stale hash fails here. It builds
-  # nothing.
+  # nothing, and names the tree by its path alone, so it reads no file of a
+  # crate.
   typecheck:
     command: 'sh nix/check.sh typecheck'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/plugins/claude-code/**/*']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/plugins/claude-code/**/*']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The cases under nix/tests read timber's policy, the workflows, the scripts and
   # the root's moon.yml too.
   test:
     script: 'sh nix/check.sh test'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.lock', '/.prototools', '/.config/timber.toml', '/.github/workflows/**/*', '/**/*.sh', '/moon.yml']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.lock', '/.prototools', '/.config/timber.toml', '/.github/workflows/**/*', '/**/*.sh', '!/**/.devenv/**', '!/**/.moon/cache/**', '!/target/**', '/moon.yml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

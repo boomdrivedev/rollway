@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/briefs.rs
-expression: answer(&case)
-input_file: crates/brief/tests/briefs/an-intent-with-no-owner-field.json
----
-refused: the brief's repositories[0].claims[0].intents[0].owner is not there: it gives the member who owns the intent, by their id, or null for none

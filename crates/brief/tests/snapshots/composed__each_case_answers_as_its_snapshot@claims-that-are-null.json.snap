@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/composed.rs
-expression: answer(&case)
-input_file: crates/brief/tests/composed/claims-that-are-null.json
----
-refused: what is due does not read at repositories[1].claims: invalid type: null, expected a sequence at line 1 column 397

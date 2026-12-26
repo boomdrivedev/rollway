@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/sign.rs
+expression: answer
+---
+refused: its signature is in the namespace boom, not rollway

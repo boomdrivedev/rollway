@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/composed.rs
-expression: answer(&case)
-input_file: crates/brief/tests/composed/a-field-that-a-claim-does-not-hold.json
----
-refused: what is due does not read at repositories[1].claims[0].x: unknown field `x`, expected one of `claim`, `statement`, `held`, `intents` at line 1 column 600

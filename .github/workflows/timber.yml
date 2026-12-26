@@ -1,5 +1,6 @@
-# Written by `timber init actions`; `--force` writes it again. One line is by
-# hand, `registry`.
+# Written by `timber init actions`; `--force` writes it again. Two lines are by
+# hand, `registry` and the credential `rollway-releases`, the job's own token,
+# which makes the GitHub release.
 name: timber
 on:
   push:
@@ -34,4 +35,6 @@ jobs:
           # at sign-in.
           registry: ${{ vars.TIMBER_REGISTRY }}
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: ${{ secrets.TIMBER_CREDENTIALS }}
+          credentials: |
+            ${{ secrets.TIMBER_CREDENTIALS }}
+            rollway-releases=${{ github.token }}

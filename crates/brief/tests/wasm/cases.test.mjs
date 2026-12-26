@@ -7,7 +7,8 @@
 // `Error` with its words
 // (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run;
 // a-tools-webassembly-module-has-one-recipe-built-for-size). The machine's
-// build writes the snapshots (tests/composed.rs and tests/briefs.rs).
+// build writes the snapshots (tests/brief/composed.rs and
+// tests/brief/briefs.rs).
 // crates/brief/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_BRIEF_WASM.
 
@@ -26,7 +27,7 @@ const bytes = readFileSync(join(folder, "rollway_brief_bg.wasm"));
 brief.initSync({ module: bytes });
 
 const tests = join(import.meta.dir, "..");
-const snapshots = join(tests, "snapshots");
+const snapshots = join(tests, "brief", "snapshots");
 /** The word that the brief's snapshots put before a refusal. */
 const refusal = "refused: ";
 
@@ -55,7 +56,10 @@ describe("the module composes each case as the machine's build does", () => {
   for (const file of table("composed")) {
     test(file, () => {
       const due = given("composed", file, "due");
-      const held = snapshot(snapshots, `composed__each_case_answers_as_its_snapshot@${file}`);
+      const held = snapshot(
+        snapshots,
+        `brief__composed__each_case_answers_as_its_snapshot@${file}`,
+      );
       expectHeld(() => brief.compose(due), held, refusal);
       if (!held.startsWith(refusal)) {
         // The text itself is the launch's parameters, so it is one text.
@@ -70,7 +74,7 @@ describe("the module reads each case as the machine's build does", () => {
     test(file, () => {
       expectHeld(
         () => brief.read(given("briefs", file, "brief")),
-        snapshot(snapshots, `briefs__each_case_answers_as_its_snapshot@${file}`),
+        snapshot(snapshots, `brief__briefs__each_case_answers_as_its_snapshot@${file}`),
         refusal,
       );
     });

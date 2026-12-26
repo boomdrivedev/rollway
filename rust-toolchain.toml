@@ -5,9 +5,14 @@
 # in rustup's default toolchain, at whatever version that host has
 # (tools-at-their-pinned-versions). The target wasm32-unknown-unknown
 # builds Rollway's rules for the browser
-# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci).
+# (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci), and the two musl
+# targets its Linux archives (crates/rollway/dist.sh).
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
 profile = "minimal"

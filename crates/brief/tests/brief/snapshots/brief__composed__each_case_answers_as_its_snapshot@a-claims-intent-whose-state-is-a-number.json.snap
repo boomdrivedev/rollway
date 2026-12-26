@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/composed.rs
+expression: answer(&case)
+input_file: crates/brief/tests/composed/a-claims-intent-whose-state-is-a-number.json
+---
+refused: what is due does not read at repositories[1].claims[0].intents[0].state: invalid type: integer `1`, expected a string at line 1 column 569

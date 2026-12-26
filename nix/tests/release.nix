@@ -1,6 +1,7 @@
 # nix:test: the tree makes no version and no tag by a command of its own;
-# .github/workflows holds timber.yml, timber's one workflow, and no other
-# file (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
+# .github/workflows holds timber.yml, timber's one workflow, and sluice.yml
+# and sluice-pr.yml, sluice's pool, and no other file
+# (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
 # and timber.yml publishes each landing on main by the one step of
 # timber's own action, given the registry, the drive and the credentials,
 # in its one job
@@ -114,7 +115,11 @@ let
     );
 
   # The workflows that .github/workflows holds, and no other.
-  expected = [ "timber.yml" ];
+  expected = [
+    "timber.yml"
+    "sluice.yml"
+    "sluice-pr.yml"
+  ];
 
   # Whether `line` starts timber.yml's one step: timber's action, named by
   # its major version, or by the full hash of its fix build's commit where
@@ -127,12 +132,15 @@ let
     line: builtins.match "      - uses: boomdrivedev/timber-action@(v1|[0-9a-f]{40})" line != null;
 
   # The lines of the step after its first: the registry, the drive and
-  # the credentials it is given.
+  # the credentials it is given, the job's own token for the GitHub release
+  # among them.
   given = [
     "        with:"
     "          registry: \${{ vars.TIMBER_REGISTRY }}"
     "          drive: \${{ vars.TIMBER_DRIVE }}"
-    "          credentials: \${{ secrets.TIMBER_CREDENTIALS }}"
+    "          credentials: |"
+    "            \${{ secrets.TIMBER_CREDENTIALS }}"
+    "            rollway-releases=\${{ github.token }}"
   ];
 
   # A line for each break of timber.yml, whose text is `text`.
@@ -201,7 +209,7 @@ let
     ) expected
     ++ lib.concatMap (
       name:
-      t.expect (lib.elem name expected) ".github/workflows/${name}: a workflow beside timber.yml, the one workflow of the tree"
+      t.expect (lib.elem name expected) ".github/workflows/${name}: a workflow beside timber.yml and sluice's two, the workflows of the tree"
     ) workflows
     ++ lib.concatLists (lib.mapAttrsToList (name: tagging ".github/workflows/${name}") tree.workflows)
     ++ lib.concatLists (lib.mapAttrsToList tagging tree.scripts)
@@ -370,7 +378,7 @@ in
 
   "A step with no credentials" =
     named [ "timber.yml" "`jobs.timber.steps`" ]
-      (replacing "          credentials: \${{ secrets.TIMBER_CREDENTIALS }}\n" "")
+      (replacing "            \${{ secrets.TIMBER_CREDENTIALS }}\n" "")
       "where the step is given no credentials";
 
   "A step of its own" =

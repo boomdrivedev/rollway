@@ -13,7 +13,7 @@ tasks:
   # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     script: 'cargo clippy -p rollway-rules --all-targets --all-features -- -D warnings && cargo clippy -p rollway-rules --target wasm32-unknown-unknown -- -D warnings && biome lint crates/rules/tests/wasm'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rules/Cargo.toml', '/crates/rules/{src,tests}/**/*.rs', '/crates/rules/tests/wasm/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # /flake.lock locks the binaryen whose wasm-opt builds the module.
@@ -22,7 +22,7 @@ tasks:
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The tests named after `--`, as `moon run rules:test-files -- --test cases`.
+  # The tests named after `--`, as `moon run rules:test-files -- --test rules cases::`.
   test-files:
     command: 'cargo test -p rollway-rules'
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

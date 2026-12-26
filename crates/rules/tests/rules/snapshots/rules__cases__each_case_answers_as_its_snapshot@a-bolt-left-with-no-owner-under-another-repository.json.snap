@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-left-with-no-owner-under-another-repository.json
+---
+{
+  "refused": {
+    "rule": "bolt-of-another-repository",
+    "words": "the owner of bolt b0000000000000000000000000000001 (the-rules-judge) is set under boomdrivedev/boom, and the bolt is of boomdrivedev/rollway",
+    "offer": []
+  }
+}

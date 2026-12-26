@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/sign.rs
+expression: answer
+---
+refused: the signature does not show its person present: its user-presence flag is unset

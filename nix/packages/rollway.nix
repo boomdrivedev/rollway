@@ -2,9 +2,10 @@
 # .prototools pins (rollway-is-released-as-millpond-is). It carries the
 # flake's revision as `revision` and no version: the flake reads none
 # (no-file-of-a-tree-carries-a-version), and a consumer takes a version as
-# the tag it pins. Its build takes nothing from outside its tree but that
-# revision, as ROLLWAY_REVISION, since a nix build has no `.git` for its
-# build script to read (crates/rollway/build.rs;
+# the tag it pins. Its build takes nothing from outside its tree, that
+# revision neither: it is given the tree id of the flake's source, as
+# ROLLWAY_TREE, since a nix build has no `.git` for its build script to read
+# (crates/rollway/build.rs;
 # a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # boom's nix/packages/boom.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
@@ -12,6 +13,7 @@
 {
   lib,
   stdenv,
+  gitMinimal,
   makeRustPlatform,
   rust,
   src,
@@ -28,9 +30,7 @@ platform.buildRustPackage {
   # A name and no version: mkDerivation asks for a version beside a pname.
   name = "rollway";
   inherit src;
-  # The flake's revision, given to a consumer as `revision` and to the
-  # build as ROLLWAY_REVISION, which crates/rollway/build.rs reads.
-  env.ROLLWAY_REVISION = revision;
+  # The flake's revision, given to a consumer as `revision` and to no build.
   passthru = {
     inherit revision;
   };
@@ -45,7 +45,12 @@ platform.buildRustPackage {
   # turn on rusqlite's `session` feature, which turns on libsqlite3-sys's
   # `buildtime_bindgen`, so bindgen runs at each build, and in the sandbox
   # on Linux it finds no libclang without the hook.
-  nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [ platform.bindgenHook ];
+  #
+  # git gives the tree id that the build is handed.
+  nativeBuildInputs = [
+    gitMinimal
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isLinux [ platform.bindgenHook ];
   # SQLite built from its crate's own source, as a cargo build in the
   # devenv shell builds it: libsqlite3-sys's bundled SQLite, which
   # rusqlite's `bundled` feature asks for. nixpkgs' cargoSetupHook sets the
@@ -53,6 +58,13 @@ platform.buildRustPackage {
   # package does not give, so it is set to 0 after it.
   postConfigure = ''
     export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
+  '';
+  # The sandbox has no checkout to ask for the tree, so weir's script gives
+  # the id that git gives the files of the flake's source, which are the
+  # commit's.
+  preBuild = ''
+    ROLLWAY_TREE=$(sh "$cargoDeps/weir-git-tree-0.0.0/source-tree.sh" ${src})
+    export ROLLWAY_TREE
   '';
   cargoBuildFlags = [
     "-p"

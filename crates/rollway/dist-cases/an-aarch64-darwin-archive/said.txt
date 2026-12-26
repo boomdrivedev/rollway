@@ -1,0 +1,5 @@
+dist: crates/rollway/dist/rollway-aarch64-darwin.tar.gz holds rollway: rollway tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904, built by dist-cases
+cargo ran: cargo zigbuild --release --locked -p rollway --target aarch64-apple-darwin
+cargo was given CARGO_ZIGBUILD_ZIG_PATH=<tree>/bin/zig
+archive: crates/rollway/dist/rollway-aarch64-darwin.tar.gz holds rollway
+exit 0

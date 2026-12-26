@@ -1,6 +1,0 @@
----
-source: crates/rules/tests/readings.rs
-expression: "answer(rollway_rules::part_standings_json(&standing))"
-input_file: crates/rules/tests/readings/a-standing-that-is-not-json.json
----
-error: the standing is not JSON: EOF while parsing a value at line 1 column 63

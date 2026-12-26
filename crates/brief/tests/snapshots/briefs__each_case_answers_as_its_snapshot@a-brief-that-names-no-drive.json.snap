@@ -1,6 +1,0 @@
----
-source: crates/brief/tests/briefs.rs
-expression: answer(&case)
-input_file: crates/brief/tests/briefs/a-brief-that-names-no-drive.json
----
-refused: the brief does not read: missing field `drive` at line 1 column 548

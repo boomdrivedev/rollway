@@ -155,6 +155,8 @@ in
     pkgs.biome
     pkgs.bun
     pkgs.jq
+    # rollway:dist-cases reads its cases with it.
+    pkgs.taplo
     # The release of the crate that Cargo.toml pins.
     pkgs.wasm-bindgen-cli_0_2_127
     binaryen

@@ -1,7 +1,7 @@
 # nix:test: what the flake gives (rollway-is-released-as-millpond-is):
 # each system's rollway, carrying the flake's revision, the commit, the
 # dirty revision of a tree with changes or `unknown`, and handing its build
-# that revision
+# the tree id of the flake's source and nothing of that revision
 # (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree); no
 # package of any system naming a version, since the flake reads none and a
 # consumer takes a version as the tag it pins
@@ -50,23 +50,17 @@ let
   rev = "0123456789abcdef0123456789abcdef01234567";
   dirtyRev = "fedcba9876543210fedcba9876543210fedcba98-dirty";
 
-  # Each system's rollway of `given` gives `revision` as its `revision`
-  # and as its build's ROLLWAY_REVISION.
+  # Each system's rollway of `given` gives `revision` as its `revision`.
   carries =
     at: revision:
     lib.concatMap (
       system:
       let
-        rollway = at.packages.${system}.rollway or { };
-        carried = rollway.revision or "none";
-        handed = rollway.ROLLWAY_REVISION or "none";
+        carried = (at.packages.${system}.rollway or { }).revision or "none";
       in
       t.expect (
         carried == revision
       ) "packages.${system}.rollway gives ${carried} as its revision, not ${revision}"
-      ++ t.expect (
-        handed == revision
-      ) "packages.${system}.rollway hands its build ${handed} as ROLLWAY_REVISION, not ${revision}"
     ) given;
 
   # Each system's package `name` of `given`, which rides beside rollway,
@@ -116,6 +110,24 @@ in
     carries (t.outputsAt { inherit rev; }) rev ++ carries (t.outputsAt { inherit dirtyRev; }) dirtyRev;
 
   "A tree that git does not hold" = carries outputs "unknown";
+
+  "The build takes nothing of the revision" = lib.concatMap (
+    system:
+    let
+      built = attrs: (t.outputsAt attrs).packages.${system}.rollway.drvPath or "none";
+    in
+    t.expect (
+      built { inherit rev; } == built { inherit dirtyRev; }
+    ) "packages.${system}.rollway is another build at another revision of one tree"
+  ) given;
+
+  "The build is handed its tree" = lib.concatMap (
+    system:
+    let
+      preBuild = (package system "rollway").preBuild or "none";
+    in
+    t.expect (lib.hasInfix "/source-tree.sh\" ${t.self})\n" preBuild) "packages.${system}.rollway's preBuild is ${builtins.toJSON preBuild}, which takes no tree id of the flake's source"
+  ) given;
 
   "The default is rollway" = lib.concatMap (
     system:

@@ -1,6 +1,0 @@
----
-source: crates/rules/tests/readings.rs
-expression: "answer(rollway_rules::proposed_json(&standing))"
-input_file: crates/rules/tests/readings/a-standing-that-lacks-its-proposals.json
----
-error: the standing cannot be read: missing field `proposals` at line 1 column 49

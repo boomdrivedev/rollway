@@ -1,0 +1,38 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: 'rust'
+layer: 'library'
+
+# A change to the source of the rules or of the brief runs the command line's
+# checks too, and a change to their tests does not.
+dependsOn: ['rules', 'brief']
+
+tasks:
+  format:
+    script: 'cargo fmt --check -p rollway-command && biome format crates/rollway-command/tests'
+    inputs: ['/crates/rollway-command/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # Clippy runs the compiler's type check, then its lints (one-task-per-check).
+  lint:
+    command: 'cargo clippy -p rollway-command --all-targets --all-features -- -D warnings'
+    inputs: ['/crates/rollway-command/Cargo.toml', '/crates/rollway-command/{src,tests,examples}/**/*.rs', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # Its unit test holds crates/rules/src/events/ byte for byte to what weir's
+  # generator writes from the published schemas that devenv.yaml pins.
+  test:
+    script: 'cargo test -p rollway-command'
+    inputs: ['/crates/rollway-command/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # The program that the tests start, which cargo builds for the whole suite and
+  # not for a run narrowed to one of its tests' programs. In no layer.
+  examples:
+    command: 'cargo build -p rollway-command --examples'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
+  # The tests named after `--`, as `moon run command:test-files -- store::tables`.
+  test-files:
+    command: 'cargo test -p rollway-command'
+    deps: ['~:examples']
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

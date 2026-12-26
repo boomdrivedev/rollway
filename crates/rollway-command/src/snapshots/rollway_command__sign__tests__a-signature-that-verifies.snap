@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/sign.rs
+expression: answer
+---
+verified
