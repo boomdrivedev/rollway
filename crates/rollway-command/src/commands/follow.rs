@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-use rollway_rules::{due, Bolt, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{Bolt, BoltStage, Due, Unit, UnitState};
 use serde::Serialize;
 use serde_json::json;
 use weir_resident::children::Run;
@@ -179,7 +179,7 @@ impl Piece {
     }
 
     /// The command `flume <act> <place> <more>` in the piece's repository.
-    fn flume(&self, act: &str, more: &str) -> String {
+    pub(super) fn flume(&self, act: &str, more: &str) -> String {
         let space = if more.is_empty() { "" } else { " " };
         let (place, folder) = (quoted(self.place.as_ref()), quoted(&self.folder));
         format!("flume {act} {place}{space}{more} --repository {folder}")
@@ -496,7 +496,7 @@ fn turned(made: &Made, bolts: &Bolts) -> bool {
         .into_iter()
         .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt));
     closes.next().is_some()
-        || due(standing, &made.places).iter().any(|next| match next {
+        || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
         })
@@ -686,7 +686,9 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let bolt = standing.plan.bolt(&place.bolt);
         if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
             let head = place.head_commit.as_deref();
-            of_bolt(&waits_for_approval(host, bolt, head));
+            let refused = &made.plan.runs.refused_approvals;
+            let is_refused = refused.contains_key(&bolt.bolt);
+            of_bolt(&waits_for_approval(host, bolt, head, is_refused));
         }
     }
     let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
@@ -1478,15 +1480,54 @@ mod tests {
             let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": support::PLACE, "at": support::AT});
             support::write(&host, "v2.BoltPolicySet", policy).await;
             let yes = json!({
-                "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada",
-                "signature": support::SIGNATURE, "at": support::AT,
+                "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
             });
+            let yes = support::signed_by(&support::a_key(), yes);
             support::write(&host, "v2.BoltApproved", yes).await;
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
             let words = left(followed(&mut host).await.1);
             let yes = format!("rollway approve --bolt the-bolt --artifact {B}");
             assert!(words.contains(&yes), "{words}");
+            assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// A yes that does not verify, of a unit in a new bolt: a follow asks
+    /// for no place, ends and names the unit.
+    #[test]
+    fn a_unit_whose_approval_does_not_verify() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let (proposal, bolt) = (id(0xa1), id(0xb1));
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+            yes["notes"] = json!("Another's.");
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("does not verify"), "{words}");
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// A yes that does not verify drops a bolt's last queued unit: the merge
+    /// is not asked for, and the follow names the bolt.
+    #[test]
+    fn a_bolt_that_a_yes_which_does_not_verify_changed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            let mut second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[&id(0xc1)]);
+            second["does"] = json!("drop");
+            let proposal = id(0xa2);
+            support::made(&host, &proposal, &[], &[second]).await;
+            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+            yes["notes"] = json!("Another's.");
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("ask for its merge yourself"), "{words}");
             assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
         });
     }
