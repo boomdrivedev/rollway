@@ -91,8 +91,8 @@ pub fn branch(name: &str) -> String {
     format!("bolt/{name}")
 }
 
-/// The branch that `unit` starts from, its bolt's, or none for a chore,
-/// which flume starts from its repository's default branch.
+/// The branch that `unit` starts from, its bolt's, or none where it has
+/// no bolt: flume starts it from its repository's default branch.
 pub fn base(standing: &Standing, unit: &Unit) -> Option<String> {
     let bolt = standing.plan.bolt(unit.bolt.as_deref()?)?;
     Some(branch(&bolt.name))
