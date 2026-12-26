@@ -27,7 +27,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use livestore_schema::Event as _;
-use rollway_rules::{due, judge, Act, BoltPlace, BoltStage, Due, Standing, Unit, UnitState};
+use rollway_rules::{
+    due, judge, unit_brief, Act, BoltPlace, BoltStage, Due, Standing, Unit, UnitState,
+};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -35,7 +37,6 @@ use weir_resident::children::Run;
 
 use super::bolts::{change_of, needs_approval, waits_for_approval, Bolts};
 use super::follow::{Change, What};
-use super::plan::name_in;
 use super::{Answer, Host, Outcome, Refused};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Fact, Launch, Launched, Record};
@@ -575,30 +576,9 @@ fn launch_of(
         kind: unit.kind.clone(),
         name: unit.name.clone(),
         base: base(standing, unit),
-        brief: brief(standing, unit),
+        brief: unit_brief(standing, unit),
         recipient: recipient.map(str::to_owned),
     }
-}
-
-/// The brief of `unit`'s launch, in Markdown: its words, its claims, the
-/// names of the units that it waited for, and its bolt's name and goal, each
-/// left out where empty. It holds nothing else of another unit
-/// (a-units-launch-carries-only-its-unit).
-fn brief(standing: &Standing, unit: &Unit) -> String {
-    let listed = |heading: &str, items: Vec<String>| {
-        let items: Vec<String> = items.iter().map(|item| format!("- {item}")).collect();
-        (!items.is_empty()).then(|| format!("## {heading}\n\n{}", items.join("\n")))
-    };
-    let waited = unit.waits.iter().map(|id| name_in(&standing.plan, id));
-    let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
-    let parts = [
-        (!unit.words.is_empty()).then(|| unit.words.clone()),
-        listed("Claims", unit.claims.clone()),
-        listed("Merged before this unit", waited.collect()),
-        bolt.map(|bolt| format!("## Bolt\n\n{}: {}", bolt.name, bolt.goal)),
-    ];
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
-    parts.join("\n\n")
 }
 
 /// What a pass did.
@@ -898,7 +878,7 @@ mod launches {
             ],
         );
         assert_eq!(
-            brief(&plan.standing, &plan.standing.plan.units[1]),
+            unit_brief(&plan.standing, &plan.standing.plan.units[1]),
             format!(
                 "The words of second.\n\n\
                  ## Claims\n\n- {CLAIM}\n\n\

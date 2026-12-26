@@ -66,6 +66,11 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
 - **THEN** the brief holds the unit's words, the claim as `<name>@<version>`, the merged unit's name, and the bolt's name and goal, and not the merged unit's words
 
+#### Scenario: The same brief from both builds
+
+- **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
+- **THEN** each gives the text that the case's snapshot holds
+
 ### Requirement: flume says where a repository's folder is
 
 Rollway SHALL ask flume for the folder of a unit's repository by its address, `<owner>/<name>`, and SHALL give that folder to the launch. Where flume holds no folder of the repository, Rollway SHALL ask for no launch of the unit, and the answer SHALL name the unit and say that the host keeps no clone of its repository.

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
+use crate::brief::unit_brief;
 use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
 use crate::plan::Standing;
@@ -125,6 +126,16 @@ pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
     let places: Vec<BoltPlace> =
         serde_json::from_str(places).map_err(|error| unread("the bolts' places", &error))?;
     Ok(written(&due(&standing, &places)))
+}
+
+/// Gives the brief of the launch of the unit whose id is `unit`, of the
+/// plan of the standing whose text is `standing`: Markdown, not JSON, or the
+/// words that say why there is none.
+pub fn unit_brief_json(standing: &str, unit: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let held = standing.plan.unit(unit);
+    let held = held.ok_or_else(|| format!("the plan holds no unit {unit}"))?;
+    Ok(unit_brief(&standing, held))
 }
 
 /// The standing whose text is `standing`, or the words that say why it

@@ -11,6 +11,7 @@
       "crates/brief/tests/briefs/**",
       "crates/brief/tests/composed/**",
       "crates/brief/tests/wasm/**",
+      "crates/rules/tests/briefs/**",
       "crates/rules/tests/cases/**",
       "crates/rules/tests/due/**",
       "crates/rules/tests/readings/**",

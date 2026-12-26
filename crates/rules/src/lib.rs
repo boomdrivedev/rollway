@@ -19,6 +19,7 @@
 //! a-reader-names-each-event-by-its-stores-generated-definition).
 
 pub mod act;
+mod brief;
 mod due;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
@@ -41,8 +42,9 @@ pub mod verdict;
 mod wasm;
 
 pub use act::{Act, Unreadable};
+pub use brief::unit_brief;
 pub use due::{due, BoltPlace, BoltStage, Due};
-pub use json::{due_json, judge_json, part_standings_json, proposed_json};
+pub use json::{due_json, judge_json, part_standings_json, proposed_json, unit_brief_json};
 pub use judge::{judge, verdict};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,

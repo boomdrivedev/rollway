@@ -203,6 +203,15 @@ The module's `due` SHALL take a standing and a list of what is known of its bolt
 - **WHEN** a JavaScript host gives `due` a place whose `stage` is `landed`
 - **THEN** it throws an `Error` whose words name the stages
 
+### Requirement: The module gives the brief of a unit's launch
+
+The module's `unit_brief` SHALL take a standing as JSON text and the id of a unit, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. Where the plan holds no such unit it SHALL throw an `Error` that names the id.
+
+#### Scenario: A unit that the plan does not hold
+
+- **WHEN** a JavaScript host gives `unit_brief` the id of no unit of the standing
+- **THEN** it throws an `Error` whose words hold that id
+
 ### Requirement: The module reads each case of the readings as the machine's build does
 
 Each case of the rules' table of the readings' cases SHALL be read by both readings of the machine's build, whose two answers the case's two snapshots hold, and by the WebAssembly module's `proposed` and `part_standings`, built for size by `crates/rules/build-wasm.sh`, whose answers SHALL equal the snapshots'.

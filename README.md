@@ -52,7 +52,7 @@ repositories and its state as its changes leave the plan, and
 `part_standings`, where each part of each
 proposal stands, each as JSON text, for a materializer that folds each
 event, and `due`, what is due of a plan: a bolt's place, a unit, or a
-bolt's merge.
+bolt's merge, and `unit_brief`, the text that a unit's launch carries.
 
 **The brief.** `rollway-brief` composes the brief of each planning run
 from what is due, as JSON text of at most 16,384 characters, the most
