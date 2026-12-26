@@ -6,32 +6,18 @@
 //! Rollway holds no code that makes or checks a signature: weir-sign's
 //! `ssh-keygen` signs, and its check reads no file and runs no program.
 //!
-//! Rollway's own part is the namespace, the bytes that an answer signs,
-//! the RFC 8785 JSON of its event's arguments without `signature`, and the
+//! Rollway's own part is the namespace, the bytes that an act signs, which
+//! the rules make ([`rollway_rules::signed::signed_bytes`]), and the
 //! touch that a signature needs: weir-sign takes a plain key too, and
 //! answers whether a touch signed, and Rollway takes only a signature that
 //! a touch made. The signer is a seam: weir-sign's [`SshKeygen`], or keys
 //! made in software for the crate's unit tests.
-
-use serde_json::Value;
 
 use weir_sign::Touch;
 pub use weir_sign::{fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen};
 
 /// The namespace that every member's signature in Rollway is made in.
 pub const NAMESPACE: &str = "rollway";
-
-/// The bytes that an answer signs: the RFC 8785 JSON of its event's
-/// arguments `args` without `signature`.
-pub fn signed_bytes(args: &Value) -> Result<Vec<u8>, String> {
-    let mut args = args.clone();
-    if let Some(fields) = args.as_object_mut() {
-        fields.remove("signature");
-    }
-    serde_json_canonicalizer::to_vec(&args).map_err(|error| {
-        format!("the answer's arguments are not written as RFC 8785 JSON: {error}")
-    })
-}
 
 /// Takes `key` only where a touch signs with it, where weir-sign's
 /// `check_key_type` answers [`Touch::Yes`]: a key of a security key's type,
@@ -396,7 +382,7 @@ mod tests {
             "at": "2026-12-11T09:00:00Z",
         });
         assert_eq!(
-            String::from_utf8(signed_bytes(&args).unwrap()).unwrap(),
+            String::from_utf8(rollway_rules::signed::signed_bytes(&args)).unwrap(),
             r#"{"answer":"approved","at":"2026-12-11T09:00:00Z","changes":2,"notes":"Yes.","proposal":"0a","units":[{"claims":[],"unit":"01"}]}"#
         );
     }

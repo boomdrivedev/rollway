@@ -100,7 +100,7 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 ### Requirement: The plan gives the acts passed over on bolts and units
 
-`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` and `v5.PartAnswered`, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
+`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
 
 #### Scenario: A hold and a proposal passed over
 

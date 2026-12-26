@@ -20,5 +20,5 @@ inputs:
   # The published schemas, at the commit that production speaks: its marks.json
   # marks stable each version of Rollway's store.
   schemas:
-    url: github:boomdrivedev/schemas/ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736
+    url: github:boomdrivedev/schemas/ad8063053e4d960c1691b1bd02e07dbdc42d166d
     flake: false

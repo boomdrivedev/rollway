@@ -305,6 +305,15 @@ A part's yes or drop that reads change K SHALL change the plan where each part o
 - **WHEN** a waiting proposal has member A's and member B's parts, A's part is approved at change 0, a change then sets the points of a unit of A's part, and a member approves B's part at change 1
 - **THEN** the rules take it, the plan stands as it stood, and the proposal waits on A's part
 
+### Requirement: An answer or a change that names an older proposal is refused
+
+A `v5.ProposalAnswered`, a `v5.ProposalPartAnswered` and a `v5.ProposalChanged` each name the proposal by its hash as their maker read it, and a part's answer the part by its own. The rules SHALL refuse one whose hash is not that of the proposal, or of the part, as it stands, under the rule that a proposal changed since, and SHALL say so. An older event names no hash, and the rules SHALL judge it by the change that it reads.
+
+#### Scenario: A yes after a change
+
+- **WHEN** a member reads a waiting proposal, the proposal changes, and the member's yes names the hash that it had
+- **THEN** the rules refuse the yes under the rule that a proposal changed since, and the proposal waits
+
 ### Requirement: A part's send back leaves the proposal waiting
 
 A part's send back SHALL leave the proposal waiting and the plan as it stood. Each other part's answer SHALL stand as it stood, and each repository that the proposal covers SHALL stay in the proposal.
@@ -335,7 +344,7 @@ The plan change SHALL leave out each unit that is in a dropped part: it SHALL ma
 
 ### Requirement: A whole answer is refused on a proposal with parts
 
-The rules SHALL refuse a whole answer, `v1.ProposalAnswered`, to a proposal that holds a parts set or a part's answer, under the rule that a proposal has parts. They SHALL judge a whole answer to any other proposal as before.
+The rules SHALL refuse a whole answer, `v5.ProposalAnswered` or the older `v1.ProposalAnswered`, to a proposal that holds a parts set or a part's answer, under the rule that a proposal has parts. They SHALL judge a whole answer to any other proposal as before.
 
 #### Scenario: A whole yes of a proposal with parts
 

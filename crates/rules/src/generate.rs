@@ -14,12 +14,13 @@
 //! and reasons, a start's and a landing's branch and revision, a policy's
 //! setter, a unit run's `seq`, a bolt owner's branch, an answer's notes, and
 //! a leaver's ledger entry and units. A unit's run is now of version 1 and
-//! now of version 2.
+//! now of version 2, and an act on a proposal or a bolt's owner now of the
+//! events that Rollway writes and now of the older ones.
 
 use livestore_schema::Event as _;
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
@@ -27,6 +28,7 @@ use crate::act::{
 };
 use crate::events::{v1, v2, v4, v5};
 use crate::proposing::View;
+use crate::signed::{part_hash, proposal_hash, FORMAT};
 use crate::{
     judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy, Proposal,
     ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
@@ -382,6 +384,8 @@ fn answer_part(standing: &Standing, seed: &Seed) -> Act {
     let Some(proposal) = waiting_at(standing, seed.a) else {
         return Act::AnswerPart(AnswerPart {
             proposal: "e".repeat(32),
+            proposal_hash: None,
+            part_hash: None,
             owner: None,
             answer: Answer::Approved,
             changes: 0,
@@ -414,6 +418,8 @@ fn answer_part(standing: &Standing, seed: &Seed) -> Act {
     };
     Act::AnswerPart(AnswerPart {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
+        part_hash: None,
         owner,
         answer,
         changes,
@@ -660,6 +666,7 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Change(ChangeProposal {
             proposal: "e".repeat(32),
+            proposal_hash: None,
             number: 1,
             change: Change::Drop {
                 unit: "a".repeat(32),
@@ -743,6 +750,7 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
     Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
         number,
         change,
     })
@@ -759,6 +767,7 @@ fn answer(standing: &Standing, seed: &Seed) -> Act {
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Answer(AnswerProposal {
             proposal: "e".repeat(32),
+            proposal_hash: None,
             answer: Answer::Approved,
             changes: 0,
             units: Vec::new(),
@@ -783,6 +792,7 @@ fn answer(standing: &Standing, seed: &Seed) -> Act {
     };
     Act::Answer(AnswerProposal {
         proposal: proposal.proposal.clone(),
+        proposal_hash: None,
         answer,
         changes,
         units,
@@ -853,6 +863,48 @@ fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
 }
 
+/// The fields that the form `rollway-act/1` adds to `act`, an act on a
+/// proposal, and none for any other: now and then with the hash of another
+/// proposal, as where it changed since its maker read it.
+fn form(
+    standing: &Standing,
+    act: &Act,
+    seed: &Seed,
+    fresh: &Fresh,
+    by_member: bool,
+) -> Map<String, Value> {
+    let (name, proposal, part) = match act {
+        Act::Change(change) => ("ProposalChanged", &change.proposal, None),
+        Act::Answer(answer) => ("ProposalAnswered", &answer.proposal, None),
+        Act::AnswerPart(answer) => (
+            "ProposalPartAnswered",
+            &answer.proposal,
+            Some(answer.owner.as_deref()),
+        ),
+        _ => return Map::new(),
+    };
+    let another = "0".repeat(64);
+    let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
+    let signed = by_member || !matches!(act, Act::Change(_));
+    let mut fields = Map::new();
+    let mut add = |name: &str, value: Value| fields.insert(name.to_owned(), value);
+    add("format", json!(FORMAT));
+    add("act", json!(name));
+    add("drive", json!("local"));
+    add("proposal_hash", json!(hash.as_ref().unwrap_or(&another)));
+    if let Some(owner) = part {
+        let hash = part_hash(standing, proposal, owner);
+        add("part_hash", json!(hash.as_ref().unwrap_or(&another)));
+    }
+    add(
+        "read_up_to",
+        json!({"number": fresh.events, "head": another}),
+    );
+    let last = (signed && fresh.events > 0).then_some(&another);
+    add("signers_last_act", json!(last));
+    fields
+}
+
 /// `act` as the store's log holds its event: its name, by its generated
 /// type, and the arguments that the rules read with every other argument
 /// that its version requires.
@@ -869,6 +921,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     let revision = format!("{:040x}", fresh.events + 1);
     let by_member = seed.d.is_multiple_of(2);
     let second = seed.c & 1 == 1;
+    let newer = fresh.events.is_multiple_of(2);
     let (place, signature) = if by_member {
         (Value::Null, json!(SIGNATURE))
     } else {
@@ -890,12 +943,20 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             }),
         ),
         Act::Change(change) => (
-            v1::ProposalChanged::NAME,
+            if newer {
+                v5::ProposalChanged::NAME
+            } else {
+                v1::ProposalChanged::NAME
+            },
             read_args(change),
             json!({"place": place, "signature": signature, "at": at}),
         ),
         Act::Answer(answer) => (
-            v1::ProposalAnswered::NAME,
+            if newer {
+                v5::ProposalAnswered::NAME
+            } else {
+                v1::ProposalAnswered::NAME
+            },
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
@@ -978,7 +1039,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::OwnBolt(own) => (
-            v4::BoltOwned::NAME,
+            if newer {
+                v5::BoltOwnerSet::NAME
+            } else {
+                v4::BoltOwned::NAME
+            },
             read_args(own),
             json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
         ),
@@ -988,12 +1053,20 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             json!({"at": at}),
         ),
         Act::AnswerPart(answer) => (
-            v5::PartAnswered::NAME,
+            if newer {
+                v5::ProposalPartAnswered::NAME
+            } else {
+                v5::PartAnswered::NAME
+            },
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::UnownBolt(unown) => (
-            v5::BoltUnowned::NAME,
+            if newer {
+                v5::BoltOwnerRemoved::NAME
+            } else {
+                v5::BoltUnowned::NAME
+            },
             read_args(unown),
             json!({
                 "branch": format!("bolt/{}", bolt_name(standing, &unown.bolt)),
@@ -1011,6 +1084,9 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
         );
         if run && second {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
+        }
+        if newer {
+            args.extend(form(standing, act, seed, fresh, by_member));
         }
     }
     Event {

@@ -79,7 +79,11 @@ wasm-bindgen = "=0.2.127"
 # crates above stay at d9d6029e: a newer weir takes LiveStore at a newer
 # revision, a change of its own. The crate needs no other package, so a
 # build holds one copy of each crate all the same.
-weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "b3a12ed09e39a29def2a326c390894f74bc5ea65" }
+weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "3e816606e72db6dd920aa1841c9747ddd1d063c6" }
+# The hash tree of a store's log, whose head a signed act names with how far
+# its member had read (each-stores-log-is-proved-by-a-hash-tree). It is at
+# weir-git-tree's revision, and needs no other crate of weir.
+weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "3e816606e72db6dd920aa1841c9747ddd1d063c6" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -104,6 +108,9 @@ ssh-key = { version = "0.6.7", features = ["ed25519", "p256"] }
 # The RFC 8785 JSON of an answer's arguments, which its signature is made
 # over, at Boom's version.
 serde_json_canonicalizer = "=0.4.1"
+# The SHA-256 of a proposal, a part and a signed act, at the version that
+# weir takes.
+sha2 = "0.11"
 # Rollway's settings, which are TOML.
 toml = "1"
 # The moment of a proposal and of an answer, written in RFC 3339, and the
