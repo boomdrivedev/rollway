@@ -23,24 +23,27 @@
 //! `rollway run --follow`, in [`super::follow`], makes this same pass again
 //! and again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use livestore_schema::Event as _;
+use rollway_rules::records::{
+    base, ended_unit, launched_unit, refused, unread_unit, End, Fact, Launched, Record, Started,
+    UnitEnd,
+};
 use rollway_rules::{
-    due, judge, unit_brief, Act, BoltPlace, BoltStage, Due, Standing, Unit, UnitState,
+    due, judge, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Standing, Unit,
+    UnitState,
 };
 use serde_json::{json, Value};
-use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
 use weir_resident::children::Run;
 
-use super::bolts::{change_of, needs_approval, waits_for_approval, Bolts};
+use super::bolts::{approval_awaited, change_of, Bolts};
 use super::follow::{Change, What};
-use super::{Answer, Host, Outcome, Refused};
+use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::events::{v1, v2, Event};
-use crate::flume::{self, Fact, Launch, Launched, Record};
-use crate::store::drive_store::{Runs, Started, WriteError};
+use crate::flume::{self, Launch};
+use crate::store::drive_store::{Runs, WriteError};
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -107,29 +110,38 @@ pub(super) async fn pass(
         ))
         .into());
     }
-    let (standing, runs, position) = host
+    let (mut standing, runs, position) = host
         .store
         .reading(|reading| Ok((reading.standing()?, reading.runs()?, reading.position()?)))
         .await
         .map_err(Refused::Words)?;
+    // An approval that does not verify lets no head through.
+    for bolt in &mut standing.plan.bolts {
+        let refused = runs.refused_approvals.get(&bolt.bolt);
+        bolt.approvals
+            .retain(|each| refused.is_none_or(|refused| !refused.contains(each)));
+    }
     let mut plan = Plan { standing, runs };
 
-    // The launch of a bolt's place is no unit's run, so the position can be
-    // past it.
-    let has_bolts = plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open());
-    let after = if has_bolts && !bolts.read {
+    // The launch of a bolt's place is no unit's run, and no run holds each
+    // end of a started unit's place, so the position can be past them.
+    let has_places =
+        plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open()) || !plan.runs.started.is_empty();
+    let after = if has_places && !bolts.read {
         0
     } else {
         position
     };
     let mut first = flume::launches(&*host.run, &drive, after).map_err(Unmade::Unread)?;
     let mut last = first.last;
-    bolts.take(&first.records);
+    bolts.places.take(&first.records);
     bolts.read |= after == 0;
     bolts.begin();
     first.records.retain(|record| record.number > position);
+    let mut records = bolts.places.unheld(&plan.runs.started, position);
+    records.append(&mut first.records);
     let mut pass = Pass::default();
-    let taken = plan.take(&first.records);
+    let taken = plan.take(&records);
     host.store
         .write_all(&taken.events)
         .await
@@ -167,9 +179,15 @@ pub(super) async fn pass(
         }
     }
 
-    let mut places = bolts.known(&*host.run, &plan.standing, &plan.runs.entered, clones);
+    let mut places = bolts.known(
+        &*host.run,
+        &plan.standing,
+        &plan.runs.entered,
+        (&drive, recipient),
+        clones,
+    );
     let mut any = false;
-    for next in due(&plan.standing, &places) {
+    for next in plan.due(&places) {
         let Due::StartBolt(id) = next else { continue };
         let Some(bolt) = plan.standing.plan.bolt(&id) else {
             continue;
@@ -184,7 +202,17 @@ pub(super) async fn pass(
         }
         any |= clones.folder(&*host.run, &bolt.repository).is_ok();
     }
-    let next = due(&plan.standing, &places);
+    let next = plan.due(&places);
+    pass.not_started.extend(plan.unverified(host));
+    for next in due(&plan.standing, &places) {
+        let Due::RequestMerge(id) = next else {
+            continue;
+        };
+        let bolt = plan.standing.plan.bolt(&id);
+        if let Some((bolt, why)) = bolt.zip(plan.runs.unverified_bolts.get(&id)) {
+            bolts.unverified(&*host.run, bolt, why, clones);
+        }
+    }
     let mut asked = plan.launch(host, &drive, recipient, clones, &next, &mut pass);
     asked.any |= any;
     for next in next {
@@ -206,7 +234,7 @@ pub(super) async fn pass(
         match flume::launches(&*host.run, &drive, first.last) {
             Ok(second) => {
                 last = second.last;
-                bolts.take(&second.records);
+                bolts.places.take(&second.records);
                 let taken = plan.take(&second.records);
                 match host.store.write_all(&taken.events).await {
                     Ok(()) => pass.wrote(taken),
@@ -217,7 +245,7 @@ pub(super) async fn pass(
             Err(why) => pass.unread(&asked.launched, &why),
         }
     }
-    pass.end(host, bolts, &plan.standing, &places);
+    pass.end(host, bolts, &plan, &places);
     Ok(Made {
         pass,
         plan,
@@ -306,6 +334,16 @@ pub(super) struct Unrecorded {
     pub(super) unit: Named,
     number: Option<i64>,
     pub(super) why: String,
+    /// Whether the record ends the place that the unit runs in, so that the
+    /// unit stays started and nothing more comes of it.
+    is_end: bool,
+}
+
+impl Unrecorded {
+    /// Whether it is the end of the started unit `unit`.
+    pub(super) fn is_end_of(&self, unit: &str) -> bool {
+        self.is_end && self.unit.unit == unit
+    }
 }
 
 impl Named {
@@ -332,23 +370,49 @@ impl Named {
 }
 
 impl Plan {
+    /// What is due, where `places` is what is known of the bolts: nothing
+    /// starts from an approval that does not verify, no unit and no bolt
+    /// that only such units wait in, and no bolt whose units one changed is
+    /// merged.
+    pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
+        let verifies = |unit: &Unit| !self.runs.unverified.contains_key(&unit.id);
+        let mut next = due(&self.standing, places);
+        next.retain(|next| match next {
+            Due::StartUnit(id) => self.standing.plan.unit(id).is_some_and(verifies),
+            Due::StartBolt(id) => self.standing.plan.units.iter().any(|unit| {
+                unit.bolt.as_ref() == Some(id) && unit.state == UnitState::Queued && verifies(unit)
+            }),
+            Due::RequestMerge(id) => !self.runs.unverified_bolts.contains_key(id),
+        });
+        next
+    }
+
+    /// Each queued unit whose approval does not verify, with why and what a
+    /// person does about it.
+    fn unverified(&self, host: &Host) -> Vec<(Named, String)> {
+        let units = self.standing.plan.units.iter();
+        let queued = units.filter(|unit| unit.state == UnitState::Queued);
+        let units = queued.filter_map(|unit| {
+            let why = self.runs.unverified.get(&unit.id)?;
+            let named = Named::of(unit);
+            let again = again(host, &self.standing, &named);
+            Some((named, format!("{why}; nothing starts from it, so {again}")))
+        });
+        units.collect()
+    }
+
     /// Takes `records`, the launches and ends of one read of flume's store,
     /// in their order. Each that is a unit's becomes its run, judged over
     /// what the runs before it leave.
     fn take(&mut self, records: &[Record]) -> Taken {
-        let refused: BTreeSet<&str> = records
-            .iter()
-            .filter(|record| matches!(&record.fact, Fact::End(end) if end.outcome == "refused"))
-            .map(|record| record.place.as_str())
-            .collect();
+        let refused = refused(records);
         let mut taken = Taken::default();
         for record in records {
             let given = match &record.fact {
                 Fact::Launch(_) if refused.contains(record.place.as_str()) => None,
-                Fact::Launch(launch) => self
-                    .launched(launch)
+                Fact::Launch(launch) => launched_unit(&self.standing, &self.runs.entered, launch)
                     .map(|unit| (Named::of(unit), Ok(started(unit, launch, record)))),
-                Fact::End(_) => self.ended(record),
+                Fact::End(end) => self.ended(record, end),
                 Fact::Unread { name, why } => self.unread(record, name.as_deref(), why),
             };
             let Some((unit, run)) = given else { continue };
@@ -370,94 +434,63 @@ impl Plan {
                         commit,
                     });
                 }
-                Err(why) => taken.unrecorded.push(Unrecorded {
-                    unit,
-                    number: Some(record.number),
-                    why,
-                }),
+                Err(why) => {
+                    let started = self.runs.started.get(&unit.unit);
+                    let is_end = started.is_some_and(|started| started.place == record.place);
+                    taken.unrecorded.push(Unrecorded {
+                        unit,
+                        number: Some(record.number),
+                        why,
+                        is_end,
+                    });
+                }
             }
         }
         taken
     }
 
-    /// The queued unit whose launch `launch` is, by what Rollway asks of
-    /// flume: its repository, its name, its kind at any version and its
-    /// bolt's branch. A launch from before the unit entered the plan is an
-    /// earlier unit's of the same name.
-    fn launched(&self, launch: &Launched) -> Option<&Unit> {
-        self.standing.plan.units.iter().find(|unit| {
-            unit.state == UnitState::Queued
-                && launch.repository.as_ref() == Some(&unit.repository)
-                && unit.name == launch.name
-                && is_kind(&unit.kind, &launch.kind)
-                && base(&self.standing, unit).is_none_or(|base| base == launch.base)
-                && !self
-                    .runs
-                    .entered
-                    .get(&unit.id)
-                    .is_some_and(|entered| is_before(&launch.launched_at, entered))
-        })
-    }
-
-    /// The started unit whose place `record` ends, with its run, or with why
-    /// no run holds the end; none where no unit runs in the place.
-    fn ended(&self, record: &Record) -> Option<(Named, Result<UnitRun, String>)> {
-        let Fact::End(end) = &record.fact else {
-            return None;
-        };
-        let (id, place) = self
-            .runs
-            .started
-            .iter()
-            .find(|(_, started)| started.place == record.place)?;
-        let unit = Named::of(self.standing.plan.unit(id)?);
-        let run = match (end.outcome.as_str(), &end.commit) {
-            ("landed", Some(commit)) => Ok(UnitRun {
+    /// The started unit whose place `end` of `record` ends, with its run, or
+    /// with why no run holds the end; none where no unit runs in the place.
+    fn ended(&self, record: &Record, end: &End) -> Option<(Named, Result<UnitRun, String>)> {
+        let (unit, how) = ended_unit(&self.standing, &self.runs.started, &record.place, end)?;
+        let run = match how {
+            UnitEnd::Merged { branch, commit } => Ok(UnitRun {
                 name: v2::UnitMerged::NAME,
                 args: json!({
-                    "unit": id,
-                    "branch": place.branch,
+                    "unit": unit.id,
+                    "branch": branch,
                     "revision": commit,
                     "at": end.ended_at,
                     "seq": record.number,
                 }),
             }),
-            ("landed", None) => Err("its place landed, and the end names no commit".to_owned()),
-            ("dropped", _) => Ok(UnitRun {
+            UnitEnd::NoCommit => Err("its place landed, and the end names no commit".to_owned()),
+            UnitEnd::Dropped => Ok(UnitRun {
                 name: v2::UnitDropped::NAME,
                 args: json!({
-                    "unit": id,
+                    "unit": unit.id,
                     "place": record.place,
                     "at": end.ended_at,
                     "seq": record.number,
                 }),
             }),
-            (outcome, _) => Err(format!("its place ended {outcome}, which is no unit's end")),
+            UnitEnd::Other(outcome) => {
+                Err(format!("its place ended {outcome}, which is no unit's end"))
+            }
         };
-        Some((unit, run))
+        Some((Named::of(unit), run))
     }
 
     /// The unit that `record`, which does not read because of `why`, can be
-    /// of: the one that runs in its place, or the queued one of the name
-    /// `name` that its launch gives. Any other record is another place's,
-    /// and stops nothing.
+    /// of, where `name` is the name that its launch gives. A record of no
+    /// unit stops nothing.
     fn unread(
         &self,
         record: &Record,
         name: Option<&str>,
         why: &str,
     ) -> Option<(Named, Result<UnitRun, String>)> {
-        let runs = self.runs.started.iter();
-        let mut here = runs.filter(|(_, started)| started.place == record.place);
-        let unit = match here.next() {
-            Some((id, _)) => self.standing.plan.unit(id)?,
-            None => self
-                .standing
-                .plan
-                .units
-                .iter()
-                .find(|unit| unit.state == UnitState::Queued && Some(&*unit.name) == name)?,
-        };
+        let unit = unread_unit(&self.standing, &self.runs.started, &record.place, name)?;
         let why = format!("flume's record of it does not read: {why}");
         Some((Named::of(unit), Err(why)))
     }
@@ -465,7 +498,7 @@ impl Plan {
     /// `run` judged by the rules over the plan, which it moves: its event
     /// and the state that it leaves its unit in, or why it is refused.
     fn judged(&mut self, run: UnitRun) -> Result<(Event, UnitState), String> {
-        let event = Event::read(run.name, run.args.clone()).map_err(|why| why.to_string())?;
+        let event = Event::write(run.name, run.args.clone()).map_err(|why| why.to_string())?;
         let act = Act::from_event(run.name, run.args).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
         let state = match &event {
@@ -497,7 +530,7 @@ impl Plan {
     /// by the rules over the plan, which it moves, or why it is refused.
     fn closed(&mut self, close: Value) -> Result<Event, String> {
         let name = v1::BoltClosed::NAME;
-        let event = Event::read(name, close.clone()).map_err(|why| why.to_string())?;
+        let event = Event::write(name, close.clone()).map_err(|why| why.to_string())?;
         let act = Act::from_event(name, close).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
         Ok(event)
@@ -555,36 +588,6 @@ fn started(unit: &Unit, launch: &Launched, record: &Record) -> UnitRun {
     }
 }
 
-/// Whether the launch's kind `launched`, `<source>/<name>@<version>`, is the
-/// unit's kind `named`: of its name, of its source where `named` gives one,
-/// and at any version.
-pub(super) fn is_kind(named: &str, launched: &str) -> bool {
-    fn unversioned(kind: &str) -> &str {
-        kind.split_once('@').map_or(kind, |(kind, _)| kind)
-    }
-    let (named, launched) = (unversioned(named), unversioned(launched));
-    if named.contains('/') {
-        named == launched
-    } else {
-        launched.rsplit('/').next() == Some(named)
-    }
-}
-
-/// Whether the moment `at` is before `entered`, each in RFC 3339. A moment
-/// that does not read is before none: the run that names it is then refused
-/// with words, and not passed over.
-pub(super) fn is_before(at: &str, entered: &str) -> bool {
-    let read = |moment| OffsetDateTime::parse(moment, &Rfc3339).ok();
-    matches!((read(at), read(entered)), (Some(at), Some(entered)) if at < entered)
-}
-
-/// The branch that `unit` starts from, its bolt's, or none for a chore,
-/// which flume starts from its repository's default branch.
-fn base(standing: &Standing, unit: &Unit) -> Option<String> {
-    let bolt = standing.plan.bolt(unit.bolt.as_deref()?)?;
-    Some(format!("bolt/{}", bolt.name))
-}
-
 /// What Rollway asks of flume to run `unit` on `drive`, in its repository's
 /// clone at `folder`, whose place's ends go to `recipient`.
 fn launch_of(
@@ -603,6 +606,29 @@ fn launch_of(
         brief: unit_brief(standing, unit),
         recipient: recipient.map(str::to_owned),
     }
+}
+
+/// What a person does about the started unit `unit`, whose place ended in a
+/// way that no run holds, with the command where its claims give one.
+fn todo(host: &Host, standing: &Standing, unit: &Named) -> String {
+    let again = again(host, standing, unit);
+    format!("; it stays started and nothing that waits for it starts, so {again}")
+}
+
+/// How a person brings the work of `unit` into the plan again.
+fn again(host: &Host, standing: &Standing, unit: &Named) -> String {
+    let claims = standing.plan.unit(&unit.unit).map(|unit| &unit.claims[..]);
+    let (by, command) = match claims {
+        Some(claims @ [_, ..]) => (
+            "ask for",
+            format!("ask {} {}", unit.repository, claims.join(" ")),
+        ),
+        _ => ("propose", "propose <draft>".to_owned()),
+    };
+    format!(
+        "{by} its work again under another name: {}",
+        next_command(host, &format!("rollway {command}"))
+    )
 }
 
 /// What a pass did.
@@ -626,21 +652,29 @@ impl Pass {
     /// Ends the pass: names the branch that each bolt that it started was
     /// made from, and each bolt that waits for the person or that flume
     /// refused.
-    fn end(&mut self, host: &Host, bolts: &Bolts, standing: &Standing, places: &[BoltPlace]) {
+    fn end(&mut self, host: &Host, bolts: &Bolts, plan: &Plan, places: &[BoltPlace]) {
+        let (standing, refused) = (&plan.standing, &plan.runs.refused_approvals);
         for (_, id, change) in &mut self.bolts {
             if change.change == What::Started {
                 let bolt = standing.plan.bolt(id);
-                change.branch = bolt.and_then(|bolt| bolts.base(bolt));
+                change.branch = bolt
+                    .and_then(|bolt| bolts.places.base(bolt))
+                    .map(str::to_owned);
             }
         }
         for (id, change) in &bolts.refused {
             self.of_bolt(id, change.clone());
         }
+        for ended in self.unrecorded.iter_mut().filter(|each| each.is_end) {
+            ended.why.push_str(&todo(host, standing, &ended.unit));
+        }
         for place in places {
             let bolt = standing.plan.bolt(&place.bolt);
-            if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
+            if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place))
+            {
                 let head = place.head_commit.as_deref();
-                self.of_bolt(&bolt.bolt, waits_for_approval(host, bolt, head));
+                let is_refused = refused.contains_key(&bolt.bolt);
+                self.of_bolt(&bolt.bolt, approval_awaited(host, bolt, head, is_refused));
             }
         }
     }
@@ -665,6 +699,7 @@ impl Pass {
                 unit: run.unit,
                 number: Some(run.number),
                 why: why.to_owned(),
+                is_end: false,
             }));
     }
 
@@ -680,6 +715,7 @@ impl Pass {
                     unit: unit.clone(),
                     number: None,
                     why: format!("flume launched it, and its start is not recorded: {why}"),
+                    is_end: false,
                 });
             }
         }
@@ -716,7 +752,10 @@ impl Pass {
         }
         json["not_started"] = Value::Array(listed);
         let mut listed = Vec::new();
-        for Unrecorded { unit, number, why } in &self.unrecorded {
+        for Unrecorded {
+            unit, number, why, ..
+        } in &self.unrecorded
+        {
             let record =
                 number.map_or_else(String::new, |number| format!(", flume's record {number}"));
             text.push_str(&format!(
@@ -745,7 +784,6 @@ mod tests {
 
     use super::*;
     use crate::commands::support::{id, AT, CLAIM, ROLLWAY};
-    use crate::flume::End;
 
     /// A moment after the tests' units entered the plan.
     pub(super) const LATER: &str = "2026-12-12T10:00:00Z";
@@ -1421,6 +1459,30 @@ mod pass {
         });
     }
 
+    /// A yes whose signature names no key, as another program could write
+    /// it: nothing starts, and the pass names the unit, why and what a
+    /// person does.
+    #[test]
+    fn an_approval_that_does_not_verify() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
+            let units = [unit(&first, Some(&bolt), "first", &[])];
+            support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+            yes["signature"] = json!(support::SIGNATURE);
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            flume.holds(0, 5, &[]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(flume.asked(), ["launches 0"]);
+            assert_eq!(names(&answer, "not_started"), ["first"]);
+            for words in ["does not verify", "under another name: rollway ", &proposal] {
+                assert!(answer.text.contains(words), "{}", answer.text);
+            }
+            assert_eq!(state(&host, &first).await, UnitState::Queued);
+        });
+    }
+
     #[test]
     fn a_held_bolt() {
         kit::run(Setup::default(), |kit| async move {
@@ -1617,6 +1679,7 @@ mod fails {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended, Run as Runs};
     use weir_resident::kit::{self, Scripted, Setup};
     use weir_resident::store::DriveId;
@@ -1776,9 +1839,9 @@ mod fails {
     }
 
     impl Runs for Looking {
-        fn output(&self, call: Call) -> io::Result<Ended> {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
             self.read.lock().unwrap().push(units_now(&self.folders));
-            self.script.output(call)
+            self.script.output(call, halt)
         }
     }
 

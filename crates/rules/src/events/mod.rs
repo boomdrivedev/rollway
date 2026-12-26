@@ -30,9 +30,22 @@ pub const NAMES: &[&str] = &[
     "v2.UnitStarted",
     "v3.RepositoriesPlanned",
     "v4.BoltOwned",
+    "v5.BoltBranchCreated",
+    "v5.BoltMergeCancelRequested",
+    "v5.BoltMergeRequested",
+    "v5.BoltMergeStatusChanged",
+    "v5.BoltOwnerRemoved",
+    "v5.BoltOwnerSet",
     "v5.BoltUnowned",
     "v5.PartAnswered",
+    "v5.ProposalAnswered",
+    "v5.ProposalChanged",
+    "v5.ProposalPartAnswered",
     "v5.ProposalPartsSet",
+    "v5.WorkAttemptFinished",
+    "v5.WorkAttemptStarted",
+    "v5.WorkRemoved",
+    "v5.WorkRetryRequested",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -51,6 +64,11 @@ pub fn check(
 ) -> ::std::result::Result<(), ::weir_instance::Refused> {
     ::weir_instance::check(SCHEMA, name, args)
 }
+/// The name `v<N>.<Name>` of each event marked skippable, by
+/// version and then by name: a reader that does not know one of
+/// these events may pass over it. Every other event is critical,
+/// and a reader that does not know it stops at it.
+pub const SKIPPABLE: &[&str] = &[];
 /// Each event of each version: `<Name>` in the lowest version that
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
 #[derive(Clone, Debug)]
@@ -75,9 +93,22 @@ pub enum Event {
     V2UnitStarted(v2::UnitStarted),
     RepositoriesPlanned(v3::RepositoriesPlanned),
     BoltOwned(v4::BoltOwned),
+    BoltBranchCreated(v5::BoltBranchCreated),
+    BoltMergeCancelRequested(v5::BoltMergeCancelRequested),
+    BoltMergeRequested(v5::BoltMergeRequested),
+    BoltMergeStatusChanged(v5::BoltMergeStatusChanged),
+    BoltOwnerRemoved(v5::BoltOwnerRemoved),
+    BoltOwnerSet(v5::BoltOwnerSet),
     BoltUnowned(v5::BoltUnowned),
     PartAnswered(v5::PartAnswered),
+    V5ProposalAnswered(v5::ProposalAnswered),
+    V5ProposalChanged(v5::ProposalChanged),
+    ProposalPartAnswered(v5::ProposalPartAnswered),
     ProposalPartsSet(v5::ProposalPartsSet),
+    WorkAttemptFinished(v5::WorkAttemptFinished),
+    WorkAttemptStarted(v5::WorkAttemptStarted),
+    WorkRemoved(v5::WorkRemoved),
+    WorkRetryRequested(v5::WorkRetryRequested),
 }
 impl ::std::convert::From<v1::BoltClosed> for Event {
     fn from(event: v1::BoltClosed) -> Self {
@@ -179,6 +210,36 @@ impl ::std::convert::From<v4::BoltOwned> for Event {
         Event::BoltOwned(event)
     }
 }
+impl ::std::convert::From<v5::BoltBranchCreated> for Event {
+    fn from(event: v5::BoltBranchCreated) -> Self {
+        Event::BoltBranchCreated(event)
+    }
+}
+impl ::std::convert::From<v5::BoltMergeCancelRequested> for Event {
+    fn from(event: v5::BoltMergeCancelRequested) -> Self {
+        Event::BoltMergeCancelRequested(event)
+    }
+}
+impl ::std::convert::From<v5::BoltMergeRequested> for Event {
+    fn from(event: v5::BoltMergeRequested) -> Self {
+        Event::BoltMergeRequested(event)
+    }
+}
+impl ::std::convert::From<v5::BoltMergeStatusChanged> for Event {
+    fn from(event: v5::BoltMergeStatusChanged) -> Self {
+        Event::BoltMergeStatusChanged(event)
+    }
+}
+impl ::std::convert::From<v5::BoltOwnerRemoved> for Event {
+    fn from(event: v5::BoltOwnerRemoved) -> Self {
+        Event::BoltOwnerRemoved(event)
+    }
+}
+impl ::std::convert::From<v5::BoltOwnerSet> for Event {
+    fn from(event: v5::BoltOwnerSet) -> Self {
+        Event::BoltOwnerSet(event)
+    }
+}
 impl ::std::convert::From<v5::BoltUnowned> for Event {
     fn from(event: v5::BoltUnowned) -> Self {
         Event::BoltUnowned(event)
@@ -189,9 +250,44 @@ impl ::std::convert::From<v5::PartAnswered> for Event {
         Event::PartAnswered(event)
     }
 }
+impl ::std::convert::From<v5::ProposalAnswered> for Event {
+    fn from(event: v5::ProposalAnswered) -> Self {
+        Event::V5ProposalAnswered(event)
+    }
+}
+impl ::std::convert::From<v5::ProposalChanged> for Event {
+    fn from(event: v5::ProposalChanged) -> Self {
+        Event::V5ProposalChanged(event)
+    }
+}
+impl ::std::convert::From<v5::ProposalPartAnswered> for Event {
+    fn from(event: v5::ProposalPartAnswered) -> Self {
+        Event::ProposalPartAnswered(event)
+    }
+}
 impl ::std::convert::From<v5::ProposalPartsSet> for Event {
     fn from(event: v5::ProposalPartsSet) -> Self {
         Event::ProposalPartsSet(event)
+    }
+}
+impl ::std::convert::From<v5::WorkAttemptFinished> for Event {
+    fn from(event: v5::WorkAttemptFinished) -> Self {
+        Event::WorkAttemptFinished(event)
+    }
+}
+impl ::std::convert::From<v5::WorkAttemptStarted> for Event {
+    fn from(event: v5::WorkAttemptStarted) -> Self {
+        Event::WorkAttemptStarted(event)
+    }
+}
+impl ::std::convert::From<v5::WorkRemoved> for Event {
+    fn from(event: v5::WorkRemoved) -> Self {
+        Event::WorkRemoved(event)
+    }
+}
+impl ::std::convert::From<v5::WorkRetryRequested> for Event {
+    fn from(event: v5::WorkRetryRequested) -> Self {
+        Event::WorkRetryRequested(event)
     }
 }
 impl Event {
@@ -221,9 +317,22 @@ impl Event {
             Event::V2UnitStarted(_) => "v2.UnitStarted",
             Event::RepositoriesPlanned(_) => "v3.RepositoriesPlanned",
             Event::BoltOwned(_) => "v4.BoltOwned",
+            Event::BoltBranchCreated(_) => "v5.BoltBranchCreated",
+            Event::BoltMergeCancelRequested(_) => "v5.BoltMergeCancelRequested",
+            Event::BoltMergeRequested(_) => "v5.BoltMergeRequested",
+            Event::BoltMergeStatusChanged(_) => "v5.BoltMergeStatusChanged",
+            Event::BoltOwnerRemoved(_) => "v5.BoltOwnerRemoved",
+            Event::BoltOwnerSet(_) => "v5.BoltOwnerSet",
             Event::BoltUnowned(_) => "v5.BoltUnowned",
             Event::PartAnswered(_) => "v5.PartAnswered",
+            Event::V5ProposalAnswered(_) => "v5.ProposalAnswered",
+            Event::V5ProposalChanged(_) => "v5.ProposalChanged",
+            Event::ProposalPartAnswered(_) => "v5.ProposalPartAnswered",
             Event::ProposalPartsSet(_) => "v5.ProposalPartsSet",
+            Event::WorkAttemptFinished(_) => "v5.WorkAttemptFinished",
+            Event::WorkAttemptStarted(_) => "v5.WorkAttemptStarted",
+            Event::WorkRemoved(_) => "v5.WorkRemoved",
+            Event::WorkRetryRequested(_) => "v5.WorkRetryRequested",
         }
     }
     /// The number of the event's version.
@@ -249,9 +358,22 @@ impl Event {
             Event::V2UnitStarted(_) => 2,
             Event::RepositoriesPlanned(_) => 3,
             Event::BoltOwned(_) => 4,
+            Event::BoltBranchCreated(_) => 5,
+            Event::BoltMergeCancelRequested(_) => 5,
+            Event::BoltMergeRequested(_) => 5,
+            Event::BoltMergeStatusChanged(_) => 5,
+            Event::BoltOwnerRemoved(_) => 5,
+            Event::BoltOwnerSet(_) => 5,
             Event::BoltUnowned(_) => 5,
             Event::PartAnswered(_) => 5,
+            Event::V5ProposalAnswered(_) => 5,
+            Event::V5ProposalChanged(_) => 5,
+            Event::ProposalPartAnswered(_) => 5,
             Event::ProposalPartsSet(_) => 5,
+            Event::WorkAttemptFinished(_) => 5,
+            Event::WorkAttemptStarted(_) => 5,
+            Event::WorkRemoved(_) => 5,
+            Event::WorkRetryRequested(_) => 5,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -278,24 +400,61 @@ impl Event {
             Event::V2UnitStarted(event) => ::serde_json::to_value(event),
             Event::RepositoriesPlanned(event) => ::serde_json::to_value(event),
             Event::BoltOwned(event) => ::serde_json::to_value(event),
+            Event::BoltBranchCreated(event) => ::serde_json::to_value(event),
+            Event::BoltMergeCancelRequested(event) => ::serde_json::to_value(event),
+            Event::BoltMergeRequested(event) => ::serde_json::to_value(event),
+            Event::BoltMergeStatusChanged(event) => ::serde_json::to_value(event),
+            Event::BoltOwnerRemoved(event) => ::serde_json::to_value(event),
+            Event::BoltOwnerSet(event) => ::serde_json::to_value(event),
             Event::BoltUnowned(event) => ::serde_json::to_value(event),
             Event::PartAnswered(event) => ::serde_json::to_value(event),
+            Event::V5ProposalAnswered(event) => ::serde_json::to_value(event),
+            Event::V5ProposalChanged(event) => ::serde_json::to_value(event),
+            Event::ProposalPartAnswered(event) => ::serde_json::to_value(event),
             Event::ProposalPartsSet(event) => ::serde_json::to_value(event),
+            Event::WorkAttemptFinished(event) => ::serde_json::to_value(event),
+            Event::WorkAttemptStarted(event) => ::serde_json::to_value(event),
+            Event::WorkRemoved(event) => ::serde_json::to_value(event),
+            Event::WorkRetryRequested(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
-    /// Holds the event's arguments to its version.
+    /// Holds the event's arguments to its version. A writer makes its
+    /// event from JSON with `write`, which refuses a property that the
+    /// version lacks and names its place.
     pub fn check(&self) -> ::std::result::Result<(), ::weir_instance::Refused> {
         self::check(self.name(), &self.args())
     }
-    /// Reads the event of `name` from its arguments, only once they
-    /// pass its check: a name of no event is refused, and so are
-    /// arguments the check refuses, as it refuses them.
+    /// Reads the event of `name`, which a store gave, from its
+    /// arguments: leaves out each property that the event's version
+    /// lacks, at any depth, and holds the rest to the version. A
+    /// name of no event is refused, and so are arguments whose rest
+    /// the check refuses, as it refuses it. A writer makes its event
+    /// with `write`, which refuses a property that this read would
+    /// leave out.
     pub fn read(
         name: &str,
         args: ::serde_json::Value,
     ) -> ::std::result::Result<Event, ::weir_instance::Refused> {
-        self::check(name, &args)?;
+        let args = ::weir_instance::read(SCHEMA, name, args)?;
+        Event::typed(name, args)
+    }
+    /// Makes the event of `name`, which a tool means to write, from
+    /// its arguments. It refuses a property that the event's version
+    /// lacks, at any depth, naming the place of each, and then what
+    /// the check refuses. It writes nothing.
+    pub fn write(
+        name: &str,
+        args: ::serde_json::Value,
+    ) -> ::std::result::Result<Event, ::weir_instance::Refused> {
+        ::weir_instance::write(SCHEMA, name, &args)?;
+        Event::typed(name, args)
+    }
+    /// The event of `name` from arguments that its version takes.
+    fn typed(
+        name: &str,
+        args: ::serde_json::Value,
+    ) -> ::std::result::Result<Event, ::weir_instance::Refused> {
         let unread = || ::weir_instance::Refused::Unread {
             name: name.to_string(),
         };
@@ -398,6 +557,36 @@ impl Event {
                     .map(Event::BoltOwned)
                     .map_err(|_| unread())
             }
+            "v5.BoltBranchCreated" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltBranchCreated)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltMergeCancelRequested" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltMergeCancelRequested)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltMergeRequested" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltMergeRequested)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltMergeStatusChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltMergeStatusChanged)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltOwnerRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltOwnerRemoved)
+                    .map_err(|_| unread())
+            }
+            "v5.BoltOwnerSet" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BoltOwnerSet)
+                    .map_err(|_| unread())
+            }
             "v5.BoltUnowned" => {
                 ::serde_json::from_value(args)
                     .map(Event::BoltUnowned)
@@ -408,9 +597,44 @@ impl Event {
                     .map(Event::PartAnswered)
                     .map_err(|_| unread())
             }
+            "v5.ProposalAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V5ProposalAnswered)
+                    .map_err(|_| unread())
+            }
+            "v5.ProposalChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V5ProposalChanged)
+                    .map_err(|_| unread())
+            }
+            "v5.ProposalPartAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalPartAnswered)
+                    .map_err(|_| unread())
+            }
             "v5.ProposalPartsSet" => {
                 ::serde_json::from_value(args)
                     .map(Event::ProposalPartsSet)
+                    .map_err(|_| unread())
+            }
+            "v5.WorkAttemptFinished" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkAttemptFinished)
+                    .map_err(|_| unread())
+            }
+            "v5.WorkAttemptStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkAttemptStarted)
+                    .map_err(|_| unread())
+            }
+            "v5.WorkRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkRemoved)
+                    .map_err(|_| unread())
+            }
+            "v5.WorkRetryRequested" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkRetryRequested)
                     .map_err(|_| unread())
             }
             _ => {
@@ -490,13 +714,52 @@ impl Event {
                 Event::BoltOwned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
+                Event::BoltBranchCreated(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltMergeCancelRequested(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltMergeRequested(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltMergeStatusChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltOwnerRemoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BoltOwnerSet(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::BoltUnowned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::PartAnswered(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
+                Event::V5ProposalAnswered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V5ProposalChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ProposalPartAnswered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::ProposalPartsSet(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorkAttemptFinished(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorkAttemptStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorkRemoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorkRetryRequested(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

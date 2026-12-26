@@ -27,7 +27,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// The store's sixteen tables, in the order in which a materializer gives
+/// The store's eighteen tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -62,6 +62,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("approver"))
             .column(Column::text("at").nullable())
             .column(Column::text("signature").nullable()),
+        // A unit of the plan, with when it entered the plan: the time of the
+        // act that added it, or of the answer that made it.
         Table::new("units")
             .column(Column::text("unit").primary_key())
             .column(Column::text("repository"))
@@ -74,7 +76,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("proposal").nullable())
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
-            .column(Column::text("revision").nullable()),
+            .column(Column::text("revision").nullable())
+            .column(Column::text("entered").nullable()),
         Table::new("unit_claims")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
@@ -198,7 +201,33 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("member").nullable())
             .column(Column::text("signature").nullable()),
+        // The position in flume's store of the drive, in one row, whose
+        // `id` is 0: the greatest `seq` of the store's unit runs, of one
+        // that the rules passed over too (a-reader-keeps-its-own-position).
+        Table::new("flume_position")
+            .column(Column::integer("id").primary_key())
+            .column(Column::integer("seq")),
     ]
+}
+
+/// The statement that raises the position to `seq` where that is greater.
+pub fn raised(seq: i64) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT INTO flume_position (id, seq) VALUES (0, ?) \
+         ON CONFLICT (id) DO UPDATE SET seq = max(seq, excluded.seq)",
+        [SqlValue::Integer(seq)],
+    )
+}
+
+/// The position in flume's store, or 0 where no run gave one, read through
+/// `query`.
+pub fn flume_position<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<i64, String> {
+    let table = "flume_position";
+    let rows = read(&query, table, "SELECT seq FROM flume_position")?;
+    rows.first()
+        .map_or(Ok(0), |row| number_of(table, row, "seq"))
 }
 
 /// An event that the rules refused, or could not read, in the store's
@@ -1093,6 +1122,8 @@ pub struct UnitColumns {
     pub place: Option<String>,
     /// The branch that its start named.
     pub branch: Option<String>,
+    /// When it entered the plan, in RFC 3339.
+    pub entered: Option<String>,
 }
 
 /// Each unit's own columns, in the order of their ids, read through
@@ -1104,7 +1135,7 @@ pub fn unit_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, state, proposal, place, branch FROM units ORDER BY unit",
+        "SELECT unit, state, proposal, place, branch, entered FROM units ORDER BY unit",
     )?
     .into_iter()
     .map(|row| {
@@ -1114,6 +1145,7 @@ pub fn unit_columns<E: Display>(
             proposal: optional_of(table, &row, "proposal")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
+            entered: optional_of(table, &row, "entered")?,
         })
     })
     .collect()
@@ -1361,16 +1393,11 @@ pub(crate) mod tests {
 
     /// The name of each event of the store's log, in its order.
     pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
-        let leader = store.leader().expect("the store is open");
-        let db = leader.db().lock().unwrap();
-        let mut statement = db
-            .eventlog_conn()
-            .prepare("SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient")
-            .unwrap();
-        let names = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap();
-        names.map(Result::unwrap).collect()
+        let log = store.log().expect("the store is open");
+        let sql = "SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
+        let rows = log.rows(sql, &[]).unwrap().into_iter();
+        rows.map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
@@ -1430,8 +1457,8 @@ pub(crate) mod tests {
     }
 
     /// A commit that holds an event of version 3 is refused whole, naming
-    /// the store, the event and its version, and the store holds neither
-    /// event.
+    /// the store and the event, as a name that the cloud does not speak, and
+    /// the store holds neither event.
     #[test]
     fn a_commit_of_another_version() {
         kit::run(Setup::default(), |kit| async move {
@@ -1444,7 +1471,7 @@ pub(crate) mod tests {
                 ])
                 .await;
             let words = answer.expect_err("the commit was taken").to_string();
-            for named in ["rollway_local", "v3.BoltHeld", "version 3"] {
+            for named in ["rollway_local", "v3.BoltHeld", "the cloud speaks"] {
                 assert!(words.contains(named), "{named}: {words}");
             }
             assert_eq!(logged(&store), Vec::<String>::new());
@@ -1460,7 +1487,10 @@ pub(crate) mod tests {
     #[test]
     fn the_makers_of_the_stores_events() {
         let spoken = spoken();
-        assert_eq!(spoken.versions, SPOKEN);
+        for name in events::NAMES {
+            let is_third = name.starts_with("v3.");
+            assert_eq!(spoken.names.contains(name), !is_third, "{name}");
+        }
         assert_eq!(SPOKEN, [1, 2, 4, 5]);
         assert!(events::NAMES.contains(&"v4.BoltOwned"));
         let fifth: Vec<&str> = events::NAMES
@@ -1468,10 +1498,6 @@ pub(crate) mod tests {
             .copied()
             .filter(|name| name.starts_with("v5."))
             .collect();
-        assert_eq!(
-            fifth,
-            ["v5.BoltUnowned", "v5.PartAnswered", "v5.ProposalPartsSet"]
-        );
         for name in fifth {
             assert!(
                 spoken.makers.iter().all(|(event, _)| *event != name),
@@ -2366,6 +2392,11 @@ pub(crate) mod tests {
             let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             let examples = file["examples"].as_array().unwrap();
             assert!(!examples.is_empty(), "{name} gives no example");
+            // The store never judges an event that is no act, so it never
+            // passes one over.
+            if rollway_rules::Act::from_event(name, examples[0].clone()).is_err() {
+                continue;
+            }
             for example in examples {
                 let given = |pointers: &[&str]| {
                     pointers

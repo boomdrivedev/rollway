@@ -6,22 +6,36 @@
 //! flume's store is read through flume alone
 //! (a-reader-keeps-its-own-position).
 //!
-//! Each read has the family's limit for a try. The launch has none, since a
-//! launch that is killed partway can leave a place that no answer names, and
-//! the ask for a landing has none for the same reason.
+//! Each call ends at its limit, so that a flume that hangs holds no pass for
+//! good (a-call-that-can-wait-never-holds-a-queue): a read at the family's
+//! limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge
+//! at [`SUBMIT_FOR`]. A launch that is stopped can leave a place that no
+//! answer names. The pass reads flume's store again after its launches, so it
+//! finds that place there.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
+use rollway_rules::records::{Fact, Record};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use weir_bounded::{Stopped, TRY_FOR};
+use weir_bounded::{Halt, Stopped, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
 
 use crate::programs;
 
 /// The program.
 pub const FLUME: &str = "flume";
+
+/// The most that a launch may take. A launch readies its place before it
+/// answers, and flume ends that setup at 55 minutes, so an hour ends only a
+/// launch of a flume that hangs.
+pub const LAUNCH_FOR: Duration = Duration::from_secs(60 * 60);
+
+/// The most that the ask for a bolt's merge may take. It runs no setup, and
+/// flume waits up to 60 seconds for each line of the merge queue's answer.
+pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// The launches and ends of one read, in the order of flume's store.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -54,57 +68,6 @@ fn each_record<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<Record>, D::Er
         }))
     });
     Ok(records.collect())
-}
-
-/// One launch or end, by its number in flume's store of the drive, with the
-/// place that it is of.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Record {
-    pub number: i64,
-    pub place: String,
-    #[serde(flatten)]
-    pub fact: Fact,
-}
-
-/// What a record says of its place.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Fact {
-    Launch(Launched),
-    End(End),
-    /// A record of a form that Rollway does not read, with the name that a
-    /// launch gives and why.
-    #[serde(skip)]
-    Unread {
-        name: Option<String>,
-        why: String,
-    },
-}
-
-/// A place's launch, as flume's store holds it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Launched {
-    pub name: String,
-    /// The kind, `<source>/<name>@<version>`.
-    pub kind: String,
-    /// The repository, `<owner>/<name>`, or none where its clone's origin
-    /// is no such address, such as a folder.
-    pub repository: Option<String>,
-    /// The branch that the place was cut from.
-    pub base: String,
-    /// When it was launched, in RFC 3339.
-    pub launched_at: String,
-}
-
-/// A place's end, as flume's store holds it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct End {
-    /// `landed`, `dropped`, `done` or `refused`.
-    pub outcome: String,
-    /// The commit that landed, or none.
-    pub commit: Option<String>,
-    /// When it ended, in RFC 3339.
-    pub ended_at: String,
 }
 
 /// What a launch asks of flume.
@@ -201,12 +164,14 @@ pub struct Fix {
 }
 
 impl Place {
-    /// Whether nobody asked for the merge of what the base place holds now.
-    /// flume says so itself, also where a fix has landed since the merge
-    /// queue sent the last request back.
+    /// Whether the merge of what the base place holds now is to be asked
+    /// for: nobody asked, which flume says itself, also where a fix has
+    /// landed since the merge queue sent the last request back, and no fix
+    /// is live, whose landing changes what is asked for.
     pub fn is_unsubmitted(&self) -> bool {
+        let is_live = |fix: &Fix| fix.ended == "live";
         let waits = self.waiting_on.as_ref();
-        waits.is_some_and(|waiting| waiting.why == "unsubmitted")
+        waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
     }
 }
 
@@ -298,6 +263,13 @@ pub struct Waiting {
     pub words: Option<String>,
 }
 
+impl Waiting {
+    /// Whether a base place waits for the ask for its merge.
+    pub fn is_for_a_request(&self) -> bool {
+        self.why == "unsubmitted"
+    }
+}
+
 /// The run of a statechart.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -316,10 +288,7 @@ pub fn launches(run: &dyn Run, drive: &str, after: i64) -> Result<Records, Strin
     command
         .args(["launches", "--json", "--drive", drive, "--after"])
         .arg(after.to_string());
-    let answer = asked(
-        run,
-        Call::new("flume launches", command).with_limit(TRY_FOR),
-    )?;
+    let answer = asked(run, Call::new("flume launches", command, TRY_FOR))?;
     read::<Answer>("flume launches", answer).map(|answer| answer.launches)
 }
 
@@ -336,7 +305,7 @@ pub fn clone(run: &dyn Run, repository: &str) -> Result<Option<PathBuf>, String>
     }
     let mut command = Command::new(FLUME);
     command.args(["clone", "--json", repository]);
-    let answer = asked(run, Call::new("flume clone", command).with_limit(TRY_FOR))?;
+    let answer = asked(run, Call::new("flume clone", command, TRY_FOR))?;
     read::<Answer>("flume clone", answer).map(|answer| answer.clone.folder)
 }
 
@@ -363,7 +332,7 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
     command
         .args(["status", place, "--json", "--repository"])
         .arg(folder);
-    let answer = match asked(run, Call::new("flume status", command).with_limit(TRY_FOR)) {
+    let answer = match asked(run, Call::new("flume status", command, TRY_FOR)) {
         // flume names what it does not hold in words alone.
         Err(words) if words.starts_with("no place ") => return Ok(None),
         answer => answer?,
@@ -378,7 +347,7 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
     command
         .args(["retry", place, "--submission", "--json", "--repository"])
         .arg(folder);
-    asked(run, Call::new("flume retry", command)).map(|_| ())
+    asked(run, Call::new("flume retry", command, SUBMIT_FOR)).map(|_| ())
 }
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
@@ -417,7 +386,7 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
-    let answer = asked(run, Call::new("flume launch", command))?;
+    let answer = asked(run, Call::new("flume launch", command, LAUNCH_FOR))?;
     serde_json::from_value(answer["launched"]["place"].clone())
         .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
 }
@@ -426,9 +395,9 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
 /// not run or did not end within the call's limit, or it refused, in its own
 /// words.
 fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
-    let (what, limit) = (call.what().to_owned(), call.limit().unwrap_or_default());
+    let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
-        .output(call)
+        .output(call, &Halt::default())
         .map_err(|error| format!("{what} did not run: {error}"))?;
     match ended.stopped {
         Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, "the host", limit)),
@@ -468,8 +437,8 @@ fn read<T: serde::de::DeserializeOwned>(what: &str, answer: Value) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::time::Duration;
 
+    use rollway_rules::records::{End, Launched};
     use serde_json::json;
     use weir_resident::kit::{Answer, Scripted};
 
@@ -481,7 +450,7 @@ mod tests {
     fn answering(answer: Answer) -> impl Run {
         struct Any(Answer);
         impl Run for Any {
-            fn output(&self, call: Call) -> std::io::Result<Ended> {
+            fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
                 let script = Scripted::default();
                 let arguments: Vec<String> = call
                     .command()
@@ -490,7 +459,7 @@ mod tests {
                     .collect();
                 let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
                 script.script(FLUME, &arguments, self.0.clone());
-                script.output(call)
+                script.output(call, halt)
             }
         }
         Any(answer)
@@ -688,14 +657,15 @@ mod tests {
         assert!(absent.starts_with("flume launch did not run: "), "{absent}");
     }
 
-    /// Each read has the family's limit, the launch none; and a read that is
-    /// stopped at its limit names the read and the limit.
+    /// Each read has the family's limit, the launch an hour and the ask for a
+    /// merge five minutes; and a read and a launch that are stopped at their
+    /// limits each name the call and its limit.
     #[test]
     fn the_limit_of_each_call() {
         #[derive(Default)]
-        struct Stopping(Mutex<Vec<Option<Duration>>>);
+        struct Stopping(Mutex<Vec<Duration>>);
         impl Run for Stopping {
-            fn output(&self, call: Call) -> std::io::Result<Ended> {
+            fn output(&self, call: Call, _: &Halt) -> std::io::Result<Ended> {
                 self.0.lock().unwrap().push(call.limit());
                 Ok(Ended {
                     status: None,
@@ -714,7 +684,17 @@ mod tests {
             "{why}"
         );
         clone(&run, "boomdrivedev/rollway").unwrap_err();
-        launch(&run, &a_launch()).unwrap_err();
-        assert_eq!(*run.0.lock().unwrap(), [Some(TRY_FOR), Some(TRY_FOR), None]);
+        status(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
+        let why = launch(&run, &a_launch()).unwrap_err();
+        assert!(
+            why.contains("flume launch ") && why.contains("3600s"),
+            "{why}"
+        );
+        submit(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
+        let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
+        assert_eq!(
+            *run.0.lock().unwrap(),
+            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes]
+        );
     }
 }

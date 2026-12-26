@@ -8,7 +8,8 @@
 //! No tool of the family keeps a host's copy of its account's ledger yet,
 //! so the host's reader fails saying so, and a command that names a member
 //! from its key is refused before any key signs. The change that gives a
-//! host its copy changes [`host`] alone.
+//! host its copy changes [`host`], and the signer that
+//! [`crate::store::acts`] tells acts apart by, which is the key till then.
 
 use crate::sign::PublicKey;
 
@@ -53,7 +54,7 @@ mod tests {
     /// holds no copy of its account's ledger.
     #[test]
     fn the_hosts_reader_reads_no_copy() {
-        let key = SoftKey::new(Made::SecurityKey).public_key();
+        let key = SoftKey::new(Made::Ed25519Sk, 1).public_key();
         assert_eq!(host(&key), Err(NO_COPY.to_owned()));
     }
 }

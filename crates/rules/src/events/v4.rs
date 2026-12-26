@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v4.BoltOwned")]
-#[serde(deny_unknown_fields)]
 pub struct BoltOwned {
     ///When Rollway set it.
     pub at: Time,

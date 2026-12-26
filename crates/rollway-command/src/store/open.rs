@@ -7,17 +7,23 @@
 //! a-history-that-only-its-host-holds-lives-in-the-data-folder,
 //! a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 
+use std::future::Future;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+use weir_bounded::Halt;
+use weir_resident::children::Children;
 pub use weir_resident::store::{Build, DriveId, Folders};
 use weir_resident::store::{OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
+use weir_resident::tasks::Tasks;
 
-use super::{materialize, spoken, STORE};
+use super::{fields, materialize, spoken, STORE};
 
 /// The file of each account's folder that attaches the host to it, as
 /// flume writes it.
@@ -78,18 +84,52 @@ pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> O
 
 /// The host's credential store, reached at each ask for a sync token and
 /// at no other time, so no opening, and no store with no backend, reads
-/// it.
-struct HostCredentials;
+/// it. Each read is a child of the command, whose record lies in Rollway's
+/// state folder, the one here
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+struct HostCredentials(PathBuf);
 
-impl KeyStore for HostCredentials {
-    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
-        weir_attach::credential_store()?.keep(name, key)
-    }
-
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        weir_attach::credential_store()?.read(name)
+impl HostCredentials {
+    /// The child call of one read, whose children `tasks` end.
+    async fn children(&self, tasks: &Tasks) -> io::Result<Children> {
+        std::fs::create_dir_all(&self.0)?;
+        Children::own(&self.0, tasks, 1).await
     }
 }
+
+impl KeyStore for HostCredentials {
+    /// Refuses: flume attaches the host and keeps its key, which Rollway
+    /// only reads.
+    fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+        Err(KeyError::Store {
+            run: "the keep of the host's key".to_owned(),
+            why: "is flume's, and Rollway only reads the key".to_owned(),
+        })
+    }
+
+    fn read<'a>(&'a self, name: &'a KeyName, halt: &'a Halt) -> Read<'a> {
+        Box::pin(async move {
+            let tasks = Tasks::new();
+            let read = async {
+                let children = self.children(&tasks).await;
+                let children = children.map_err(|error| KeyError::Store {
+                    run: "the read of the host's key".to_owned(),
+                    why: format!("did not start: {error}"),
+                })?;
+                let keys = weir_attach::credential_store(Arc::new(children), halt).await?;
+                keys.read(name, halt).await
+            }
+            .await;
+            tasks.token().cancel();
+            tasks.tracker().close();
+            tasks.tracker().wait().await;
+            read
+        })
+    }
+}
+
+/// A read of the host's key, as [`KeyStore`] gives it.
+type Read<'a> = Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>>;
 
 /// Where the host's attachments lie, as the family's other tools find
 /// them: flume's accounts folder, each account's `host.toml` in a folder of
@@ -102,11 +142,12 @@ pub struct Accounts {
 
 impl Accounts {
     /// The accounts of the folder `folder`, with the host's credential
-    /// store.
-    pub fn at(folder: &Path) -> Accounts {
+    /// store, whose reads leave their records in Rollway's state folder
+    /// `state`.
+    pub fn at(folder: &Path, state: &Path) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys: Arc::new(HostCredentials),
+            keys: Arc::new(HostCredentials(state.to_path_buf())),
         }
     }
 
@@ -168,7 +209,8 @@ impl Accounts {
 /// Opens the drive's store, `stores/rollway_<drive>/` of the data folder
 /// or the state folder of `folders`, whichever holds it, through
 /// weir-resident on the current runtime, with the store's schema, as the
-/// cloud speaks it and with the build `build`, attached through `attached`
+/// cloud speaks it, with what its events' fields hold and with the build
+/// `build`, attached through `attached`
 /// where a `host.toml` names the drive with `rollway` among its stores,
 /// and with no backend otherwise.
 /// weir makes a new store with no backend in the data folder, and a new
@@ -191,6 +233,7 @@ pub async fn open(
         spoken(),
         build,
     );
+    opening.fields = fields();
     opening.attached = attached;
     weir_resident::store::open(opening, tasks, stop).await
 }
@@ -232,8 +275,8 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            HostKey::make().map(Some)
+        fn read<'a>(&'a self, _: &'a KeyName, _: &'a Halt) -> Read<'a> {
+            Box::pin(async { HostKey::make().map(Some) })
         }
     }
 

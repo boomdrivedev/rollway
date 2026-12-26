@@ -17,12 +17,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-use rollway_rules::{due, BoltStage, Due, Unit, UnitState};
+use rollway_rules::records::branch;
+use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
 use serde::Serialize;
 use serde_json::json;
 use weir_resident::children::Run;
 
-use super::bolts::{branch, needs_approval, waits_for_approval, Bolts};
+use super::bolts::{approval_awaited, change_of, Bolts};
 use super::plan::name_in;
 use super::run::{pass, Clones, Made, Unmade};
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
@@ -179,7 +180,7 @@ impl Piece {
     }
 
     /// The command `flume <act> <place> <more>` in the piece's repository.
-    fn flume(&self, act: &str, more: &str) -> String {
+    pub(super) fn flume(&self, act: &str, more: &str) -> String {
         let space = if more.is_empty() { "" } else { " " };
         let (place, folder) = (quoted(self.place.as_ref()), quoted(&self.folder));
         format!("flume {act} {place}{space}{more} --repository {folder}")
@@ -187,7 +188,7 @@ impl Piece {
 }
 
 /// `path` as a shell reads it back in one word.
-fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+@%".contains(c);
     if path.chars().all(plain) {
@@ -272,7 +273,7 @@ fn stage_name(session: &str) -> &str {
 pub fn waits(piece: &Piece, place: &Place) -> Option<Change> {
     if let Some(waiting) = &place.waiting_on {
         // A base place that nobody submitted waits for Rollway's own ask.
-        return (!place.is_unsubmitted()).then(|| asks(piece, waiting));
+        return (!waiting.is_for_a_request()).then(|| asks(piece, waiting));
     }
     let current = place.current.as_deref()?;
     let stage = place.stages.iter().find(|stage| stage.name == current)?;
@@ -363,7 +364,7 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
             match flume::launches(&*host.run, &drive, cursor) {
                 Ok(read) if read.records.is_empty() => cursor = read.last,
                 Ok(read) => {
-                    bolts.take(&read.records);
+                    bolts.places.take(&read.records);
                     break;
                 }
                 // flume's host can be starting again, and the next look
@@ -405,7 +406,10 @@ struct LiveFix {
 fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
     let mut said = Vec::new();
     for fix in fixes.iter_mut().filter(|fix| !fix.is_over) {
-        let Some(end) = bolts.end_on(&fix.piece.repository, &fix.base, &fix.name) else {
+        let Some(end) = bolts
+            .places
+            .end_on(&fix.piece.repository, &fix.base, &fix.name)
+        else {
             continue;
         };
         fix.is_over = true;
@@ -496,7 +500,7 @@ fn turned(made: &Made, bolts: &Bolts) -> bool {
         .into_iter()
         .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt));
     closes.next().is_some()
-        || due(standing, &made.places).iter().any(|next| match next {
+        || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
         })
@@ -508,7 +512,7 @@ struct Running {
     piece: Result<Piece, Change>,
 }
 
-/// The places of the plan that run: each started unit's, and that of each
+/// The places of the plan that run: each started unit's that has not ended, and that of each
 /// bolt whose merge was asked for.
 fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Vec<Running> {
     let mut of = |id: &str, repository: &str, name: String, place: String, at: &str| {
@@ -529,7 +533,12 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
     };
     let standing = &made.plan.standing;
     let mut running = Vec::new();
+    let is_over = |id: &str| made.pass.unrecorded.iter().any(|each| each.is_end_of(id));
     for (id, started) in &made.plan.runs.started {
+        // Nothing more comes of a place that ended.
+        if is_over(id) {
+            continue;
+        }
         if let Some(unit) = standing.plan.unit(id) {
             let place = flume::place_name(&unit.kind, &unit.name);
             let name = unit.name.clone();
@@ -543,7 +552,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         );
         let bolt = standing.plan.bolt(&place.bolt).filter(|_| asked);
         let Some(bolt) = bolt else { continue };
-        if let Some(at) = bolts.live(standing, &made.plan.runs.entered, bolt) {
+        if let Some(at) = bolts.places.live(standing, &made.plan.runs.entered, bolt) {
             let name = flume::place_name("bolt", &bolt.name);
             running.push(of(
                 &bolt.bolt,
@@ -633,7 +642,11 @@ fn read(run: &dyn Run, piece: &Piece, told: &mut Told, said: &mut Vec<Change>) -
 /// refused, each piece that is and why it does not run.
 fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let standing = &made.plan.standing;
-    let mut left = Vec::new();
+    let ended = made.pass.unrecorded.iter();
+    let ended = ended.filter(|each| each.is_end_of(&each.unit.unit));
+    let mut left: Vec<String> = ended
+        .map(|each| format!("{}: {}", each.unit.name, each.why))
+        .collect();
     let queued = |unit: &&Unit| unit.state == UnitState::Queued;
     for unit in standing.plan.units.iter().filter(queued) {
         let refused = made.pass.not_started.iter();
@@ -675,10 +688,17 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     bolts.refused.values().for_each(&mut of_bolt);
     for place in &made.places {
         let bolt = standing.plan.bolt(&place.bolt);
-        if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
+        if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place)) {
             let head = place.head_commit.as_deref();
-            of_bolt(&waits_for_approval(host, bolt, head));
+            let refused = &made.plan.runs.refused_approvals;
+            let is_refused = refused.contains_key(&bolt.bolt);
+            of_bolt(&approval_awaited(host, bolt, head, is_refused));
         }
+    }
+    let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
+    for bolt in standing.plan.bolts.iter().filter(held) {
+        let words = "it is held, so nothing of it starts or lands until a member releases it";
+        of_bolt(&change_of(bolt, What::Waits).with_words(words));
     }
     if left.is_empty() {
         let mut answer = Answer {
@@ -720,6 +740,7 @@ pub(super) mod world {
     use std::sync::{Arc, Mutex};
 
     use serde_json::Value;
+    use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
 
     use super::*;
@@ -736,6 +757,8 @@ pub(super) mod world {
         /// It landed at this commit.
         Lands(&'static str),
         Drops,
+        /// It ended done, which is no unit's end.
+        Done,
         /// It ended before this look.
         Gone,
         /// flume launches the first fix of the bolt `the-bolt`, whose place
@@ -803,11 +826,16 @@ pub(super) mod world {
     }
 
     impl State {
-        fn end(&mut self, place: &str, commit: Option<&str>) {
+        pub(in crate::commands) fn end(
+            &mut self,
+            place: &str,
+            outcome: &str,
+            commit: Option<&str>,
+        ) {
             let number = self.records.len() + 1;
             self.records
                 .push(json!({"number": number, "place": id_of(place), "end": {
-                    "outcome": if commit.is_some() { "landed" } else { "dropped" },
+                    "outcome": outcome,
                     "commit": commit,
                     "ended_at": format!("2026-12-12T11:00:{number:02}Z"),
                 }}));
@@ -897,13 +925,14 @@ pub(super) mod world {
                             Ok(json!({"status": {"places": [status]}}))
                         }
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
-                        Step::Lands(_) | Step::Drops => {
-                            let commit = match step {
-                                Step::Lands(commit) => Some(commit),
-                                _ => None,
+                        Step::Lands(_) | Step::Drops | Step::Done => {
+                            let (outcome, commit) = match step {
+                                Step::Lands(commit) => ("landed", Some(commit)),
+                                Step::Drops => ("dropped", None),
+                                _ => ("done", None),
                             };
                             self.steps.insert(place.clone(), vec![Step::Gone]);
-                            self.end(&place, commit);
+                            self.end(&place, outcome, commit);
                             Err(format!("no place {place} stands on this host"))
                         }
                         Step::Gone => Err(format!("no place {place} stands on this host")),
@@ -926,7 +955,7 @@ pub(super) mod world {
     }
 
     impl Run for World {
-        fn output(&self, call: Call) -> io::Result<Ended> {
+        fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
             let command = call.command();
             assert_eq!(command.get_program(), "flume");
             let arguments = command
@@ -1029,7 +1058,10 @@ mod tests {
     /// What a follow says, as text, and its outcome.
     async fn followed(host: &mut Host) -> (String, Outcome) {
         let (mut screen, told) = screen(pending());
-        let outcome = follow(host, None, &mut screen).await;
+        // One that never ends fails at once, on the kit's own clock.
+        let day = Duration::from_secs(86_400);
+        let follow = follow(host, None, &mut screen);
+        let outcome = tokio::time::timeout(day, follow).await.unwrap();
         let told = told.lock().unwrap();
         (told.iter().map(|each| each.text.clone()).collect(), outcome)
     }
@@ -1441,6 +1473,143 @@ mod tests {
             assert!(words.contains(&yes), "{words}");
             assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
         });
+    }
+
+    /// A manual bolt whose head moved after its yes asks for a new yes, of
+    /// the head that it has now.
+    #[test]
+    fn a_manual_bolt_whose_head_moved_after_its_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": support::PLACE, "at": support::AT});
+            support::write(&host, "v2.BoltPolicySet", policy).await;
+            let yes = json!({
+                "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
+            });
+            let yes = support::signed_by(&support::a_key(), yes);
+            support::write(&host, "v2.BoltApproved", yes).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("change--second", &[Step::Lands(B)]);
+            let words = left(followed(&mut host).await.1);
+            let yes = format!("rollway approve --bolt the-bolt --artifact {B}");
+            assert!(words.contains(&yes), "{words}");
+            assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// A yes that does not verify, of a unit in a new bolt: a follow asks
+    /// for no place, ends and names the unit.
+    #[test]
+    fn a_unit_whose_approval_does_not_verify() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let (proposal, bolt) = (id(0xa1), id(0xb1));
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+            yes["notes"] = json!("Another's.");
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("does not verify"), "{words}");
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// A yes that does not verify drops a bolt's last queued unit: the merge
+    /// is not asked for, and the follow names the bolt.
+    #[test]
+    fn a_bolt_that_a_yes_which_does_not_verify_changed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            let mut second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[&id(0xc1)]);
+            second["does"] = json!("drop");
+            let proposal = id(0xa2);
+            support::made(&host, &proposal, &[], &[second]).await;
+            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+            yes["notes"] = json!("Another's.");
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("ask for its merge yourself"), "{words}");
+            assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// The words of a follow that ends with something left.
+    fn left(outcome: Outcome) -> String {
+        match outcome {
+            Err(Refused::Words(words)) => words,
+            outcome => panic!("{outcome:?}"),
+        }
+    }
+
+    /// A held bolt whose units have landed is still open: the follow does
+    /// not end done, and names it.
+    #[test]
+    fn a_held_bolt_whose_units_have_landed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            super::super::run::run(&mut host, None).await.unwrap();
+            let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--first");
+            let held = json!({"bolt": id(0xb1), "by": support::PLACE, "at": support::AT});
+            support::write(&host, "v1.BoltHeld", held).await;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("bolt/the-bolt: it is held"), "{words}");
+        });
+    }
+
+    /// A started unit whose place ended done is said by each pass after,
+    /// with what to do, and a follow ends and names it, however often it is
+    /// started, though later runs moved Rollway's position past the end.
+    #[test]
+    fn a_unit_whose_place_ended_done() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let chores = [chore(&id(0xc1), "asks"), chore(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &chores).await;
+            world.goes("chore--asks", &[Step::Done]);
+            world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
+            let todo = "propose its work again under another name";
+            for _ in 0..2 {
+                let (said, outcome) = followed(&mut host).await;
+                assert_eq!(said.matches("not recorded asks").count(), 1, "{said}");
+                let words = left(outcome);
+                for part in ["asks: its place ended done", todo] {
+                    assert!(words.contains(part), "{part}: {words}");
+                }
+            }
+            let answer = super::super::run::run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["unrecorded"][0]["name"], "asks");
+            assert!(answer.text.contains(todo), "{}", answer.text);
+        });
+    }
+
+    /// The command that starts a bolt's dropped place again runs in any
+    /// folder: it names the repository, the drive and the recipient.
+    #[test]
+    fn a_bolt_whose_place_was_dropped() {
+        for (given, named) in [(None, "rollway"), (Some("a/role"), "a/role")] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                super::super::run::run(&mut host, None).await.unwrap();
+                world
+                    .0
+                    .lock()
+                    .unwrap()
+                    .end("bolt--the-bolt", "dropped", None);
+                let answer = super::super::run::run(&mut host, given).await.unwrap();
+                let command = format!(
+                    "flume launch --kind rollway/bolt --name the-bolt \
+                     --repository /clones/rollway --drive local --recipient {named}"
+                );
+                assert_eq!(answer.json["bolts"][0]["command"], command);
+            });
+        }
     }
 
     /// A plan with nothing to run, beside a proposal that waits: the follow

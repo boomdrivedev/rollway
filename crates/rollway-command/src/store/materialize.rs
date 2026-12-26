@@ -1,5 +1,5 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its twenty-two events, of versions 1, 2, 4 and 5. Each event, of the
+//! of its twenty-seven events, of versions 1, 2, 4 and 5. Each event, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
@@ -14,8 +14,8 @@
 //! which host
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows). Its
 //! statements come in a fixed order, the standing's rows by table and by
-//! key and then the event's columns, so that the leader and the session
-//! give the same ones.
+//! key and then the event's columns, after the position that a unit run
+//! raises, so that the leader and the session give the same ones.
 
 use std::collections::BTreeSet;
 
@@ -25,6 +25,7 @@ use livestore_schema::{
 use rollway_rules::{judge, Act, Standing, Unreadable};
 use serde_json::Value;
 
+use super::drive_store::RUNS;
 use super::tables;
 use crate::events::{v1, v2, v4, v5};
 
@@ -40,7 +41,9 @@ pub fn schema() -> SchemaBuilder {
     builder
         .materialize::<v1::ProposalMade, _>(|_, context| judged(context))
         .materialize::<v1::ProposalChanged, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalChanged, _>(|_, context| judged(context))
         .materialize::<v1::ProposalAnswered, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalAnswered, _>(|_, context| judged(context))
         .materialize::<v1::UnitAdded, _>(|_, context| judged(context))
         .materialize::<v1::BoltMoved, _>(|_, context| judged(context))
         .materialize::<v1::BoltHeld, _>(|_, context| judged(context))
@@ -57,19 +60,33 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v2::UnitMerged, _>(|_, context| judged(context))
         .materialize::<v2::UnitDropped, _>(|_, context| judged(context))
         .materialize::<v4::BoltOwned, _>(|_, context| judged(context))
+        .materialize::<v5::BoltOwnerSet, _>(|_, context| judged(context))
         .materialize::<v5::ProposalPartsSet, _>(|_, context| judged(context))
         .materialize::<v5::PartAnswered, _>(|_, context| judged(context))
+        .materialize::<v5::ProposalPartAnswered, _>(|_, context| judged(context))
         .materialize::<v5::BoltUnowned, _>(|_, context| judged(context))
+        .materialize::<v5::BoltOwnerRemoved, _>(|_, context| judged(context))
 }
 
-/// The statements of an event: it reads the standing through
-/// the context's query, reads the event's act by its name and its
+/// The statements of an event: a unit run's raise of the position, whatever
+/// the rules say of the run, then those of [`ruled`].
+fn judged(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
+    let event = context.event;
+    let seq = event.args["seq"].as_i64();
+    let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
+    let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
+    statements.extend(ruled(context)?);
+    Ok(statements)
+}
+
+/// The statements that the rules give of an event: it reads the standing
+/// through the context's query, reads the event's act by its name and its
 /// arguments as the log holds them, and judges it. Where the rules take
 /// it, the statements bring the standing's rows to what it leaves, then
 /// set the event's columns; where they refuse it or cannot read it, one
 /// row of `passed_over` alone. It fails only where the tables cannot be
 /// read, as where the context gives no query.
-fn judged(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
+fn ruled(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
     let before = tables::standing(|sql, binds| context.query(sql, binds))
         .map_err(MaterializeError::Other)?;
     let event = context.event;
@@ -149,10 +166,13 @@ fn named_at(name: &str) -> Option<Named> {
     const SIGNATURE: Option<&[&str]> = Some(&["signature"]);
     Some(match name {
         v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
-        v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
-        v1::ProposalAnswered::NAME | v5::PartAnswered::NAME => {
-            [PROPOSAL, None, None, None, None, SIGNATURE]
+        v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => {
+            [PROPOSAL, None, None, PLACE, None, SIGNATURE]
         }
+        v1::ProposalAnswered::NAME
+        | v5::ProposalAnswered::NAME
+        | v5::PartAnswered::NAME
+        | v5::ProposalPartAnswered::NAME => [PROPOSAL, None, None, None, None, SIGNATURE],
         v5::ProposalPartsSet::NAME => [PROPOSAL, None, None, None, None, None],
         v1::UnitAdded::NAME => [
             None,
@@ -167,9 +187,11 @@ fn named_at(name: &str) -> Option<Named> {
             [None, BOLT, None, None, BY, None]
         }
         v2::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
-        v1::BoltClosed::NAME | v4::BoltOwned::NAME | v5::BoltUnowned::NAME => {
-            [None, BOLT, None, None, None, None]
-        }
+        v1::BoltClosed::NAME
+        | v4::BoltOwned::NAME
+        | v5::BoltOwnerSet::NAME
+        | v5::BoltUnowned::NAME
+        | v5::BoltOwnerRemoved::NAME => [None, BOLT, None, None, None, None],
         v1::UnitStarted::NAME
         | v2::UnitStarted::NAME
         | v1::UnitDropped::NAME
@@ -225,8 +247,9 @@ fn made<'a>(
 }
 
 /// The statements that name the proposal of `args` on each bolt and unit
-/// that the plan of `after` holds and that of `before` does not: those that
-/// its yes made.
+/// that the plan of `after` holds and that of `before` does not, those that
+/// its yes made, and the yes's time on each unit, as when it entered the
+/// plan.
 fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatement> {
     let proposal = argument(args, "proposal");
     let bolts = made(
@@ -245,8 +268,12 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
     });
     let units = units.into_iter().map(|unit| {
         SqlStatement::new(
-            "UPDATE units SET proposal = ? WHERE unit = ?",
-            [proposal.clone(), SqlValue::Text(unit.to_string())],
+            "UPDATE units SET proposal = ?, entered = ? WHERE unit = ?",
+            [
+                proposal.clone(),
+                argument(args, "at"),
+                SqlValue::Text(unit.to_string()),
+            ],
         )
     });
     bolts.chain(units).collect()
@@ -260,7 +287,8 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 /// The columns are a proposal's place, point and reasons; a change's place, signature and
 /// time; an answer's last change read, notes and signature, and the
-/// proposal on each bolt and unit that its yes makes; a start's place and
+/// proposal on each bolt and unit that its yes makes, with when each unit
+/// entered the plan; when a unit added entered it; a start's place and
 /// branch, and a merge's revision, of either version; a close's branch and
 /// revision; a next elaboration's place and time; its answer's notes,
 /// signature and time; who set a bolt's policy and when; an approval's
@@ -268,8 +296,9 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, last change
 /// read, notes, signature and time, and the proposal on each bolt and unit
-/// that the answer that ends it makes. A unit added, a bolt moved, held or
-/// released and a unit dropped set no column of their own.
+/// that the answer that ends it makes, with when each unit entered the plan.
+/// A bolt moved, held or released and a unit dropped set no column of their
+/// own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -414,8 +443,11 @@ fn event_columns(
             &["branch", "at"],
             &["bolt"],
         )],
-        Act::AddUnit(_)
-        | Act::MoveBolt(_)
+        Act::AddUnit(_) => vec![SqlStatement::new(
+            "UPDATE units SET entered = ? WHERE unit = ?",
+            [argument(args, "at"), argument(&args["unit"], "id")],
+        )],
+        Act::MoveBolt(_)
         | Act::HoldBolt(_)
         | Act::ReleaseBolt(_)
         | Act::DropUnit(_) => Vec::new(),

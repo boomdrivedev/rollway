@@ -10,27 +10,14 @@
 
 use std::collections::BTreeSet;
 
-use livestore_schema::Event as _;
 use rollway_rules::Standing;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::proposals::own;
 use super::{next_command, one_waiting, Host, Outcome, Refused, PROPOSALS};
-use crate::events::{v1, v5};
 use crate::passed;
 use crate::sheet::{self, Statements};
-use crate::store::tables::{PartAnswerColumns, PassedOver};
-
-/// The name of a whole proposal's answer, by its generated type, which the
-/// sheet selects. A test holds it to the one name that the rules read as a
-/// whole answer
-/// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const WHOLE_ANSWER: &str = v1::ProposalAnswered::NAME;
-
-/// The name of a part's answer, by its generated type, which the sheet
-/// selects. A test holds it to the one name that the rules read as a part's
-/// answer (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const PART_ANSWER: &str = v5::PartAnswered::NAME;
+use crate::store::tables::PassedOver;
 
 /// The sheet of the proposal that `given` names, among the proposals of the
 /// standing and those that the store never took, or with none given, of the
@@ -46,32 +33,14 @@ pub async fn show(host: &mut Host, given: Option<&str>) -> Outcome {
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            let answered = match standing.proposal(&id) {
-                Some(proposal) if !proposal.waits() && !proposal.has_parts() => {
-                    reading.event(WHOLE_ANSWER, "proposal", &id)?
-                }
-                _ => None,
-            };
             let over = on_proposal(over, &id);
             let client = reading.client().to_owned();
-            let parts_answered = newest_logged(
-                &reading.part_answers()?,
-                &reading.events(PART_ANSWER, "proposal", &id)?,
-                &id,
-            );
-            Ok(Ok((
-                standing,
-                id,
-                columns,
-                answered,
-                parts_answered,
-                over,
-                client,
-            )))
+            let acts = reading.acts()?;
+            Ok(Ok((standing, id, columns, acts, over, client)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, answered, parts_answered, over, client) = read?;
+    let (standing, id, columns, acts, over, client) = read?;
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
     }
@@ -81,8 +50,7 @@ pub async fn show(host: &mut Host, given: Option<&str>) -> Outcome {
         &id,
         &columns,
         &statements,
-        answered.as_ref(),
-        &parts_answered,
+        &acts.answers(&id),
         &over,
         &client,
     )
@@ -125,38 +93,10 @@ fn on_proposal(over: Vec<PassedOver>, id: &str) -> Vec<PassedOver> {
         .collect()
 }
 
-/// The arguments, as `logged`, the store's log, holds them, of each part's
-/// newest answer of the proposal `id` that `rows`, the store's taken parts'
-/// answers, give: the log's event of each with its owner, signature and
-/// time, so that an event that the store passed over is none of them.
-fn newest_logged(rows: &[PartAnswerColumns], logged: &[Value], id: &str) -> Vec<Value> {
-    let mut newest: Vec<&PartAnswerColumns> = Vec::new();
-    for row in rows.iter().filter(|row| row.proposal == id) {
-        newest.retain(|each| each.owner != row.owner);
-        newest.push(row);
-    }
-    newest
-        .into_iter()
-        .filter_map(|row| {
-            logged
-                .iter()
-                .rev()
-                .find(|args| {
-                    args["owner"].as_str() == row.owner.as_deref()
-                        && args["signature"].as_str() == row.signature.as_deref()
-                        && args["at"].as_str() == row.at.as_deref()
-                })
-                .cloned()
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Scripted, Setup};
-
-    use ssh_key::HashAlg;
 
     use super::*;
     use crate::commands::answer::{answer, Answering};
@@ -386,7 +326,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let keys = SoftKeys::default();
             let path = kit.state().join("id_ed25519_sk");
-            let key = keys.make(&path, Made::SecurityKey);
+            let key = keys.make(&path, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             let (made, bolt) = (id(0xa1), id(0xb1));
             support::made(
@@ -460,8 +400,8 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as("rollway", HashAlg::Sha512, b"other bytes");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign("rollway", b"other bytes");
             let dropped = json!({
                 "proposal": made,
                 "owner": null,
@@ -579,8 +519,8 @@ mod tests {
             .await;
             let by_place = points_change(&made, 1, &first, 5, Some(PLACE), None);
             support::write(&host, "v1.ProposalChanged", by_place).await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as(sign::NAMESPACE, HashAlg::Sha512, b"a change");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign(sign::NAMESPACE, b"a change");
             let signed = points_change(&made, 1, &first, 8, None, Some(&signature));
             support::commit(&kit, "v1.ProposalChanged", signed).await;
 
@@ -844,17 +784,17 @@ mod tests {
                 ],
             )
             .await;
-            support::write(&host, v5::ProposalPartsSet::NAME, two_parts(&made, &bolt)).await;
+            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
             let mut yes = ada_yes(&made, 0);
             yes["units"] = json!([]);
-            support::commit_on(&kit, OTHER, PART_ANSWER, yes).await;
+            support::commit_on(&kit, OTHER, "v5.PartAnswered", yes).await;
 
             let sheet = show(&mut host, Some(&made)).await.unwrap();
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
             let over = sheet.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
-            assert_eq!(over[0]["event"], PART_ANSWER);
+            assert_eq!(over[0]["event"], "v5.PartAnswered");
             assert_eq!(over[0]["proposal"], json!(made));
             assert_eq!(over[0]["rule"], "answer-units-differ");
             assert_eq!(over[0]["client"], OTHER);

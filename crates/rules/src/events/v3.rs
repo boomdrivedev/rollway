@@ -29,7 +29,6 @@ impl ::std::convert::From<i64> for BoomPoint {
     Debug
 )]
 #[event(name = "v3.RepositoriesPlanned")]
-#[serde(deny_unknown_fields)]
 pub struct RepositoriesPlanned {
     ///When the run wrote it.
     pub at: Time,
