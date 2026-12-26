@@ -2524,6 +2524,7 @@ dependencies = [
  "serde_json",
  "serde_json_canonicalizer",
  "sha2 0.11.3",
+ "time",
  "wasm-bindgen",
  "weir-instance",
 ]

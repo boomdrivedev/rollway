@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use rollway_rules::records::{Fact, Record};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use weir_bounded::{Halt, Stopped, TRY_FOR};
@@ -67,57 +68,6 @@ fn each_record<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<Record>, D::Er
         }))
     });
     Ok(records.collect())
-}
-
-/// One launch or end, by its number in flume's store of the drive, with the
-/// place that it is of.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Record {
-    pub number: i64,
-    pub place: String,
-    #[serde(flatten)]
-    pub fact: Fact,
-}
-
-/// What a record says of its place.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Fact {
-    Launch(Launched),
-    End(End),
-    /// A record of a form that Rollway does not read, with the name that a
-    /// launch gives and why.
-    #[serde(skip)]
-    Unread {
-        name: Option<String>,
-        why: String,
-    },
-}
-
-/// A place's launch, as flume's store holds it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Launched {
-    pub name: String,
-    /// The kind, `<source>/<name>@<version>`.
-    pub kind: String,
-    /// The repository, `<owner>/<name>`, or none where its clone's origin
-    /// is no such address, such as a folder.
-    pub repository: Option<String>,
-    /// The branch that the place was cut from.
-    pub base: String,
-    /// When it was launched, in RFC 3339.
-    pub launched_at: String,
-}
-
-/// A place's end, as flume's store holds it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct End {
-    /// `landed`, `dropped`, `done` or `refused`.
-    pub outcome: String,
-    /// The commit that landed, or none.
-    pub commit: Option<String>,
-    /// When it ended, in RFC 3339.
-    pub ended_at: String,
 }
 
 /// What a launch asks of flume.
@@ -488,6 +438,7 @@ fn read<T: serde::de::DeserializeOwned>(what: &str, answer: Value) -> Result<T, 
 mod tests {
     use std::sync::Mutex;
 
+    use rollway_rules::records::{End, Launched};
     use serde_json::json;
     use weir_resident::kit::{Answer, Scripted};
 

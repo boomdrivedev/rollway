@@ -36,6 +36,7 @@ mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
+pub mod records;
 pub mod signed;
 mod turns;
 pub mod verdict;

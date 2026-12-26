@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use livestore_schema::Event as _;
+use rollway_rules::records::Started;
 use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
 use tokio::time::Instant;
@@ -86,15 +87,6 @@ pub struct MergedBolt {
     /// The commit that it merged as.
     pub revision: String,
     pub at: String,
-}
-
-/// Where a started unit runs, as its start names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Started {
-    /// flume's place, by its id.
-    pub place: String,
-    /// The branch that it started from.
-    pub branch: String,
 }
 
 /// Why a write took no act.

@@ -31,9 +31,9 @@ whole gate runs once, after the last task, and is no task here.
 
 ## 4. Which record belongs to which piece
 
-- [ ] 4.1 Add `crates/rules/src/records.rs` with the plain types and the match of a launch and of an end to a unit, from `run.rs`, `is_kind`, `is_before` and `base` among them (design 4). `flume.rs` reads Flume's JSON into those types, and `run.rs` keeps the events that it writes, the calls and the words. The tests stay where they are. Check: `sluice exec main -- moon run command:test-files -- commands::run`.
-- [ ] 4.2 Move the match of a record to a bolt from `bolts.rs` there: its places with their ends, the newest, the live one, its head and base, the ends that no run holds, and the launches that close it. `bolts.rs` keeps the calls and the words. Check: `sluice exec main -- moon run command:test-files -- commands::follow`.
-- [ ] 4.3 The rules build for the machine and for the browser with the new module and `time`. Check: `sluice exec main -- moon run rules:lint`.
+- [x] 4.1 Add `crates/rules/src/records.rs` with the plain types and the match of a launch and of an end to a unit, from `run.rs`, `is_kind`, `is_before` and `base` among them (design 4). `flume.rs` reads Flume's JSON into those types, and `run.rs` keeps the events that it writes, the calls and the words. The tests stay where they are. Check: `sluice exec main -- moon run command:test-files -- commands::run`.
+- [x] 4.2 Move the match of a record to a bolt from `bolts.rs` there: its places with their ends, the newest, the live one, its head and base, the ends that no run holds, and the launches that close it. `bolts.rs` keeps the calls and the words. Check: `sluice exec main -- moon run command:test-files -- commands::follow`.
+- [x] 4.3 The rules build for the machine and for the browser with the new module and `time`. Check: `sluice exec main -- moon run rules:lint`.
 
 ## 5. The position and the runs from tables
 

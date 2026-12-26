@@ -17,12 +17,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
+use rollway_rules::records::branch;
 use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
 use serde::Serialize;
 use serde_json::json;
 use weir_resident::children::Run;
 
-use super::bolts::{approval_awaited, branch, change_of, Bolts};
+use super::bolts::{approval_awaited, change_of, Bolts};
 use super::plan::name_in;
 use super::run::{pass, Clones, Made, Unmade};
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
@@ -363,7 +364,7 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
             match flume::launches(&*host.run, &drive, cursor) {
                 Ok(read) if read.records.is_empty() => cursor = read.last,
                 Ok(read) => {
-                    bolts.take(&read.records);
+                    bolts.places.take(&read.records);
                     break;
                 }
                 // flume's host can be starting again, and the next look
@@ -405,7 +406,10 @@ struct LiveFix {
 fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
     let mut said = Vec::new();
     for fix in fixes.iter_mut().filter(|fix| !fix.is_over) {
-        let Some(end) = bolts.end_on(&fix.piece.repository, &fix.base, &fix.name) else {
+        let Some(end) = bolts
+            .places
+            .end_on(&fix.piece.repository, &fix.base, &fix.name)
+        else {
             continue;
         };
         fix.is_over = true;
@@ -548,7 +552,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         );
         let bolt = standing.plan.bolt(&place.bolt).filter(|_| asked);
         let Some(bolt) = bolt else { continue };
-        if let Some(at) = bolts.live(standing, &made.plan.runs.entered, bolt) {
+        if let Some(at) = bolts.places.live(standing, &made.plan.runs.entered, bolt) {
             let name = flume::place_name("bolt", &bolt.name);
             running.push(of(
                 &bolt.bolt,

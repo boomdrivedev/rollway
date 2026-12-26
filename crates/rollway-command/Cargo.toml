@@ -50,7 +50,7 @@ weir-tree.workspace = true
 # Rollway's settings.
 toml.workspace = true
 # The moment of a proposal and of an answer, and of a launch.
-time.workspace = true
+time = { workspace = true, features = ["formatting"] }
 # The random bytes of each id that a proposal gives.
 getrandom.workspace = true
 # The file of an ask's brief, which flume reads as its launch's parameters.
