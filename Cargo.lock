@@ -2496,6 +2496,7 @@ dependencies = [
  "proptest",
  "rollway-brief",
  "rollway-rules",
+ "rustix",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

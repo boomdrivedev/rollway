@@ -53,6 +53,7 @@ pub async fn show(host: &mut Host, given: Option<&str>) -> Outcome {
         &acts.answers(&id),
         &over,
         &client,
+        host.width,
     )
     .ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
@@ -121,9 +122,9 @@ mod tests {
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
     /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
-    /// section for each repository, the bolt marked new with no owner
-    /// recorded and both units under it, the waiting unit naming the other,
-    /// and the chore under its repository's chores, then its one part, of no
+    /// section for each repository, the bolt marked new and both
+    /// units under it, the waiting unit naming the other, and the chore under
+    /// its repository's chores. The JSON alone gives its one part, of no
     /// owner, waiting with no answer.
     #[test]
     fn the_sheet_of_a_proposal_across_two_repositories() {
@@ -168,6 +169,32 @@ mod tests {
             assert_eq!(sheet.json["parts"][0]["owner"], Value::Null);
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
+        });
+    }
+
+    /// A unit whose words, and whose row with its waits, are longer than a
+    /// line: the waits stand under the unit's name, and both break between
+    /// words at 100 columns, each piece under the first, none cut.
+    #[test]
+    fn a_sheet_of_words_longer_than_a_line() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (first, second, third) = (id(0xc1), id(0xc2), id(0xc3));
+            let long = "the-first-of-two-units-whose-name-is-long-on-purpose";
+            let other = "the-second-of-two-units-whose-name-is-long-on-purpose";
+            let mut waiting = chore(&third, "waits-for-both");
+            waiting["waits"] = json!([second, first]);
+            let words = "Every word of these stands in the sheet, one line under the other. ";
+            waiting["words"] = json!(words.repeat(4).trim_end());
+            let units = [chore(&first, long), chore(&second, other), waiting];
+            support::made(&host, &id(0xa1), &[], &units).await;
+            let sheet = show(&mut host, None).await.unwrap();
+            assert!(
+                sheet.text.lines().all(|line| line.len() <= 100),
+                "{}",
+                sheet.text
+            );
+            insta::assert_snapshot!("a-sheet-of-long-words", sheet.text);
         });
     }
 
@@ -234,8 +261,7 @@ mod tests {
                 "{ROLLWAY}\n\
                  \x20 bolt bolt-b   new\n\
                  \x20   goal: The goal of bolt-b.\n\
-                 \x20   owner: not recorded\n\
-                 \x20   > the-moved-unit   change   3 pts   moved from: bolt-a\n\
+                 \x20   > the-moved-unit   change   moved from: bolt-a\n\
                  \x20       The words of the-moved-unit.\n\
                  \x20       {}\n",
                 support::CLAIM
@@ -294,13 +320,12 @@ mod tests {
                  \x20 bolt the-new-bolt   new\n\
                  \x20   goal: The goal of the-new-bolt.\n\
                  \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
-                 \x20   + second   change   3 pts\n\
+                 \x20   + second   change\n\
                  \x20       The words of second.\n\
                  \x20       {claim}\n\
                  \x20 bolt the-open-bolt   open\n\
                  \x20   goal: The goal of the-open-bolt.\n\
-                 \x20   owner: not recorded\n\
-                 \x20   + third   change   3 pts\n\
+                 \x20   + third   change\n\
                  \x20       The words of third.\n\
                  \x20       {claim}\n",
                 claim = support::CLAIM
@@ -351,9 +376,9 @@ mod tests {
             let sheet = show(&mut host, Some(&made)).await.unwrap();
             let fingerprint = sign::fingerprint(&key);
             assert!(
-                sheet
-                    .text
-                    .starts_with(&format!("proposal {made}   approved")),
+                sheet.text.starts_with(&format!(
+                    "1 unit on 1 bolt in 1 repository, approved   {made}\n"
+                )),
                 "{}",
                 sheet.text
             );
@@ -667,7 +692,7 @@ mod tests {
             assert!(
                 sheet
                     .text
-                    .contains("changes: none\n\nanswer: dropped, reading its changes up to 0\n"),
+                    .contains("\n\nanswer: dropped, reading its changes up to 0\n"),
                 "{}",
                 sheet.text
             );

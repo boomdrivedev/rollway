@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{Bolt, OwnerSource, Plan, Policy, Standing, Unit, UnitState};
+use rollway_rules::{Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
 use super::bolts;
@@ -31,7 +31,8 @@ use crate::store::tables::{ApprovalColumns, PassedOver};
 const MERGED: usize = 5;
 
 /// The plan of the host's store: each repository with an open bolt, a chore
-/// in work or a merged bolt, by its name; its open bolts in the order of its line,
+/// in work or a merged bolt, in the order in which the approved proposals name
+/// them, then by name; its open bolts in the order of its line,
 /// each with its policy, its approved artifact and its units; and its
 /// queued and started chores; then each act on no proposal that the store
 /// passed over, in the store's order.
@@ -127,9 +128,20 @@ pub fn drawn(
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
     repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
+    let mut ordered: Vec<&str> = Vec::new();
+    let approved_first = standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.state == ProposalState::Approved)
+        .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
+    for repository in approved_first.chain(repositories.iter().copied()) {
+        if repositories.contains(repository) && !ordered.contains(&repository) {
+            ordered.push(repository);
+        }
+    }
     let mut text = String::new();
     let mut listed = Vec::new();
-    for repository in repositories {
+    for repository in ordered {
         text.push_str(&format!("{repository}\n"));
         let mut bolts = Vec::new();
         for bolt in line(plan, repository) {
@@ -274,31 +286,25 @@ fn line<'a>(plan: &'a Plan, repository: &str) -> Vec<&'a rollway_rules::Bolt> {
         .unwrap_or_default()
 }
 
-/// The units of the bolt `bolt`, by name.
+/// The units of the bolt `bolt`, in the plan's order.
 fn units_of<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
-    let mut units: Vec<&Unit> = plan
-        .units
+    plan.units
         .iter()
         .filter(|unit| unit.bolt.as_deref() == Some(bolt))
-        .collect();
-    units.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-    units
+        .collect()
 }
 
 /// The queued and started chores of `repository`, or of every repository,
-/// by name.
+/// in the plan's order.
 fn chores<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
-    let mut chores: Vec<&Unit> = plan
-        .units
+    plan.units
         .iter()
         .filter(|unit| {
             unit.bolt.is_none()
                 && unit.in_work()
                 && repository.is_none_or(|repository| unit.repository == repository)
         })
-        .collect();
-    chores.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-    chores
+        .collect()
 }
 
 /// A unit's state, in words.

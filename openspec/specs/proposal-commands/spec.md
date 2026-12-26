@@ -16,7 +16,7 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
-Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits, made at random. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null makes a chore. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
+Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digits. A unit's bolt SHALL name a bolt of the draft, else an open bolt of the plan in its repository; null makes a chore. A wait SHALL name a unit of the draft in its repository, else a queued or started unit of the plan there. The proposal SHALL cover each repository of its bolts and units.
 
 #### Scenario: A unit for an open bolt
 
@@ -88,14 +88,50 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 - **WHEN** a member approves with no id while one proposal waits, while none does, and while two do
 - **THEN** the first is approved, and the others are refused, the last naming both ids
 
+### Requirement: A proposal stands in its draft's order
+
+A draft's order of its repositories, as it first names them, of its new bolts, of its units and of each unit's waits SHALL stand in the proposal, in its sheet, and in the plan once the proposal is approved. Each id that Rollway gives SHALL hold the moment and random digits, and SHALL sort after each id that the command gave before it.
+
+#### Scenario: The draft's order stands
+
+- **WHEN** a draft whose repositories, bolts, units and waits stand in no order of their names is proposed, shown and approved, and the plan is read
+- **THEN** the sheet, its JSON and the plan give each in the draft's order
+
+### Requirement: The sheet's first line says what waits for a yes
+
+The first line of the sheet that `rollway show` draws SHALL say how many units on how many bolts in how many repositories wait for the reader's yes, or how they were answered, and SHALL end with the proposal's id.
+
+#### Scenario: Three units wait
+
+- **WHEN** a waiting proposal of three units, two in one new bolt and one a chore of another repository, is shown
+- **THEN** the first line is `3 units on 1 bolt in 2 repositories wait for your yes` and the proposal's id
+
+### Requirement: The sheet leaves out what says nothing
+
+The sheet's text SHALL leave out the place and point where no place made the proposal and it follows no event, a bolt's owner where the standing holds none, the changes where there is none, and the parts where the one part has no owner and no answer. A unit's points SHALL stand only where the proposal's units differ in them. The sheet's JSON SHALL give each field.
+
+#### Scenario: A proposal made from a draft in an empty store
+
+- **WHEN** a draft whose units all have 1 point is proposed with no place in an empty store, and the proposal is shown, then shown with `--json`
+- **THEN** the text gives no place, point, owner, points, parts or changes, and the JSON gives each
+
 ### Requirement: The sheet shows each repository's bolts and their units
 
-`rollway show` SHALL draw the proposal as its changes leave it: its id, state, counts of repositories, bolts, units and points, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
+`rollway show` SHALL draw the proposal as its changes leave it: its place, point and reasons, then a section for each repository in the proposal's order, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points and waits by name, then under them its words and its claims by version. The sheet SHALL list the proposal's changes in order.
 
 #### Scenario: The sheet of a proposal across two repositories
 
 - **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a chore in another repository, is shown
 - **THEN** the sheet gives a section for each repository, the bolt marked new with both units under it, the waiting unit naming the other, and the chore under its repository's chores
+
+### Requirement: The sheet's words fit the terminal
+
+A sheet SHALL break the goals, the units' waits and words, and the claims' statements between two words where a line would pass the terminal's width, or 100 columns where no terminal shows it, and SHALL cut none of them. Each piece SHALL stand under the start of its line's words. The waits of a unit whose row would pass the width SHALL stand on a line of their own under its name.
+
+#### Scenario: Words longer than a line
+
+- **WHEN** a proposal is shown where no terminal is, whose unit's words are longer than 100 columns, and whose unit's row with its waits is too
+- **THEN** each line of the unit's words and waits is of 100 columns at most, and the lines hold each word in order
 
 ### Requirement: The sheet gives each claim's statement
 
@@ -126,12 +162,12 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 ### Requirement: The sheet gives each bolt's owner
 
-`rollway show` SHALL give each bolt that the sheet draws, new or open, with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, the sheet SHALL say that Rollway recorded none.
+`rollway show` SHALL give each bolt that the sheet draws, new or open, with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent.
 
 #### Scenario: A new bolt and an open bolt
 
 - **WHEN** a proposal that makes a bolt owned by member A from `drive`, and that adds a unit to an open bolt with no owner recorded, is shown
-- **THEN** the sheet gives the new bolt with A as its owner, from the drive's member for its repository, and the open bolt with no owner recorded
+- **THEN** the sheet gives the new bolt with A as its owner, from the drive's member for its repository, and the open bolt with no line of an owner
 
 ### Requirement: The sheet gives each part of the proposal
 

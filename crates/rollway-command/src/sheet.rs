@@ -1,11 +1,13 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
-//! leave it and from the plan: its id, its state, why it is due, its place
-//! and its point, then a section for each repository with its bolts, new
+//! leave it and from the plan: how much waits for a yes and its id, its
+//! place and its point, why it is due, then a section for each repository with its bolts, new
 //! or open, each with its owner, their units and its chores, each unit
 //! marked with what the proposal does to it, then a section of its parts,
 //! each with its owner, intents, bolts, units, state and newest answer,
 //! then its changes in order, its answer, and the acts on it that the
-//! store passed over
+//! store passed over. A line that would say nothing is left out: no place
+//! and no event before it, no owner recorded, one part of no owner with no
+//! answer, and no change. The JSON keeps each
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
 //! work-takes-the-owner-of-the-intent-it-comes-from;
 //! a-proposal-takes-a-yes-for-each-owners-part;
@@ -107,12 +109,12 @@ pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec
     Some((at, standing.part_standings(&proposal.proposal, at)?))
 }
 
-/// How much `proposal`, read as `proposed`, holds, in words: its
-/// repositories, bolts and units, the chores among them, and the points of
-/// the units that it does not drop.
-fn counts(proposal: &Proposal, proposed: &Proposed) -> String {
+/// The head of the sheet of `proposal`, read as `proposed`, in words: how
+/// many units on how many bolts in how many repositories wait for a yes, or
+/// how they were answered.
+fn head(proposal: &Proposal, proposed: &Proposed) -> String {
     let counted = |count: usize, one: &str, more: &str| {
-        (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { more }))
+        format!("{count} {}", if count == 1 { one } else { more })
     };
     let bolts: BTreeSet<&String> = proposed
         .units
@@ -120,15 +122,19 @@ fn counts(proposal: &Proposal, proposed: &Proposed) -> String {
         .filter_map(|unit| unit.bolt.as_ref())
         .chain(proposed.bolts.iter().map(|bolt| &bolt.bolt))
         .collect();
-    let kept = proposed.units.iter().filter(|unit| unit.does != Does::Drop);
-    let points = kept.map(|unit| unit.points).sum();
-    let parts = [
-        counted(proposal.repositories.len(), "repository", "repositories"),
-        counted(bolts.len(), "bolt", "bolts"),
-        counted(proposed.units.len(), "unit", "units"),
-        Some(points_words(points)),
-    ];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+    let units = proposed.units.len();
+    let mut words = counted(units, "unit", "units");
+    if !bolts.is_empty() {
+        words.push_str(&format!(" on {}", counted(bolts.len(), "bolt", "bolts")));
+    }
+    let repositories = counted(proposal.repositories.len(), "repository", "repositories");
+    words.push_str(&format!(" in {repositories}"));
+    match proposal.state {
+        ProposalState::Waiting if units == 1 => words.push_str(" waits for your yes"),
+        ProposalState::Waiting => words.push_str(" wait for your yes"),
+        state => words.push_str(&format!(", {}", state_words(state).0)),
+    }
+    words
 }
 
 /// Why a proposal is due, in words.
@@ -154,10 +160,11 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
         .collect()
 }
 
-/// The sheet of the proposal `id` of `standing`, with its own columns
+/// The sheet of the proposal `id` of `standing`, its words `width` columns wide, with its own columns
 /// `columns`, its claims' statements `statements`, its whole answer or each part's
 /// newest, each checked, `answers`, and at its end the acts on it that the store passed
 /// over, `over`, as read by the copy whose client id is `client`: none where `standing` holds no proposal `id`.
+#[allow(clippy::too_many_arguments)]
 pub fn drawn(
     standing: &Standing,
     id: &str,
@@ -166,29 +173,33 @@ pub fn drawn(
     answers: &[&Signed],
     over: &[PassedOver],
     client: &str,
+    width: usize,
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
     let proposed = standing.proposed(id, proposal.last_change())?;
     let plan = &standing.plan;
-    let (state, state_json) = state_words(proposal.state);
-    let mut text = format!(
-        "proposal {id}   {state}   {}\n",
-        counts(proposal, &proposed)
-    );
+    let (_, state_json) = state_words(proposal.state);
+    let mut text = under("", &format!("{}   {id}", head(proposal, &proposed)), width);
     let by = columns
         .place
         .as_deref()
         .map_or_else(|| "no place".to_owned(), |place| format!("place {place}"));
     match columns.point {
-        Some(point) => text.push_str(&format!("made by {by}, after {point} events\n")),
-        None => text.push_str(&format!("made by {by}\n")),
+        Some(point) if point > 0 || columns.place.is_some() => {
+            text.push_str(&format!("made by {by}, after {point} events\n"));
+        }
+        None if columns.place.is_some() => text.push_str(&format!("made by {by}\n")),
+        _ => {}
     }
-    text.push_str(&format!("due: {}\n\n", due(&columns.reasons)));
+    text.push_str(&under(
+        "",
+        &format!("due: {}", due(&columns.reasons)),
+        width,
+    ));
+    text.push('\n');
 
     let mut sections = Vec::new();
-    let mut repositories: Vec<&str> = proposal.repositories.iter().map(String::as_str).collect();
-    repositories.sort_unstable();
-    for repository in repositories {
+    for repository in &proposal.repositories {
         text.push_str(&format!("{repository}\n"));
         let mut bolts = Vec::new();
         for shown in bolts_of(&proposed, plan, repository) {
@@ -196,19 +207,19 @@ pub fn drawn(
                 .units
                 .iter()
                 .filter(|unit| {
-                    unit.repository == repository && unit.bolt.as_ref() == Some(&shown.id)
+                    unit.repository == *repository && unit.bolt.as_ref() == Some(&shown.id)
                 })
                 .collect();
             let made = if shown.new { "new" } else { "open" };
             text.push_str(&format!("  bolt {}   {made}\n", shown.name));
             if !shown.goal.is_empty() {
-                text.push_str(&under("    ", &format!("goal: {}", shown.goal)));
+                text.push_str(&under("    ", &format!("goal: {}", shown.goal), width));
             }
-            text.push_str(&format!(
-                "    {}\n",
-                owner_words(standing, &shown.id, repository)
-            ));
-            text.push_str(&rows(&proposed, plan, &units, statements));
+            if standing.owner(&shown.id).is_some() {
+                let owner = owner_words(standing, &shown.id, repository);
+                text.push_str(&under("    ", &owner, width));
+            }
+            text.push_str(&rows(&proposed, plan, &units, statements, width));
             bolts.push(json!({
                 "bolt": shown.id,
                 "name": shown.name,
@@ -221,11 +232,11 @@ pub fn drawn(
         let chores: Vec<&ProposedUnit> = proposed
             .units
             .iter()
-            .filter(|unit| unit.repository == repository && unit.bolt.is_none())
+            .filter(|unit| unit.repository == *repository && unit.bolt.is_none())
             .collect();
         if !chores.is_empty() {
             text.push_str("  chores\n");
-            text.push_str(&rows(&proposed, plan, &chores, statements));
+            text.push_str(&rows(&proposed, plan, &chores, statements, width));
         }
         sections.push(json!({
             "repository": repository,
@@ -239,22 +250,18 @@ pub fn drawn(
     }
 
     let parts = parts_shown(standing, proposal).map(|(_, parts)| {
-        text.push_str("\nparts:\n");
-        parts
-            .iter()
-            .map(|part| {
-                let (words, json) = part_of(part, answers);
-                text.push_str(&words);
-                json
-            })
-            .collect::<Vec<Value>>()
+        let (words, json): (Vec<String>, Vec<Value>) =
+            parts.iter().map(|part| part_of(part, answers)).unzip();
+        // One part of no owner with no answer says what the head says.
+        let says = |part: &PartStanding| part.part.owner.is_some() || part.answer.is_some();
+        if parts.len() > 1 || parts.iter().any(says) {
+            text.push_str(&format!("\nparts:\n{}", words.concat()));
+        }
+        json
     });
 
-    text.push('\n');
-    if proposal.changes.is_empty() {
-        text.push_str("changes: none\n");
-    } else {
-        text.push_str("changes:\n");
+    if !proposal.changes.is_empty() {
+        text.push_str("\nchanges:\n");
         for change in &proposal.changes {
             let written = serde_json::to_string(&change.change).unwrap_or_default();
             text.push_str(&format!("  {}   {written}\n", change.number));
@@ -594,24 +601,56 @@ fn mark(does: Does) -> &'static str {
     }
 }
 
-/// Each line of `words` under `indent`.
-fn under(indent: &str, words: &str) -> String {
-    let lines = words.lines().map(|line| format!("{indent}{line}"));
-    lines
-        .map(|line| line.trim_end().to_owned() + "\n")
-        .collect()
+/// Each line of `words` under `indent`, broken between its words where it
+/// would pass `width` columns, each piece under the line's own indent. A
+/// word longer than a line stands whole on its own.
+fn under(indent: &str, words: &str, width: usize) -> String {
+    let mut text = String::new();
+    for line in words.lines() {
+        let own = &line[..line.len() - line.trim_start().len()];
+        let mut rest = line.trim();
+        loop {
+            let room = width.saturating_sub(indent.chars().count() + own.chars().count());
+            // Where the character past the room starts, if the rest passes it.
+            let piece = match rest.char_indices().nth(room) {
+                None => rest,
+                Some((past, next)) => {
+                    let fits = if next.is_whitespace() {
+                        Some(past)
+                    } else {
+                        rest[..past].rfind(char::is_whitespace)
+                    };
+                    let end = fits.or_else(|| rest.find(char::is_whitespace));
+                    &rest[..end.unwrap_or(rest.len())]
+                }
+            };
+            text.push_str(format!("{indent}{own}{}", piece.trim_end()).trim_end());
+            text.push('\n');
+            rest = rest[piece.len()..].trim_start();
+            if rest.is_empty() {
+                break;
+            }
+        }
+    }
+    text
 }
 
 /// The rows of `units`, under four spaces: each unit's mark and name, its
-/// kind, its points, its waits and where it moved from; and under each its
-/// words, and its claims with their statements of `statements`.
+/// kind, its points where the proposal's units differ in them, its waits and
+/// where it moved from, these two on lines of their own where the row would
+/// pass `width` columns; and under each its words, and its claims with their
+/// statements of `statements`.
 fn rows(
     proposed: &Proposed,
     plan: &Plan,
     units: &[&ProposedUnit],
     statements: &Statements,
+    width: usize,
 ) -> String {
-    let rows: Vec<Vec<String>> = units
+    let mut points = proposed.units.iter().map(|unit| unit.points);
+    let first = points.next();
+    let differ = points.any(|each| Some(each) != first);
+    let more: Vec<Vec<String>> = units
         .iter()
         .map(|unit| {
             let mut more = Vec::new();
@@ -627,23 +666,41 @@ fn rows(
                 let from = from.unwrap_or_else(|| "the chores".to_owned());
                 more.push(format!("moved from: {from}"));
             }
-            vec![
-                format!("{} {}", mark(unit.does), unit.name),
-                unit.kind.clone(),
-                points_words(unit.points),
-                more.join("   "),
-            ]
+            more
         })
         .collect();
-    let rows = columns(&rows, "    ");
+    let rows: Vec<Vec<String>> = units
+        .iter()
+        .map(|unit| {
+            let mut row = vec![
+                format!("{} {}", mark(unit.does), unit.name),
+                unit.kind.clone(),
+            ];
+            row.extend(differ.then(|| points_words(unit.points)));
+            row
+        })
+        .collect();
+    let whole: Vec<Vec<String>> = rows
+        .iter()
+        .zip(&more)
+        .map(|(row, more)| [&row[..], &[more.join("   ")]].concat())
+        .collect();
+    let (rows, whole) = (columns(&rows, "    "), columns(&whole, "    "));
     let mut text = String::new();
-    for (row, unit) in rows.lines().zip(units) {
-        text.push_str(&format!("{row}\n"));
-        text.push_str(&under("        ", &unit.words));
+    for (((row, whole), more), unit) in rows.lines().zip(whole.lines()).zip(&more).zip(units) {
+        if whole.chars().count() <= width {
+            text.push_str(&format!("{whole}\n"));
+        } else {
+            text.push_str(&format!("{row}\n"));
+            for each in more {
+                text.push_str(&under("        ", each, width));
+            }
+        }
+        text.push_str(&under("        ", &unit.words, width));
         for claim in &unit.claims {
-            text.push_str(&format!("        {claim}\n"));
+            text.push_str(&under("        ", claim, width));
             if let Some(statement) = statements.said.get(claim) {
-                text.push_str(&under("            ", statement));
+                text.push_str(&under("            ", statement, width));
             }
         }
     }

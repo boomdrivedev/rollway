@@ -345,10 +345,11 @@ fn host(build: Build, drive: DriveId) -> Host {
         }),
         vars: Vars::of_process(),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
         run: Box::new(programs),
+        width: commands::width(),
     }
 }
 
@@ -361,7 +362,7 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
     let mut asking = Asking {
         drive,
         run: Box::new(Programs::new(state)),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
     };
     commands::ask::ask(&mut asking, asked)
 }
@@ -376,7 +377,7 @@ fn planning(build: Build, step: Step) -> Outcome {
         folder,
         stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: std::env::var_os(FLUME_PLACE_ID).map(|place| place.to_string_lossy().into_owned()),
     };

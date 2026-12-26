@@ -249,9 +249,18 @@ pub async fn answer(
     let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = Statements::of(host, &standing, &id);
-    let sheet = sheet::drawn(&standing, &id, &columns, &statements, &[], &[], "")
-        .map(|sheet| sheet.text)
-        .unwrap_or_default();
+    let sheet = sheet::drawn(
+        &standing,
+        &id,
+        &columns,
+        &statements,
+        &[],
+        &[],
+        "",
+        host.width,
+    )
+    .map(|sheet| sheet.text)
+    .unwrap_or_default();
     let words = format!(
         "{sheet}\nThis {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} The key {fingerprint} signs it now.\n",
         units.len(),

@@ -1292,7 +1292,7 @@ mod tests {
                      answer    planning  a Claude works\n\
                      propose   planning  Rollway works\n"
                 );
-                assert!(answer.text.starts_with("the plan is here:\n\nproposal "));
+                assert!(answer.text.starts_with("the plan is here:\n\n"));
                 let next = "approve it with your key: rollway approve\n";
                 assert!(answer.text.ends_with(next), "{}", answer.text);
             });
