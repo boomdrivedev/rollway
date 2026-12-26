@@ -1,0 +1,16 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/two-bolts-and-a-chore.json
+---
+[
+  {
+    "start_bolt": "b0000000000000000000000000000002"
+  },
+  {
+    "request_merge": "b0000000000000000000000000000001"
+  },
+  {
+    "start_unit": "a0000000000000000000000000000004"
+  }
+]

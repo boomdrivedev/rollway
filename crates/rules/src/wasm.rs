@@ -40,3 +40,28 @@ pub fn proposed(standing: &str) -> Result<String, JsError> {
 pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
 }
+
+/// Gives what is due of the plan of the standing whose JSON text is
+/// `standing`, where `places` is the JSON text of a list of what is known of
+/// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is
+/// `branch-created`, `merge-requested`, `merge-failed`, `merged` or
+/// `dropped`, and a bolt with no place is in no entry. It gives the JSON text
+/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or
+/// `{ "request_merge": <id> }`, in the order in which each is done
+/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
+/// `Error` whose words say why where a text cannot be read.
+#[wasm_bindgen]
+pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
+    crate::due_json(standing, places).map_err(|words| JsError::new(&words))
+}
+
+/// Gives the brief of the launch of the unit whose id is `unit`, of the plan
+/// of the standing whose JSON text is `standing`: the Markdown that the
+/// launch carries, with the unit's words, its claims, the names of the units
+/// that it waited for, and its bolt's name and goal
+/// (a-units-launch-carries-only-its-unit). Throws an `Error` whose words say
+/// why where the standing cannot be read or holds no such unit.
+#[wasm_bindgen]
+pub fn unit_brief(standing: &str, unit: &str) -> Result<String, JsError> {
+    crate::unit_brief_json(standing, unit).map_err(|words| JsError::new(&words))
+}

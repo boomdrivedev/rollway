@@ -46,6 +46,7 @@ in
     "crates/rules/tests/rules/snapshots/*.snap"
     "crates/rollway-command/tests/rollway/snapshots/*.snap"
     "crates/rollway-command/src/snapshots/*.snap"
+    "crates/rollway-command/src/commands/snapshots/*.snap"
     # The store's events as weir's generator prints them into the rules from
     # the published schemas that devenv.yaml pins, which command:test holds byte
     # for byte to what weir writes
@@ -82,11 +83,12 @@ in
   settings.formatter.shfmt.priority = 2;
 
   # Biome lays out biome.json, the brief's tables of cases and the test of
-  # its WebAssembly module, the rules' tables of cases, the judge's and the
-  # readings', and the test of their WebAssembly module, the command line's tables of cases of a planning
-  # run's answers, of a draft and of the settings, and the Claude Code
-  # plugin's manifest, by the settings biome.json holds, the ones
-  # brief:format, brief:lint, rules:format, rules:lint, command:format,
+  # its WebAssembly module, the rules' tables of cases, of the judge, of
+  # what is due, of a unit's brief and of the readings, and the test of their WebAssembly
+  # module, the command line's tables of cases of a planning run's answers,
+  # of a draft and of the settings, and the Claude Code plugin's manifest,
+  # by the settings biome.json holds, the ones brief:format, brief:lint,
+  # rules:format, rules:lint, command:format,
   # claude-code:format and claude-code:lint check by, so the two never
   # differ. Biome is the
   # package devenv.nix puts in the shell.
@@ -102,7 +104,9 @@ in
       "crates/brief/tests/briefs/*.json"
       "crates/brief/tests/composed/*.json"
       "crates/brief/tests/wasm/*.mjs"
+      "crates/rules/tests/briefs/*.json"
       "crates/rules/tests/cases/*.json"
+      "crates/rules/tests/due/*.json"
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway-command/tests/answers/*.json"

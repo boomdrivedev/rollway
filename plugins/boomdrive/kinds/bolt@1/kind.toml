@@ -1,0 +1,13 @@
+# A bolt of Rollway's plan: a base place with no stage of its own, whose
+# branch its units land on, and which lands on its repository's branch once
+# Rollway asks. flume mends a landing that conflicts or fails by launches of
+# `landing_fix`, up to its bound
+# (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended;
+# a-bolts-kind-names-the-kind-that-mends-its-branch).
+[kinds.bolt]
+version = 1
+branch = "bolt"
+lands = true
+stages = []
+landing_fix = "flume/fix@1"
+max_landing_fixes = 3

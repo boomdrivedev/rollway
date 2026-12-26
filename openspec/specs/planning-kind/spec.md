@@ -1,7 +1,7 @@
 # planning-kind Specification
 
 ## Purpose
-The kind `rollway/plan`, which Rollway's Boomdrive plugin holds as a package for each version, `rollway/plan@1` and `rollway/plan@2`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway.
+The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` and `rollway/plan@2`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway.
 
 ## Requirements
 
@@ -67,3 +67,12 @@ The region's state `done` SHALL be final, with no transition, so that the run en
 
 - **WHEN** the package's statechart is read
 - **THEN** `main.done` is final, holds no transition, and the kind does not land
+
+### Requirement: The plugin holds the kind of a bolt's place
+
+Rollway's Boomdrive plugin SHALL hold the package `kinds/bolt@1/`, whose `kind.toml` declares the base place `bolt` at version 1: no stage of its own, the branch `bolt/<name>`, which lands, and `flume/fix@1` as its `landing_fix`, at most 3 times. flume reads it as `rollway/bolt@1`.
+
+#### Scenario: The bolt's package read as flume reads it
+
+- **WHEN** `plugins/boomdrive/kinds/bolt@1/` is read through weir's kinds crate as `rollway/bolt@1`
+- **THEN** it reads as a kind with no statechart, and declares that branch, that fix and that bound

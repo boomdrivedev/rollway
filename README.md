@@ -24,15 +24,16 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 
 | Command | What it does |
 |---|---|
-| `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there |
+| `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
-| `rollway show <proposal>` | The sheet of one proposal, by its id or a prefix of it: each repository's bolts and units, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
-| `rollway approve <proposal>`, `send-back <proposal>`, `drop <proposal>` | A member's answer to one part of a waiting proposal, named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
+| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: each repository's bolts and units, with their words and their claims' statements, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
+| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come |
+| `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -50,7 +51,8 @@ gives JSON text, and which bun holds to the machine's answers. Beside
 repositories and its state as its changes leave the plan, and
 `part_standings`, where each part of each
 proposal stands, each as JSON text, for a materializer that folds each
-event.
+event, and `due`, what is due of a plan: a bolt's place, a unit, or a
+bolt's merge, and `unit_brief`, the text that a unit's launch carries.
 
 **The brief.** `rollway-brief` composes the brief of each planning run
 from what is due, as JSON text of at most 16,384 characters, the most
@@ -66,18 +68,41 @@ accepts for the repository, composes the brief, and asks `flume` to
 launch the kind `rollway/plan` in the host's clone of the repository, or
 in the folder that `--folder` names. `--kind`, given once for each, names
 the kinds that a unit may name, else `change` and `chore`. It runs the
-`boom` and the `flume` on `PATH`, opens no store of Rollway's, and
-answers with the place that flume made:
+`boom` and the `flume` on `PATH`. It then waits, with a line for each
+stage of the planning run, until the run's proposal stands, and prints
+its sheet. `--no-wait` and `--json` answer with the place that flume made,
+and open no store of Rollway's:
 
 ```console
-$ rollway ask boomdrivedev/trial-repo the-greeting-names-its-reader
+$ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
 asked for work in boomdrivedev/trial-repo, to make hold:
   the-greeting-names-its-reader@3a91c0d2e8f4
 launched rollway/plan@2 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
 ```
 
 flume launches the kind at the version that the repository's lock or the
-host's records, and refuses it where neither does.
+host's records. Where neither does, the ask is refused and gives the
+command that locks it and the kind of a bolt's place,
+`flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
+
+**From an ask to main, by hand.** On a drive with no cloud, three commands
+take an ask to main, with no id to copy, and each names the next:
+
+```sh
+rollway ask <owner/name> <claim>...
+rollway approve
+rollway run --follow
+```
+
+The follow makes each new bolt's branch, by a place of the kind
+`rollway/bolt`, starts each unit once its turn comes, asks for the bolt's
+merge once its units have merged, and ends once the bolt is on main.
+`rollway run` makes one pass of the same work, and `rollway plan` then
+gives the bolt as merged with its commit. A bolt whose policy is `manual` waits for
+`rollway approve --bolt`. Where flume opens no terminal, the ask and the
+follow print the command that starts each agent. Ctrl-C ends the following
+alone, and the same command goes on from there. With `--json` it prints one
+object on a line for each change.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 Rollway's data folder, `$XDG_DATA_HOME/rollway`, else

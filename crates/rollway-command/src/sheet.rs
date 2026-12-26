@@ -13,21 +13,60 @@
 //!
 //! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
 //! one that it moves, naming the bolt that the plan holds it in, and `-`
-//! one that it drops. Each claim is given by its name and its version,
-//! which `boom show` opens.
+//! one that it drops. Under a unit stand its words, whole, and each of its
+//! claims by its name and its version, with its statement, which a
+//! proposal does not hold and `boom show` gives.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::{
     Does, PartStanding, PartState, Plan, Proposal, ProposalState, Proposed, ProposedUnit, Standing,
 };
 use serde_json::{json, Value};
 
+use crate::boom;
 use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
-use crate::commands::Answer;
+use crate::commands::{Answer, Host};
 use crate::passed;
 use crate::sign;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
+
+/// The statement of each claim that a proposal's units name, by its
+/// version, as Boom gives it, and why one is missing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Statements {
+    pub said: BTreeMap<String, String>,
+    /// Why Boom gave none for a claim, the first time.
+    pub unsaid: Option<String>,
+}
+
+impl Statements {
+    /// The statements that the host's `boom` gives for the claims of the
+    /// proposal `id` of `standing`. It is asked no more once it does not
+    /// run, so a Boom that hangs costs one try.
+    pub fn of(host: &Host, standing: &Standing, id: &str) -> Statements {
+        let last = standing.proposal(id).map(|proposal| proposal.last_change());
+        let proposed = last.and_then(|last| standing.proposed(id, last));
+        let units = proposed.iter().flat_map(|proposed| &proposed.units);
+        let claims: BTreeSet<&String> = units.flat_map(|unit| &unit.claims).collect();
+        let mut statements = Statements::default();
+        for claim in claims {
+            match boom::statement(&*host.run, claim, host.store.drive().as_str()) {
+                Ok(statement) => {
+                    statements.said.insert(claim.clone(), statement);
+                }
+                Err(boom::Unsaid::Refused(why)) => {
+                    statements.unsaid.get_or_insert(why);
+                }
+                Err(boom::Unsaid::NoAnswer(why)) => {
+                    statements.unsaid.get_or_insert(why);
+                    break;
+                }
+            }
+        }
+        statements
+    }
+}
 
 /// A proposal's state, in words and as its JSON's word.
 pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
@@ -68,6 +107,30 @@ pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec
     Some((at, standing.part_standings(&proposal.proposal, at)?))
 }
 
+/// How much `proposal`, read as `proposed`, holds, in words: its
+/// repositories, bolts and units, the chores among them, and the points of
+/// the units that it does not drop.
+fn counts(proposal: &Proposal, proposed: &Proposed) -> String {
+    let counted = |count: usize, one: &str, more: &str| {
+        (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { more }))
+    };
+    let bolts: BTreeSet<&String> = proposed
+        .units
+        .iter()
+        .filter_map(|unit| unit.bolt.as_ref())
+        .chain(proposed.bolts.iter().map(|bolt| &bolt.bolt))
+        .collect();
+    let kept = proposed.units.iter().filter(|unit| unit.does != Does::Drop);
+    let points = kept.map(|unit| unit.points).sum();
+    let parts = [
+        counted(proposal.repositories.len(), "repository", "repositories"),
+        counted(bolts.len(), "bolt", "bolts"),
+        counted(proposed.units.len(), "unit", "units"),
+        Some(points_words(points)),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
 /// Why a proposal is due, in words.
 fn due(reasons: &[Reason]) -> String {
     if reasons.is_empty() {
@@ -92,15 +155,17 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 }
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
-/// `columns`, where it is answered whole the arguments `answered` of the
+/// `columns`, its claims' statements `statements`, where it is answered whole the arguments `answered` of the
 /// `v1.ProposalAnswered` that the store's log holds for it, the
 /// arguments `parts_answered` of each part's newest `v5.PartAnswered` as
 /// the log holds them, and at its end the acts on it that the store passed
 /// over, `over`, as read by the copy whose client id is `client`: none where `standing` holds no proposal `id`.
+#[allow(clippy::too_many_arguments)]
 pub fn drawn(
     standing: &Standing,
     id: &str,
     columns: &ProposalColumns,
+    statements: &Statements,
     answered: Option<&Value>,
     parts_answered: &[Value],
     over: &[PassedOver],
@@ -110,13 +175,10 @@ pub fn drawn(
     let proposed = standing.proposed(id, proposal.last_change())?;
     let plan = &standing.plan;
     let (state, state_json) = state_words(proposal.state);
-    let count = proposal.repositories.len();
-    let covered = if count == 1 {
-        "repository"
-    } else {
-        "repositories"
-    };
-    let mut text = format!("proposal {id}   {state}   {count} {covered}\n");
+    let mut text = format!(
+        "proposal {id}   {state}   {}\n",
+        counts(proposal, &proposed)
+    );
     let by = columns
         .place
         .as_deref()
@@ -143,11 +205,14 @@ pub fn drawn(
                 .collect();
             let made = if shown.new { "new" } else { "open" };
             text.push_str(&format!("  bolt {}   {made}\n", shown.name));
+            if !shown.goal.is_empty() {
+                text.push_str(&under("    ", &format!("goal: {}", shown.goal)));
+            }
             text.push_str(&format!(
                 "    {}\n",
                 owner_words(standing, &shown.id, repository)
             ));
-            text.push_str(&rows(&proposed, plan, &units));
+            text.push_str(&rows(&proposed, plan, &units, statements));
             bolts.push(json!({
                 "bolt": shown.id,
                 "name": shown.name,
@@ -164,13 +229,17 @@ pub fn drawn(
             .collect();
         if !chores.is_empty() {
             text.push_str("  chores\n");
-            text.push_str(&rows(&proposed, plan, &chores));
+            text.push_str(&rows(&proposed, plan, &chores, statements));
         }
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
             "chores": units_json(&proposed, plan, &chores),
         }));
+    }
+
+    if let Some(why) = &statements.unsaid {
+        text.push_str(&format!("\nboom gave no statement of some claims: {why}\n"));
     }
 
     let parts = parts_shown(standing, proposal).map(|(_, parts)| {
@@ -216,6 +285,8 @@ pub fn drawn(
         "point": columns.point,
         "reasons": reasons_json(&columns.reasons),
         "sections": sections,
+        "statements": statements.said,
+        "unsaid": statements.unsaid,
         "changes": changes,
         "answer": answer,
         "passed_over": section.json,
@@ -223,7 +294,20 @@ pub fn drawn(
     if let Some(parts) = parts {
         json["parts"] = json!(parts);
     }
-    Some(Answer { text, json })
+    Some(Answer {
+        text: shown(&text),
+        json,
+    })
+}
+
+/// `text` with no character that a terminal obeys or that turns the text
+/// around: an agent wrote the words, and a person signs what they see.
+fn shown(text: &str) -> String {
+    let hides = |c: char| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    text.chars().filter(|c| !hides(*c)).collect()
 }
 
 /// `items` in words, joined by commas, or `none`.
@@ -534,16 +618,27 @@ fn mark(does: Does) -> &'static str {
     }
 }
 
+/// Each line of `words` under `indent`.
+fn under(indent: &str, words: &str) -> String {
+    let lines = words.lines().map(|line| format!("{indent}{line}"));
+    lines
+        .map(|line| line.trim_end().to_owned() + "\n")
+        .collect()
+}
+
 /// The rows of `units`, under four spaces: each unit's mark and name, its
-/// kind, its points, and its claims, its waits and where it moved from.
-fn rows(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> String {
+/// kind, its points, its waits and where it moved from; and under each its
+/// words, and its claims with their statements of `statements`.
+fn rows(
+    proposed: &Proposed,
+    plan: &Plan,
+    units: &[&ProposedUnit],
+    statements: &Statements,
+) -> String {
     let rows: Vec<Vec<String>> = units
         .iter()
         .map(|unit| {
             let mut more = Vec::new();
-            if !unit.claims.is_empty() {
-                more.push(unit.claims.join(", "));
-            }
             let waits: Vec<String> = unit
                 .waits
                 .iter()
@@ -564,7 +659,19 @@ fn rows(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> String {
             ]
         })
         .collect();
-    columns(&rows, "    ")
+    let rows = columns(&rows, "    ");
+    let mut text = String::new();
+    for (row, unit) in rows.lines().zip(units) {
+        text.push_str(&format!("{row}\n"));
+        text.push_str(&under("        ", &unit.words));
+        for claim in &unit.claims {
+            text.push_str(&format!("        {claim}\n"));
+            if let Some(statement) = statements.said.get(claim) {
+                text.push_str(&under("            ", statement));
+            }
+        }
+    }
+    text
 }
 
 /// `units` as JSON, each unit that a unit waits for by its id and its

@@ -26,6 +26,8 @@ use crate::store::DriveStore;
 pub mod answer;
 pub mod approval;
 pub mod ask;
+mod bolts;
+pub mod follow;
 pub mod plan;
 pub mod planning;
 pub mod policy;
@@ -327,6 +329,46 @@ fn pretty(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).expect("an answer's JSON is always written");
     text.push('\n');
     text
+}
+
+/// `command`, a command of Rollway's, on the drive of `host`, for a person
+/// to run next. The drive `local` goes unnamed.
+pub(crate) fn next_command(host: &Host, command: &str) -> String {
+    let drive = host.store.drive().as_str();
+    on_drive(
+        command.to_owned(),
+        Some(drive).filter(|drive| *drive != "local"),
+    )
+}
+
+/// The id of the proposal that `given` names, as [`named`] reads it, or,
+/// where it is none, of the one that waits: refused naming each where
+/// several wait, and where none does.
+pub fn one_waiting(
+    standing: &Standing,
+    given: Option<&str>,
+    never: &[String],
+) -> Result<String, Refused> {
+    if let Some(given) = given {
+        return named(standing, given, never);
+    }
+    let waiting = standing.proposals.iter().filter(|each| each.waits());
+    let waiting: Vec<&str> = waiting.map(|each| each.proposal.as_str()).collect();
+    match waiting.as_slice() {
+        [one] => Ok((*one).to_owned()),
+        [] => Err(Refused::NotFound {
+            words: "no proposal waits: `rollway ask` asks for one".to_owned(),
+            next: vec![PROPOSALS.to_owned()],
+        }),
+        several => Err(Refused::Ambiguous {
+            words: format!(
+                "{} proposals wait, {}: name one",
+                several.len(),
+                several.join(", ")
+            ),
+            next: vec![WAITING.to_owned()],
+        }),
+    }
 }
 
 /// The id of the proposal of the drive that `given` names: its id, or a

@@ -23,14 +23,14 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart};
-use rollway_rules::{judge, Act, PartState, ProposalPart, ProposalState, Standing};
+use rollway_rules::{judge, turns, Act, PartState, ProposalPart, ProposalState, Standing};
 use serde_json::json;
 
 use super::proposals::own;
 use super::signing;
-use super::{moment, named, Answer, Host, Outcome, Refused, PROPOSALS};
+use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
-use crate::sheet;
+use crate::sheet::{self, Statements};
 use crate::sign;
 use crate::store::drive_store::WriteError;
 
@@ -161,13 +161,28 @@ fn proposal_words(after: &Standing, id: &str, changes: u64) -> String {
     }
 }
 
-/// Answers the part that `part` names of the proposal that `given` names
-/// as `answering`, with the notes `notes`, signed by the key `key`, else by
+/// The units whose turn comes with the answer, which leaves `after` of
+/// `before`, in words, or nothing where it brings none.
+fn starts_words(before: &Standing, after: &Standing) -> String {
+    let before = turns(before);
+    let started = turns(after).into_iter().filter(|unit| {
+        let mut before = before.iter();
+        !before.any(|each| each.id == unit.id)
+    });
+    let started: Vec<String> = started.map(|unit| unit.name.clone()).collect();
+    if started.is_empty() {
+        return String::new();
+    }
+    format!(" The units that can then start: {}.", listed(&started))
+}
+
+/// Answers the part that `part` names of the proposal that `given` names,
+/// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
 /// the key of Rollway's settings.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,
-    given: &str,
+    given: Option<&str>,
     part: Option<&str>,
     notes: Option<&str>,
     key: Option<&Path>,
@@ -176,7 +191,7 @@ pub async fn answer(
         .store
         .reading(|reading| {
             let standing = reading.standing()?;
-            let id = match named(&standing, given, &[]) {
+            let id = match one_waiting(&standing, given, &[]) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -228,13 +243,15 @@ pub async fn answer(
         "at": moment((host.clock)()),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
-    let sheet = sheet::drawn(&standing, &id, &columns, None, &[], &[], "")
+    let statements = Statements::of(host, &standing, &id);
+    let sheet = sheet::drawn(&standing, &id, &columns, &statements, None, &[], &[], "")
         .map(|sheet| sheet.text)
         .unwrap_or_default();
     let words = format!(
-        "{sheet}\nThis {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {} The key {fingerprint} signs it now.\n",
+        "{sheet}\nThis {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} The key {fingerprint} signs it now.\n",
         units.len(),
-        outcome_words(&after, &id, changes)
+        outcome_words(&after, &id, changes),
+        starts_words(&standing, &after)
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
@@ -248,14 +265,27 @@ pub async fn answer(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     args["key"] = json!(fingerprint);
-    args["state"] = json!(after.proposal(&id).map(|proposal| proposal.state));
-    Ok(Answer {
-        text: format!(
-            "{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}; {}\n",
-            proposal_words(&after, &id, changes)
-        ),
-        json: args,
-    })
+    let state = after.proposal(&id).map(|proposal| proposal.state);
+    args["state"] = json!(state);
+    let mut text = format!(
+        "{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}; {}\n",
+        proposal_words(&after, &id, changes)
+    );
+    // On a drive with the cloud the broker starts the units.
+    let starts = state == Some(ProposalState::Approved) && host.store.syncing().is_none();
+    let next = if starts {
+        Some(("It starts with", "rollway run --follow"))
+    } else if state == Some(ProposalState::Waiting) {
+        Some(("See what still waits", "rollway show"))
+    } else {
+        None
+    };
+    if let Some((words, command)) = next {
+        let command = next_command(host, command);
+        text.push_str(&format!("{words}: {command}\n"));
+        args["next"] = json!([command]);
+    }
+    Ok(Answer { text, json: args })
 }
 
 #[cfg(test)]
@@ -346,7 +376,7 @@ mod tests {
             let answer = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 Some("Yes."),
                 Some(&path),
@@ -375,14 +405,48 @@ mod tests {
             assert!(keys.told().contains(&format!(
                 "This approves the part of no owner of proposal {proposal}"
             )));
-            assert!(keys.told().contains("With it the plan changes."));
+            assert!(keys
+                .told()
+                .contains("With it the plan changes. The units that can then start: "));
             assert_eq!(
                 answer.text,
                 format!(
-                    "the part of no owner of proposal {proposal} is approved, reading its changes up to 0, signed by {}; the proposal is approved\n",
+                    "the part of no owner of proposal {proposal} is approved, reading its changes up to 0, signed by {}; the proposal is approved\nIt starts with: rollway run --follow\n",
                     answer.json["key"].as_str().unwrap()
                 )
             );
+        });
+    }
+
+    /// A yes that names no proposal: of the one that waits it is the
+    /// answer; where none waits or two do, it takes nothing, asks no key and
+    /// names each that waits.
+    #[test]
+    fn a_yes_with_no_id() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let yes = Answering::Approve;
+            let none = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            assert_eq!(support::kind(none).0, "not_found");
+
+            let proposal = waiting(&host).await;
+            let answered = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            assert_eq!(answered.unwrap().json["proposal"], json!(proposal));
+            assert_eq!(keys.signatures(), 1);
+
+            let (first, second) = (id(0xa8), id(0xa9));
+            let other = "boomdrivedev/boom";
+            for (proposal, repository) in [(&first, support::ROLLWAY), (&second, other)] {
+                let mut tidy = support::chore(&id(proposal.as_bytes()[31]), "tidy");
+                tidy["repository"] = json!(repository);
+                support::made(&host, proposal, &[], &[tidy]).await;
+            }
+            let two = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let Err(Refused::Ambiguous { words, .. }) = two else {
+                panic!("{two:?}");
+            };
+            assert!(words.contains(&first) && words.contains(&second), "{words}");
+            assert_eq!(keys.signatures(), 1);
         });
     }
 
@@ -398,7 +462,7 @@ mod tests {
             answer(
                 &mut host,
                 Answering::SendBack,
-                &proposal,
+                Some(&proposal),
                 Some(SAM),
                 None,
                 Some(&path),
@@ -429,7 +493,7 @@ mod tests {
             let answer = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 Some(ADA),
                 None,
                 Some(&path),
@@ -446,7 +510,7 @@ mod tests {
             assert!(
                 answer
                     .text
-                    .ends_with(&format!("; the proposal waits on the part of {SAM}\n")),
+                    .ends_with(&format!("; the proposal waits on the part of {SAM}\nSee what still waits: rollway show\n")),
                 "{}",
                 answer.text
             );
@@ -473,7 +537,7 @@ mod tests {
             let refused = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 None,
                 Some(&path),
@@ -510,7 +574,7 @@ mod tests {
             ] {
                 let given = &proposal[..31];
                 let yes = Answering::Approve;
-                let outcome = answer(&mut host, yes, given, part, None, Some(&path)).await;
+                let outcome = answer(&mut host, yes, Some(given), part, None, Some(&path)).await;
                 assert_eq!(
                     support::kind(outcome),
                     (expected.to_owned(), sheet.clone()),
@@ -531,7 +595,7 @@ mod tests {
             answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 Some("none"),
                 None,
                 Some(&path),
@@ -571,7 +635,7 @@ mod tests {
             answer(
                 &mut host,
                 Answering::Approve,
-                &proposal[..31],
+                Some(&proposal[..31]),
                 None,
                 None,
                 Some(&path),
@@ -613,7 +677,7 @@ mod tests {
             let refused = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 None,
                 Some(&path),
@@ -648,7 +712,7 @@ mod tests {
             answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 None,
                 Some(&path),
@@ -694,9 +758,16 @@ mod tests {
             keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::SecurityKey);
             host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
-            answer(&mut host, Answering::Approve, &proposal, None, None, None)
-                .await
-                .unwrap();
+            answer(
+                &mut host,
+                Answering::Approve,
+                Some(&proposal),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
             assert_eq!(
                 keys.asked(),
                 [Key {
@@ -718,9 +789,16 @@ mod tests {
                 xdg_config_home: None,
             };
             let proposal = waiting(&host).await;
-            let refused = answer(&mut host, Answering::Approve, &proposal, None, None, None)
-                .await
-                .unwrap_err();
+            let refused = answer(
+                &mut host,
+                Answering::Approve,
+                Some(&proposal),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
             let Refused::Words(words) = refused else {
                 panic!("{refused:?}");
             };
@@ -746,7 +824,7 @@ mod tests {
             let refused = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 None,
                 Some(&path),
@@ -774,7 +852,7 @@ mod tests {
             let refused = answer(
                 &mut host,
                 Answering::Approve,
-                &proposal,
+                Some(&proposal),
                 None,
                 None,
                 Some(&path),
