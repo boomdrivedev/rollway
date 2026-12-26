@@ -45,7 +45,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Propose the bolts, units and chores of a draft, from a file or
+    /// Propose the bolts and pieces of a draft, from a file or
     /// standard input
     Propose {
         /// The place that proposes, by its id
@@ -67,8 +67,8 @@ enum Command {
         /// flume knows
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// A kind that a unit may name, given again for each, else change
-        /// and chore
+        /// A kind that a unit may name, given again for each, else `change`
+        /// and `chore`
         #[arg(long = "kind")]
         kinds: Vec<String>,
         /// The recipient of the planning run's ends, a terminal's session or
@@ -114,7 +114,7 @@ enum Command {
         proposal: Option<String>,
     },
     /// Each repository's line of open bolts, with their units, and its
-    /// chores
+    /// pieces with no bolt
     Plan,
     /// Approve one part of a waiting proposal, or with --bolt one head of a
     /// bolt, signed by your security key

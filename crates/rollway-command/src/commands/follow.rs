@@ -1028,7 +1028,7 @@ mod tests {
 
     use super::world::{queued, screen, works, Step, World, FIX};
     use super::*;
-    use crate::commands::support::{self, approved, chore, id, made_bolt, unit};
+    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::flume::Launch;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1130,13 +1130,13 @@ mod tests {
         });
     }
 
-    /// A chore whose first submission fails is sent back with Sluice's
+    /// A piece whose first submission fails is sent back with Sluice's
     /// words, and lands on its second.
     #[test]
     fn a_piece_sent_back_that_lands() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let words = json!({"failed": {"words": "#1 failed on main: sh check.sh."}});
             let steps = [
                 works(1),
@@ -1168,7 +1168,7 @@ mod tests {
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, _) = screen(async {});
             let answer = follow(&mut host, None, &mut screen).await.unwrap();
@@ -1193,8 +1193,8 @@ mod tests {
     fn a_place_that_asks() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let chores = [chore(&id(0xc1), "asks"), chore(&id(0xc2), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "asks"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             let asks = Step::Is(json!({"waiting_on": {
                 "act": "retry", "stage": "code", "why": "answer", "words": "Which color is it?",
             }}));
@@ -1422,7 +1422,7 @@ mod tests {
     fn a_later_pass_that_cannot_read_flume() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[Step::Lands(A)]);
             world.0.lock().unwrap().slow = Some(1);
             let (said, outcome) = followed(&mut host).await;
@@ -1574,8 +1574,8 @@ mod tests {
     fn a_unit_whose_place_ended_done() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let chores = [chore(&id(0xc1), "asks"), chore(&id(0xc2), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "asks"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             world.goes("chore--asks", &[Step::Done]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let todo = "propose its work again under another name";
@@ -1623,7 +1623,7 @@ mod tests {
     fn a_proposal_that_still_waits() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _) = host(&kit);
-            support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, "");
             assert_eq!(outcome.unwrap().json["next"], json!(["rollway proposals"]));
@@ -1636,7 +1636,7 @@ mod tests {
     fn a_launch_that_finds_nobody() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.0.lock().unwrap().nobody = true;
             world.goes("chore--tidy", &[Step::Lands(A)]);
             done(followed(&mut host).await.1);
@@ -1654,7 +1654,7 @@ mod tests {
     fn launches_of_other_places() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let other = |number: i64, repository: serde_json::Value| {
                 json!({"number": number, "place": format!("{number:032x}"), "launch": {
                     "name": "other",

@@ -526,7 +526,7 @@ mod tests {
             let (first, second) = (id(0xa8), id(0xa9));
             let other = "boomdrivedev/boom";
             for (proposal, repository) in [(&first, support::ROLLWAY), (&second, other)] {
-                let mut tidy = support::chore(&id(proposal.as_bytes()[31]), "tidy");
+                let mut tidy = support::no_bolt(&id(proposal.as_bytes()[31]), "tidy");
                 tidy["repository"] = json!(repository);
                 support::made(&host, proposal, &[], &[tidy]).await;
             }

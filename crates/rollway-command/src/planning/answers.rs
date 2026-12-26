@@ -25,7 +25,7 @@ struct Place {
     _question: u32,
     unit: String,
     /// An open bolt of the repository with no goal, a new bolt with its
-    /// goal, or none for a chore.
+    /// goal, or none for a piece with no bolt.
     #[serde(deserialize_with = "present")]
     bolt: Option<String>,
     #[serde(deserialize_with = "present")]
@@ -147,8 +147,8 @@ impl Clash {
 /// Where a unit goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
-    /// A chore, in no bolt.
-    Chore,
+    /// In no bolt.
+    NoBolt,
     /// A new bolt of the repository, by its name.
     New(String),
     /// An open bolt of the plan, by its id.
@@ -431,7 +431,7 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
         Ask::Place => {
             let place: Place = serde_json::from_value(answer).map_err(|e| e.to_string())?;
             if place.bolt.is_none() && place.goal.is_some() {
-                return Err("a chore is in no bolt and has no goal".to_owned());
+                return Err("a piece with no bolt has no goal".to_owned());
             }
             Ok(Given::Place(place))
         }
@@ -580,7 +580,7 @@ fn draft(
                 Version::Cancel => work.cancelled.push(touched),
                 Version::Split(parts) => {
                     let placement = match &unit.bolt {
-                        None => Placement::Chore,
+                        None => Placement::NoBolt,
                         Some(bolt) => Placement::Open(bolt.clone()),
                     };
                     let bolt = unit.bolt.as_ref().map(|bolt| {
@@ -737,7 +737,7 @@ fn resolved(
         let questions = listed(&unit.questions);
         let placement = match (&unit.placement, &unit.bolt) {
             (Some(placement), _) => Some(placement.clone()),
-            (None, None) => Some(Placement::Chore),
+            (None, None) => Some(Placement::NoBolt),
             (None, Some(bolt)) => {
                 if work.bolts.iter().any(|made| made.name == *bolt) {
                     Some(Placement::New(bolt.clone()))

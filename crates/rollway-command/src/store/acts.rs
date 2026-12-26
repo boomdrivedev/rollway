@@ -265,12 +265,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::commands::support::{chore, id, proposal_made, signed_by, AT};
+    use crate::commands::support::{id, no_bolt, proposal_made, signed_by, AT};
     use crate::sign::soft::{Made, SoftKey};
 
-    /// A log of one proposal of a chore, with its acts.
+    /// A log of one proposal of a piece with no bolt, with its acts.
     fn proposed() -> (Vec<weir_tree::Event>, Acts) {
-        let args = proposal_made(&id(0xa1), &[], &[chore(&id(0xc1), "tidy")]);
+        let args = proposal_made(&id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]);
         let log = vec![event(1, "v1.ProposalMade", args)];
         let acts = Acts::of("local", log.clone());
         (log, acts)
@@ -341,7 +341,7 @@ mod tests {
             None
         );
         for (n, verifies) in [(0xa2, false), (0xa3, true)] {
-            let mut unit = chore(&id(0xc1), "tidy");
+            let mut unit = no_bolt(&id(0xc1), "tidy");
             unit["does"] = json!("change");
             unit["words"] = json!(format!("The words of {n}."));
             let number = log.len() as u64 + 1;

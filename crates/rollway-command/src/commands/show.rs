@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
+    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
     use crate::sign::{
         self,
         soft::{Made, SoftKey, SoftKeys},
@@ -129,7 +129,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let (made, bolt, first, second, task) =
                 (id(0xa1), id(0xb1), id(0xc1), id(0xc2), id(0xc3));
-            let mut of_flume = chore(&task, "move-to-the-next-parser");
+            let mut of_flume = no_bolt(&task, "move-to-the-next-parser");
             of_flume["repository"] = json!(FLUME);
             support::made(
                 &host,
@@ -176,7 +176,7 @@ mod tests {
     fn a_sheet_of_words_that_would_hide_some() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            let mut tidy = chore(&id(0xc1), "tidy");
+            let mut tidy = no_bolt(&id(0xc1), "tidy");
             tidy["words"] =
                 json!("Drop the store.\u{1b}[2K\rTidy up.\u{9b}1A\u{202e}\n\tThen test.");
             support::made(&host, &id(0xa1), &[], &[tidy]).await;

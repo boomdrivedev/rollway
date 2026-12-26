@@ -803,7 +803,7 @@ mod tests {
     }
 
     /// The queued unit `0xc0 + n` of `ROLLWAY` named `name`, in the bolt
-    /// `0xb0 + bolt` or a chore, that waits for the units `waits`.
+    /// `0xb0 + bolt` or in none, that waits for the units `waits`.
     pub(super) fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Unit {
         Unit {
             id: id(0xc0 + n),
@@ -914,9 +914,9 @@ mod launches {
         );
     }
 
-    /// A chore's launch names no base, and its brief no bolt.
+    /// The launch of a piece with no bolt names no base, and its brief no bolt.
     #[test]
-    fn the_launch_of_a_chore() {
+    fn the_launch_of_a_piece_with_no_bolt() {
         let plan = plan(Vec::new(), vec![unit(1, None, "tidy", &[])]);
         let asked = launch(&plan, &plan.standing.plan.units[0]);
         assert_eq!(asked.base, None);
@@ -1345,7 +1345,7 @@ mod pass {
     use super::scripts::{based, brief_of, host, landed, launched, refused, took, Flume};
     use super::*;
     use crate::commands::support::{
-        self, approved, chore, id, logged, made_bolt, unit, write, PLACE, ROLLWAY,
+        self, approved, id, logged, made_bolt, no_bolt, unit, write, PLACE, ROLLWAY,
     };
 
     const OTHER_PLACE: &str = "5e884898da28047151d0e56f8dc62927";
@@ -1497,14 +1497,14 @@ mod pass {
     }
 
     #[test]
-    fn two_bolts_and_a_chore() {
+    fn two_bolts_and_a_piece_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             // The ids run against the order of the line.
             let (first, second) = (id(0xb2), id(0xb1));
             let bolts = [made_bolt(&first, "bolt-a"), made_bolt(&second, "bolt-b")];
             let units = [
-                chore(&id(0xc1), "tidy"),
+                no_bolt(&id(0xc1), "tidy"),
                 unit(&id(0xc2), Some(&second), "of-b", &[]),
                 unit(&id(0xc3), Some(&first), "of-a", &[]),
             ];
@@ -1528,14 +1528,14 @@ mod pass {
         });
     }
 
-    /// A chore's launch names no base, and its start holds the one that
-    /// flume's launch record gives.
+    /// The launch of a piece with no bolt names no base, and its start
+    /// holds the one that flume's launch record gives.
     #[test]
-    fn a_chores_start_holds_flumes_base() {
+    fn a_start_with_no_bolt_holds_flumes_base() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
-            let chores = [chore(&id(0xc1), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
             flume.launch("tidy", "chore", None, "The words of tidy.", took(PLACE));
@@ -1639,7 +1639,7 @@ mod pass {
             let units = [
                 unit(&first, Some(&bolt), "first", &[]),
                 unit(&second, Some(&bolt), "second", &[&first]),
-                chore(&id(0xc3), "tidy"),
+                no_bolt(&id(0xc3), "tidy"),
             ];
             approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
             let start = json!({

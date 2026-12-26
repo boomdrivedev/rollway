@@ -39,8 +39,9 @@ use crate::programs;
 /// The kind that an ask launches, at the version that flume's locks give.
 const KIND: &str = "rollway/plan";
 
-/// The kinds that a unit may name where the ask names none: those that
-/// flume holds on every host.
+/// The kinds that a unit may name where the ask names none, those that
+/// flume holds on every host. It is the default of an ask alone, whose brief
+/// must name a kind: nothing else reads it, and a start takes any kind.
 const KINDS: [&str; 2] = ["change", "chore"];
 
 /// What an ask takes from the host.
@@ -1249,7 +1250,7 @@ mod tests {
         use weir_resident::kit::Setup;
 
         use super::*;
-        use crate::commands::support::{chore, id, PLACE};
+        use crate::commands::support::{id, no_bolt, PLACE};
 
         const RUN: &str = "plan--ask-1";
 
@@ -1290,7 +1291,7 @@ mod tests {
                     ],
                 );
                 host.run = Box::new(world);
-                support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let (mut screen, told) = screen(pending());
                 let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
                 let told = told.lock().unwrap();

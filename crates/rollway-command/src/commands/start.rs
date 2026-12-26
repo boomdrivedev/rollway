@@ -258,7 +258,7 @@ mod tests {
     use super::super::follow::world::{screen, works, Step, World};
     use super::*;
     use crate::commands::printed;
-    use crate::commands::support::{self, approved, chore, id, made_bolt, unit, PLACE, ROLLWAY};
+    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit, PLACE, ROLLWAY};
     use crate::sign::soft::{Made as Key, SoftKeys};
     use crate::sign::{Keys, PublicKey, SignError, Signer};
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
@@ -533,7 +533,7 @@ mod tests {
             }
 
             let waiting = id(0xa2);
-            support::made(&host, &waiting, &[], &[chore(&id(0xc2), "tidy")]).await;
+            support::made(&host, &waiting, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
             let held = support::logged(&kit).await;
             let refused = started(&mut host, &given).await;
             assert!(

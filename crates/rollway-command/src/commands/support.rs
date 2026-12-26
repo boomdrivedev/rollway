@@ -136,8 +136,9 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
     })
 }
 
-/// A chore of `ROLLWAY` that a proposal adds.
-pub(crate) fn chore(id: &str, name: &str) -> Value {
+/// A piece of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
+/// adds.
+pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     json!({
         "does": "add",
         "id": id,

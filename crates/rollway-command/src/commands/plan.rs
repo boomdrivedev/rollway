@@ -413,7 +413,7 @@ mod tests {
 
     use super::*;
     use crate::commands::printed;
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -460,7 +460,7 @@ mod tests {
                     unit(&first, Some(&a), "first", &[]),
                     unit(&second, Some(&a), "second", &[&first]),
                     unit(&third, Some(&b), "third", &[]),
-                    chore(&task, "tidy-up"),
+                    no_bolt(&task, "tidy-up"),
                 ],
             )
             .await;
@@ -492,7 +492,8 @@ mod tests {
                      \x20   owner: not recorded\n\
                      \x20   third   change   3 pts   queued\n\
                      \x20 no bolt\n\
-                     \x20   tidy-up   chore   1 pt   queued\n"
+                     \x20   tidy-up   {kind}   1 pt   queued\n",
+                    kind = "chore"
                 )
             );
             let repository = &answer.json["repositories"][0];
