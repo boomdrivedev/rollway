@@ -144,7 +144,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none, and it SHALL keep no other record of it. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit once from the store's start, for the places of both. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit once from the store's start, for the places of both. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
 
 #### Scenario: An end read once
 
@@ -158,8 +158,8 @@ Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs
 
 #### Scenario: The position reads every run that carries a number
 
-- **WHEN** the tests read which events of the Rust's list of names carry `seq`
-- **THEN** they are the events that the position selects, `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`
+- **WHEN** the tests read which events of the Rust's list of names carry `seq`, among those that the rules read as an act
+- **THEN** they are the events that move the position, `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`
 
 ### Requirement: A record that no run can hold is named and changes nothing
 
@@ -389,3 +389,12 @@ Where flume refuses a call of `rollway run` and prints JSON, flume's words SHALL
 
 - **WHEN** flume refuses a unit's launch and prints a `refused` whose `refusal` holds a `reason`
 - **THEN** the unit stays queued, and the answer gives that `reason` alone as why
+
+### Requirement: Each call to flume ends at its limit
+
+Rollway SHALL end each read of flume at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
+
+#### Scenario: The limit of each call
+
+- **WHEN** flume answers no call
+- **THEN** a read ends at 30 seconds with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes

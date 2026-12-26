@@ -87,12 +87,12 @@ Rollway SHALL write `v5.ProposalChanged`, `v5.ProposalAnswered`, `v5.ProposalPar
 
 ### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
 
-Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store, the event and its version, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store and the event, and SHALL hold nothing of that commit.
 
 #### Scenario: A commit of another version
 
 - **WHEN** the store `rollway_local` is given `v1.BoltHeld` and `v3.BoltHeld` in one commit
-- **THEN** the commit is refused naming `rollway_local`, `v3.BoltHeld` and version 3, and the store holds neither event
+- **THEN** the commit is refused naming `rollway_local` and `v3.BoltHeld`, as a name that the cloud does not speak, and the store holds neither event
 
 #### Scenario: The makers of the store's events
 
@@ -264,3 +264,17 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a whole answer, and which as a part's answer
 - **THEN** the one are `v1.ProposalAnswered` and `v5.ProposalAnswered`, and the other `v5.PartAnswered` and `v5.ProposalPartAnswered`, the events that a proposal's sheet selects
+
+### Requirement: The tables hold the position and when each unit entered the plan
+
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store, those that the rules passed over among them, and 0 where no run carries one. They SHALL hold when each unit entered the plan: the time of the `v1.UnitAdded` that added it, or of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+
+#### Scenario: The greatest number of a run
+
+- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order, some of which the rules pass over
+- **THEN** the position is 0 after the runs of version 1, 20 after the next run, and 131 at the end
+
+#### Scenario: When each unit entered
+
+- **WHEN** a proposal is approved and answered again later, a member adds a unit, and another proposal is approved in two parts
+- **THEN** the first proposal's unit entered at the first answer, the added unit at its adding, and the units of both parts at the last part's answer
