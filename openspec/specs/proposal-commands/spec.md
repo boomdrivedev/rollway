@@ -149,7 +149,7 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 ### Requirement: The list of proposals gives the acts passed over on proposals
 
-`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, a `v1.ProposalMade`, `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.ProposalPartsSet` or `v5.PartAnswered`, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
+`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, its making, a change, a whole answer, a parts set or a part's answer, in its older or its newer event, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
 
 #### Scenario: A proposal made on two hosts
 

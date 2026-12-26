@@ -5,22 +5,32 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
 ---
 [
   {
-    "name": "v1.ProposalChanged",
+    "name": "v5.ProposalChanged",
     "args": {
+      "act": "ProposalChanged",
       "at": "2026-12-11T09:00:00Z",
       "change": {
         "act": "drop",
         "unit": "000000000000000000000000000000c9"
       },
+      "drive": "local",
+      "format": "rollway-act/1",
       "number": 1,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "signature": null
+      "proposal_hash": "f66dd99d347fe114f31d473174d3fc7eb9c6a05049d957b70e5cc7f306d1c9cf",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 41
+      },
+      "signature": null,
+      "signers_last_act": null
     }
   },
   {
-    "name": "v1.ProposalChanged",
+    "name": "v5.ProposalChanged",
     "args": {
+      "act": "ProposalChanged",
       "at": "2026-12-11T09:00:00Z",
       "change": {
         "act": "add",
@@ -38,10 +48,18 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
           "words": "Make sign-each-act hold in the bolt of the signing."
         }
       },
+      "drive": "local",
+      "format": "rollway-act/1",
       "number": 2,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "signature": null
+      "proposal_hash": "545dec8d7ab4f724dc66e056face7979314ef0b41ebe6a9119f02effe795c6d3",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 41
+      },
+      "signature": null,
+      "signers_last_act": null
     }
   },
   {

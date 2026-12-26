@@ -32,7 +32,7 @@ use weir_resident::store::DriveId;
 use super::follow::{changes, next_look, Change, Piece, Screen, Told};
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
-use crate::events::v1;
+use crate::events::{v1, v5};
 use crate::flume;
 use crate::programs;
 
@@ -266,7 +266,10 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
             if let Some(made) = made.next() {
                 return Ok(Some(made.proposal));
             }
-            let changed = reading.event(v1::ProposalChanged::NAME, "place", &place)?;
+            let changed = match reading.event(v5::ProposalChanged::NAME, "place", &place)? {
+                Some(changed) => Some(changed),
+                None => reading.event(v1::ProposalChanged::NAME, "place", &place)?,
+            };
             Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
         })
         .await

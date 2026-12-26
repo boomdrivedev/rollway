@@ -12,6 +12,7 @@
 use rollway_command::planning::acts::{self, Against, Failed};
 use rollway_command::planning::answers::{self, Clash};
 use rollway_command::planning::walk::Questions;
+use rollway_rules::signed::{Maker, ReadUpTo};
 use rollway_rules::Standing;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -67,9 +68,17 @@ fn answer(case: &Case) -> String {
         counter += 1;
         Ok(format!("{counter:032x}"))
     };
+    let maker = Maker {
+        drive: "local".to_owned(),
+        read_up_to: ReadUpTo {
+            number: case.questions.point,
+            head: "0".repeat(64),
+        },
+        signers_last_act: None,
+    };
     let against = Against {
         standing: &case.standing,
-        count: case.questions.point,
+        maker: &maker,
         at: AT,
         ids: &mut ids,
     };

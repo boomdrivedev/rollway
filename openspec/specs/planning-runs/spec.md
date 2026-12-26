@@ -121,7 +121,7 @@ For a due repository that a waiting proposal covers, the run SHALL write its new
 #### Scenario: New work joins a waiting proposal
 
 - **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
-- **THEN** one commit of the store holds two new `v1.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it, with the bolt's owner, and then the proposal's parts set at change 3
+- **THEN** one commit of the store holds two new `v5.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it, with the bolt's owner, and then the proposal's parts set at change 3
 
 ### Requirement: The run proposes each due intent's next elaboration
 
@@ -190,22 +190,22 @@ For each new bolt that the run proposes, the owner SHALL be the member whom the 
 
 ### Requirement: The run writes each new bolt's owner with the act that proposes the bolt
 
-The run SHALL write one `v4.BoltOwned` for each new bolt that it proposes, naming the bolt, its repository, its branch `bolt/<name>`, its owner, where the owner came from and its intent. It SHALL write it in the same commit as the `v1.ProposalMade` or the `v1.ProposalChanged` that proposes the bolt, after that event. The run SHALL set no owner of an open bolt. `.rollway-planning/proposed.json` SHALL name each owner that the run wrote.
+The run SHALL write one `v5.BoltOwnerSet` for each new bolt that it proposes, naming the bolt, its repository, its branch `bolt/<name>`, its owner, where the owner came from and its intent. It SHALL write it in the same commit as the `v1.ProposalMade` or the `v5.ProposalChanged` that proposes the bolt, after that event. The run SHALL set no owner of an open bolt. `.rollway-planning/proposed.json` SHALL name each owner that the run wrote.
 
 #### Scenario: A proposal with a new bolt
 
 - **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
-- **THEN** one commit of the store holds the `v1.ProposalMade` and then one `v4.BoltOwned` of the new bolt, on the branch `bolt/<the bolt's name>`, and `.rollway-planning/proposed.json` names both events
+- **THEN** one commit of the store holds the `v1.ProposalMade` and then one `v5.BoltOwnerSet` of the new bolt, on the branch `bolt/<the bolt's name>`, and `.rollway-planning/proposed.json` names both events
 
 #### Scenario: A new bolt that joins a waiting proposal
 
 - **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
-- **THEN** one commit of the store holds the `v1.ProposalChanged` numbered 2, which makes the new bolt, and then the bolt's `v4.BoltOwned`, and the change numbered 3 adds the unit in it
+- **THEN** one commit of the store holds the `v5.ProposalChanged` numbered 2, which makes the new bolt, and then the bolt's `v5.BoltOwnerSet`, and the change numbered 3 adds the unit in it
 
 #### Scenario: A unit in an open bolt
 
 - **WHEN** the answers put a claim of a due repository in an open bolt of the plan
-- **THEN** the run writes no `v4.BoltOwned`, and the open bolt keeps the owner that it had
+- **THEN** the run writes no `v5.BoltOwnerSet`, and the open bolt keeps the owner that it had
 
 ### Requirement: The run puts each unit in the part of each owner of its intents
 
@@ -233,7 +233,7 @@ The run SHALL write one `v5.ProposalPartsSet` for each proposal that it makes, a
 #### Scenario: A proposal with its parts
 
 - **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
-- **THEN** one commit of the store holds the `v1.ProposalMade`, the bolt's `v4.BoltOwned` and the proposal's `v5.ProposalPartsSet` at change 0, and `.rollway-planning/proposed.json` names each of them
+- **THEN** one commit of the store holds the `v1.ProposalMade`, the bolt's `v5.BoltOwnerSet` and the proposal's `v5.ProposalPartsSet` at change 0, and `.rollway-planning/proposed.json` names each of them
 
 #### Scenario: Earlier units keep their parts
 

@@ -15,10 +15,11 @@ use rollway_rules::{Bolt, BoltPlace, BoltStage, Policy, Standing, Unit, UnitStat
 use serde_json::json;
 use weir_resident::children::Run;
 
-use super::follow::{changes, Change, Piece, Told, What};
+use super::follow::{changes, quoted, Change, Piece, Told, What};
 use super::run::{is_before, is_kind, Clones};
 use super::{next_command, Host};
 use crate::flume::{self, End, Fact, Launch, Launched, Place, Queued, Record};
+use crate::store::drive_store::Started;
 
 /// The kind of a bolt's base place, which Rollway's own plugin holds.
 const KIND: &str = "rollway/bolt";
@@ -35,6 +36,9 @@ pub(super) struct Bolts {
     pub(super) read: bool,
     /// Each launch with its end, in flume's order.
     places: Vec<(String, Launched, Option<End>)>,
+    /// Each record that is no launch, in flume's order: a started unit's
+    /// end that no run holds is taken again in each pass.
+    ends: Vec<Record>,
     /// The bolts whose place flume made for this command.
     made: BTreeSet<String>,
     /// Why nothing more is done of a bolt in this pass, by its id.
@@ -100,6 +104,11 @@ impl Bolts {
     /// Takes `records`, each once, however often it is read.
     pub(super) fn take(&mut self, records: &[Record]) {
         for record in records {
+            let is_launch = matches!(record.fact, Fact::Launch(_));
+            let is_held = self.ends.iter().any(|held| held.number == record.number);
+            if !is_launch && !is_held {
+                self.ends.push(record.clone());
+            }
             let held = self.places.iter().position(|each| each.0 == record.place);
             match (&record.fact, held) {
                 (Fact::Launch(launch), None) => {
@@ -112,6 +121,16 @@ impl Bolts {
                 _ => {}
             }
         }
+    }
+
+    /// The ends up to the number `position` of the places in which the units
+    /// of `started` run: no run of the plan holds them.
+    pub(super) fn unheld(&self, started: &BTreeMap<String, Started>, position: i64) -> Vec<Record> {
+        let runs = |place: &str| started.values().any(|started| started.place == place);
+        let ends = self.ends.iter();
+        ends.filter(|end| end.number <= position && runs(&end.place))
+            .cloned()
+            .collect()
     }
 
     /// The newest place of `bolt`. One that ended before the bolt was in
@@ -176,6 +195,7 @@ impl Bolts {
         run: &dyn Run,
         standing: &Standing,
         entered: &BTreeMap<String, String>,
+        (drive, recipient): (&str, Option<&str>),
         clones: &mut Clones,
     ) -> Vec<BoltPlace> {
         let mut known = Vec::new();
@@ -185,10 +205,20 @@ impl Bolts {
                 Newest::None => continue,
                 Newest::Merged(..) => BoltStage::Merged,
                 Newest::Dropped => {
-                    let change = Change {
-                        command: Some(format!("flume launch --kind {KIND} --name {}", bolt.name)),
-                        ..change_of(bolt, What::Waits)
-                            .with_words("its place was dropped, so start it again")
+                    let words = "its place was dropped, so start it again";
+                    let change = match clones.folder(run, &bolt.repository) {
+                        Ok(folder) => Change {
+                            command: Some(format!(
+                                "flume launch --kind {KIND} --name {} --repository {} --drive {drive} --recipient {}",
+                                bolt.name,
+                                quoted(&folder),
+                                quoted(recipient.unwrap_or(flume::RECIPIENT).as_ref()),
+                            )),
+                            ..change_of(bolt, What::Waits).with_words(words)
+                        },
+                        Err(why) => {
+                            change_of(bolt, What::Waits).with_words(format!("{words}; {why}"))
+                        }
                     };
                     self.refused.insert(bolt.bolt.clone(), change);
                     BoltStage::Dropped
@@ -259,6 +289,27 @@ impl Bolts {
                 None
             }
         }
+    }
+
+    /// Holds back the merge of `bolt`, whose units an approval that does not
+    /// verify changed because of `why`, for the person to ask for.
+    pub(super) fn unverified(
+        &mut self,
+        run: &dyn Run,
+        bolt: &Bolt,
+        why: &str,
+        clones: &mut Clones,
+    ) {
+        let words = format!(
+            "{why}; it changed which units the bolt holds, so read what it holds and ask for its merge yourself"
+        );
+        let change = Change {
+            command: piece(bolt, run, clones)
+                .ok()
+                .map(|piece| piece.flume("retry", "--submission")),
+            ..change_of(bolt, What::Waits).with_words(words)
+        };
+        self.refused.insert(bolt.bolt.clone(), change);
     }
 
     /// Asks flume for the merge of `bolt`.
@@ -341,12 +392,23 @@ impl Bolts {
 }
 
 /// The record that the manual bolt `bolt` waits for an approval of its head
-/// `head`, with the command that gives it.
-pub(super) fn waits_for_approval(host: &Host, bolt: &Bolt, head: Option<&str>) -> Change {
+/// `head`, with the command that gives it, and says where an approval that
+/// it has does not verify.
+pub(super) fn waits_for_approval(
+    host: &Host,
+    bolt: &Bolt,
+    head: Option<&str>,
+    is_refused: bool,
+) -> Change {
+    let words = if is_refused {
+        "its units have merged, and an approval of it does not verify, so it waits for yours"
+    } else {
+        "its units have merged, and it waits for your approval"
+    };
     let head = head.unwrap_or("<commit>");
     let yes = format!("rollway approve --bolt {} --artifact {head}", bolt.name);
     Change {
-        words: Some("its units have merged, and it waits for your approval".to_owned()),
+        words: Some(words.to_owned()),
         command: Some(next_command(host, &yes)),
         ..change_of(bolt, What::Waits)
     }
@@ -386,4 +448,31 @@ pub(super) fn merges(host: &Host, standing: &Standing) -> BTreeMap<String, Vec<C
             (bolt.bolt.clone(), said)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// While a fix of a bolt is live, flume can say that nobody asked for
+    /// the merge: the bolt then does not count as unasked, or the same
+    /// failed head is asked for again.
+    #[test]
+    fn a_bolt_with_a_live_fix_counts_as_asked() {
+        let place = |ended: &str| -> Place {
+            serde_json::from_value(json!({
+                "submission": {"read": {"found": {"submission": {
+                    "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+                }}}},
+                "fixes": [
+                    {"name": "the-bolt-1", "place": "/places/1", "ended": "dropped"},
+                    {"name": "the-bolt-2", "place": "/places/2", "ended": ended},
+                ],
+                "waiting_on": {"act": "retry", "why": "unsubmitted"},
+            }))
+            .unwrap()
+        };
+        assert_eq!(stage(&place("live")), BoltStage::MergeFailed);
+        assert_eq!(stage(&place("landed")), BoltStage::BranchCreated);
+    }
 }

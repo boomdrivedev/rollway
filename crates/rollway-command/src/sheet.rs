@@ -28,7 +28,7 @@ use crate::boom;
 use crate::commands::plan::{columns, owner_json, owner_words, points_words, waits_words};
 use crate::commands::{Answer, Host};
 use crate::passed;
-use crate::sign;
+use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 
 /// The statement of each claim that a proposal's units name, by its
@@ -155,19 +155,15 @@ fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
 }
 
 /// The sheet of the proposal `id` of `standing`, with its own columns
-/// `columns`, its claims' statements `statements`, where it is answered whole the arguments `answered` of the
-/// `v1.ProposalAnswered` that the store's log holds for it, the
-/// arguments `parts_answered` of each part's newest `v5.PartAnswered` as
-/// the log holds them, and at its end the acts on it that the store passed
+/// `columns`, its claims' statements `statements`, its whole answer or each part's
+/// newest, each checked, `answers`, and at its end the acts on it that the store passed
 /// over, `over`, as read by the copy whose client id is `client`: none where `standing` holds no proposal `id`.
-#[allow(clippy::too_many_arguments)]
 pub fn drawn(
     standing: &Standing,
     id: &str,
     columns: &ProposalColumns,
     statements: &Statements,
-    answered: Option<&Value>,
-    parts_answered: &[Value],
+    answers: &[&Signed],
     over: &[PassedOver],
     client: &str,
 ) -> Option<Answer> {
@@ -247,7 +243,7 @@ pub fn drawn(
         parts
             .iter()
             .map(|part| {
-                let (words, json) = part_of(part, parts_answered);
+                let (words, json) = part_of(part, answers);
                 text.push_str(&words);
                 json
             })
@@ -269,8 +265,9 @@ pub fn drawn(
         .iter()
         .map(|change| json!({"number": change.number, "change": change.change}))
         .collect();
-    let answer = answered.map(|args| {
-        let (words, json) = answer_of(args);
+    let whole = answers.iter().find(|answer| !answer.is_of_a_part());
+    let answer = whole.map(|answer| {
+        let (words, json) = answer_of(answer);
         text.push('\n');
         text.push_str(&words);
         json
@@ -324,7 +321,7 @@ fn joined(items: &[String]) -> String {
 /// newest answer, with whether it stands and, from `logged`, the log's
 /// arguments of each part's newest answer, its notes, its key's
 /// fingerprint and whether its signature verifies.
-fn part_of(part: &PartStanding, logged: &[Value]) -> (String, Value) {
+fn part_of(part: &PartStanding, logged: &[&Signed]) -> (String, Value) {
     let owner = part.part.owner.as_deref();
     let (state, state_json) = part_state_words(part.state);
     let bolts: Vec<String> = part
@@ -357,10 +354,9 @@ fn part_of(part: &PartStanding, logged: &[Value]) -> (String, Value) {
             "    answer: {word}, reading its changes up to {}, {stands}\n",
             answer.changes
         ));
-        let args = logged
+        let logged = logged
             .iter()
-            .rev()
-            .find(|args| args["owner"].as_str() == owner);
+            .find(|each| each.is_of_a_part() && each.args["owner"].as_str() == owner);
         let mut json = json!({
             "answer": answer.answer,
             "changes": answer.changes,
@@ -370,19 +366,18 @@ fn part_of(part: &PartStanding, logged: &[Value]) -> (String, Value) {
             "verifies": null,
             "why": null,
         });
-        if let Some(args) = args {
+        if let Some(Signed { args, check, .. }) = logged {
             let notes = args["notes"].as_str().unwrap_or_default();
-            let (fingerprint, checked) = checked(args);
-            let by = fingerprint.as_deref().unwrap_or("no key");
+            let by = check.key.as_deref().unwrap_or("no key");
             text.push_str(&format!(
                 "    notes: {}\n    signed by {by}: {}\n",
                 if notes.is_empty() { "none" } else { notes },
-                check_words(&checked)
+                check_words(&check.verifies)
             ));
             json["notes"] = json!(notes);
-            json["key"] = json!(fingerprint);
-            json["verifies"] = json!(checked.is_ok());
-            json["why"] = json!(checked.err());
+            json["key"] = json!(check.key);
+            json["verifies"] = json!(check.verifies.is_ok());
+            json["why"] = json!(check.verifies.as_ref().err());
         }
         json
     });
@@ -409,23 +404,6 @@ fn answer_word(answer: rollway_rules::act::Answer) -> (&'static str, &'static st
     }
 }
 
-/// The SHA-256 fingerprint of the key that the signature of the event's
-/// arguments `args` carries, and whether that signature verifies over the
-/// event's other arguments, as Rollway checks it before a write, or why
-/// not.
-fn checked(args: &Value) -> (Option<String>, Result<(), String>) {
-    let signature = args["signature"].as_str().unwrap_or_default();
-    let key = sign::signing_key(signature);
-    let fingerprint = key.as_ref().map(sign::fingerprint);
-    let checked = match &key {
-        None => Err("its signature is not an SSH signature that names a key".to_owned()),
-        Some(key) => {
-            sign::signed_bytes(args).and_then(|signed| sign::verify(key, &signed, signature))
-        }
-    };
-    (fingerprint, checked)
-}
-
 /// A signature's check, in words.
 fn check_words(checked: &Result<(), String>) -> String {
     match checked {
@@ -450,30 +428,28 @@ pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> 
     }
 }
 
-/// An answer, from the arguments `args` of its `v1.ProposalAnswered` as the
-/// store's log holds them, in words and as JSON: the answer, the changes
-/// that it read, its notes, and the SHA-256 fingerprint of the key that its
-/// signature carries, with whether the signature verifies over the event's
-/// other arguments, as Rollway checks it before a write, or why not.
-fn answer_of(args: &Value) -> (String, Value) {
+/// A whole proposal's answer as the store's log holds it, in words and as
+/// JSON: the answer, the changes that it read, its notes, and the SHA-256
+/// fingerprint of the key that its signature carries, with whether it
+/// verifies, as Rollway checks it before a write, or why not.
+fn answer_of(Signed { args, check, .. }: &Signed) -> (String, Value) {
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
-    let (fingerprint, checked) = checked(args);
-    let by = fingerprint.as_deref().unwrap_or("no key");
-    let check = check_words(&checked);
+    let by = check.key.as_deref().unwrap_or("no key");
+    let words = check_words(&check.verifies);
     let notes_words = if notes.is_empty() { "none" } else { notes };
     let text = format!(
-        "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {check}\n",
+        "answer: {}, reading its changes up to {changes}\nnotes: {notes_words}\nsigned by {by}: {words}\n",
         answer.replace('-', " ")
     );
     let json = json!({
         "answer": answer,
         "changes": changes,
         "notes": notes,
-        "key": fingerprint,
-        "verifies": checked.is_ok(),
-        "why": checked.err(),
+        "key": check.key,
+        "verifies": check.verifies.is_ok(),
+        "why": check.verifies.as_ref().err(),
     });
     (text, json)
 }

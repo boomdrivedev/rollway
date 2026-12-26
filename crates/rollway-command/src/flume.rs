@@ -201,12 +201,14 @@ pub struct Fix {
 }
 
 impl Place {
-    /// Whether nobody asked for the merge of what the base place holds now.
-    /// flume says so itself, also where a fix has landed since the merge
-    /// queue sent the last request back.
+    /// Whether the merge of what the base place holds now is to be asked
+    /// for: nobody asked, which flume says itself, also where a fix has
+    /// landed since the merge queue sent the last request back, and no fix
+    /// is live, whose landing changes what is asked for.
     pub fn is_unsubmitted(&self) -> bool {
+        let is_live = |fix: &Fix| fix.ended == "live";
         let waits = self.waiting_on.as_ref();
-        waits.is_some_and(|waiting| waiting.why == "unsubmitted")
+        waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
     }
 }
 
@@ -296,6 +298,13 @@ pub struct Waiting {
     /// Why, in one word of flume's.
     pub why: String,
     pub words: Option<String>,
+}
+
+impl Waiting {
+    /// Whether a base place waits for the ask for its merge.
+    pub fn is_for_a_request(&self) -> bool {
+        self.why == "unsubmitted"
+    }
 }
 
 /// The run of a statechart.
