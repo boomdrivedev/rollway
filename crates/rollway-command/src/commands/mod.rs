@@ -290,6 +290,7 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::RepositoryNotCovered
         | Rule::ChangeOutOfOrder
         | Rule::ChangeUnknown
+        | Rule::ProposalChangedSince
         | Rule::AnswerUnitsDiffer
         | Rule::PartsDiffer
         | Rule::PartUnknown
@@ -641,6 +642,7 @@ mod tests {
                     "repository-not-covered",
                     "change-out-of-order",
                     "change-unknown",
+                    "proposal-changed-since",
                     "answer-units-differ",
                     "parts-differ",
                     "part-unknown",

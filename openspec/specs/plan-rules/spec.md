@@ -233,7 +233,7 @@ The rules SHALL take a bolt's owner set only where its bolt is an open bolt of t
 
 ### Requirement: A bolt is left with no owner when its owner leaves
 
-The rules SHALL take a bolt left with no owner, `v5.BoltUnowned`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
+The rules SHALL take a bolt left with no owner, `v5.BoltOwnerRemoved` or the older `v5.BoltUnowned`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
 
 #### Scenario: An open bolt whose owner left
 

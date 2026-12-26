@@ -7,22 +7,22 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.PartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
 
 #### Scenario: A yes
 
 - **WHEN** a member approves a waiting proposal of one part that makes a bolt with two units, with `--notes "Yes."`
-- **THEN** the store holds one `v5.PartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
+- **THEN** the store holds one `v5.ProposalPartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
 
 #### Scenario: A proposal sent back
 
 - **WHEN** a member sends one part of a waiting proposal of two parts back
-- **THEN** the store holds one `v5.PartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
+- **THEN** the store holds one `v5.ProposalPartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
 
 #### Scenario: The first yes of two parts
 
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
-- **THEN** the store holds one `v5.PartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
+- **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
 ### Requirement: The member reads the sheet and what a yes starts before the key signs
 
@@ -107,9 +107,28 @@ Rollway SHALL check the answer's signature with weir-sign's check in the namespa
 - **WHEN** each case of the signature's table of cases, a signature and the bytes and key that it is checked against, is checked
 - **THEN** each answer, verified or the refusal's words, equals its snapshot
 
+### Requirement: An answer names what the member read and the member's last act
+
+Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive, the proposal and the part by their hashes as the member read them, how far the store was read by its number and its head, and the hash of the last act that the same key signed in the store, or none. One library of rules SHALL make the bytes that are signed and the hashes, and SHALL check them.
+
+#### Scenario: A member's second answer
+
+- **WHEN** a member approves one part of a proposal and then the other, with one key
+- **THEN** the first answer names no act before it, the second names the first by its hash, and both verify
+
+#### Scenario: An answer to a proposal that changed since
+
+- **WHEN** a proposal changes after a member read it, and the member's answer, which names the hash that it had, is judged
+- **THEN** the rules refuse it under the rule that a proposal changed since, and the answer says so
+
+#### Scenario: A field changed after its signature
+
+- **WHEN** any field of a signed answer is changed and the answer is checked
+- **THEN** it does not verify
+
 ### Requirement: The sheet checks the signature of each answer that it gives
 
-The sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, as Rollway checks it before a write, and SHALL say that it verifies, or why it does not.
+The sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not.
 
 #### Scenario: An answer that verifies
 
@@ -133,4 +152,4 @@ An answer command SHALL answer the part that `--part` names by its owner's membe
 #### Scenario: The part of no owner
 
 - **WHEN** a member approves a proposal of member A's part and a part of no owner, with `--part none`
-- **THEN** the store holds one `v5.PartAnswered` whose `owner` is null
+- **THEN** the store holds one `v5.ProposalPartAnswered` whose `owner` is null

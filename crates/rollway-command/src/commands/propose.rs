@@ -97,7 +97,6 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
                 &id,
                 &columns,
                 &Statements::of(host, &after, &id),
-                None,
                 &[],
                 &[],
                 "",

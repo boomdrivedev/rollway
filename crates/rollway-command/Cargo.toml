@@ -43,10 +43,10 @@ tokio-util.workspace = true
 # The command line's arguments.
 clap.workspace = true
 # A member's signature of an answer, made by their security key and
-# checked in the namespace `rollway`, through weir's signing crate, and the
-# RFC 8785 JSON that it is made over.
+# checked in the namespace `rollway`, through weir's signing crate.
 weir-sign.workspace = true
-serde_json_canonicalizer.workspace = true
+# The head of the store's hash tree, which a signed act names.
+weir-tree.workspace = true
 # Rollway's settings.
 toml.workspace = true
 # The moment of a proposal and of an answer, and of a launch.
@@ -81,5 +81,7 @@ insta.workspace = true
 # as SSH signatures by ssh-key, at the versions that weir-sign takes so that
 # one build holds one copy (no-credential-in-the-repository).
 ssh-key.workspace = true
+# The RFC 8785 JSON that a test checks a signature over, apart from the maker.
+serde_json_canonicalizer.workspace = true
 ed25519-dalek = "2"
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
