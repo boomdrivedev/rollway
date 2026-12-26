@@ -7,7 +7,7 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Once a proposal is answered whole, approved, sent back or dropped, the place of the planning run that made it SHALL be over in flume, and nothing of it SHALL wait on a person: the answer declares it done, and where flume does not take that, the answer stands and the next `rollway run` asks again.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
 
 #### Scenario: A yes
 
@@ -23,6 +23,10 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
 - **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
+
+### Requirement: An answered proposal's planning run waits on nobody
+
+Once a proposal is answered whole, approved, sent back or dropped, the place of the planning run that made it SHALL be over in flume, and nothing of it SHALL wait on a person. The answer SHALL declare the place done. Where flume does not take that, the answer SHALL stand, and the next `rollway run` SHALL ask again.
 
 #### Scenario: The place of an answered proposal's run
 

@@ -144,7 +144,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and where the plan holds an open bolt or a started unit, or a proposal is answered, once from the store's start, for the places of each. It SHALL write every run of one read in one commit, in flume's order, so that the position moves with the runs or not at all.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and once from the store's start for the places of open bolts, started units and answered proposals, where there are any. It SHALL write every run of one read in one commit, in flume's order.
 
 #### Scenario: An end read once
 
