@@ -1,7 +1,7 @@
 # drive-store Specification
 
 ## Purpose
-Rollway's store for a drive: where the command line keeps each drive's proposals, bolts, units and chores as events, when the store syncs, the events it speaks, how each act is judged before it is committed, and how its tables hold the plan in the store's order.
+Rollway's store for a drive: where the command line keeps each drive's proposals, bolts and pieces as events, when the store syncs, the events it speaks, how each act is judged before it is committed, and how its tables hold the plan in the store's order.
 
 ## Requirements
 

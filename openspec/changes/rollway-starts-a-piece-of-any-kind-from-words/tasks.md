@@ -21,7 +21,7 @@ merge queue runs them.
 - [x] 2.2 Change the screens and the JSON of `plan.rs` and `sheet.rs` in `crates/rollway-command/src` to `no bolt` and `no_bolt`, with their tests and the snapshot of the sheet. Check: `sluice exec main -- moon run command:test-files -- commands::plan`, then the same with `commands::show` and with `commands::propose`.
 - [x] 2.3 Change the word in the rest of `crates/rollway-command/src`, by design 7: comments, help, refusals, `Placement::Chore` and the test helper `chore`. In a comment or a help text Flume's kind is written `` `chore` ``. Leave `KINDS` in `ask.rs`, and say in its comment that it is the default of an ask alone. Check: ``grep -rnwiE 'chores?' crates/rollway-command/src --include='*.rs' | grep -vE '"chore|chore--|flume/chore|`chore`|chore\('`` prints nothing, then `sluice exec main -- moon run command:test-files -- --test rollway answers::`.
 - [x] 2.4 Change the word in `README.md` and in the skill and `.claude-plugin/plugin.json` of `plugins/claude-code`, where it is not Flume's kind, and give the skill the field `no_bolt` where it names the JSON. Check: ``grep -rnwiE 'chores?' README.md plugins/claude-code | grep -vE '"chore"|flume/chore|`chore`'`` prints nothing, then `sluice exec main -- moon run claude-code:typecheck`.
-- [ ] 2.5 In the Purpose of `openspec/specs/drive-store/spec.md`, which no delta reaches, say "bolts and pieces" in place of "bolts, units and chores". Check: `sluice exec main -- openspec validate drive-store --type spec --strict`.
+- [x] 2.5 In the Purpose of `openspec/specs/drive-store/spec.md`, which no delta reaches, say "bolts and pieces" in place of "bolts, units and chores". Check: `sluice exec main -- openspec validate drive-store --type spec --strict`.
 
 ## 3. Format
 
