@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
-use crate::sheet::{self, Statements};
+use crate::sheet::{self, Look, Statements};
 use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -100,7 +100,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
                 &[],
                 &[],
                 "",
-                host.width,
+                &Look::of(host, &id, false),
             )
         })
         .flatten();
@@ -258,23 +258,21 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     3 units on 1 bolt in 2 repositories wait for your yes   {made}\n\
-                     due: asked, the move of the drive from crew\n\
+                     Your yes starts 3 units in 2 repositories.\n\
                      \n\
                      {ROLLWAY}\n\
-                     \x20 bolt a-drive-plans-in-rollway   new\n\
-                     \x20   goal: A drive plans with Rollway's commands.\n\
-                     \x20   + rollways-commands   change   5 pts\n\
+                     \x20 A drive plans with Rollway's commands.\n\
+                     \x20   + rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
-                     \x20       {claim}\n\
-                     \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
+                     \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
+                     \x20   + signed answers          change, 3 points\n\
                      \x20       A member's key signs the answer.\n\
-                     {FLUME}\n\
-                     \x20 chores\n\
-                     \x20   + move-to-the-next-parser   chore   1 pt\n\
+                     \x20       after: rollways commands\n\
                      \n\
-                     boom gave no statement of some claims: boom does not run: the call `boom show {claim} --drive local --json` was not scripted\n",
-                    claim = "a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"
+                     {FLUME}\n\
+                     \x20 + move to the next parser   chore, 1 point\n\
+                     \n\
+                     {made}\n"
                 )
             );
         });
@@ -346,7 +344,9 @@ mod tests {
                 "one",
                 "brass",
             ];
-            let sheet = crate::commands::show::show(&mut host, None).await.unwrap();
+            let sheet = crate::commands::show::show(&mut host, None, false)
+                .await
+                .unwrap();
             assert_eq!(named(&made.json["sheet"]["sections"]), order);
             assert_eq!(named(&sheet.json["sections"]), order);
             assert_eq!(sheet.json["repositories"], json!([ROLLWAY, LAST]));
@@ -355,9 +355,17 @@ mod tests {
             let key = kit.state().join("id_ed25519_sk");
             keys.make(&key, Made::SecurityKey);
             host.keys = Box::new(keys);
-            answer(&mut host, Answering::Approve, None, None, None, Some(&key))
-                .await
-                .unwrap();
+            answer(
+                &mut host,
+                Answering::Approve,
+                None,
+                None,
+                None,
+                Some(&key),
+                false,
+            )
+            .await
+            .unwrap();
             let plan = crate::commands::plan::plan(&mut host).await.unwrap();
             assert_eq!(named(&plan.json["repositories"]), order);
         });

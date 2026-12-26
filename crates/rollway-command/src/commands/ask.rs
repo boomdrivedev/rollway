@@ -276,7 +276,7 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
         .map_err(Refused::Words)?;
     match proposal {
         Some(proposal) => {
-            let mut sheet = show(host, Some(&proposal)).await?;
+            let mut sheet = show(host, Some(&proposal), false).await?;
             sheet.text.insert_str(0, "the plan is here:\n\n");
             Ok(sheet)
         }

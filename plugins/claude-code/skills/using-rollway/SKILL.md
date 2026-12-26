@@ -34,7 +34,8 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its chores | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal, with each part, its owner and units, and its answer | `rollway show <id or prefix>` |
+| The sheet of one proposal: what a yes does, and its units | `rollway show <id or prefix>` |
+| Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
 
 Add `--json` to any command for one JSON object that a program reads.
 Add `--drive <drive>` to read a drive that is not your session's.
@@ -270,8 +271,9 @@ of it, or with none the one that waits, `--part <member>` for the part of that o
 for the part of no owner, where the proposal has several parts,
 `--notes` for the answer's notes, and `--key` for the member's security
 key file. The member's security key signs each answer, with a touch.
-`rollway proposals` gives each proposal's parts, and the sheet gives
-each part with its answer.
+`rollway proposals` gives each proposal's parts, and `rollway show
+--full` gives each part with its answer. With `--full` each command
+prints every word of the proposal before the key signs.
 
 `rollway approve --bolt <bolt>` approves one head of a bolt whose
 policy is not `auto`. `--artifact <commit>` names the head by its full

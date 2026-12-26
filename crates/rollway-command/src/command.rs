@@ -89,6 +89,9 @@ enum Command {
         /// The proposal, by its id or a prefix of it, else the one that
         /// waits
         proposal: Option<String>,
+        /// Every word, with each version, id, owner, part and change
+        #[arg(long)]
+        full: bool,
     },
     /// Each repository's line of open bolts, with their units, and its
     /// chores
@@ -193,6 +196,9 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long, conflicts_with = "bolt")]
+    full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
     /// approval lets through
     #[arg(long)]
@@ -222,6 +228,9 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long)]
+    full: bool,
     /// Your security key's private key file, else the key of Rollway's
     /// settings
     #[arg(long)]
@@ -396,7 +405,9 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal } => commands::show::show(host, proposal.as_deref()).await,
+        Command::Show { proposal, full } => {
+            commands::show::show(host, proposal.as_deref(), full).await
+        }
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
@@ -418,6 +429,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             proposal,
             part,
             notes,
+            full,
             key,
             ..
         }) => {
@@ -425,6 +437,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
                 proposal,
                 part,
                 notes,
+                full,
                 key,
             };
             answer(host, Given::Approve, answering).await
@@ -470,6 +483,7 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome 
         answering.part.as_deref(),
         answering.notes.as_deref(),
         answering.key.as_deref(),
+        answering.full,
     )
     .await
 }
@@ -501,6 +515,8 @@ mod tests {
             &["send-back"],
             &["drop"],
             &["show"],
+            &["show", "0a1b", "--full"],
+            &["approve", "--full"],
             &["run", "--follow", "--recipient", "a/role"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
@@ -516,6 +532,7 @@ mod tests {
             &["approve", "--repository", "boomdrivedev/rollway"],
             &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
             &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &["approve", "--bolt", "the-bolt", "--full"],
             &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
             &[
                 "bolt",

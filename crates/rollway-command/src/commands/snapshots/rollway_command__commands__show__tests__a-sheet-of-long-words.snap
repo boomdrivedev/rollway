@@ -1,22 +1,70 @@
 ---
 source: crates/rollway-command/src/commands/show.rs
-expression: sheet.text
+expression: sheets
 ---
-3 units in 1 repository wait for your yes   000000000000000000000000000000a1
+== 100 columns, full: false
+Your yes starts 3 units in 1 repository.
+
+boomdrivedev/rollway
+  + the first of two units whose name is long on purpose    chore, 1 point
+      The words of the-first-of-two-units-whose-name-is-long-on-purpose.
+  + the second of two units whose name is long on purpose   chore, 1 point
+      The words of the-second-of-two-units-whose-name-is-long-on-purpose.
+  + waits for both                                          chore, 1 point
+      Every word of these stands in the sheet, one line under the other. Every word of these stands
+      in the sheet, one line under the other. Every word of these stands in the sheet, one line...
+      after: the second of two units whose name is long on purpose, the first of two units whose
+             name is long on purpose
+
+`rollway show 000000000000000000000000000000a1 --full` prints every word.
+000000000000000000000000000000a1
+
+approve it with your key: rollway approve
+
+== 100 columns, full: true
+Your yes starts 3 units in 1 repository.
 made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
 due: asked, the move of the drive from crew
 
 boomdrivedev/rollway
-  chores
-    + the-first-of-two-units-whose-name-is-long-on-purpose    chore
-        The words of the-first-of-two-units-whose-name-is-long-on-purpose.
-    + the-second-of-two-units-whose-name-is-long-on-purpose   chore
-        The words of the-second-of-two-units-whose-name-is-long-on-purpose.
-    + waits-for-both                                          chore
-        waits for the-second-of-two-units-whose-name-is-long-on-purpose,
-        the-first-of-two-units-whose-name-is-long-on-purpose
-        Every word of these stands in the sheet, one line under the other. Every word of these
-        stands in the sheet, one line under the other. Every word of these stands in the sheet, one
-        line under the other. Every word of these stands in the sheet, one line under the other.
+  + the first of two units whose name is long on purpose    chore, 1 point
+      unit: the-first-of-two-units-whose-name-is-long-on-purpose, 000000000000000000000000000000c1
+      The words of the-first-of-two-units-whose-name-is-long-on-purpose.
+  + the second of two units whose name is long on purpose   chore, 1 point
+      unit: the-second-of-two-units-whose-name-is-long-on-purpose, 000000000000000000000000000000c2
+      The words of the-second-of-two-units-whose-name-is-long-on-purpose.
+  + waits for both                                          chore, 1 point
+      unit: waits-for-both, 000000000000000000000000000000c3
+      Every word of these stands in the sheet, one line under the other. Every word of these stands
+      in the sheet, one line under the other. Every word of these stands in the sheet, one line
+      under the other. Every word of these stands in the sheet, one line under the other.
+      after: the second of two units whose name is long on purpose, the first of two units whose
+             name is long on purpose
+
+000000000000000000000000000000a1
+
+approve it with your key: rollway approve
+
+== 60 columns, full: false
+Your yes starts 3 units in 1 repository.
+
+boomdrivedev/rollway
+  + the first of two units whose name is long on purpose
+    chore, 1 point
+      The words of
+      the-first-of-two-units-whose-name-is-long-on-purpose.
+  + the second of two units whose name is long on purpose
+    chore, 1 point
+      The words of
+      the-second-of-two-units-whose-name-is-long-on-purpose.
+  + waits for both   chore, 1 point
+      Every word of these stands in the sheet, one line
+      under the other. Every word of these stands in the...
+      after: the second of two units whose name is long on
+             purpose, the first of two units whose name is
+             long on purpose
+
+`rollway show 000000000000000000000000000000a1 --full` prints every word.
+000000000000000000000000000000a1
 
 approve it with your key: rollway approve

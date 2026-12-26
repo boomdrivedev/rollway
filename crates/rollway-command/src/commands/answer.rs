@@ -31,7 +31,7 @@ use super::proposals::own;
 use super::signing;
 use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
-use crate::sheet::{self, Statements};
+use crate::sheet::{self, Look, Statements};
 use crate::sign;
 use crate::store::drive_store::WriteError;
 
@@ -179,7 +179,8 @@ fn starts_words(before: &Standing, after: &Standing) -> String {
 
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
-/// the key of Rollway's settings.
+/// the key of Rollway's settings. The member reads the sheet before they
+/// sign, with every word where `full`.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,
@@ -187,6 +188,7 @@ pub async fn answer(
     part: Option<&str>,
     notes: Option<&str>,
     key: Option<&Path>,
+    full: bool,
 ) -> Outcome {
     let read = host
         .store
@@ -248,25 +250,35 @@ pub async fn answer(
     let maker = acts.maker(Some(signer.public_key()));
     let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
-    let statements = Statements::of(host, &standing, &id);
-    let sheet = sheet::drawn(
-        &standing,
-        &id,
-        &columns,
-        &statements,
-        &[],
-        &[],
-        "",
-        host.width,
-    )
-    .map(|sheet| sheet.text)
-    .unwrap_or_default();
-    let words = format!(
-        "{sheet}\nThis {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} The key {fingerprint} signs it now.\n",
-        units.len(),
-        outcome_words(&after, &id, changes),
-        starts_words(&standing, &after)
-    );
+    let statements = if full {
+        Statements::of(host, &standing, &id)
+    } else {
+        Statements::default()
+    };
+    let look = Look {
+        answering: Some((answering.given(), owner.as_deref())),
+        ..Look::of(host, &id, full)
+    };
+    let sheet = sheet::drawn(&standing, &id, &columns, &statements, &[], &[], "", &look)
+        .map(|sheet| sheet.text)
+        .unwrap_or_default();
+    let approves = after
+        .proposal(&id)
+        .is_some_and(|proposal| proposal.state == ProposalState::Approved);
+    let does = if full {
+        format!(
+            "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} ",
+            units.len(),
+            outcome_words(&after, &id, changes),
+            starts_words(&standing, &after)
+        )
+    } else if approves {
+        // The sheet's first line says it.
+        String::new()
+    } else {
+        format!("{} ", outcome_words(&after, &id, changes))
+    };
+    let words = format!("{sheet}\n{does}The key {fingerprint} signs it now.\n");
     let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
     args["signature"] = json!(signature);
     let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
@@ -395,6 +407,7 @@ mod tests {
                 None,
                 Some("Yes."),
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -422,12 +435,16 @@ mod tests {
                 standing.plan.units.iter().map(|unit| unit.state).collect();
             assert_eq!(states, [UnitState::Queued, UnitState::Queued]);
             assert_eq!(keys.signatures(), 1);
-            assert!(keys.told().contains(&format!(
-                "This approves the part of no owner of proposal {proposal}"
-            )));
-            assert!(keys
-                .told()
-                .contains("With it the plan changes. The units that can then start: "));
+            let told = keys.told();
+            let key = answer.json["key"].as_str().unwrap();
+            assert!(
+                told.starts_with("Your yes starts 2 units in 1 repository.\n"),
+                "{told}"
+            );
+            assert!(
+                told.ends_with(&format!("\n{proposal}\n\nThe key {key} signs it now.\n")),
+                "{told}"
+            );
             assert_eq!(
                 answer.text,
                 format!(
@@ -436,6 +453,35 @@ mod tests {
                 )
             );
         });
+    }
+
+    /// The words that the member is told with every word asked for give the
+    /// full sheet and what the answer does, and what the key signs is what it
+    /// signs without them.
+    #[test]
+    fn a_yes_that_reads_every_word() {
+        let (say, said) = std::sync::mpsc::channel();
+        for full in [false, true] {
+            let say = say.clone();
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let proposal = waiting(&host).await;
+                let yes = Answering::Approve;
+                answer(&mut host, yes, None, None, None, Some(&path), full)
+                    .await
+                    .unwrap();
+                let told = keys.told();
+                let does = format!("This approves the part of no owner of proposal {proposal}");
+                assert_eq!(told.contains(&does), full, "{told}");
+                assert_eq!(told.contains(support::CLAIM), full, "{told}");
+                let mut args = answered(&host, &proposal).await.unwrap();
+                // Each kit makes a key and a store of its own.
+                args["signature"] = Value::Null;
+                args["read_up_to"]["head"] = Value::Null;
+                say.send(args).unwrap();
+            });
+        }
+        assert_eq!(said.recv().unwrap(), said.recv().unwrap());
     }
 
     /// A member answers two parts, one after the other: the second answer
@@ -449,7 +495,7 @@ mod tests {
             for part in [ADA, "none"] {
                 let yes = Answering::Approve;
                 let id = Some(&*proposal);
-                answer(&mut host, yes, id, Some(part), None, Some(&path))
+                answer(&mut host, yes, id, Some(part), None, Some(&path), false)
                     .await
                     .unwrap();
                 signed.push(answered(&host, &proposal).await.unwrap());
@@ -469,11 +515,11 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             let yes = Answering::Approve;
-            let none = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let none = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(support::kind(none).0, "not_found");
 
             let proposal = waiting(&host).await;
-            let answered = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let answered = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(answered.unwrap().json["proposal"], json!(proposal));
             assert_eq!(keys.signatures(), 1);
 
@@ -484,7 +530,7 @@ mod tests {
                 tidy["repository"] = json!(repository);
                 support::made(&host, proposal, &[], &[tidy]).await;
             }
-            let two = answer(&mut host, yes, None, None, None, Some(&path)).await;
+            let two = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let Err(Refused::Ambiguous { words, .. }) = two else {
                 panic!("{two:?}");
             };
@@ -509,6 +555,7 @@ mod tests {
                 Some(SAM),
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -540,6 +587,7 @@ mod tests {
                 Some(ADA),
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -557,9 +605,9 @@ mod tests {
                 "{}",
                 answer.text
             );
-            assert!(keys.told().contains(&format!(
-                "This approves the part of {ADA} of proposal {proposal}"
-            )));
+            assert!(keys
+                .told()
+                .contains(&format!("Your yes covers the part of {ADA}, 1 unit: ")));
             assert!(keys.told().contains(&format!(
                 "The plan does not change with it, and the proposal then waits on the part of {SAM}."
             )));
@@ -584,6 +632,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -617,7 +666,8 @@ mod tests {
             ] {
                 let given = &proposal[..31];
                 let yes = Answering::Approve;
-                let outcome = answer(&mut host, yes, Some(given), part, None, Some(&path)).await;
+                let outcome =
+                    answer(&mut host, yes, Some(given), part, None, Some(&path), false).await;
                 assert_eq!(
                     support::kind(outcome),
                     (expected.to_owned(), sheet.clone()),
@@ -642,6 +692,7 @@ mod tests {
                 Some("none"),
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -686,6 +737,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -728,6 +780,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -763,6 +816,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap();
@@ -812,6 +866,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             )
             .await
             .unwrap();
@@ -843,6 +898,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             )
             .await
             .unwrap_err();
@@ -875,6 +931,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();
@@ -903,6 +960,7 @@ mod tests {
                 None,
                 None,
                 Some(&path),
+                false,
             )
             .await
             .unwrap_err();

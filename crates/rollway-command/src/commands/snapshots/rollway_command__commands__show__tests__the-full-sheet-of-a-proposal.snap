@@ -1,0 +1,31 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: sheet.text
+---
+Your yes starts 3 units in 2 repositories.
+made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
+due: asked, the move of the drive from crew
+
+boomdrivedev/flume
+  + move to the next parser   chore, 1 point
+      unit: move-to-the-next-parser, 000000000000000000000000000000c3
+      The words of move-to-the-next-parser.
+
+boomdrivedev/rollway
+  The goal of a-drive-plans-in-rollway.
+    bolt: a-drive-plans-in-rollway, new, 000000000000000000000000000000b1
+    + rollways commands       change, 3 points
+        unit: rollways-commands, 000000000000000000000000000000c1
+        The words of rollways-commands.
+        rule: rollway-keeps-the-plan@0123456789ab
+            Rollway keeps the plan.
+    + signed answers          change, 3 points
+        unit: signed-answers, 000000000000000000000000000000c2
+        The words of signed-answers.
+        after: rollways commands
+        rule: rollway-keeps-the-plan@0123456789ab
+            Rollway keeps the plan.
+
+000000000000000000000000000000a1
+
+approve it with your key: rollway approve
