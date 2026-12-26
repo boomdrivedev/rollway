@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 68,
+  "branch": "bolt/each-version-of-rollway-carries-its-program",
+  "head": "c090d9af033c52c939bdbc92fb4a6126f09be2b1",
+  "from": {
+    "agent": "chore/rollways-checks-build-its-program-for-each-system",
+    "worktree": "chore/rollways-checks-build-its-program-for-each-system",
+    "path": "/Users/chuck/.local/share/flume/places/7ec7f9eefa81/chore--rollways-checks-build-its-program-for-each-system",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T00:17:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6ee63a7d09a8560162e8dc7f13c1911dc1b50db7",
+    "on": "b12e0f7d29f78ebcb2951fa8f5c23fea4ee590a3",
+    "submissions": [
+      68
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7c90ffb6e04431e57ac88881b6bef186e9a378c2",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 163000,
+  "span": "00-95d751090275c98cd4f3149071f03470-6024f6d0d878edd2-01"
+}
