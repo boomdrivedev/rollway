@@ -77,12 +77,17 @@ The launch SHALL name the folder that `--folder` names, else the folder that flu
 
 ### Requirement: An ask that cannot launch says why and exits 1
 
-Where the composition refuses the brief, `boom` or `flume` does not run, refuses, or gives an answer that does not read, the ask SHALL be refused with words that name the program and give its own reason, and SHALL exit 1. An ask SHALL open no store of Rollway's.
+Where the composition refuses the brief, `boom` or `flume` does not run, refuses, or gives an answer that does not read, the ask SHALL be refused with words that name the program and give its own reason, and SHALL exit 1. An ask SHALL open no store of Rollway's before its run is launched.
 
 #### Scenario: flume refuses the launch
 
-- **WHEN** flume refuses the launch because no lock records the kind
+- **WHEN** flume refuses the launch
 - **THEN** the ask exits 1 with flume's reason, and the drive has no store of Rollway's
+
+#### Scenario: A kind that is not locked
+
+- **WHEN** flume refuses the launch because no lock records the kind `rollway/plan@2`
+- **THEN** the ask exits 1, says that nothing was launched, and gives the whole command `flume kinds lock --host rollway/plan@2`
 
 #### Scenario: A program that is not there
 
@@ -91,12 +96,31 @@ Where the composition refuses the brief, `boom` or `flume` does not run, refuses
 
 ### Requirement: An ask answers with the run that it launched
 
-An ask that launches SHALL exit 0 and SHALL give the repository, each claim at its version, the kind that flume launched at its version, and the place by its location and its id. With `--json` it SHALL give the brief too.
+An ask that launches SHALL give the repository, each claim at its version, the kind that flume launched at its version, and the place by its location and its id. With `--json` it SHALL give the brief too. With `--json` or `--no-wait` it SHALL then exit 0.
 
 #### Scenario: The answer as JSON
 
 - **WHEN** `rollway --json ask` launches a run
 - **THEN** standard output holds one JSON value with the repository, the claims, the kind, the place, its id and the brief
+
+### Requirement: An ask waits for its proposal
+
+Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run ends with no proposal, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.
+
+#### Scenario: A run that proposes
+
+- **WHEN** a run goes through its stages and makes a proposal
+- **THEN** the ask gives a line for each stage, the sheet, and `rollway approve`
+
+#### Scenario: A run that clashes
+
+- **WHEN** a run ends on answers that clash
+- **THEN** the ask exits 1 with the words of the clash
+
+#### Scenario: The person stops the waiting
+
+- **WHEN** the person presses Ctrl-C while the ask waits
+- **THEN** the ask says that the planning run goes on, and ends nothing of it
 
 ### Requirement: The built command line asks and its run walks the brief
 

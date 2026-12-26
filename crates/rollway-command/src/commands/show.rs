@@ -1,5 +1,5 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
-//! of it, with each of its parts and its newest answer, of one answered
+//! of it, or the one that waits, with each of its parts and its newest answer, of one answered
 //! whole its answer, each answer's signature checked as the store's log
 //! holds it, and the acts on it that the store passed over; or of a
 //! proposal that the store never took, its acts passed over
@@ -12,13 +12,13 @@ use std::collections::BTreeSet;
 
 use livestore_schema::Event as _;
 use rollway_rules::Standing;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::proposals::own;
-use super::{named, Host, Outcome, Refused, PROPOSALS};
+use super::{next_command, one_waiting, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v1, v5};
 use crate::passed;
-use crate::sheet;
+use crate::sheet::{self, Statements};
 use crate::store::tables::{PartAnswerColumns, PassedOver};
 
 /// The name of a whole proposal's answer, by its generated type, which the
@@ -33,14 +33,15 @@ pub(crate) const WHOLE_ANSWER: &str = v1::ProposalAnswered::NAME;
 pub(crate) const PART_ANSWER: &str = v5::PartAnswered::NAME;
 
 /// The sheet of the proposal that `given` names, among the proposals of the
-/// standing and those that the store never took.
-pub async fn show(host: &mut Host, given: &str) -> Outcome {
+/// standing and those that the store never took, or with none given, of the
+/// one that waits. It gives the command that approves one that waits.
+pub async fn show(host: &mut Host, given: Option<&str>) -> Outcome {
     let read = host
         .store
         .reading(|reading| {
             let standing = reading.standing()?;
             let over = reading.passed_over()?;
-            let id = match named(&standing, given, &never_taken(&standing, &over)) {
+            let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -74,10 +75,12 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
     }
-    sheet::drawn(
+    let statements = Statements::of(host, &standing, &id);
+    let mut sheet = sheet::drawn(
         &standing,
         &id,
         &columns,
+        &statements,
         answered.as_ref(),
         &parts_answered,
         &over,
@@ -86,7 +89,20 @@ pub async fn show(host: &mut Host, given: &str) -> Outcome {
     .ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
-    })
+    })?;
+    if standing.proposal(&id).is_some_and(|given| given.waits()) {
+        let mut waiting = standing.proposals.iter().filter(|each| each.waits());
+        let yes = match (waiting.next(), waiting.next()) {
+            (Some(_), None) => "rollway approve".to_owned(),
+            _ => format!("rollway approve {id}"),
+        };
+        let yes = next_command(host, &yes);
+        sheet
+            .text
+            .push_str(&format!("\napprove it with your key: {yes}\n"));
+        sheet.json["next"] = json!([yes]);
+    }
+    Ok(sheet)
 }
 
 /// The ids of the proposals that an act of `over` names and `standing`
@@ -138,7 +154,7 @@ fn newest_logged(rows: &[PartAnswerColumns], logged: &[Value], id: &str) -> Vec<
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
-    use weir_resident::kit::{self, Setup};
+    use weir_resident::kit::{self, Scripted, Setup};
 
     use ssh_key::HashAlg;
 
@@ -186,34 +202,17 @@ mod tests {
                 ],
             )
             .await;
-            let sheet = show(&mut host, &made).await.unwrap();
-            assert_eq!(
-                sheet.text,
-                format!(
-                    "proposal {made}   waiting   2 repositories\n\
-                     made by place {PLACE}, after 7 events\n\
-                     due: asked, the move of the drive from crew\n\
-                     \n\
-                     {FLUME}\n\
-                     \x20 chores\n\
-                     \x20   + move-to-the-next-parser   chore   1 pt\n\
-                     {ROLLWAY}\n\
-                     \x20 bolt a-drive-plans-in-rollway   new\n\
-                     \x20   owner: not recorded\n\
-                     \x20   + rollways-commands   change   3 pts   {claim}\n\
-                     \x20   + signed-answers      change   3 pts   {claim}   waits for rollways-commands\n\
-                     \n\
-                     parts:\n\
-                     \x20 the part of no owner   waiting\n\
-                     \x20   intents: none\n\
-                     \x20   bolts: a-drive-plans-in-rollway\n\
-                     \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
-                     \x20   answer: none\n\
-                     \n\
-                     changes: none\n",
-                    claim = support::CLAIM
-                )
+            let boom = Scripted::default();
+            boom.script(
+                "boom",
+                &["show", support::CLAIM, "--drive", "local", "--json"],
+                kit::Answer::code(0).stdout(r#"{"statement": "Rollway keeps the plan."}"#),
             );
+            host.run = Box::new(boom.clone());
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
+            insta::assert_snapshot!("the-sheet-of-a-proposal", sheet.text);
+            assert_eq!(boom.calls().len(), 1, "a claim is asked for once");
+            assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
             assert_eq!(sections[0]["repository"], FLUME);
             assert_eq!(sections[0]["chores"][0]["id"], json!(task));
@@ -271,12 +270,15 @@ mod tests {
             let move_it = json!({"act": "move", "unit": moved, "bolt": b});
             support::commit(&kit, "v1.ProposalChanged", change(2, move_it)).await;
 
-            let sheet = show(&mut host, &waiting).await.unwrap();
+            let sheet = show(&mut host, Some(&waiting)).await.unwrap();
             let rollway = format!(
                 "{ROLLWAY}\n\
                  \x20 bolt bolt-b   new\n\
+                 \x20   goal: The goal of bolt-b.\n\
                  \x20   owner: not recorded\n\
-                 \x20   > the-moved-unit   change   3 pts   {}   moved from: bolt-a\n",
+                 \x20   > the-moved-unit   change   3 pts   moved from: bolt-a\n\
+                 \x20       The words of the-moved-unit.\n\
+                 \x20       {}\n",
                 support::CLAIM
             );
             assert!(sheet.text.contains(&rollway), "{}", sheet.text);
@@ -327,15 +329,21 @@ mod tests {
             });
             support::write(&host, "v4.BoltOwned", owned).await;
 
-            let sheet = show(&mut host, &waiting).await.unwrap();
+            let sheet = show(&mut host, Some(&waiting)).await.unwrap();
             let rollway = format!(
                 "{ROLLWAY}\n\
                  \x20 bolt the-new-bolt   new\n\
+                 \x20   goal: The goal of the-new-bolt.\n\
                  \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
-                 \x20   + second   change   3 pts   {claim}\n\
+                 \x20   + second   change   3 pts\n\
+                 \x20       The words of second.\n\
+                 \x20       {claim}\n\
                  \x20 bolt the-open-bolt   open\n\
+                 \x20   goal: The goal of the-open-bolt.\n\
                  \x20   owner: not recorded\n\
-                 \x20   + third   change   3 pts   {claim}\n",
+                 \x20   + third   change   3 pts\n\
+                 \x20       The words of third.\n\
+                 \x20       {claim}\n",
                 claim = support::CLAIM
             );
             assert!(sheet.text.contains(&rollway), "{}", sheet.text);
@@ -374,14 +382,14 @@ mod tests {
             answer(
                 &mut host,
                 Answering::Approve,
-                &made,
+                Some(&made),
                 None,
                 Some("Yes."),
                 Some(&path),
             )
             .await
             .unwrap();
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             let fingerprint = sign::fingerprint(&key);
             assert!(
                 sheet
@@ -448,7 +456,7 @@ mod tests {
                 "at": AT,
             });
             support::commit(&kit, "v5.PartAnswered", dropped).await;
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
             assert!(
                 sheet.text.contains(&format!(
@@ -509,7 +517,7 @@ mod tests {
             let there = points_change(&made, 1, &first, 8, Some(PLACE), None);
             support::commit_on(&kit, OTHER, "v1.ProposalChanged", there).await;
 
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             let over = sheet.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
             let words = over[0]["words"].as_str().unwrap();
@@ -520,7 +528,9 @@ mod tests {
                      \n\
                      passed over\n\
                      \x20 3   v1.ProposalChanged   proposal {made}   by place {PLACE}   on host {OTHER}\n\
-                     \x20     change-out-of-order: {words}\n"
+                     \x20     change-out-of-order: {words}\n\
+                     \n\
+                     approve it with your key: rollway approve\n"
                 )),
                 "{}",
                 sheet.text
@@ -557,7 +567,7 @@ mod tests {
             let signed = points_change(&made, 1, &first, 8, None, Some(&signature));
             support::commit(&kit, "v1.ProposalChanged", signed).await;
 
-            let printed = printed(&show(&mut host, &made).await, true);
+            let printed = printed(&show(&mut host, Some(&made)).await, true);
             assert_eq!(printed.exit, 0);
             let value: Value = serde_json::from_str(&printed.stdout).unwrap();
             let over = value["passed_over"].as_array().unwrap();
@@ -570,7 +580,7 @@ mod tests {
             assert_eq!(over[0]["member"], Value::Null);
             assert_eq!(over[0]["this_host"], true);
             assert_eq!(over[0]["rule"], "change-out-of-order");
-            let text = show(&mut host, &made).await.unwrap().text;
+            let text = show(&mut host, Some(&made)).await.unwrap().text;
             assert!(
                 text.contains(&format!(
                     "  3   v1.ProposalChanged   proposal {made}   by key {fingerprint}   on this host\n"
@@ -596,7 +606,7 @@ mod tests {
             made["place"] = json!(place);
             support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
 
-            let outcome = show(&mut host, &second[..31]).await;
+            let outcome = show(&mut host, Some(&second[..31])).await;
             let words = format!(
                 "proposal {second} covers {ROLLWAY}, which proposal {first} covers and which waits"
             );
@@ -637,7 +647,7 @@ mod tests {
                     }],
                 })
             );
-            let first_sheet = show(&mut host, &first).await.unwrap();
+            let first_sheet = show(&mut host, Some(&first)).await.unwrap();
             assert_eq!(first_sheet.json["state"], "waiting");
             assert_eq!(first_sheet.json["passed_over"], json!([]));
         });
@@ -657,7 +667,7 @@ mod tests {
             support::commit_on(&kit, OTHER, "v1.ProposalMade", made).await;
 
             let prefix = &first[..31];
-            let refused = show(&mut host, prefix).await.unwrap_err();
+            let refused = show(&mut host, Some(prefix)).await.unwrap_err();
             let Refused::Ambiguous { words, .. } = refused else {
                 panic!("{refused:?}");
             };
@@ -665,7 +675,7 @@ mod tests {
             assert!(words.contains(&first) && words.contains(&second), "{words}");
             assert!(words.contains("names 2 proposals"), "{words}");
 
-            let refused = answer(&mut host, Answering::Drop, &second, None, None, None)
+            let refused = answer(&mut host, Answering::Drop, Some(&second), None, None, None)
                 .await
                 .unwrap_err();
             assert!(
@@ -693,7 +703,7 @@ mod tests {
                 "at": AT,
             });
             support::commit(&kit, "v1.ProposalAnswered", dropped).await;
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             assert!(!sheet.text.contains("parts:"), "{}", sheet.text);
             assert!(
                 sheet
@@ -758,7 +768,7 @@ mod tests {
             .await;
             support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
             support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             assert!(
                 sheet.text.contains(&format!(
                     "parts:\n\
@@ -822,7 +832,7 @@ mod tests {
             yes["units"] = json!([]);
             support::commit_on(&kit, OTHER, PART_ANSWER, yes).await;
 
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
             let over = sheet.json["passed_over"].as_array().unwrap();
@@ -871,7 +881,7 @@ mod tests {
                 "at": AT,
             });
             support::write(&host, "v1.ProposalChanged", points).await;
-            let sheet = show(&mut host, &made).await.unwrap();
+            let sheet = show(&mut host, Some(&made)).await.unwrap();
             assert!(
                 sheet.text.contains(&format!(
                     "  the part of {ADA}   waiting\n\
@@ -900,15 +910,15 @@ mod tests {
             other["repository"] = json!(FLUME);
             support::made(&host, &second, &[other], &[]).await;
             let prefix = &first[..31];
-            let refused = show(&mut host, prefix).await.unwrap_err();
+            let refused = show(&mut host, Some(prefix)).await.unwrap_err();
             let Refused::Ambiguous { words, .. } = refused else {
                 panic!("{refused:?}");
             };
             assert!(words.contains(prefix), "{words}");
             assert!(words.contains(&first) && words.contains(&second), "{words}");
-            let sheet = show(&mut host, &second[..32]).await.unwrap();
+            let sheet = show(&mut host, Some(&second[..32])).await.unwrap();
             assert_eq!(sheet.json["proposal"], json!(second));
-            let none = show(&mut host, "ffff").await.unwrap_err();
+            let none = show(&mut host, Some("ffff")).await.unwrap_err();
             assert!(
                 matches!(&none, Refused::NotFound { words, .. } if words.contains("ffff")),
                 "{none:?}"

@@ -1,0 +1,35 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: sheet.text
+---
+proposal 000000000000000000000000000000a1   waiting   2 repositories
+made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
+due: asked, the move of the drive from crew
+
+boomdrivedev/flume
+  chores
+    + move-to-the-next-parser   chore   1 pt
+        The words of move-to-the-next-parser.
+boomdrivedev/rollway
+  bolt a-drive-plans-in-rollway   new
+    goal: The goal of a-drive-plans-in-rollway.
+    owner: not recorded
+    + rollways-commands   change   3 pts
+        The words of rollways-commands.
+        rollway-keeps-the-plan@0123456789ab
+            Rollway keeps the plan.
+    + signed-answers      change   3 pts   waits for rollways-commands
+        The words of signed-answers.
+        rollway-keeps-the-plan@0123456789ab
+            Rollway keeps the plan.
+
+parts:
+  the part of no owner   waiting
+    intents: none
+    bolts: a-drive-plans-in-rollway
+    units: rollways-commands, signed-answers, move-to-the-next-parser
+    answer: none
+
+changes: none
+
+approve it with your key: rollway approve

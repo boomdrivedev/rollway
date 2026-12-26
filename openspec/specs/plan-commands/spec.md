@@ -21,7 +21,7 @@ Each command SHALL read and write the store of the drive that `--drive` names, e
 
 ### Requirement: A command answers as text, or as JSON with --json
 
-Each command SHALL print its answer to standard output as text for a person, or, given `--json`, as one JSON value. It SHALL exit 0 where it did what it was asked.
+Each command SHALL print its answer to standard output as text for a person, or, given `--json`, as one JSON value; `rollway run --follow` prints one on each line. It SHALL exit 0 where it did what it was asked. The text of a waiting proposal's sheet and of a member's answer SHALL end with the command to run next, where one is.
 
 #### Scenario: The plan as JSON
 

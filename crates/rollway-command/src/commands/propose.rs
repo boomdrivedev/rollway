@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
-use crate::sheet;
+use crate::sheet::{self, Statements};
 use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -91,7 +91,18 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             .is_some_and(|act| judge(&mut after, &act).is_ok())
     });
     let drawn = taken
-        .then(|| sheet::drawn(&after, &id, &columns, None, &[], &[], ""))
+        .then(|| {
+            sheet::drawn(
+                &after,
+                &id,
+                &columns,
+                &Statements::of(host, &after, &id),
+                None,
+                &[],
+                &[],
+                "",
+            )
+        })
         .flatten();
     let made = format!("proposal {id} is made\n");
     Ok(match drawn {
@@ -254,9 +265,15 @@ mod tests {
                      \x20   + move-to-the-next-parser   chore   1 pt\n\
                      {ROLLWAY}\n\
                      \x20 bolt a-drive-plans-in-rollway   new\n\
+                     \x20   goal: A drive plans with Rollway's commands.\n\
                      \x20   owner: not recorded\n\
-                     \x20   + rollways-commands   change   5 pts   a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1\n\
+                     \x20   + rollways-commands   change   5 pts\n\
+                     \x20       An agent proposes, and a member answers.\n\
+                     \x20       {claim}\n\
                      \x20   + signed-answers      change   3 pts   waits for rollways-commands\n\
+                     \x20       A member's key signs the answer.\n\
+                     \n\
+                     boom gave no statement of some claims: boom does not run: the call `boom show {claim} --drive local --json` was not scripted\n\
                      \n\
                      parts:\n\
                      \x20 the part of no owner   waiting\n\
@@ -265,7 +282,8 @@ mod tests {
                      \x20   units: rollways-commands, signed-answers, move-to-the-next-parser\n\
                      \x20   answer: none\n\
                      \n\
-                     changes: none\n"
+                     changes: none\n",
+                    claim = "a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1"
                 )
             );
         });

@@ -7,7 +7,7 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: One pass records, launches and records
 
-`rollway run` SHALL make one pass over its drive and end. It SHALL first record each launch and end of the plan's units that flume's store holds past Rollway's position. It SHALL then ask flume to run each unit whose turn has come. Where it asked for one, it SHALL then record what flume's store holds since its first read.
+`rollway run` without `--follow` SHALL make one pass over its drive and end. It SHALL first record each launch and end of the plan's units that flume's store holds past Rollway's position. It SHALL then ask flume to run each unit whose turn has come. Where it asked for one, it SHALL then record what flume's store holds since its first read.
 
 #### Scenario: A unit launched and recorded in one pass
 
@@ -98,6 +98,11 @@ Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.Unit
 
 Rollway SHALL take a launch in flume's store as a queued unit's where it holds the unit's repository, name and kind, whatever the kind's version, and the unit's bolt's branch as its base, was made no earlier than the unit entered the plan, and did not end `refused` in the same read. Rollway SHALL take an end as a unit's where it ends the place that the unit started in. It SHALL pass over every other record.
 
+#### Scenario: Launches of other places
+
+- **WHEN** a read gives, beside a queued unit's launch, one whose `repository` is null and one with a field of another form
+- **THEN** the pass records the unit's start, and names neither of the others
+
 #### Scenario: A pass that stopped after its launch
 
 - **WHEN** a pass runs, and flume's store holds a launch of a queued unit that an earlier pass asked for and did not record
@@ -159,6 +164,66 @@ Where flume refuses to run a unit, the unit SHALL stay queued, and the answer SH
 
 - **WHEN** flume refuses the launch of one unit because its base does not stand, and takes the launch of the next
 - **THEN** the first unit is queued and the answer gives flume's words for it, and the second is started
+
+### Requirement: A launch names a recipient where flume finds none
+
+A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`.
+
+#### Scenario: A plain terminal
+
+- **WHEN** `rollway run` or `rollway ask` launches with no `--recipient`, and flume finds nobody to answer the launch
+- **THEN** the launch that flume takes names `rollway`, and nothing is refused
+
+### Requirement: A follow goes on until nothing of the plan is left to run
+
+`rollway run --follow` SHALL make a pass, then look at flume's store again, and make the next pass where it holds something new, until no unit runs, no unit's turn has come and no landing is due. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each piece that is left and why.
+
+#### Scenario: A unit that waits for another
+
+- **WHEN** a follow runs over two queued units, the second waiting for the first, and each lands
+- **THEN** it starts the first, then the second once the first has merged, and ends with exit 0
+
+#### Scenario: Stopped and started again
+
+- **WHEN** a follow is stopped after flume took a unit's launch, and is started again
+- **THEN** flume holds one launch of the unit, and the second follow ends once it lands
+
+### Requirement: A follow looks at the places of the plan alone
+
+Each look of a follow SHALL ask flume for the records past the last that it read, and for the status of each place of the plan that runs, by its name, and of no other. It SHALL look again after 2 seconds where something changed, and wait longer, up to 10 seconds, while nothing does. Where flume does not answer a look, the follow SHALL say so once and look again.
+
+#### Scenario: The places that are read
+
+- **WHEN** a follow runs over the units of one bolt
+- **THEN** each status that it asks of flume names one place
+
+### Requirement: A follow says each change of a piece once
+
+A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, under test, sent back with the merge queue's words, landed with the commit, dropped, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
+
+#### Scenario: A piece sent back
+
+- **WHEN** the merge queue fails a unit's first submission, and lands its second
+- **THEN** the follow gives the merge queue's words once, then the stage that works again, and then the landing with its commit
+
+#### Scenario: A place that asks
+
+- **WHEN** one place waits on its caller for an answer while another works
+- **THEN** the follow says the question once, with the `flume retry` that answers it, and goes on with the other until it lands
+
+### Requirement: A follow makes a bolt's branch and asks for its landing
+
+Before a unit whose turn has come starts from a bolt with no live place, a follow SHALL ask flume to launch the bolt's kind `bolt` under the bolt's name. Once each unit of the bolt has merged or was dropped, and one has merged, it SHALL ask flume once to submit that place. It SHALL ask for no landing of a manual bolt until an approval names its head. Where flume refuses the branch, it SHALL say so and ask for the units.
+
+#### Scenario: A new bolt to main
+
+- **WHEN** a follow runs over a new bolt of two units
+- **THEN** flume is asked for the bolt's place before the first unit, and to submit it once after the second lands
+
+#### Scenario: A manual bolt
+
+- **WHEN** the units of a bolt whose policy is manual have landed, and no approval names its head
+- **THEN** the follow asks for no landing, and ends with exit 1 naming the `rollway approve --bolt` of that head
 
 ### Requirement: rollway run is refused where the drive has the cloud
 

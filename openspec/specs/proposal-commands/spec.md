@@ -79,14 +79,32 @@ A command that names a proposal SHALL take its id, or a prefix of the id that na
 - **WHEN** `rollway show` is given a prefix that a waiting proposal's id and the id of a proposal that the store never took share
 - **THEN** it is refused naming the prefix and both ids
 
+### Requirement: A command with no id takes the one proposal that waits
+
+`rollway show`, `approve`, `send-back` and `drop` given no proposal SHALL take the one that waits. Where none waits, or several do, the command SHALL be refused naming each that waits, and SHALL ask no key and write nothing.
+
+#### Scenario: One waits, none, and two
+
+- **WHEN** a member approves with no id while one proposal waits, while none does, and while two do
+- **THEN** the first is approved, and the others are refused, the last naming both ids
+
 ### Requirement: The sheet shows each repository's bolts and their units
 
-`rollway show` SHALL draw the proposal as its changes leave it: its id, state, reasons, place and point, then a section for each repository, with each bolt by name, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
+`rollway show` SHALL draw the proposal as its changes leave it: its id, state, reasons, place and point, then a section for each repository, with each bolt by name and goal, new or open, its units under it and the repository's chores. Each unit SHALL show what the proposal does to it, its name, kind, points, words, claims by version and waits by name. The sheet SHALL list the proposal's changes in order.
 
 #### Scenario: The sheet of a proposal across two repositories
 
 - **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a chore in another repository, is shown
 - **THEN** the sheet gives a section for each repository, the bolt marked new with both units under it, the waiting unit naming the other, and the chore under its repository's chores
+
+### Requirement: The sheet gives each claim's statement
+
+The sheet that `rollway show`, `ask` and the commands of a member's answer give SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
+
+#### Scenario: A sheet with its statements
+
+- **WHEN** a proposal with a bolt of two units of one claim and a chore is shown
+- **THEN** the sheet gives the bolt's goal, each unit's words and waits, and the claim's statement under each unit, and `boom` is asked for the claim once
 
 ### Requirement: A moved unit shows the bolt that it came from
 

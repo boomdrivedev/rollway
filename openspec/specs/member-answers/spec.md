@@ -24,6 +24,15 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
 - **THEN** the store holds one `v5.PartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
+### Requirement: The member reads the sheet and what a yes starts before the key signs
+
+Before the key is asked to sign, the command SHALL print the proposal's sheet, what the answer does, and each unit whose turn comes with it. Where the answer approves the proposal on a drive with no cloud, it SHALL give `rollway run --follow` as the command to run next.
+
+#### Scenario: A yes that starts work
+
+- **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
+- **THEN** the words told before the signature hold the sheet and that unit's name, and the answer ends with `rollway run --follow`
+
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 
 A part's yes SHALL name each unit of the part that the proposal, at its last change, adds, changes or moves, each with the claims by version that the proposal gives it. A send back and a drop SHALL name no unit.

@@ -156,8 +156,11 @@ only when a member asks for the work. Never ask for work of your own:
 propose it from a draft.
 
 ```sh
-rollway ask <owner/name> <claim>...
+rollway ask --no-wait <owner/name> <claim>...
 ```
+
+Without `--no-wait` and `--json`, the command stays until the run's
+proposal stands and prints its sheet, which can take minutes.
 
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
@@ -166,6 +169,9 @@ rollway ask <owner/name> <claim>...
   run's place is made in the host's clone that flume knows.
 - `--kind <kind>` names a kind that a unit may name. Give it again for
   each kind. Without it, the kinds are `change` and `chore`.
+
+- `--recipient <recipient>` names who flume wakes for the run's ends.
+  Without it, flume finds one, and else the launch names `rollway`.
 
 Rollway answers with each claim at its version and the run's place. Tell
 the member both. The plan does not change until a member answers the
@@ -260,7 +266,7 @@ Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`,
 part of a waiting proposal. A proposal has one part for each owner of
 the intents that its work comes from, and the plan changes once every
 part has a yes. Each command takes the proposal by its id or a prefix
-of it, `--part <member>` for the part of that owner, or `--part none`
+of it, or with none the one that waits, `--part <member>` for the part of that owner, or `--part none`
 for the part of no owner, where the proposal has several parts,
 `--notes` for the answer's notes, and `--key` for the member's security
 key file. The member's security key signs each answer, with a touch.
@@ -302,7 +308,14 @@ flume. One call is one pass:
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a chore
 from its repository's default branch. `--recipient <recipient>` names who
-flume wakes for the ends of the places. Without it, flume finds one.
+flume wakes for the ends of the places. Without it, flume finds one, and
+else the launch names `rollway`.
+
+`rollway run --follow` goes on until nothing of the plan is left to run. It
+makes a new bolt's branch, asks for the bolt's landing once its units have
+landed, and says each change of a piece on a line, with `--json` as one
+object. It says what waits for a person with the command that answers it.
+It can take hours, so run it in the background, or leave it to the member.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks
