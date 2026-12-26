@@ -280,7 +280,19 @@ merged unit landed. The approval lets that commit through, and no
 other. The member's security key signs it, with a touch, and Rollway
 reads the member from that key.
 
-An agent never runs these commands. When a proposal waits, tell the
+`rollway start <kind> <owner/name> "<words>"` starts one piece of work
+from words, in the open bolt that `--bolt` names or in no bolt. A start is
+a person's act: one touch of their security key signs it, and the piece
+starts at once. In an agent's session, one with a place, the same command
+only proposes the piece. It asks no key and starts nothing, and it answers
+the proposal's id, its sheet and, in `next`, the `rollway approve` that a
+person runs. You can run it there to propose one piece, with
+`--place <place id>` where you know your place's id. Never take the place
+out of your session's variables to make it start. Tell the member what
+waits.
+
+An agent never runs `rollway approve`, `rollway send-back` or
+`rollway drop`. When a proposal waits, tell the
 member its id, its parts' owners, and that `rollway show <id>` gives
 its sheet. When a
 manual bolt waits for an approval, tell the member the bolt's name and
