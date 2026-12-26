@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 70,
+  "branch": "main",
+  "head": "434cfa4058197f42ee20a601dab0db9b9c8bed26",
+  "from": {
+    "agent": "boomdrive-ops",
+    "worktree": "pull/33",
+    "head": "chore/rollways-merges-check-its-shape"
+  },
+  "submitted": "2026-12-26T00:41:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0c4c3a90b61798baa320cd9679f38bf5b517207b",
+    "on": "08d9d247b03ee1453177c10517145a95a052b2e6",
+    "submissions": [
+      70
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6f046d22b3a184ba425ca5ee118a7e11ce215ac4",
+  "subject": "Merges check the shape and run no tests while nobody uses Rollway",
+  "under_test_ms": 379000,
+  "span": "00-6b7b36c1de01dff6f63d90fcaf8f98f1-5ae5a77c87b52296-01"
+}

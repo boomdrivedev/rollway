@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 47,
+  "branch": "main",
+  "head": "749521f04fbbdde7e8e8c3019f4fa0addcccad45",
+  "from": {
+    "agent": "bolt/rollways-tree-holds-no-dead-tooling",
+    "worktree": "pull/23",
+    "head": "bolt/rollways-tree-holds-no-dead-tooling"
+  },
+  "submitted": "2026-12-22T08:16:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6622e3232f735c9080490ec5d1470ade983018c5",
+    "on": "789d4552c33dc8515e3472d86f8907da84522957",
+    "submissions": [
+      47
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8745defa8fb825cffd3a7097c14b88454de7ee16",
+  "subject": "bolt/rollways-tree-holds-no-dead-tooling",
+  "under_test_ms": 170000,
+  "span": "00-0996cb39d64929ca0f5be621b4145a32-b40ebe0958f340e9-01"
+}

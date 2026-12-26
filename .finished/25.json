@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 25,
+  "branch": "main",
+  "head": "31462cf43a6d914586d81dcf06b972060e95d815",
+  "from": {
+    "agent": "bolt/rollways-work-has-one-owner",
+    "worktree": "pull/9",
+    "head": "bolt/rollways-work-has-one-owner"
+  },
+  "submitted": "2026-12-15T14:07:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "11ed2baf7e46f0d915de43685e4f9afe6b4f8061",
+    "on": "895d3e554368e1a084ddb1861ddb0a50e13c7222",
+    "submissions": [
+      25
+    ]
+  },
+  "result": "passed",
+  "landed_as": "babb2203d7d2d1eea866298c25e842abb8951738",
+  "subject": "bolt/rollways-work-has-one-owner",
+  "under_test_ms": 25000,
+  "span": "00-4482a055757d08f8be437c6f5ca2169e-74ce0d368974e7ef-01"
+}

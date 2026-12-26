@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 67,
+  "branch": "main",
+  "head": "859cf4d869d34564a029eb0a5ae987c46466837e",
+  "from": {
+    "agent": "bolt/rollway-prints-each-error-in-one-form",
+    "worktree": "pull/31",
+    "head": "bolt/rollway-prints-each-error-in-one-form"
+  },
+  "submitted": "2026-12-25T19:34:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a80313d22fc3822555bc01e6378409e958d6c4e7",
+    "on": "239701b87235a08bc23208a2bb79bd6aa082176f",
+    "submissions": [
+      67
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a0340885504d56ae97caf6e30411713920ce7f1d",
+  "subject": "bolt/rollway-prints-each-error-in-one-form",
+  "under_test_ms": 405000,
+  "span": "00-6b4e8f35126d5b4c284d24bdbc203794-987ecc44e0ef7144-01"
+}

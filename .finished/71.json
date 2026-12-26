@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 71,
+  "branch": "main",
+  "head": "79ab9e01e9511767ebc2450e6728bfa0e186ba6c",
+  "from": {
+    "agent": "boomdrive-ops",
+    "worktree": "pull/34",
+    "head": "docs/when-to-run-tests"
+  },
+  "submitted": "2026-12-26T01:17:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "08e640d19d50d03409beccc49b800a594555e586",
+    "on": "6f046d22b3a184ba425ca5ee118a7e11ce215ac4",
+    "submissions": [
+      71
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6f42465c7559b3148526951a3bc114263470ac9a",
+  "subject": "CLAUDE.md says when to run tests, and through Moon",
+  "under_test_ms": 1135000,
+  "span": "00-e85e40878430734fdf67387a02e3269e-68360102fdf2d871-01"
+}

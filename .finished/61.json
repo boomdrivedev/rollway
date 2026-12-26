@@ -1,0 +1,49 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 61,
+  "branch": "main",
+  "head": "55a03b626dd8d2a9a788ee80932f7285b5d2e0d9",
+  "from": {
+    "agent": "elaboration/how-milestones-and-channels-order-the-work",
+    "worktree": "pull/29",
+    "head": "elaboration/how-milestones-and-channels-order-the-work"
+  },
+  "submitted": "2026-12-23T22:52:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "f18aa677e8227420a2187d39ed67549470b75761",
+    "on": "66fadf90d4ec18c274250fdf085dafdcd1afffdc",
+    "submissions": [
+      61
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:format",
+      "hash": "c9a24c741c8bf3b8716ecbdbd192e3e207fc45476f78e76b975b2b05b5c5e267",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice-remote/origin/.logs/main/c29/root:format.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice-remote/origin/.logs/main/c29/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T23:02:14Z"
+  },
+  "subject": "elaboration/how-milestones-and-channels-order-the-work",
+  "under_test_ms": 51000,
+  "span": "00-9116595f3dcd57a1d3bd25c3a9e1b6ed-be9f9fb68ff208a9-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T22:53:56Z"
+  }
+}

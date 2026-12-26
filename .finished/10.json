@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 10,
+  "branch": "main",
+  "head": "44e99bcb1bfd4562e8f738406551f7551551d381",
+  "from": {
+    "agent": "bolt/rollway-is-licensed",
+    "worktree": "pull/5",
+    "head": "bolt/rollway-is-licensed"
+  },
+  "submitted": "2026-12-12T20:54:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f63aeab623df4a0e286b7008e1bc83e471421cee",
+    "on": "d34263efc1b76667daa64bc1eaf4ce21a935c93f",
+    "submissions": [
+      10
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a54d6c008387f7e08c86ffad310c4fe3b28e676a",
+  "subject": "bolt/rollway-is-licensed",
+  "under_test_ms": 104000,
+  "span": "00-3ac66e74f04cbc754324bbd81dd9e3d2-6f9388704e1ab166-01"
+}

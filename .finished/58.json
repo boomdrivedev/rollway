@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 58,
+  "branch": "main",
+  "head": "1fbea3a2731b0766954a4a0f0e2e66c553159fcf",
+  "from": {
+    "agent": "bolt/a-drive-runs-its-plan-from-rollway",
+    "worktree": "pull/27",
+    "head": "bolt/a-drive-runs-its-plan-from-rollway"
+  },
+  "submitted": "2026-12-23T17:49:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "57e903ad92b35ae444e8ec896ee0d5ed33097a15",
+    "on": "e28a6ecf8e16b03ad8fbe9e6238c7261706f082f",
+    "submissions": [
+      58
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6538114e2818c8f9199896449955475bf794c2f7",
+  "subject": "bolt/a-drive-runs-its-plan-from-rollway",
+  "under_test_ms": 148000,
+  "span": "00-96ee60e543b4776b54b59f627df92409-ec225aae073fb917-01"
+}

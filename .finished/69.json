@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 69,
+  "branch": "main",
+  "head": "7c90ffb6e04431e57ac88881b6bef186e9a378c2",
+  "from": {
+    "agent": "bolt/each-version-of-rollway-carries-its-program",
+    "worktree": "pull/32",
+    "head": "bolt/each-version-of-rollway-carries-its-program"
+  },
+  "submitted": "2026-12-26T00:22:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b3cdfdd320aaedf24536b4a2e2f6be04b5649fe1",
+    "on": "a0340885504d56ae97caf6e30411713920ce7f1d",
+    "submissions": [
+      69
+    ]
+  },
+  "result": "passed",
+  "landed_as": "08d9d247b03ee1453177c10517145a95a052b2e6",
+  "subject": "bolt/each-version-of-rollway-carries-its-program",
+  "under_test_ms": 43000,
+  "span": "00-6c91b21c8ae12e0959250bd37c1472f6-3b5cd0341909b2d0-01"
+}

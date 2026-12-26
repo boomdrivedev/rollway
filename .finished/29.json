@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 29,
+  "branch": "main",
+  "head": "4a006932926802fbd205347a8c62e9a93db9f2d6",
+  "from": {
+    "agent": "bolt/rollway-gives-its-rules-to-the-cloud",
+    "worktree": "pull/11",
+    "head": "bolt/rollway-gives-its-rules-to-the-cloud"
+  },
+  "submitted": "2026-12-16T05:52:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d4e07941288cd9ecff8c1a471b3da6012750e55c",
+    "on": "8493bd51b723d495afe5dee1bf858a9219a5038d",
+    "submissions": [
+      29
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b493fd99fc98fecadc693592b685a713352d8997",
+  "subject": "bolt/rollway-gives-its-rules-to-the-cloud",
+  "under_test_ms": 25000,
+  "span": "00-d88e06c4c9f71c72600e83d45c90bebe-26a683e5ad5b7a68-01"
+}

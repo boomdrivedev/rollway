@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 62,
+  "branch": "main",
+  "head": "a7c85571f7b8fbfef39553fc30019f8d061b8cfa",
+  "from": {
+    "agent": "elaboration/how-milestones-and-channels-order-the-work",
+    "worktree": "pull/29",
+    "head": "elaboration/how-milestones-and-channels-order-the-work"
+  },
+  "submitted": "2026-12-23T23:02:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "fc5e0e4fe2c75f5ae3c69910cf0aa17e1a3190af",
+    "on": "66fadf90d4ec18c274250fdf085dafdcd1afffdc",
+    "submissions": [
+      62
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b12e0f7d29f78ebcb2951fa8f5c23fea4ee590a3",
+  "subject": "elaboration/how-milestones-and-channels-order-the-work",
+  "under_test_ms": 549000,
+  "span": "00-8f46e77e7b898eafa6043563793ec023-a2aaf2c7f7bcbc6e-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 51,
+  "branch": "main",
+  "head": "4c14bbad626f731a3c49640da3ac4e889b82735b",
+  "from": {
+    "agent": "bolt/rollways-checks-of-specs-and-format",
+    "worktree": "pull/25",
+    "head": "bolt/rollways-checks-of-specs-and-format"
+  },
+  "submitted": "2026-12-22T16:49:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cc000f59b2ab0be2cf614a14bc076f83230166c5",
+    "on": "7650e490ca76d7f8b7325ed308f12b725425f808",
+    "submissions": [
+      51
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7db50988be7e6799cd585badd48c43555650e2c4",
+  "subject": "bolt/rollways-checks-of-specs-and-format",
+  "under_test_ms": 221000,
+  "span": "00-42425c076c4df40f4a9f8d47978e2e1f-1ddf749877177172-01"
+}

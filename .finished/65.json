@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 65,
+  "branch": "main",
+  "head": "0105809758b762fa6ccc98b486b1135df6215b18",
+  "from": {
+    "agent": "bolt/rollway-checks-its-types-once",
+    "worktree": "pull/30",
+    "head": "bolt/rollway-checks-its-types-once"
+  },
+  "submitted": "2026-12-25T03:36:48Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6f68dde45e720c907ae26441554f5f4129ae54e3",
+    "on": "b12e0f7d29f78ebcb2951fa8f5c23fea4ee590a3",
+    "submissions": [
+      65
+    ]
+  },
+  "result": "passed",
+  "landed_as": "239701b87235a08bc23208a2bb79bd6aa082176f",
+  "subject": "bolt/rollway-checks-its-types-once",
+  "under_test_ms": 101000,
+  "span": "00-1cebb0738b7813e8776b9d4da230a8f4-033016051a42da42-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 19,
+  "branch": "main",
+  "head": "ee6581672bb2f5649919f48ba65efb058ed549f4",
+  "from": {
+    "agent": "bolt/rollway-records-landing-policies",
+    "worktree": "pull/7",
+    "head": "bolt/rollway-records-landing-policies"
+  },
+  "submitted": "2026-12-14T18:37:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d0cba75b3981525fe86d41e18a20e854c8295ad6",
+    "on": "b5503d5aded2e0ea0de19a89fd05b9578dad8fee",
+    "submissions": [
+      19
+    ]
+  },
+  "result": "passed",
+  "landed_as": "39f6cb6dc5a33f6e7757668f2ec0f87ad4c9087c",
+  "subject": "bolt/rollway-records-landing-policies",
+  "under_test_ms": 24000,
+  "span": "00-791286fd82322492878be7ec8439b231-a8ae66bb04f6a3f4-01"
+}

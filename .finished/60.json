@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 60,
+  "branch": "main",
+  "head": "4f81573573e1ceb1f25031acf4b69982a840a6a8",
+  "from": {
+    "agent": "bolt/rollway-plans-a-drive-with-no-cloud",
+    "worktree": "pull/28",
+    "head": "bolt/rollway-plans-a-drive-with-no-cloud"
+  },
+  "submitted": "2026-12-23T19:16:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d3435ed690e43649e799dd0520fb48977af8bc4e",
+    "on": "6538114e2818c8f9199896449955475bf794c2f7",
+    "submissions": [
+      60
+    ]
+  },
+  "result": "passed",
+  "landed_as": "66fadf90d4ec18c274250fdf085dafdcd1afffdc",
+  "subject": "bolt/rollway-plans-a-drive-with-no-cloud",
+  "under_test_ms": 1237000,
+  "span": "00-5461fd1d2d3aa5275972a9745cac1c40-54c258c30308928b-01"
+}

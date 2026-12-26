@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 16,
+  "branch": "main",
+  "head": "ee4f2fdcd79fb45bad26f0a99af17b1ae0a18382",
+  "from": {
+    "agent": "bolt/rollway-is-released-by-timbers-publish",
+    "worktree": "pull/6",
+    "head": "bolt/rollway-is-released-by-timbers-publish"
+  },
+  "submitted": "2026-12-13T19:30:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0e0ee129538cd94c1663b23b8c2c9e4be6e6fee1",
+    "on": "a54d6c008387f7e08c86ffad310c4fe3b28e676a",
+    "submissions": [
+      16
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b5503d5aded2e0ea0de19a89fd05b9578dad8fee",
+  "subject": "bolt/rollway-is-released-by-timbers-publish",
+  "under_test_ms": 24000,
+  "span": "00-302a80e18435745848d97961ad914d75-de93b06f5eed9f68-01"
+}
