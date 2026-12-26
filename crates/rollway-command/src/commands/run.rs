@@ -28,14 +28,15 @@ use std::path::PathBuf;
 
 use livestore_schema::Event as _;
 use rollway_rules::{
-    due, judge, unit_brief, Act, BoltPlace, BoltStage, Due, Standing, Unit, UnitState,
+    due, judge, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Standing, Unit,
+    UnitState,
 };
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use weir_resident::children::Run;
 
-use super::bolts::{change_of, needs_approval, waits_for_approval, Bolts};
+use super::bolts::{approval_awaited, change_of, Bolts};
 use super::follow::{Change, What};
 use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::events::{v1, v2, Event};
@@ -736,10 +737,11 @@ impl Pass {
         }
         for place in places {
             let bolt = standing.plan.bolt(&place.bolt);
-            if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
+            if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place))
+            {
                 let head = place.head_commit.as_deref();
                 let is_refused = refused.contains_key(&bolt.bolt);
-                self.of_bolt(&bolt.bolt, waits_for_approval(host, bolt, head, is_refused));
+                self.of_bolt(&bolt.bolt, approval_awaited(host, bolt, head, is_refused));
             }
         }
     }

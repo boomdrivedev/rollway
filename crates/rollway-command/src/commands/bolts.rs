@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{Bolt, BoltPlace, BoltStage, Policy, Standing, Unit, UnitState};
+use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, Unit, UnitState};
 use serde_json::json;
 use weir_resident::children::Run;
 
@@ -394,7 +394,7 @@ impl Bolts {
 /// The record that the manual bolt `bolt` waits for an approval of its head
 /// `head`, with the command that gives it, and says where an approval that
 /// it has does not verify.
-pub(super) fn waits_for_approval(
+pub(super) fn approval_awaited(
     host: &Host,
     bolt: &Bolt,
     head: Option<&str>,
@@ -412,19 +412,6 @@ pub(super) fn waits_for_approval(
         command: Some(next_command(host, &yes)),
         ..change_of(bolt, What::Waits)
     }
-}
-
-/// Whether `bolt` is manual and its units have ended, and `place` is known
-/// to wait for nothing but an approval.
-pub(super) fn needs_approval(standing: &Standing, bolt: &Bolt, place: &BoltPlace) -> bool {
-    bolt.policy == Some(Policy::Manual)
-        && !bolt.held
-        && place.stage == BoltStage::BranchCreated
-        && standing.plan.has_ended_units(&bolt.bolt)
-        && !bolt
-            .approvals
-            .iter()
-            .any(|yes| Some(&yes.artifact) == place.head_commit.as_ref())
 }
 
 /// Where the merge of each open bolt of `standing` whose units have ended

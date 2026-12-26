@@ -26,8 +26,8 @@ whole gate runs once, after the last task, and is no task here.
 
 ## 3. Whether a bolt needs a yes
 
-- [ ] 3.1 Give `crates/rules/src/due.rs` one public function that says whether a bolt at a place waits for nothing but an approval, and have `due` decide by the same rule (design 3). What is due does not change. Check: `sluice exec main -- moon run rules:test-files -- due::`.
-- [ ] 3.2 Remove `needs_approval` from `commands/bolts.rs`, and have `run.rs` and `follow.rs` call the rules. Check: `sluice exec main -- moon run command:test-files -- a_manual_bolt`.
+- [x] 3.1 Give `crates/rules/src/due.rs` one public function that says whether a bolt at a place waits for nothing but an approval, and have `due` decide by the same rule (design 3). What is due does not change. Check: `sluice exec main -- moon run rules:test-files -- due::`.
+- [x] 3.2 Remove `needs_approval` from `commands/bolts.rs`, and have `run.rs` and `follow.rs` call the rules. Check: `sluice exec main -- moon run command:test-files -- a_manual_bolt`.
 
 ## 4. Which record belongs to which piece
 

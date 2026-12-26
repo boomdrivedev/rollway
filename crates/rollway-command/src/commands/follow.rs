@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-use rollway_rules::{Bolt, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
 use serde::Serialize;
 use serde_json::json;
 use weir_resident::children::Run;
 
-use super::bolts::{branch, change_of, needs_approval, waits_for_approval, Bolts};
+use super::bolts::{approval_awaited, branch, change_of, Bolts};
 use super::plan::name_in;
 use super::run::{pass, Clones, Made, Unmade};
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
@@ -684,11 +684,11 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     bolts.refused.values().for_each(&mut of_bolt);
     for place in &made.places {
         let bolt = standing.plan.bolt(&place.bolt);
-        if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
+        if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place)) {
             let head = place.head_commit.as_deref();
             let refused = &made.plan.runs.refused_approvals;
             let is_refused = refused.contains_key(&bolt.bolt);
-            of_bolt(&waits_for_approval(host, bolt, head, is_refused));
+            of_bolt(&approval_awaited(host, bolt, head, is_refused));
         }
     }
     let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
