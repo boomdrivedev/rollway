@@ -37,6 +37,7 @@ pub mod propose;
 pub mod run;
 pub mod show;
 pub mod signing;
+pub mod start;
 #[cfg(test)]
 pub(crate) mod support;
 

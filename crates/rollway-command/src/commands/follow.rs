@@ -787,6 +787,8 @@ pub(super) mod world {
         pub(in crate::commands) nobody: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
+        /// A kind that flume does not know.
+        pub(in crate::commands) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
         /// number from 1.
         pub(in crate::commands) slow: Option<usize>,
@@ -861,6 +863,9 @@ pub(super) mod world {
                 }
                 "launch" => {
                     let kind = after("--kind").unwrap();
+                    if self.unknown == Some(&*kind) {
+                        return Err(format!("flume knows no kind {kind}"));
+                    }
                     if self.unlocked && kind.starts_with("rollway/") {
                         return Err(format!(
                             "the kind {kind}@1 is recorded in no lock: record it"

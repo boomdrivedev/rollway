@@ -299,7 +299,7 @@ pub fn drawn(
 
 /// `text` with no character that a terminal obeys or that turns the text
 /// around: an agent wrote the words, and a person signs what they see.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let hides = |c: char| {
         (c.is_control() && !matches!(c, '\n' | '\t'))
             || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
