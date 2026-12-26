@@ -21,8 +21,8 @@ whole gate runs once, after the last task, and is no task here.
 
 ## 2. A time limit on the launch and on the submit
 
-- [ ] 2.1 Extend `the_limit_of_each_call` in `flume.rs` with the submit, so that it holds 30 seconds for each read, one hour for the launch and five minutes for the submit, and that a launch that is stopped names itself and its limit. Correct the module's comment, which says that neither has a limit. Check: `sluice exec main -- moon run command:test-files -- the_limit_of_each_call`.
-- [ ] 2.2 In `ask.rs`, `ran` takes a limit and no option, its words name that limit, the comment on the launch says why it is an hour, and the tests' `Run` expects one hour for the launch. Check: `sluice exec main -- moon run command:test-files -- commands::ask`.
+- [x] 2.1 Extend `the_limit_of_each_call` in `flume.rs` with the submit, so that it holds 30 seconds for each read, one hour for the launch and five minutes for the submit, and that a launch that is stopped names itself and its limit. Correct the module's comment, which says that neither has a limit. Check: `sluice exec main -- moon run command:test-files -- the_limit_of_each_call`.
+- [x] 2.2 In `ask.rs`, `ran` takes a limit and no option, its words name that limit, the comment on the launch says why it is an hour, and the tests' `Run` expects one hour for the launch. Check: `sluice exec main -- moon run command:test-files -- commands::ask`.
 
 ## 3. Whether a bolt needs a yes
 

@@ -442,9 +442,12 @@ fn cloned(asking: &Asking, repository: &str) -> Result<PathBuf, Refused> {
 
 /// Launches a planning run of `asked` in `folder`, whose parameters are
 /// `text`, and gives its name and its place. Where the ask names no
-/// recipient and flume finds none, the launch names Rollway itself. flume reads the parameters' file once, whole, so the
-/// file goes once flume has answered. The launch has no limit: one ended
-/// partway can leave a place that the member never hears of.
+/// recipient and flume finds none, the launch names Rollway itself. flume
+/// reads the parameters' file once, whole, so the file goes once flume has
+/// answered. The launch may take an hour, [`flume::LAUNCH_FOR`]: flume
+/// readies the place before it answers and ends that setup at 55 minutes, so
+/// the limit ends no launch that still goes on, which could leave a place
+/// that the member never hears of.
 fn launched(
     asking: &mut Asking,
     asked: &Asked,
