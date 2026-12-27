@@ -39,7 +39,7 @@ Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a li
 
 ### Requirement: The sheet of an ask says why
 
-Where the run left its reasons, the sheet that an ask prints SHALL say where each piece goes and why in a line, what changes in each bolt that was there, each rule that needs no work with its reason, each stop of work that runs which the person decides, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing.
+Where the run left its reasons, the sheet that an ask prints SHALL say where each piece goes and why in a line, what becomes of each open bolt that the new work touches, each rule that needs no work with its reason, under `For you to decide` each bolt that could be split or cancelled, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing.
 
 #### Scenario: A run that left its reasons
 
@@ -48,12 +48,12 @@ Where the run left its reasons, the sheet that an ask prints SHALL say where eac
 
 ### Requirement: An ask plans with the kinds that can run
 
-Before it reads Boom or launches, an ask SHALL ask flume once, with `flume status --binding --json --repository <folder>`, which kinds can run in the repository's folder. A kind can run where flume gives its newest version there with no refusal and says that it lands. Where no kind can run, or `--kind` names one that flume refuses or does not give, the ask SHALL be refused with flume's words for each and the file to change, and SHALL launch nothing.
+Before it launches, an ask SHALL ask flume once, with `flume status --binding --json --repository <folder>`, which kinds can run in the repository's folder. A kind can run where flume gives its newest version there with no refusal and says that it lands. Where no kind can run, or `--kind` names one that flume refuses or does not give, the ask SHALL be refused with flume's words for each and the file to change, and SHALL launch nothing.
 
 #### Scenario: A kind that can't run
 
 - **WHEN** an ask names `--kind change`, and flume refuses `flume/change@13` there with words of its own
-- **THEN** the ask exits 1 with those words, and neither `boom` nor `flume launch` runs
+- **THEN** the ask exits 1 with those words, and launches nothing
 
 #### Scenario: No kind that fits
 
