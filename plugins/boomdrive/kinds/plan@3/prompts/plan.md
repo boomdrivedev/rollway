@@ -43,6 +43,8 @@ With the whole plan before you, say which bolt each piece goes into. A bolt is a
 - a new bolt, with a goal that a person would recognize as something they want
 - no bolt, for a chore that stands alone
 
+A piece fits a bolt where a person who reads the goal would look for it there. That it changes the same file is no fit by itself.
+
 A piece can wait only for a piece of its own bolt, or for one that has merged. So pieces that build on each other go into one bolt.
 
 ## What the plan is judged by
@@ -97,12 +99,12 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 ```
 
 - Name each rule by its version and each repository as `given.md` does. Name pieces and bolts in kebab case.
-- `kind` is one that `given.md` lists. `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
+- `kind` is one that `given.md` lists. A `change` is new behaviour, and is designed before it is built. A `fix` mends what the code does wrong today. A `chore` changes nothing that a person who uses the program sees, such as a check or a setting. `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
 - `paths` are the files or folders that the piece will change, as far as you can tell. End a folder with `/`.
 - Give each new rule one answer: in the `rules` of a piece or more, in `made` where a piece that is planned or running already makes it hold, or in `none` where it holds now or asks for no work here.
 - Give each piece one entry in `places`, with `bolt` null where it goes into none.
 - `bolts` answers for each bolt that `given.md` marks, and for each open bolt that a piece goes into: `amend` where this file puts a piece into it or names a rule on a piece of it, `keep` where it stays as it is, and `split` or `cancel` where a member should decide that, which changes nothing by itself. Its `paths` are those that its open pieces will change.
-- `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Prefer one bolt to such a reason. Name a piece in no bolt by the piece's name.
+- `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Nothing keeps two bolts in an order, so a reason that needs one is none. Prefer one bolt to such a reason. Name a piece in no bolt by the piece's name.
 - `missing` is for what Boom doesn't say. Leave it empty rather than guess.
 - Each `why` is one line that the person who approves the plan reads.
 
