@@ -30,7 +30,7 @@ use super::watch::Written;
 use super::{
     bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
 };
-use crate::sheet::shown;
+use crate::sheet::{shown, BY_ITSELF};
 use crate::sign;
 
 /// The variable that names the folder of the place that a session of
@@ -150,7 +150,10 @@ pub async fn start(
         |bolt| format!("in the bolt {bolt}"),
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
-    let told = format!("{}\n", one_line(&told));
+    let mut told = format!("{}\n", one_line(&told));
+    if bolt.is_none() {
+        told.push_str(&format!("{BY_ITSELF}\n"));
+    }
     let at = moment((host.clock)());
     let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
     events.push(signed);
@@ -418,7 +421,7 @@ mod tests {
     #[test]
     fn a_piece_in_a_bolt_by_name_and_by_id() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, world, _) = host(&kit);
+            let (mut host, world, keys) = host(&kit);
             let bolt = id(0xb1);
             let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
             approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
@@ -436,6 +439,7 @@ mod tests {
                 let base = launch_option(&world, "--base");
                 assert_eq!(base.as_deref(), Some("bolt/the-bolt"), "{given}");
             }
+            assert!(!keys.told().contains(BY_ITSELF), "{}", keys.told());
         });
     }
 
@@ -516,7 +520,7 @@ mod tests {
         counted
     }
 
-    /// One signature, one line told, and the three events in one write
+    /// One signature, what it starts and where it goes told, and the three events in one write
     /// after it, before the piece's start. What a terminal obeys is not
     /// told.
     #[test]
@@ -532,7 +536,8 @@ mod tests {
             assert_eq!(
                 keys.told(),
                 format!(
-                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n"
+                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n\
+                     Goes to main by itself once its checks pass.\n"
                 )
             );
             let logged = support::logged(&kit).await;
