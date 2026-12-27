@@ -53,8 +53,8 @@ input_file: crates/rules/tests/cases/one-proposal-across-two-repositories.json
       {
         "proposal": "e0000000000000000000000000000002",
         "repositories": [
-          "boomdrivedev/boom",
-          "boomdrivedev/rollway"
+          "boomdrivedev/rollway",
+          "boomdrivedev/boom"
         ],
         "bolts": [
           {

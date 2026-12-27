@@ -112,6 +112,9 @@ enum Command {
         /// The proposal, by its id or a prefix of it, else the one that
         /// waits
         proposal: Option<String>,
+        /// Every word, with each version, id, owner, part and change
+        #[arg(long)]
+        full: bool,
     },
     /// Each repository's line of open bolts, with their units, and its
     /// pieces with no bolt
@@ -216,6 +219,9 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long, conflicts_with = "bolt")]
+    full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
     /// approval lets through
     #[arg(long)]
@@ -245,6 +251,9 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long)]
+    full: bool,
     /// Your security key's private key file, else the key of Rollway's
     /// settings
     #[arg(long)]
@@ -330,7 +339,7 @@ fn say(answer: &Answer, json: bool) {
     let _ = if json {
         writeln!(out, "{}", answer.json)
     } else {
-        out.write_all(answer.text.as_bytes())
+        out.write_all(crate::sheet::shown(&answer.text).as_bytes())
     };
     let _ = out.flush();
 }
@@ -372,10 +381,11 @@ fn host(build: Build, drive: DriveId) -> Host {
         }),
         vars: Vars::of_process(),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
         run: Box::new(programs),
+        width: commands::width(),
     }
 }
 
@@ -388,7 +398,7 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
     let mut asking = Asking {
         drive,
         run: Box::new(Programs::new(state)),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
     };
     commands::ask::ask(&mut asking, asked)
 }
@@ -403,7 +413,7 @@ fn planning(build: Build, step: Step) -> Outcome {
         folder,
         stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
     };
@@ -445,7 +455,9 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             commands::start::start(host, &session, &starting, &mut screen(json)).await
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal } => commands::show::show(host, proposal.as_deref()).await,
+        Command::Show { proposal, full } => {
+            commands::show::show(host, proposal.as_deref(), full).await
+        }
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
@@ -467,6 +479,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             proposal,
             part,
             notes,
+            full,
             key,
             ..
         }) => {
@@ -474,6 +487,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
                 proposal,
                 part,
                 notes,
+                full,
                 key,
             };
             answer(host, Given::Approve, answering).await
@@ -519,6 +533,7 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome 
         answering.part.as_deref(),
         answering.notes.as_deref(),
         answering.key.as_deref(),
+        answering.full,
     )
     .await
 }
@@ -550,6 +565,8 @@ mod tests {
             &["send-back"],
             &["drop"],
             &["show"],
+            &["show", "0a1b", "--full"],
+            &["approve", "--full"],
             &["run", "--follow", "--recipient", "a/role"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
@@ -565,6 +582,7 @@ mod tests {
             &["approve", "--repository", "boomdrivedev/rollway"],
             &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
             &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &["approve", "--bolt", "the-bolt", "--full"],
             &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
             &[
                 "bolt",
