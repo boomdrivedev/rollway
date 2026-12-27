@@ -1,7 +1,8 @@
 //! `rollway ask`: a member's ask for work in one repository, by the
 //! accepted claims to make hold there
 //! (a-member-asks-for-work-by-naming-a-repository-and-the-claims-to-make-hold).
-//! It takes each claim at its accepted version from `boom`, composes the
+//! It takes each claim at its accepted version from `boom`, asks `flume`
+//! which kinds can run in the repository, composes the
 //! brief of a planning run by the crate that the cloud composes it by
 //! (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run),
 //! and asks `flume` to launch the kind `rollway/plan` with the brief's text
@@ -38,15 +39,15 @@ use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::boom;
 use crate::drive::LOCAL;
 use crate::flume;
+use crate::planning::commit::{self, PLANNED};
+use crate::planning::reasons::Planned;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
 pub(super) const KIND: &str = "rollway/plan";
 
-/// The kinds that a unit may name where the ask names none, those that
-/// flume holds on every host. It is the default of an ask alone, whose brief
-/// must name a kind: nothing else reads it, and a start takes any kind.
-const KINDS: [&str; 2] = ["change", "chore"];
+/// The file of a repository that says how flume runs its kinds.
+const BINDING: &str = ".config/flume.toml";
 
 /// What an ask takes from the host.
 pub struct Asking {
@@ -68,7 +69,8 @@ pub struct Asked {
     pub claims: Vec<String>,
     /// The folder of the repository, else the host's clone of it.
     pub folder: Option<PathBuf>,
-    /// The kinds that a unit may name, else [`KINDS`].
+    /// The kinds that a unit may name, else each that can run in the
+    /// repository.
     pub kinds: Vec<String>,
     /// The recipient of the run's ends, else the one that flume finds,
     /// else Rollway itself.
@@ -124,12 +126,14 @@ struct Place {
 /// repository's folder and launches a planning run in it. It gives its
 /// answer, and the run as a person follows it.
 pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refused> {
-    let text = composed(asking, asked)?;
-    let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
+    let due = claimed(asking, asked)?;
     let folder = match &asked.folder {
         Some(folder) => folder.clone(),
         None => cloned(asking, &asked.repository)?,
     };
+    let kinds = kinds(asking, asked, &folder)?;
+    let text = composed(asking, asked, &due, &kinds)?;
+    let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     let claims = claims(&brief);
     let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
@@ -198,8 +202,10 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
                 // flume can be about to take a stage that failed to the
                 // next, so a failure counts once two looks find it.
                 Ended::Failed(words) if failed.as_ref() != Some(&words) => failed = Some(words),
-                Ended::Failed(words) => return made(host, run, &words).await,
-                Ended::Over(words) => return made(host, run, &words).await,
+                Ended::Failed(words) | Ended::Over(words) => {
+                    let folder = place.and_then(|place| place.place);
+                    return made(host, run, folder.as_deref(), &words).await;
+                }
             },
             Err(why) if unread.as_ref() != Some(&why) => {
                 screen.says(&Answer {
@@ -278,8 +284,9 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 }
 
 /// The sheet of the proposal that the ended planning run `run` made or
-/// changed; refused with `why` where it made none.
-async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
+/// changed, with the reason of each choice that it left in `folder`, its
+/// place's; refused with `why` where it made none.
+async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) -> Outcome {
     let place = run.id.clone().unwrap_or_default();
     let proposal = host
         .store
@@ -289,6 +296,13 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
     match proposal {
         Some(proposal) => {
             let mut sheet = show(host, Some(&proposal), false).await?;
+            if let Some(planned) = folder.and_then(planned) {
+                let words = planned.words();
+                if !words.is_empty() {
+                    sheet.text.insert_str(0, &format!("{words}\n"));
+                }
+                sheet.json["planned"] = json!(planned);
+            }
             sheet.text.insert_str(0, "the plan is here:\n\n");
             Ok(sheet)
         }
@@ -298,10 +312,9 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
     }
 }
 
-/// The text of the brief of `asked`: its repository, due because a member
-/// asked, with each claim at the version and in the words that Boom
-/// accepts, no member for its new bolts, and no intent.
-fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
+/// Each claim that `asked` names, as the brief gives it, at the version and
+/// in the words that Boom accepts.
+fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
     if !rollway_brief::is_repository(&asked.repository) {
         return Err(Refused::InvalidInput(format!(
             "{:?} is not a repository: owner/name on its forge",
@@ -311,16 +324,87 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
     let name = registered(asking, &asked.repository)?;
     let standing: Standing = boom_answers(asking, &["query", "--repository", &name])?;
     let shows = boom_command(asking, &["query", "--repository", &name]);
-    let claims = asked
-        .claims
-        .iter()
+    let claims = asked.claims.iter();
+    claims
         .map(|claim| accepted(&standing, claim, &asked.repository, &shows))
-        .collect::<Result<Vec<Value>, Refused>>()?;
-    let kinds = if asked.kinds.is_empty() {
-        KINDS.map(str::to_owned).to_vec()
-    } else {
-        asked.kinds.clone()
+        .collect()
+}
+
+/// The kinds that a unit of `asked` may name: those that it names, else
+/// each that flume can run in `folder` and land, but Rollway's own, which no
+/// unit names. It is refused, before anything is launched, with flume's
+/// words for each kind that can't run.
+fn kinds(asking: &Asking, asked: &Asked, folder: &Path) -> Result<Vec<String>, Refused> {
+    let held = flume::kinds(&*asking.run, folder).map_err(Refused::Words)?;
+    let of_the_repository = |name: &str| {
+        let named = format!("repo/{name}");
+        held.iter().any(|kind| kind.name == named)
     };
+    let held = held.iter().filter_map(|kind| {
+        let (source, name) = kind.name.split_once('/')?;
+        match source {
+            // A repository can declare a bolt's kind of its own.
+            _ if name == "bolt" => None,
+            "rollway" => None,
+            // flume reads a bare name as the repository's kind, else its own.
+            "flume" if of_the_repository(name) => None,
+            "flume" | "repo" => Some((name, kind)),
+            _ => Some((kind.name.as_str(), kind)),
+        }
+    });
+    let held: Vec<(&str, &flume::Kind)> = held.collect();
+    let refusal = |lines: Vec<String>| {
+        Refused::Words(format!(
+            "nothing was launched, since no work could run in {}:\n{}\n{BINDING} of that repository says how flume runs its kinds",
+            asked.repository,
+            lines.join("\n")
+        ))
+    };
+    let line = |kind: &flume::Kind| {
+        let why = kind.refused.as_deref().unwrap_or_default();
+        format!("  {}@{}: {why}", kind.name, kind.version)
+    };
+    if asked.kinds.is_empty() {
+        let able = held.iter().filter(|(_, kind)| kind.refused.is_none());
+        let able: Vec<String> = able.map(|(name, _)| (*name).to_owned()).collect();
+        if able.is_empty() {
+            let lines = held.iter().map(|(_, kind)| line(kind)).collect();
+            return Err(refusal(lines));
+        }
+        return Ok(able);
+    }
+    let mut lines = Vec::new();
+    for named in &asked.kinds {
+        let is_named = |(name, kind): &&(&str, &flume::Kind)| name == named || kind.name == *named;
+        match held.iter().find(is_named) {
+            Some((_, kind)) if kind.refused.is_some() => lines.push(line(kind)),
+            Some(_) => {}
+            None => {
+                let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
+                return Err(Refused::InvalidInput(format!(
+                    "flume holds no kind {named:?} for {}: it holds {}",
+                    asked.repository,
+                    names.join(", ")
+                )));
+            }
+        }
+    }
+    if lines.is_empty() {
+        Ok(asked.kinds.clone())
+    } else {
+        Err(refusal(lines))
+    }
+}
+
+/// The text of the brief of `asked`: its repository, due because a member
+/// asked, with `claims`, `kinds`, no member for its new bolts, and no
+/// intent.
+fn composed(
+    asking: &Asking,
+    asked: &Asked,
+    claims: &[Value],
+    kinds: &[String],
+) -> Result<String, Refused> {
     let due = json!({
         "drive": asking.drive.as_str(),
         "kinds": kinds,
@@ -406,6 +490,13 @@ fn accepted(
         "held": false,
         "intents": [],
     }))
+}
+
+/// The reasons that a planning run left in `folder`; none where it left
+/// none, as a run of an older version.
+fn planned(folder: &Path) -> Option<Planned> {
+    let text = commit::read(folder, PLANNED).ok()??;
+    serde_json::from_str(&text).ok()
 }
 
 /// Each claim of `brief`, by its version, once.
@@ -702,13 +793,36 @@ mod tests {
         shown.stderr
     }
 
+    /// What flume says of the kinds of a repository, each at its version
+    /// with why it would not run.
+    fn bound(kinds: &[(&str, Option<&str>)]) -> kit::Answer {
+        let kinds: Vec<Value> = kinds
+            .iter()
+            .map(|(kind, refused)| match refused {
+                Some(refused) => json!({"kind": kind, "lands": true, "refused": refused}),
+                None => json!({"kind": kind, "lands": !kind.contains("spike")}),
+            })
+            .collect();
+        gives(&json!({"status": {
+            "places": [],
+            "repositories": [{"repository": "/clones/trial-repo", "kinds": kinds}],
+        }}))
+    }
+
+    /// The brief of `asked` with the kinds `change` and `chore`.
+    fn briefed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
+        let claims = claimed(asking, asked)?;
+        let kinds = ["change", "chore"].map(str::to_owned);
+        composed(asking, asked, &claims, &kinds)
+    }
+
     mod brief {
         use super::*;
 
         /// The brief that `claims` compose, and the calls that it took.
         fn composed_of(asked: &Asked) -> (Result<String, Refused>, Vec<kit::Called>) {
             let boom = boom();
-            (composed(&asking(boom.clone()), asked), boom.calls())
+            (briefed(&asking(boom.clone()), asked), boom.calls())
         }
 
         /// The words of a refused ask of `claim`, for which no program but
@@ -773,7 +887,7 @@ mod tests {
                     {"name": "trial-again", "remote": remote},
                 ]})),
             );
-            let words = refused(composed(&asking(twice.clone()), &asked(&[GREETS])));
+            let words = refused(briefed(&asking(twice.clone()), &asked(&[GREETS])));
             assert!(words.contains(REPOSITORY), "{words}");
             assert!(words.contains("trial, trial-again"), "{words}");
             assert_eq!(twice.calls().len(), 1);
@@ -817,7 +931,7 @@ mod tests {
                 }
                 let mut asking = asking(boom.clone());
                 asking.drive = DriveId::new(drive).unwrap();
-                composed(&asking, &asked(&[GREETS])).unwrap();
+                briefed(&asking, &asked(&[GREETS])).unwrap();
                 crate::boom::statement(&boom, GREETS_ACCEPTED, drive).unwrap();
                 let made: Vec<String> = boom
                     .calls()
@@ -854,23 +968,13 @@ mod tests {
             );
         }
 
-        #[test]
-        fn the_kinds_named() {
-            let kinds = vec!["change".to_owned(), "fix".to_owned()];
-            let (text, _) = composed_of(&Asked {
-                kinds: kinds.clone(),
-                ..asked(&[GREETS])
-            });
-            assert_eq!(rollway_brief::read(&text.unwrap()).unwrap().kinds, kinds);
-        }
-
         /// `boom` that does not start, that refuses in each form of its
         /// JSON, a kind that Rollway does not know among them, and whose
         /// answer lacks a field that the ask reads: each refusal names
         /// `boom` and why.
         #[test]
         fn boom_that_does_not_run() {
-            let words = refused(composed(&asking(Scripted::default()), &asked(&[GREETS])));
+            let words = refused(briefed(&asking(Scripted::default()), &asked(&[GREETS])));
             assert!(words.contains("boom does not run: "), "{words}");
 
             for (answer, why) in [
@@ -898,7 +1002,7 @@ mod tests {
             ] {
                 let boom = Scripted::default();
                 boom.script("boom", &SHOW, answer);
-                let words = refused(composed(&asking(boom), &asked(&[GREETS])));
+                let words = refused(briefed(&asking(boom), &asked(&[GREETS])));
                 assert!(words.contains(why), "{words}");
             }
         }
@@ -969,14 +1073,37 @@ mod tests {
             gives(&json!({"launched": {"place": {
                 "place": PLACE,
                 "store_id": ID,
-                "identity": "rollway/plan@2",
+                "identity": "rollway/plan@3",
                 "kind": "plan",
             }}}))
         }
 
-        /// Boom, and a flume that knows a clone of `REPOSITORY` in `folder`
-        /// and answers a launch with `launch`.
+        /// The arguments that ask flume which kinds run in `folder`.
+        fn binding(folder: &str) -> [&str; 5] {
+            ["status", "--binding", "--json", "--repository", folder]
+        }
+
+        /// Boom, and a flume that knows a clone of `REPOSITORY` in `folder`,
+        /// runs a change and a chore there, and answers a launch with
+        /// `launch`.
         fn host(folder: Option<&str>, launch: kit::Answer) -> Keeping {
+            let kinds = [
+                ("flume/change@12", Some("this version is over")),
+                ("flume/change@13", None),
+                ("flume/chore@2", None),
+                ("repo/spike@1", None),
+                ("rollway/bolt@1", None),
+                ("repo/bolt@1", None),
+            ];
+            host_with(folder, launch, &kinds)
+        }
+
+        /// The same where flume says of the kinds what `kinds` gives.
+        fn host_with(
+            folder: Option<&str>,
+            launch: kit::Answer,
+            kinds: &[(&str, Option<&str>)],
+        ) -> Keeping {
             let scripted = boom();
             scripted.script(
                 "flume",
@@ -987,10 +1114,60 @@ mod tests {
                     "fetched": null,
                 }})),
             );
+            for folder in [FOLDER, "/elsewhere/trial-repo"] {
+                scripted.script("flume", &binding(folder), bound(kinds));
+            }
             Keeping {
                 scripted,
                 launch,
                 asks: Arc::default(),
+            }
+        }
+
+        /// The brief of an ask that names no kind gives each that can run
+        /// and land there, at its newest version, and none of Rollway's
+        /// own; one that names kinds gives those.
+        #[test]
+        fn the_kinds_of_an_ask() {
+            for (kinds, expected) in [
+                (vec![], vec!["change", "chore"]),
+                (vec!["chore".to_owned()], vec!["chore"]),
+            ] {
+                let flume = host(Some(FOLDER), place());
+                let work = Asked {
+                    kinds,
+                    ..asked(&[GREETS])
+                };
+                ask(&mut asking(flume.clone()), &work).unwrap();
+                let parameters = flume.asks.lock().unwrap()[0].parameters.clone();
+                assert_eq!(rollway_brief::read(&parameters).unwrap().kinds, expected);
+            }
+        }
+
+        /// A kind that flume would refuse is refused with flume's words
+        /// before anything is launched, where the ask names it, and where
+        /// no other can run.
+        #[test]
+        fn a_kind_that_cant_run() {
+            let why = "main holds no merge queue";
+            let kinds = [
+                ("flume/change@13", Some(why)),
+                ("flume/chore@2", Some("another reason")),
+            ];
+            let named = Asked {
+                kinds: vec!["change".to_owned()],
+                ..asked(&[GREETS])
+            };
+            for (work, says) in [(named, 1), (asked(&[GREETS]), 2)] {
+                let flume = host_with(Some(FOLDER), place(), &kinds);
+                let words = refused(ask(&mut asking(flume.clone()), &work));
+                assert!(
+                    words.contains(&format!("flume/change@13: {why}")),
+                    "{words}"
+                );
+                assert_eq!(words.matches("flume/").count(), says, "{words}");
+                assert!(words.contains(".config/flume.toml"), "{words}");
+                assert_eq!(*flume.asks.lock().unwrap(), []);
             }
         }
 
@@ -1026,10 +1203,7 @@ mod tests {
                     ),
                 ]
             );
-            assert_eq!(
-                asks[0].parameters,
-                composed(&asking(boom()), &work).unwrap()
-            );
+            assert_eq!(asks[0].parameters, briefed(&asking(boom()), &work).unwrap());
             assert!(!Path::new(file).exists());
         }
 
@@ -1219,7 +1393,7 @@ mod tests {
                     "asked for work in {REPOSITORY}, to make hold:\n  \
                      {GREETS_ACCEPTED}\n  \
                      {FALLS_BACK_ACCEPTED}\n\
-                     launched rollway/plan@2 at {PLACE}, place {ID}\n"
+                     launched rollway/plan@3 at {PLACE}, place {ID}\n"
                 )
             );
             let answer: Value = serde_json::from_str(&printed(&outcome, true).stdout).unwrap();
@@ -1229,7 +1403,7 @@ mod tests {
                 json!({
                     "repository": REPOSITORY,
                     "claims": [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED],
-                    "kind": "rollway/plan@2",
+                    "kind": "rollway/plan@3",
                     "place": PLACE,
                     "id": ID,
                     "brief": serde_json::from_str::<Value>(&parameters).unwrap(),
@@ -1259,14 +1433,14 @@ mod tests {
         /// the kind.
         #[test]
         fn a_kind_that_is_not_locked() {
-            let why = "the kind rollway/plan@2 is recorded in no lock: record it by `flume kinds lock rollway/plan@2` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@2` (155; core.34)";
+            let why = "the kind rollway/plan@3 is recorded in no lock: record it by `flume kinds lock rollway/plan@3` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@3` (155; core.34)";
             let answer = json!({"refused": {"refusal": {"reason": why}}});
             let flume = host(
                 Some(FOLDER),
                 kit::Answer::code(1).stdout(answer.to_string()),
             );
             let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
-            let lock = "flume kinds lock --host rollway/plan@2 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@3 rollway/bolt@1";
             assert_eq!(
                 support::kind(outcome.clone()),
                 ("not_found".to_owned(), json!([lock]))
@@ -1449,6 +1623,52 @@ mod tests {
                 assert_eq!(
                     refused(outcome),
                     format!("rollway: refused: the planning run ended with no proposal: {clash}\n")
+                );
+            });
+        }
+
+        /// The reasons that a run left in its place come before the sheet.
+        #[test]
+        fn a_run_that_left_its_reasons() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let place = kit.state().join("place");
+                let files = place.join(".rollway-planning");
+                std::fs::create_dir_all(&files).unwrap();
+                let planned = json!({
+                    "new": {
+                        "work": {
+                            "none": [{"repository": REPOSITORY, "rule": GREETS_ACCEPTED, "why": "src/greet.rs does so."}],
+                            "missing": [{"rule": GREETS_ACCEPTED, "missing": "the reader's language"}],
+                        },
+                        "plan": {
+                            "places": [{"repository": REPOSITORY, "piece": "tidy", "bolt": null, "why": "It stands alone."}],
+                            "bolts": [{"repository": REPOSITORY, "bolt": "greetings", "answer": "split", "why": "It has two goals."}],
+                        },
+                    },
+                    "held": [],
+                });
+                std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
+                let world = World::default();
+                let over = json!({"place": place, "statechart": {"over": true}});
+                world.goes(RUN, &[Step::Is(over)]);
+                host.run = Box::new(world);
+                support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let (mut screen, _) = screen(pending());
+                let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
+                let reasons = "the plan is here:\n\n\
+                     Why the plan is so:\n  \
+                     tidy goes in no bolt: It stands alone.\n  \
+                     the-greeting-names-its-reader needs no work: src/greet.rs does so.\n\
+                     For you to decide:\n  \
+                     the bolt greetings could be split: It has two goals.\n\
+                     Not said in Boom yet:\n  \
+                     the-greeting-names-its-reader: the reader's language\n\n\
+                     Build this piece?\n";
+                assert!(answer.text.starts_with(reasons), "{}", answer.text);
+                assert_eq!(
+                    answer.json["planned"]["new"]["plan"]["places"][0]["piece"],
+                    "tidy"
                 );
             });
         }

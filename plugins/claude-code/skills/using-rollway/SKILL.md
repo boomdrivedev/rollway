@@ -166,7 +166,14 @@ rollway ask --no-wait <owner/name> <claim>...
 ```
 
 Without `--no-wait` and `--json`, the command stays until the run's
-proposal stands and prints its sheet, which can take minutes.
+proposal stands and prints its sheet, which can take minutes. The sheet
+says why each piece goes where it goes, each rule that needs no work, what
+the member decides, and what Boom doesn't say yet.
+
+One session on the larger model plans all new work of the run together,
+over the whole plan: a piece goes into a bolt that waits, one in progress
+or a new one. Where only the rule of a planned piece changed, a small
+model says what becomes of the piece.
 
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
@@ -174,8 +181,9 @@ proposal stands and prints its sheet, which can take minutes.
 - `--folder <dir>` names the folder of the repository. Without it, the
   run's place is made in the host's clone that flume knows.
 - `--kind <kind>` names a kind that a unit may name. Give it again for
-  each kind. Without it, the kinds are `change` and `chore`.
-
+  each kind. Without it, the kinds are those that flume says can run in
+  the repository and land. Where flume would refuse one, the ask gives
+  flume's words and launches nothing.
 - `--recipient <recipient>` names who flume wakes for the run's ends.
   Without it, flume finds one, and else the launch names `rollway`.
 
@@ -364,7 +372,7 @@ unit that flume did not start, with flume's words, and the next pass asks
 for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@3 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -376,8 +384,9 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 
 ## What a kind runs
 
-`rollway planning walk <brief>` and `rollway planning propose <brief>`
-are the stages of the flume kind `rollway/plan`. Each takes its drive
+`rollway planning find <brief>` and `rollway planning change <brief>`
+are the command stages of the flume kind `rollway/plan@3`, as `walk` and
+`propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
 

@@ -371,12 +371,18 @@ fn an_ask_end_to_end() {
         }]}),
     );
     let cloned = answers("clone.json", json!({"clone": {"folder": place}}));
+    let bound = answers(
+        "bound.json",
+        json!({"status": {"repositories": [{"kinds": [
+            {"kind": "flume/change@13", "lands": true},
+        ]}]}}),
+    );
     let launched = answers(
         "launched.json",
         json!({"launched": {"place": {
             "place": place,
             "store_id": id,
-            "identity": "rollway/plan@2",
+            "identity": "rollway/plan@3",
         }}}),
     );
     stand_in(
@@ -390,7 +396,7 @@ fn an_ask_end_to_end() {
         &bin,
         "flume",
         &format!(
-            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
+            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nstatus) cat '{bound}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
             kept.display()
         ),
     );
@@ -422,7 +428,7 @@ fn an_ask_end_to_end() {
     assert_eq!(asked.status.code(), Some(0), "{asked:?}");
     let answer = printed(&asked);
     assert_eq!(answer["claims"], json!([claim]));
-    assert_eq!(answer["kind"], "rollway/plan@2");
+    assert_eq!(answer["kind"], "rollway/plan@3");
     assert_eq!(answer["id"], id);
     for folder in ["data", "state"] {
         let stores = home.join(folder).join("rollway/stores");
