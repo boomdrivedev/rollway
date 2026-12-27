@@ -4,7 +4,8 @@
 //! refuse, an answer refused for a key that is no security key, the errors
 //! of a command line, its usage among them, one planning run in a scratch git worktree, an ask through programs in place
 //! of `boom` and `flume` whose parameters the walk then takes, one pass
-//! with a stand-in `flume` first on the `PATH`, and the tree and the build
+//! with a stand-in `flume` first on the `PATH`, a start in an agent's
+//! session, and the tree and the build
 //! that `--version` names
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
@@ -17,8 +18,7 @@ use rollway_command::drive::local;
 use rollway_command::events::Event;
 use rollway_command::store::{open, DriveStore};
 use serde_json::{json, Value};
-use ssh_key::public::{Ed25519PublicKey, KeyData};
-use ssh_key::PublicKey;
+use weir_sign::soft::{Made, SoftKey};
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 
@@ -44,6 +44,7 @@ fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
         .env_remove("FLUME_PLACE_ID")
+        .env_remove("FLUME_PLACE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -119,21 +120,9 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
         "{refusal}"
     );
 
-    // A plain `ssh-ed25519` key, made when the test runs
+    // A plain `ssh-ed25519` key, made in software
     // (no-credential-in-the-repository): its public half alone is read.
-    let mut secret = [0u8; 32];
-    getrandom::fill(&mut secret).unwrap();
-    let verifying = ed25519_dalek::SigningKey::from_bytes(&secret).verifying_key();
-    let public = PublicKey::new(
-        KeyData::Ed25519(Ed25519PublicKey(verifying.to_bytes())),
-        "a test's key",
-    );
-    let key = home.join("id_ed25519");
-    std::fs::write(
-        home.join("id_ed25519.pub"),
-        public.to_openssh().unwrap() + "\n",
-    )
-    .unwrap();
+    let key = SoftKey::new(Made::Plain, 1).write(home, "id_ed25519", "a test's key");
     let approved = rollway(home, &["approve", &id, "--key", key.to_str().unwrap()], "");
     assert_eq!(approved.status.code(), Some(1), "{approved:?}");
     let words = String::from_utf8_lossy(&approved.stderr);
@@ -185,6 +174,7 @@ fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Outp
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
         .env_remove("FLUME_PLACE_ID")
+        .env_remove("FLUME_PLACE")
         .output()
         .unwrap_or_else(|error| panic!("{program} does not run: {error}"))
 }
@@ -414,7 +404,8 @@ fn an_ask_end_to_end() {
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("PATH", std::env::join_paths(&path).unwrap())
             .env_remove("ROLLWAY_DRIVE")
-            .env_remove("FLUME_PLACE_ID");
+            .env_remove("FLUME_PLACE_ID")
+            .env_remove("FLUME_PLACE");
         if let Some(flumes) = flumes {
             command.env("FLUME_PLACE_ID", flumes);
         }
@@ -567,6 +558,8 @@ fn a_pass_with_a_stand_in_flume() {
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env_remove("ROLLWAY_DRIVE")
+        .env_remove("FLUME_PLACE_ID")
+        .env_remove("FLUME_PLACE")
         .env_remove("WEIR_RESIDENT_OWNER")
         .output()
         .unwrap();
@@ -594,6 +587,49 @@ fn a_pass_with_a_stand_in_flume() {
     let unit = &printed(&plan)["repositories"][0]["bolts"][0]["units"][0];
     assert_eq!(unit["name"], "first");
     assert_eq!(unit["state"], "started");
+}
+
+/// The built `rollway start` in a session that holds `FLUME_PLACE` and no
+/// id, as an agent's of flume's does, with a stand-in `flume` first on its
+/// `PATH`: it exits 0 with one line of JSON, the proposal waits, and flume
+/// was asked nothing.
+#[test]
+fn an_agents_start_only_proposes() {
+    let home = tempfile::TempDir::new().unwrap();
+    let home = home.path();
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    stand_in(&bin, "flume", FLUME);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
+    let words = "Fix the typo in the README";
+
+    let started = Command::new(program())
+        .args(["--json", "start", "flume/chore", ROLLWAY, words])
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("FLUME_PLACE", home)
+        .env_remove("FLUME_PLACE_ID")
+        .env_remove("ROLLWAY_DRIVE")
+        .output()
+        .unwrap();
+    assert_eq!(started.status.code(), Some(0), "{started:?}");
+    let lines = started.stdout.iter().filter(|byte| **byte == b'\n');
+    assert_eq!(lines.count(), 1, "{started:?}");
+    let answer = printed(&started);
+    let id = answer["proposal"].as_str().unwrap();
+    assert_eq!(answer["next"], json!([format!("rollway approve {id}")]));
+
+    let listed = rollway(home, &["--json", "proposals"], "");
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
+    let proposals = printed(&listed)["proposals"].clone();
+    assert_eq!(proposals.as_array().map(Vec::len), Some(1), "{proposals}");
+    assert_eq!(proposals[0]["proposal"], json!(id));
+    assert_eq!(proposals[0]["state"], "waiting");
+    assert!(!bin.join("asked").exists(), "flume was asked");
 }
 
 /// `--version` and `-V` print the tree and the build that the program hands

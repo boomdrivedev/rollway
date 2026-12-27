@@ -24,6 +24,15 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
 - **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
+### Requirement: An answered proposal's planning run waits on nobody
+
+Once a proposal is answered whole, approved, sent back or dropped, the place of the planning run that made it SHALL be over in flume, and nothing of it SHALL wait on a person. The answer SHALL declare the place done. Where flume does not take that, the answer SHALL stand, and the next `rollway run` SHALL ask again.
+
+#### Scenario: The place of an answered proposal's run
+
+- **WHEN** a member answers a proposal that a planning run made, once while flume answers and once while it does not
+- **THEN** the first answer declares the run's place done in flume, and the second is taken, says that the place is still open, and the next `rollway run` declares it done
+
 ### Requirement: The member reads the sheet before the key signs
 
 Before the key is asked to sign, the command SHALL print the proposal's sheet, whose first line asks for the answer and whose units each name what they come after. Where the proposal then still waits on another part, it SHALL say so. With `--full` it SHALL also name each unit whose turn comes with the answer.

@@ -54,7 +54,7 @@ mod tests {
     /// holds no copy of its account's ledger.
     #[test]
     fn the_hosts_reader_reads_no_copy() {
-        let key = SoftKey::new(Made::SecurityKey).public_key();
+        let key = SoftKey::new(Made::Ed25519Sk, 1).public_key();
         assert_eq!(host(&key), Err(NO_COPY.to_owned()));
     }
 }

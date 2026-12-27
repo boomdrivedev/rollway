@@ -86,7 +86,7 @@ A change SHALL act on a unit or a bolt that the proposal touches, or on a queued
 
 ### Requirement: A move keeps a unit in its repository and takes its waits along
 
-A move SHALL put a unit in a bolt of its own repository that the proposal makes or that is open, or make it a chore. Each unit that it waits for SHALL be in that bolt or merged, and the rules SHALL refuse the move otherwise. A unit that stays and waits for the moved unit SHALL not refuse the move.
+A move SHALL put a unit in a bolt of its own repository that the proposal makes or that is open, or in no bolt. Each unit that it waits for SHALL be in that bolt or merged, and the rules SHALL refuse the move otherwise. A unit that stays and waits for the moved unit SHALL not refuse the move.
 
 #### Scenario: A move to a bolt of another repository
 

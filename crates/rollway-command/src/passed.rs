@@ -186,7 +186,6 @@ fn host(act: &PassedOver, client: &str) -> String {
 #[cfg(test)]
 mod tests {
     use rollway_rules::{Bolt, BoltState};
-    use ssh_key::HashAlg;
 
     use super::*;
     use crate::sign::soft::{Made, SoftKey};
@@ -293,8 +292,8 @@ mod tests {
     /// SHA-256 fingerprint of that key, in its text and its JSON.
     #[test]
     fn an_act_signed_by_a_key() {
-        let member = SoftKey::new(Made::SecurityKey);
-        let signature = member.sign_as(sign::NAMESPACE, HashAlg::Sha512, b"a change");
+        let member = SoftKey::new(Made::Ed25519Sk, 1);
+        let signature = member.sign(sign::NAMESPACE, b"a change");
         let fingerprint = sign::fingerprint(&member.public_key());
         assert!(fingerprint.starts_with("SHA256:"), "{fingerprint}");
         let act = PassedOver {

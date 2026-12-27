@@ -5,7 +5,7 @@
 //!
 //! Rollway gives each new bolt and unit its id. A unit's bolt names a bolt
 //! of the draft in its repository, else an open bolt of the plan there,
-//! which the proposal then names as not new; null makes a chore. A wait
+//! which the proposal then names as not new; null puts it in no bolt. A wait
 //! names a unit of the draft in its repository, else a queued or started
 //! unit of the plan there: the draft's name comes first, as the rules
 //! refuse a draft's name that a unit in work holds
@@ -49,7 +49,7 @@ struct NewBolt {
     goal: String,
 }
 
-/// A new unit, in a bolt by its name, or a chore.
+/// A new unit, in a bolt by its name, or in no bolt.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewUnit {
@@ -88,7 +88,7 @@ pub struct Against<'a> {
 /// it, in weir's words.
 pub fn proposal(text: &str, against: Against<'_>) -> Result<Event, String> {
     let args = resolved(text, against)?;
-    Event::read(v1::ProposalMade::NAME, args)
+    Event::write(v1::ProposalMade::NAME, args)
         .map_err(|refused| format!("the proposal is refused: {refused}"))
 }
 

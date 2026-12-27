@@ -11,14 +11,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use livestore_schema::Event as _;
-use rollway_rules::{judge, Act};
+use rollway_rules::{judge, Act, Refusal, Standing};
 use serde_json::{json, Value};
 
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
 use crate::sheet::{self, Look, Statements};
-use crate::store::drive_store::WriteError;
 use crate::store::tables::{ProposalColumns, Reason};
 
 /// Proposes the draft of the file `file`, else of standard input, made by
@@ -39,11 +38,39 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
         .reading(|reading| Ok((reading.standing()?, reading.count()?)))
         .await
         .map_err(Refused::Words)?;
+    let made = made(host, &text, place, &standing, count)?;
+    written(host, &made).await
+}
+
+/// A proposal that a draft makes, not written yet.
+pub(super) struct Made {
+    /// Its id.
+    pub(super) proposal: String,
+    /// Its `v1.ProposalMade`, then its `v5.ProposalPartsSet` where it
+    /// touches a unit, which one write takes.
+    pub(super) events: Vec<Event>,
+    /// The standing that the events leave of the one that the draft was
+    /// resolved against, or why the rules refuse one of them there.
+    pub(super) after: Result<Standing, Refusal>,
+    /// Its own columns, as the store will hold them.
+    columns: ProposalColumns,
+}
+
+/// The proposal that the draft `text` of the place `place` makes against
+/// `standing`, which the first `count` events of the store's log leave,
+/// with the clock and fresh ids of `host`. It writes nothing.
+pub(super) fn made(
+    host: &mut Host,
+    text: &str,
+    place: Option<&str>,
+    standing: &Standing,
+    count: u64,
+) -> Result<Made, Refused> {
     let at = moment((host.clock)());
     let event = draft::proposal(
-        &text,
+        text,
         Against {
-            standing: &standing,
+            standing,
             count,
             place,
             at: &at,
@@ -51,20 +78,12 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
         },
     )
     .map_err(Refused::InvalidInput)?;
-    let mut events = vec![event.clone()];
-    events.extend(parts_set(&event.args(), &at).map_err(Refused::Words)?);
-    host.store
-        .write_all(&events)
-        .await
-        .map_err(|error| match error {
-            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
-            WriteError::Failed(words) => Refused::Words(words),
-        })?;
-
     let args = event.args();
-    let id = args["proposal"].as_str().unwrap_or_default().to_owned();
+    let mut events = vec![event];
+    events.extend(parts_set(&args, &at).map_err(Refused::Words)?);
+    let proposal = args["proposal"].as_str().unwrap_or_default().to_owned();
     let columns = ProposalColumns {
-        proposal: id.clone(),
+        proposal: proposal.clone(),
         place: place.map(str::to_owned),
         point: i64::try_from(count).ok(),
         reasons: args["reasons"]
@@ -81,37 +100,42 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             .unwrap_or_default(),
         ..ProposalColumns::default()
     };
+    let mut after = standing.clone();
+    let mut taken = Ok(());
+    for event in &events {
+        let act = Act::from_event(event.name(), event.args())
+            .map_err(|unreadable| Refused::Words(unreadable.to_string()))?;
+        taken = taken.and_then(|()| judge(&mut after, &act).map(|_| ()));
+    }
+    Ok(Made {
+        proposal,
+        events,
+        after: taken.map(|()| after),
+        columns,
+    })
+}
+
+/// Writes the proposal `made`, judged at the head, and answers its id and
+/// its sheet.
+pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
+    host.store.write_all(&made.events).await?;
+    let id = &made.proposal;
     // The sheet is drawn from the standing that the read gave with the
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
-    let mut after = standing;
-    let taken = events.iter().all(|event| {
-        Act::from_event(event.name(), event.args())
-            .ok()
-            .is_some_and(|act| judge(&mut after, &act).is_ok())
+    let drawn = made.after.as_ref().ok().and_then(|after| {
+        let statements = Statements::of(host, after, id);
+        let look = Look::of(host, id, false);
+        sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
     });
-    let drawn = taken
-        .then(|| {
-            sheet::drawn(
-                &after,
-                &id,
-                &columns,
-                &Statements::of(host, &after, &id),
-                &[],
-                &[],
-                "",
-                &Look::of(host, &id, false),
-            )
-        })
-        .flatten();
-    let made = format!("proposal {id} is made\n");
+    let words = format!("proposal {id} is made\n");
     Ok(match drawn {
         Some(sheet) => Answer {
-            text: format!("{made}\n{}", sheet.text),
+            text: format!("{words}\n{}", sheet.text),
             json: json!({"proposal": id, "sheet": sheet.json}),
         },
         None => Answer {
-            text: made,
+            text: words,
             json: json!({"proposal": id, "sheet": null}),
         },
     })
@@ -134,7 +158,7 @@ fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
         .iter()
         .filter_map(|unit| unit["bolt"].as_str())
         .collect();
-    Event::read(
+    Event::write(
         v5::ProposalPartsSet::NAME,
         json!({
             "proposal": made["proposal"],
@@ -162,7 +186,7 @@ mod tests {
     const FLUME: &str = "boomdrivedev/flume";
 
     /// A draft with a new bolt and its two units in `ROLLWAY`, the second
-    /// waiting for the first, and a chore in `FLUME`.
+    /// waiting for the first, and a piece with no bolt in `FLUME`.
     fn draft() -> String {
         json!({
             "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
@@ -205,7 +229,7 @@ mod tests {
 
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
-    /// its two units in it and the chore in no bolt, each added, then one
+    /// its two units in it and the last piece in no bolt, each added, then one
     /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
     /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
@@ -355,7 +379,7 @@ mod tests {
 
             let keys = SoftKeys::default();
             let key = kit.state().join("id_ed25519_sk");
-            keys.make(&key, Made::SecurityKey);
+            keys.make(&key, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             answer(
                 &mut host,

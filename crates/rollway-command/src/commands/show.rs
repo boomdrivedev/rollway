@@ -100,12 +100,10 @@ mod tests {
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Scripted, Setup};
 
-    use ssh_key::HashAlg;
-
     use super::*;
     use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
+    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
     use crate::sign::{
         self,
         soft::{Made, SoftKey, SoftKeys},
@@ -122,9 +120,9 @@ mod tests {
     const OTHER_INTENT: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
-    /// waiting for the first, and adds a chore in `FLUME`: the sheet gives a
+    /// waiting for the first, and adds a piece with no bolt in `FLUME`: the sheet gives a
     /// section for each repository, the bolt by its goal and both units under
-    /// it, the waiting unit naming the other, and the chore under its
+    /// it, the waiting unit naming the other, and that piece under its
     /// repository. The full sheet adds the names, ids, versions, statements
     /// and the place, and the JSON is one for both, with its one part, of no
     /// owner, waiting with no answer.
@@ -134,8 +132,8 @@ mod tests {
             let mut host = support::host(&kit, "");
             let (made, bolt, first, second, task) =
                 (id(0xa1), id(0xb1), id(0xc1), id(0xc2), id(0xc3));
-            let mut flume_chore = chore(&task, "move-to-the-next-parser");
-            flume_chore["repository"] = json!(FLUME);
+            let mut of_flume = no_bolt(&task, "move-to-the-next-parser");
+            of_flume["repository"] = json!(FLUME);
             support::made(
                 &host,
                 &made,
@@ -143,7 +141,7 @@ mod tests {
                 &[
                     unit(&first, Some(&bolt), "rollways-commands", &[]),
                     unit(&second, Some(&bolt), "signed-answers", &[&first]),
-                    flume_chore,
+                    of_flume,
                 ],
             )
             .await;
@@ -163,7 +161,7 @@ mod tests {
             assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
             assert_eq!(sections[0]["repository"], FLUME);
-            assert_eq!(sections[0]["chores"][0]["id"], json!(task));
+            assert_eq!(sections[0]["no_bolt"][0]["id"], json!(task));
             assert_eq!(sections[1]["bolts"][0]["bolt"], json!(bolt));
             assert_eq!(sections[1]["bolts"][0]["new"], true);
             assert_eq!(sections[1]["bolts"][0]["owner"], Value::Null);
@@ -188,11 +186,11 @@ mod tests {
             let (first, second, third) = (id(0xc1), id(0xc2), id(0xc3));
             let long = "the-first-of-two-units-whose-name-is-long-on-purpose";
             let other = "the-second-of-two-units-whose-name-is-long-on-purpose";
-            let mut waiting = chore(&third, "waits-for-both");
+            let mut waiting = no_bolt(&third, "waits-for-both");
             waiting["waits"] = json!([second, first]);
             let words = "Every word of these stands in the sheet, one line under the other. ";
             waiting["words"] = json!(words.repeat(4).trim_end());
-            let units = [chore(&first, long), chore(&second, other), waiting];
+            let units = [no_bolt(&first, long), no_bolt(&second, other), waiting];
             support::made(&host, &id(0xa1), &[], &units).await;
             let mut sheets = String::new();
             for (width, full) in [(100, false), (100, true), (60, false)] {
@@ -273,7 +271,7 @@ mod tests {
     fn a_sheet_of_words_that_would_hide_some() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            let mut tidy = chore(&id(0xc1), "tidy");
+            let mut tidy = no_bolt(&id(0xc1), "tidy");
             tidy["words"] =
                 json!("Drop the store.\u{1b}[2K\rTidy up.\u{9b}1A\u{202e}\n\tThen test.");
             support::made(&host, &id(0xa1), &[], &[tidy]).await;
@@ -438,7 +436,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let keys = SoftKeys::default();
             let path = kit.state().join("id_ed25519_sk");
-            let key = keys.make(&path, Made::SecurityKey);
+            let key = keys.make(&path, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             let (made, bolt) = (id(0xa1), id(0xb1));
             support::made(
@@ -512,8 +510,8 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as("rollway", HashAlg::Sha512, b"other bytes");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign("rollway", b"other bytes");
             let dropped = json!({
                 "proposal": made,
                 "owner": null,
@@ -632,8 +630,8 @@ mod tests {
             .await;
             let by_place = points_change(&made, 1, &first, 5, Some(PLACE), None);
             support::write(&host, "v1.ProposalChanged", by_place).await;
-            let member = SoftKey::new(Made::SecurityKey);
-            let signature = member.sign_as(sign::NAMESPACE, HashAlg::Sha512, b"a change");
+            let member = SoftKey::new(Made::Ed25519Sk, 1);
+            let signature = member.sign(sign::NAMESPACE, b"a change");
             let signed = points_change(&made, 1, &first, 8, None, Some(&signature));
             support::commit(&kit, "v1.ProposalChanged", signed).await;
 

@@ -2,8 +2,8 @@
 //! leave it and from the plan, for each command that shows one. Its first
 //! line asks the person for their answer. Then comes a section for each
 //! repository with its bolts, each by its goal, their units and its
-//! chores, each unit marked with what the proposal does to it, and at last
-//! the proposal's id. A unit gives its title, two lines of its words at
+//! pieces with no bolt, each unit marked with what the proposal does to it,
+//! and at last the proposal's id. A unit gives its title, two lines of its words at
 //! most, and its claims by name. A bolt says whether it is new, and that it
 //! goes to main by itself where its policy is `auto`. With several owners
 //! each part gives its owner, its state, and its answer's notes.
@@ -389,18 +389,18 @@ pub fn drawn(
                 "units": units_json(&proposed, plan, &units),
             }));
         }
-        let chores: Vec<&ProposedUnit> = proposed
+        let no_bolt: Vec<&ProposedUnit> = proposed
             .units
             .iter()
             .filter(|unit| unit.repository == *repository && unit.bolt.is_none())
             .collect();
-        for unit in &chores {
+        for unit in &no_bolt {
             text.push_str(&drawing.unit("  ", unit));
         }
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "chores": units_json(&proposed, plan, &chores),
+            "no_bolt": units_json(&proposed, plan, &no_bolt),
         }));
     }
 
@@ -803,7 +803,7 @@ fn unit_name(proposed: &Proposed, plan: &Plan, id: &str) -> String {
 }
 
 /// Where the plan holds a unit that the proposal moves: the id and the
-/// name of its bolt, or none for a chore; none at all where the proposal
+/// name of its bolt, or none where it has no bolt; none at all where the proposal
 /// does not move it or the plan does not hold it.
 fn moved_from(plan: &Plan, unit: &ProposedUnit) -> Option<(Option<String>, Option<String>)> {
     if unit.does != Does::Move {

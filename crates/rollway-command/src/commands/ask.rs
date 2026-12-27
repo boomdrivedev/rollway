@@ -20,27 +20,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use livestore_schema::Event as _;
 use rollway_brief::Brief;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use weir_bounded::{span, TRY_FOR};
+use weir_bounded::{span, Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use super::follow::{changes, next_look, Change, Piece, Screen, Told};
+use super::planned::proposal_of;
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
-use crate::events::{v1, v5};
 use crate::flume;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
-const KIND: &str = "rollway/plan";
+pub(super) const KIND: &str = "rollway/plan";
 
-/// The kinds that a unit may name where the ask names none: those that
-/// flume holds on every host.
+/// The kinds that a unit may name where the ask names none, those that
+/// flume holds on every host. It is the default of an ask alone, whose brief
+/// must name a kind: nothing else reads it, and a start takes any kind.
 const KINDS: [&str; 2] = ["change", "chore"];
 
 /// What an ask takes from the host.
@@ -260,18 +260,7 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
     let place = run.id.clone().unwrap_or_default();
     let proposal = host
         .store
-        .reading(|reading| {
-            let made = reading.proposals()?.into_iter();
-            let mut made = made.filter(|made| made.place.as_deref() == Some(&*place));
-            if let Some(made) = made.next() {
-                return Ok(Some(made.proposal));
-            }
-            let changed = match reading.event(v5::ProposalChanged::NAME, "place", &place)? {
-                Some(changed) => Some(changed),
-                None => reading.event(v1::ProposalChanged::NAME, "place", &place)?,
-            };
-            Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
-        })
+        .reading(|reading| proposal_of(reading, &place))
         .await
         .map_err(Refused::Words)?;
     match proposal {
@@ -442,9 +431,12 @@ fn cloned(asking: &Asking, repository: &str) -> Result<PathBuf, Refused> {
 
 /// Launches a planning run of `asked` in `folder`, whose parameters are
 /// `text`, and gives its name and its place. Where the ask names no
-/// recipient and flume finds none, the launch names Rollway itself. flume reads the parameters' file once, whole, so the
-/// file goes once flume has answered. The launch has no limit: one ended
-/// partway can leave a place that the member never hears of.
+/// recipient and flume finds none, the launch names Rollway itself. flume
+/// reads the parameters' file once, whole, so the file goes once flume has
+/// answered. The launch may take an hour, [`flume::LAUNCH_FOR`]: flume
+/// readies the place before it answers and ends that setup at 55 minutes, so
+/// the limit ends no launch that still goes on, which could leave a place
+/// that the member never hears of.
 fn launched(
     asking: &mut Asking,
     asked: &Asked,
@@ -493,7 +485,13 @@ fn launched(
         if let Some(recipient) = recipient {
             arguments.extend(["--recipient".as_ref(), OsStr::new(recipient)]);
         }
-        ran(asking, "flume", "flume launch", &arguments, None)
+        ran(
+            asking,
+            "flume",
+            "flume launch",
+            &arguments,
+            flume::LAUNCH_FOR,
+        )
     };
     let printed = match launch(asked.recipient.as_deref()) {
         Err(Refused::Words(words))
@@ -534,7 +532,7 @@ fn answered<T: DeserializeOwned>(
 ) -> Result<T, Refused> {
     let called = format!("{program} {}", subcommand.join(" "));
     let arguments: Vec<&OsStr> = subcommand.iter().chain(options).map(OsStr::new).collect();
-    let printed = ran(asking, program, &called, &arguments, Some(TRY_FOR))?;
+    let printed = ran(asking, program, &called, &arguments, TRY_FOR)?;
     serde_json::from_slice(&printed)
         .map_err(|error| Refused::Words(format!("the answer of `{called}` does not read: {error}")))
 }
@@ -548,22 +546,18 @@ fn ran(
     program: &str,
     called: &str,
     arguments: &[&OsStr],
-    limit: Option<Duration>,
+    limit: Duration,
 ) -> Result<Vec<u8>, Refused> {
     let mut command = Command::new(program);
     command.args(arguments);
-    let mut call = Call::new(called, command);
-    if let Some(limit) = limit {
-        call = call.with_limit(limit);
-    }
     let ended = asking
         .run
-        .output(call)
+        .output(Call::new(called, command, limit), &Halt::default())
         .map_err(|error| Refused::Words(format!("{program} does not run: {error}")))?;
     if ended.stopped.is_some() {
         return Err(Refused::Words(format!(
             "`{called}` was still going after {}, and was stopped",
-            span(limit.unwrap_or(TRY_FOR))
+            span(limit)
         )));
     }
     match ended.status {
@@ -891,14 +885,18 @@ mod tests {
         }
 
         impl Run for Keeping {
-            fn output(&self, call: Call) -> std::io::Result<weir_resident::children::Ended> {
+            fn output(
+                &self,
+                call: Call,
+                halt: &Halt,
+            ) -> std::io::Result<weir_resident::children::Ended> {
                 let arguments: Vec<String> = call
                     .command()
                     .get_args()
                     .map(|argument| argument.to_str().unwrap().to_owned())
                     .collect();
                 if arguments.first().is_some_and(|first| first == "launch") {
-                    assert_eq!(call.limit(), None, "a launch is never ended partway");
+                    assert_eq!(call.limit(), Duration::from_secs(3600));
                     let file = &arguments[after(&arguments, "--params-file")];
                     self.asks.lock().unwrap().push(Asks {
                         parameters: std::fs::read_to_string(file).unwrap(),
@@ -907,9 +905,9 @@ mod tests {
                     let given: Vec<&str> = arguments.iter().map(String::as_str).collect();
                     self.scripted.script("flume", &given, self.launch.clone());
                 } else {
-                    assert_eq!(call.limit(), Some(TRY_FOR));
+                    assert_eq!(call.limit(), TRY_FOR);
                 }
-                self.scripted.output(call)
+                self.scripted.output(call, halt)
             }
         }
 
@@ -1240,7 +1238,7 @@ mod tests {
         use weir_resident::kit::Setup;
 
         use super::*;
-        use crate::commands::support::{chore, id, PLACE};
+        use crate::commands::support::{id, no_bolt, PLACE};
 
         const RUN: &str = "plan--ask-1";
 
@@ -1281,7 +1279,7 @@ mod tests {
                     ],
                 );
                 host.run = Box::new(world);
-                support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let (mut screen, told) = screen(pending());
                 let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
                 let told = told.lock().unwrap();

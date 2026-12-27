@@ -1,0 +1,757 @@
+//! `rollway start`: one piece of work of any kind, from a person's words to
+//! its landing, with one touch of their key.
+//!
+//! A start is a draft of one unit and its yes
+//! (every-change-comes-from-an-approved-plan). It reads the store and shuts
+//! it, judges the proposal, its parts and the yes on a copy of the
+//! standing, has the person's key sign, and writes the three events in one
+//! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
+//! so a start that nobody signs leaves nothing. It then follows the plan as
+//! `rollway run --follow` does, whose first pass launches the piece; on a
+//! drive with the cloud the broker does.
+//!
+//! flume alone knows the kinds, so the kind goes to it as it was typed.
+//!
+//! In a session with a place, an agent's, the same words are only proposed,
+//! and wait for a person
+//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key).
+
+use std::path::PathBuf;
+
+use rollway_rules::{Bolt, Standing};
+use serde_json::json;
+
+use super::answer::{event_of, Answering, Judged};
+use super::follow::{follow, Screen};
+use super::propose::{self, Made};
+use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
+use crate::sheet::shown;
+use crate::sign;
+
+/// The variable that names the folder of the place that a session of
+/// flume's works in. An agent's session has it with no id.
+pub const FLUME_PLACE: &str = "FLUME_PLACE";
+
+/// How much of a piece's name its words make, in characters.
+const LONGEST: usize = 40;
+
+/// What a start was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Starting {
+    /// The kind, as it was typed.
+    pub kind: String,
+    /// The repository, `owner/name`.
+    pub repository: String,
+    /// What the piece does.
+    pub words: String,
+    /// An open bolt of the repository by its name or its id, or none.
+    pub bolt: Option<String>,
+    /// The key that signs, else the one of Rollway's settings.
+    pub key: Option<PathBuf>,
+}
+
+/// Whose session a start runs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Session {
+    /// A person's, whose key signs.
+    Person,
+    /// A place's, by its id where one is given.
+    Place(Option<String>),
+}
+
+impl Session {
+    /// The session of a command that was given `place` by `--place`, `id`
+    /// by `FLUME_PLACE_ID` and `folder` by `FLUME_PLACE`: a place's where
+    /// any of them is, by the first of the two ids. A variable that is
+    /// empty is not set.
+    pub fn of(place: Option<String>, id: Option<String>, folder: Option<String>) -> Session {
+        let set = |variable: &String| !variable.is_empty();
+        let id = place.or(id.filter(set));
+        if id.is_some() || folder.filter(set).is_some() {
+            Session::Place(id)
+        } else {
+            Session::Person
+        }
+    }
+}
+
+/// Starts the piece of `starting` and follows it on `screen`, or in the
+/// `session` of a place only proposes it.
+pub async fn start(
+    host: &mut Host,
+    session: &Session,
+    starting: &Starting,
+    screen: &mut Screen,
+) -> Outcome {
+    let Starting {
+        kind,
+        repository,
+        words,
+        ..
+    } = starting;
+    if words.trim().is_empty() {
+        return Err(Refused::InvalidInput(
+            "the words are empty: say what the piece does".to_owned(),
+        ));
+    }
+    let (standing, count, acts) = host
+        .store
+        .reading(|reading| Ok((reading.standing()?, reading.count()?, reading.acts()?)))
+        .await
+        .map_err(Refused::Words)?;
+    let bolt = starting.bolt.as_deref();
+    let bolt = bolt
+        .map(|given| open_bolt(&standing, given, repository))
+        .transpose()?;
+    let bolt = bolt.map(|bolt| bolt.name);
+    let id = (host.ids)().map_err(Refused::Words)?;
+    let name = name_of(words, &id);
+    let draft = json!({
+        "reasons": [{"why": "asked", "link": null}],
+        "bolts": [],
+        "units": [{
+            "repository": repository,
+            "bolt": bolt,
+            "name": name,
+            "kind": kind,
+            "words": words,
+            // Nobody estimated it, so it has the least of the scale.
+            "points": 1,
+        }],
+    })
+    .to_string();
+    let place = match session {
+        Session::Person => None,
+        Session::Place(id) => id.as_deref(),
+    };
+    let made = propose::made(host, &draft, place, &standing, count)?;
+    if matches!(session, Session::Place(_)) {
+        return proposed(host, &made).await;
+    }
+
+    let Made {
+        proposal,
+        mut events,
+        after,
+        ..
+    } = made;
+    let after = after?;
+    let yes = Judged::of(&after, Answering::Approve, &proposal, None)?;
+    let signer = signing::signer(host, starting.key.as_deref(), "the start")?;
+    let fingerprint = sign::fingerprint(signer.public_key());
+    let of_bolt = bolt.as_deref().map_or_else(
+        || "with no bolt".to_owned(),
+        |bolt| format!("in the bolt {bolt}"),
+    );
+    let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
+    let told = format!("{}\n", one_line(&told));
+    let at = moment((host.clock)());
+    let args = yes.signed(&acts, signer.as_ref(), ("", &at), &told)?;
+    events.push(event_of(args)?);
+    host.store.write_all(&events).await?;
+    drop(signer);
+
+    let unit = after
+        .proposal(&proposal)
+        .and_then(|made| made.units.first())
+        .map(|unit| unit.id.clone());
+    let mut signed = Answer {
+        text: format!(
+            "{}\n",
+            one_line(&format!("signed {name} {kind} in {repository}, {of_bolt}"))
+        ),
+        json: json!({
+            "repository": repository,
+            "piece": name,
+            "change": "signed",
+            "kind": kind,
+            "bolt": bolt,
+            "unit": unit,
+            "proposal": proposal,
+            "key": fingerprint,
+        }),
+    };
+    if host.store.syncing().is_some() {
+        let next = next_command(host, PLAN);
+        signed
+            .text
+            .push_str(&format!("The cloud starts it. See it with: {next}\n"));
+        signed.json["starts"] = json!("cloud");
+        signed.json["next"] = json!([next]);
+        return Ok(signed);
+    }
+    (screen.say)(&signed);
+    follow(host, None, screen).await
+}
+
+/// Writes the proposal `made` and answers it, with the command by which a
+/// person approves it.
+async fn proposed(host: &Host, made: &Made) -> Outcome {
+    let mut answer = propose::written(host, made).await?;
+    let approve = next_command(host, &format!("rollway approve {}", made.proposal));
+    answer.text.push_str(&format!(
+        "\nIt waits for a person, who approves it with: {approve}\n"
+    ));
+    answer.json["next"] = json!([approve]);
+    Ok(answer)
+}
+
+/// The open bolt of `repository` that `given` names by its name or its id.
+fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt, Refused> {
+    let bolt = bolt_named(standing, given, Some(repository))?;
+    if bolt.is_open() {
+        return Ok(bolt);
+    }
+    // Another bolt can be open under the name of one that is not.
+    Err(Refused::NotFound {
+        words: format!(
+            "bolt {given} ({}) of {repository} is not open, so nothing starts in it",
+            bolt.name
+        ),
+        next: vec![PLAN.to_owned()],
+    })
+}
+
+/// The name of a piece of the words `words`: their ASCII letters and
+/// digits in lower case, joined by hyphens and cut at a word's end to
+/// [`LONGEST`] characters, or `piece` where they have none, then the last
+/// 8 digits of `id`, since flume keeps the places and branches of ended
+/// work. An id's last digits are random, and its first are its moment.
+fn name_of(words: &str, id: &str) -> String {
+    let mut name = String::new();
+    let words = words.split(|c: char| !c.is_ascii_alphanumeric());
+    for word in words.filter(|word| !word.is_empty()) {
+        if name.is_empty() {
+            // A first word that is too long has no end to cut at.
+            name.push_str(&word[..word.len().min(LONGEST)]);
+        } else if name.len() + 1 + word.len() <= LONGEST {
+            name.push('-');
+            name.push_str(word);
+        } else {
+            break;
+        }
+    }
+    if name.is_empty() {
+        name.push_str("piece");
+    }
+    let digits = &id[id.len().saturating_sub(8)..];
+    format!("{}-{digits}", name.to_ascii_lowercase())
+}
+
+/// `text` on one line, with no character that a terminal obeys.
+fn one_line(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    shown(&words.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::future::pending;
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use rollway_rules::{Rule, Unit, UnitState};
+    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::store::DriveId;
+
+    use super::super::follow::world::{screen, works, Step, World};
+    use super::*;
+    use crate::commands::printed;
+    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit, PLACE, ROLLWAY};
+    use crate::sign::soft::{Made as Key, SoftKeys};
+    use crate::sign::{Keys, PublicKey, SignError, Signer};
+    use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
+    use crate::store::DriveStore;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const WORDS: &str = "Fix the typo in the README";
+    /// The name of the first piece of [`WORDS`].
+    const TYPO: &str = "fix-the-typo-in-the-readme-000000e0";
+    const EVENTS: [&str; 3] = [
+        "v1.ProposalMade",
+        "v5.ProposalPartsSet",
+        "v5.ProposalPartAnswered",
+    ];
+
+    /// A host with a flume of its own, a key made in software that its
+    /// caller names, and ids whose last 8 digits differ.
+    fn host(kit: &Kit) -> (Host, World, SoftKeys) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        host.run = Box::new(world.clone());
+        let keys = SoftKeys::default();
+        keys.make(&key(kit), Key::Ed25519Sk);
+        host.keys = Box::new(keys.clone());
+        let next = Cell::new(0xe0u32);
+        host.ids = Box::new(move || {
+            let n = next.replace(next.get() + 1);
+            Ok(format!("{n:08x}{n:024x}"))
+        });
+        (host, world, keys)
+    }
+
+    fn key(kit: &Kit) -> PathBuf {
+        kit.state().join("id_ed25519_sk")
+    }
+
+    /// A start of `kind` in `ROLLWAY` with `words`, by the key of `kit`.
+    fn starting(kit: &Kit, kind: &str, words: &str) -> Starting {
+        Starting {
+            kind: kind.to_owned(),
+            repository: ROLLWAY.to_owned(),
+            words: words.to_owned(),
+            bolt: None,
+            key: Some(key(kit)),
+        }
+    }
+
+    /// Starts `starting` as a person, who stops the following at its first
+    /// look, and gives the outcome.
+    async fn started(host: &mut Host, starting: &Starting) -> Outcome {
+        let (mut screen, _) = screen(async {});
+        start(host, &Session::Person, starting, &mut screen).await
+    }
+
+    /// Starts `starting` as a person who follows it to its end, and gives
+    /// each answer that was said, with the outcome.
+    async fn followed(host: &mut Host, starting: &Starting) -> (Vec<Answer>, Outcome) {
+        let (mut screen, told) = screen(pending());
+        let day = Duration::from_secs(86_400);
+        let start = start(host, &Session::Person, starting, &mut screen);
+        let outcome = tokio::time::timeout(day, start).await.unwrap();
+        let told = told.lock().unwrap().clone();
+        (told, outcome)
+    }
+
+    fn text(said: &[Answer]) -> String {
+        said.iter().map(|each| each.text.as_str()).collect()
+    }
+
+    async fn units(host: &Host) -> Vec<Unit> {
+        host.store.read().await.unwrap().0.plan.units
+    }
+
+    /// The value of `option` in the last launch that `world` was asked for.
+    fn launch_option(world: &World, option: &str) -> Option<String> {
+        let launch = world.calls("launch").pop().unwrap();
+        let at = launch.iter().position(|each| each == option)?;
+        Some(launch[at + 1].clone())
+    }
+
+    #[test]
+    fn a_piece_with_no_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let starting = starting(&kit, "flume/chore", WORDS);
+            started(&mut host, &starting).await.unwrap();
+            let units = units(&host).await;
+            let [unit] = units.as_slice() else {
+                panic!("{units:?}");
+            };
+            assert_eq!(unit.name, TYPO);
+            assert_eq!(unit.kind, "flume/chore");
+            assert_eq!(unit.words, WORDS);
+            assert_eq!((unit.points, &unit.bolt), (1, &None));
+            assert_eq!(launch_option(&world, "--base"), None);
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&unit.id), None);
+        });
+    }
+
+    #[test]
+    fn a_piece_in_a_bolt_by_name_and_by_id() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let bolt = id(0xb1);
+            let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
+            for (at, given) in ["the-bolt", &bolt].into_iter().enumerate() {
+                let starting = Starting {
+                    bolt: Some(given.to_owned()),
+                    ..starting(&kit, "flume/fix", WORDS)
+                };
+                started(&mut host, &starting).await.unwrap();
+                let units = units(&host).await;
+                assert_eq!(units.len(), at + 2, "{given}");
+                let unit = units.last().unwrap();
+                assert_eq!(unit.bolt.as_deref(), Some(&*bolt), "{given}");
+                assert_eq!(launch_option(&world, "--name").unwrap(), unit.name);
+                let base = launch_option(&world, "--base");
+                assert_eq!(base.as_deref(), Some("bolt/the-bolt"), "{given}");
+            }
+        });
+    }
+
+    #[test]
+    fn the_same_words_twice() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let starting = starting(&kit, "chore", WORDS);
+            for _ in 0..2 {
+                started(&mut host, &starting).await.unwrap();
+            }
+            let units = units(&host).await;
+            assert_eq!(units.len(), 2);
+            assert_ne!(units[0].name, units[1].name);
+            assert_eq!(world.launched().len(), 2);
+        });
+    }
+
+    /// Keys that count the events of the drive's store as they sign, which
+    /// they can while the store is shut, and that sign only where `signs`.
+    struct Looking {
+        keys: SoftKeys,
+        store: Arc<Mutex<DriveStore>>,
+        counted: Rc<Cell<Option<u64>>>,
+        signs: bool,
+    }
+
+    struct Look<'a>(Box<dyn Signer + 'a>, &'a Looking);
+
+    impl Keys for Looking {
+        fn signer(&self, key: &sign::Key) -> Result<Box<dyn Signer + '_>, SignError> {
+            Ok(Box::new(Look(self.keys.signer(key)?, self)))
+        }
+    }
+
+    impl Signer for Look<'_> {
+        fn public_key(&self) -> &PublicKey {
+            self.0.public_key()
+        }
+
+        fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+            let store = Arc::clone(&self.1.store);
+            let counted = std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let store = store.lock().unwrap();
+                runtime.block_on(store.reading(|reading| reading.count()))
+            });
+            let counted = counted.join().unwrap().expect("the store is shut");
+            self.1.counted.set(Some(counted));
+            if !self.1.signs {
+                return Err(SignError::NotSigned {
+                    program: PathBuf::from("ssh-keygen"),
+                    why: "nobody touched the key".to_owned(),
+                });
+            }
+            self.0.sign(namespace, act)
+        }
+
+        fn tell(&self, words: &str) {
+            self.0.tell(words);
+        }
+    }
+
+    /// Puts keys that look at the store in `host`, and gives what they
+    /// count.
+    fn look(kit: &Kit, host: &mut Host, keys: &SoftKeys, signs: bool) -> Rc<Cell<Option<u64>>> {
+        let counted = Rc::new(Cell::new(None));
+        let store = support::store(kit).waiting(Duration::ZERO, Duration::ZERO);
+        host.keys = Box::new(Looking {
+            keys: keys.clone(),
+            store: Arc::new(Mutex::new(store)),
+            counted: Rc::clone(&counted),
+            signs,
+        });
+        counted
+    }
+
+    /// One signature, one line told, and the three events in one write
+    /// after it, before the piece's start. What a terminal obeys is not
+    /// told.
+    #[test]
+    fn one_touch_and_no_sheet() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, keys) = host(&kit);
+            let counted = look(&kit, &mut host, &keys, true);
+            let words = "Fix the\ntypo\u{1b}[2K in\r the README\u{202e}";
+            let starting = starting(&kit, "flume/chore", words);
+            started(&mut host, &starting).await.unwrap();
+            assert_eq!(keys.signatures(), 1);
+            assert_eq!(counted.get(), Some(0), "nothing is written before");
+            assert_eq!(
+                keys.told(),
+                format!(
+                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n"
+                )
+            );
+            let logged = support::logged(&kit).await;
+            assert_eq!(logged[..3], EVENTS);
+            assert_eq!(logged[3..], ["v2.UnitStarted"]);
+        });
+    }
+
+    #[test]
+    fn a_key_that_does_not_sign() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, keys) = host(&kit);
+            let counted = look(&kit, &mut host, &keys, false);
+            let starting = starting(&kit, "chore", WORDS);
+            let refused = started(&mut host, &starting).await;
+            assert_eq!(support::kind(refused).0, "failed");
+            assert_eq!(counted.get(), Some(0), "the key was asked");
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// Each is refused with words that say why, with no key asked and
+    /// nothing written.
+    #[test]
+    fn a_start_that_cannot_stand() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, keys) = host(&kit);
+            let given = starting(&kit, "chore", WORDS);
+            let empty = Starting {
+                words: " \n ".to_owned(),
+                ..given.clone()
+            };
+            let refused = started(&mut host, &empty).await;
+            assert_eq!(support::kind(refused).0, "invalid_input");
+
+            let bolt = id(0xb1);
+            let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
+            for (repository, named) in [(ROLLWAY, "no-bolt"), ("boomdrivedev/flume", "the-bolt")] {
+                let starting = Starting {
+                    repository: repository.to_owned(),
+                    bolt: Some(named.to_owned()),
+                    ..given.clone()
+                };
+                let refused = started(&mut host, &starting).await;
+                let words = printed(&refused, false).stderr;
+                assert!(
+                    words.contains(named) && words.contains(repository),
+                    "{words}"
+                );
+                let kind = support::kind(refused);
+                assert_eq!(kind, ("not_found".to_owned(), json!(["rollway plan"])));
+            }
+
+            let waiting = id(0xa2);
+            support::made(&host, &waiting, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
+            let held = support::logged(&kit).await;
+            let refused = started(&mut host, &given).await;
+            assert!(
+                matches!(&refused, Err(Refused::Rules(refusal))
+                    if refusal.rule == Rule::RepositoryWaits && refusal.words.contains(&waiting)),
+                "{refused:?}"
+            );
+            assert_eq!(support::kind(refused).1, json!(["rollway proposals"]));
+
+            assert_eq!(keys.asked(), []);
+            assert_eq!(support::logged(&kit).await, held);
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// A bolt that was closed is not open by its id, though another is open
+    /// under its name.
+    #[test]
+    fn a_closed_bolt_by_its_id() {
+        let bolt = |id: &str, state: &str| {
+            json!({
+                "bolt": id, "repository": ROLLWAY, "name": "the-bolt", "goal": "It holds.",
+                "state": state, "held": false,
+            })
+        };
+        let mut standing = Standing::default();
+        for (at, state) in [("0a", "closed"), ("0b", "open")] {
+            let read = serde_json::from_value(bolt(at, state));
+            standing.plan.bolts.push(read.unwrap());
+        }
+        let refused = open_bolt(&standing, "0a", ROLLWAY).unwrap_err();
+        assert!(matches!(refused, Refused::NotFound { .. }), "{refused:?}");
+        assert_eq!(open_bolt(&standing, "0b", ROLLWAY).unwrap().bolt, "0b");
+        let named = open_bolt(&standing, "the-bolt", ROLLWAY).unwrap();
+        assert_eq!(named.bolt, "0b");
+    }
+
+    #[test]
+    fn a_name_from_words() {
+        let id = "019b5d2ea4f07c1e09b47c1e09b47c1e";
+        for (words, name) in [
+            (WORDS, "fix-the-typo-in-the-readme"),
+            ("  Bump `serde` to 1.0.2!  ", "bump-serde-to-1-0-2"),
+            ("Größe ändern", "gr-e-ndern"),
+            ("直す", "piece"),
+            ("?!", "piece"),
+            // 38 characters, with no room for another word.
+            (
+                "one two three four five six seven there go",
+                "one-two-three-four-five-six-seven-there",
+            ),
+            (
+                "Say which of the commands a person runs once the piece has landed",
+                "say-which-of-the-commands-a-person-runs",
+            ),
+            (&"a".repeat(60), &"a".repeat(40)),
+        ] {
+            assert_eq!(name_of(words, id), format!("{name}-09b47c1e"), "{words}");
+        }
+    }
+
+    #[test]
+    fn from_words_to_the_landing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let place = format!("chore--{TYPO}");
+            world.goes(&place, &[works(1), Step::Lands(A)]);
+            let starting = starting(&kit, "flume/chore", WORDS);
+            let (said, outcome) = followed(&mut host, &starting).await;
+            assert_eq!(
+                text(&said),
+                format!(
+                    "signed {TYPO} flume/chore in {ROLLWAY}, with no bolt\n\
+                     started   {TYPO}  from main\n\
+                     code      {TYPO}  a Claude works\n\
+                     landed    {TYPO}  aaaaaaa on main\n"
+                )
+            );
+            assert_eq!(
+                outcome.unwrap().text,
+                "done: nothing of the plan is left to run\n"
+            );
+            for (answer, change) in said.iter().zip(["signed", "started", "stage", "landed"]) {
+                assert_eq!(answer.json["piece"], TYPO);
+                assert_eq!(answer.json["change"], change);
+            }
+            assert_eq!(world.launched(), [place]);
+        });
+    }
+
+    #[test]
+    fn a_kind_goes_to_flume_as_typed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let starting = starting(&kit, "acme/polish", WORDS);
+            started(&mut host, &starting).await.unwrap();
+            let kind = launch_option(&world, "--kind");
+            assert_eq!(kind.as_deref(), Some("acme/polish"));
+        });
+    }
+
+    #[test]
+    fn a_kind_that_flume_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            world.0.lock().unwrap().unknown = Some("acme/polsh");
+            let starting = starting(&kit, "acme/polsh", WORDS);
+            let (said, outcome) = followed(&mut host, &starting).await;
+            assert!(said[0].text.contains(TYPO), "{said:?}");
+            let shown = printed(&outcome, false);
+            assert_eq!(shown.exit, 1);
+            let words = "flume knows no kind acme/polsh";
+            assert!(shown.stderr.contains(words), "{}", shown.stderr);
+            let units = units(&host).await;
+            assert_eq!(units[0].state, UnitState::Queued);
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&units[0].id), None);
+        });
+    }
+
+    #[test]
+    fn a_follow_that_the_person_stops() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let starting = starting(&kit, "chore", WORDS);
+            let answer = started(&mut host, &starting).await.unwrap();
+            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+            assert!(answer.text.contains("what runs goes on"), "{}", answer.text);
+            assert_eq!(world.launched().len(), 1);
+            assert_eq!(units(&host).await[0].state, UnitState::Started);
+        });
+    }
+
+    #[test]
+    fn a_drive_with_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let store = |attached| {
+                let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
+                let d1 = DriveId::new("d1").unwrap();
+                DriveStore::new(Some(data), Some(state), d1, attached, build())
+            };
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
+            host.store = store(Some(accounts));
+            let starting = starting(&kit, "chore", WORDS);
+            let (said, outcome) = followed(&mut host, &starting).await;
+            assert_eq!(said, []);
+            let answer = outcome.unwrap();
+            assert!(answer.text.contains("The cloud starts it"), "{answer:?}");
+            assert_eq!(answer.json["next"], json!(["rollway plan --drive d1"]));
+            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+
+            host.store = store(None);
+            let units = units(&host).await;
+            assert_eq!(units[0].state, UnitState::Queued);
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&units[0].id), None);
+        });
+    }
+
+    /// Once with no id, and once in another repository with one: each only
+    /// proposes, with no key at hand and flume asked nothing.
+    #[test]
+    fn a_session_with_a_place_only_proposes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            host.keys = Box::new(support::NoKeys);
+            let given = Starting {
+                key: None,
+                ..starting(&kit, "flume/chore", WORDS)
+            };
+            let other = Starting {
+                repository: "boomdrivedev/flume".to_owned(),
+                ..given.clone()
+            };
+            for (starting, place) in [(&given, None), (&other, Some(PLACE))] {
+                let session = Session::Place(place.map(str::to_owned));
+                let (mut screen, told) = screen(pending());
+                let answer = start(&mut host, &session, starting, &mut screen).await;
+                let answer = answer.unwrap();
+                assert_eq!(told.lock().unwrap().len(), 0);
+                let proposal = answer.json["proposal"].as_str().unwrap();
+                let approve = format!("rollway approve {proposal}");
+                assert_eq!(answer.json["next"], json!([approve]));
+                assert!(answer.text.contains(&approve), "{}", answer.text);
+                assert!(answer.text.contains(WORDS), "{}", answer.text);
+                assert_eq!(answer.json["sheet"]["place"], json!(place));
+
+                let read = host.store.reading(|reading| reading.proposals()).await;
+                let read = read.unwrap();
+                let columns = read.iter().find(|row| row.proposal == proposal).unwrap();
+                assert_eq!(columns.place.as_deref(), place);
+                let (standing, _) = host.store.read().await.unwrap();
+                assert!(standing.proposal(proposal).unwrap().waits());
+                assert!(standing.plan.units.is_empty());
+            }
+            assert_eq!(
+                support::logged(&kit).await,
+                [EVENTS[0], EVENTS[1], EVENTS[0], EVENTS[1]]
+            );
+            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+        });
+    }
+
+    #[test]
+    fn whose_session_it_is() {
+        let given = |text: &str| Some(text.to_owned());
+        let place = |id: Option<&str>| Session::Place(id.map(str::to_owned));
+        for (flag, id, folder, session) in [
+            (None, None, None, Session::Person),
+            (None, given(""), given(""), Session::Person),
+            (None, None, given("/places/a"), place(None)),
+            (None, given(PLACE), None, place(Some(PLACE))),
+            (given(PLACE), given("b"), given("/p"), place(Some(PLACE))),
+        ] {
+            assert_eq!(Session::of(flag, id, folder), session);
+        }
+    }
+}

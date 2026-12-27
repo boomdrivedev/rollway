@@ -9,9 +9,8 @@ use std::rc::Rc;
 
 use rollway_rules::signed;
 use serde_json::{json, Value};
-use ssh_key::HashAlg;
 use time::OffsetDateTime;
-use weir_resident::kit::{Kit, Scripted};
+use weir_resident::kit::{Answer, Kit, Scripted};
 
 use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
@@ -70,7 +69,7 @@ pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
 /// id from a counter from `0xe0`, no key, a copy of the ledger that holds
-/// no key, and a child call with nothing scripted. A test that scripts it
+/// no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
@@ -89,9 +88,18 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         }),
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
-        run: Box::new(Scripted::default()),
+        run: Box::new(empty_flume()),
         width: WIDTH,
     }
+}
+
+/// A child call whose flume holds no launch, and nothing else scripted.
+pub(crate) fn empty_flume() -> Scripted {
+    let flume = Scripted::default();
+    let read = ["launches", "--json", "--drive", "local", "--after", "0"];
+    let none = json!({"launches": {"launches": [], "last": 0}});
+    flume.script("flume", &read, Answer::code(0).stdout(none.to_string()));
+    flume
 }
 
 /// The kind of the error that `outcome` is, and the commands that help with
@@ -138,8 +146,9 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
     })
 }
 
-/// A chore of `ROLLWAY` that a proposal adds.
-pub(crate) fn chore(id: &str, name: &str) -> Value {
+/// A piece of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
+/// adds.
+pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     json!({
         "does": "add",
         "id": id,
@@ -260,7 +269,7 @@ pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], uni
 
 /// A security key of a member, made in software.
 pub(crate) fn a_key() -> SoftKey {
-    SoftKey::new(Made::SecurityKey)
+    SoftKey::new(Made::Ed25519Sk, 1)
 }
 
 /// The arguments of the `v5.ProposalAnswered` that approves the whole
@@ -285,6 +294,6 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
 /// The event's arguments `args`, signed by `key`.
 pub(crate) fn signed_by(key: &SoftKey, mut args: Value) -> Value {
     let bytes = signed::signed_bytes(&args);
-    args["signature"] = json!(key.sign_as(NAMESPACE, HashAlg::Sha512, &bytes));
+    args["signature"] = json!(key.sign(NAMESPACE, &bytes));
     args
 }

@@ -24,20 +24,26 @@ use std::process::Command;
 use std::time::Duration;
 
 use livestore_schema::Event as _;
-use rollway_rules::act::{Answer as Given, AnswerPart};
+use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit};
+use rollway_rules::records::Places;
 use rollway_rules::signed::made;
-use rollway_rules::{judge, turns, Act, PartState, ProposalPart, ProposalState, Standing};
-use serde_json::json;
+use rollway_rules::{
+    judge, turns, Act, PartState, Proposal, ProposalPart, ProposalState, Standing,
+};
+use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
+use weir_bounded::Halt;
 use weir_resident::children::{Call, Run};
 
+use super::planned;
 use super::proposals::own;
 use super::signing;
 use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
 use crate::events::{v5, Event};
+use crate::flume;
 use crate::sheet::{self, Look, Statements};
-use crate::sign;
-use crate::store::drive_store::WriteError;
+use crate::sign::{self, Signer};
+use crate::store::acts::Acts;
 
 /// A member's answer, as its command names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,13 +187,100 @@ fn starts_words(before: &Standing, after: &Standing) -> String {
     format!(" The units that can then start: {}.", listed(&started))
 }
 
+/// A member's answer to one part of a proposal, which the rules take on the
+/// standing that it was read from, and that no key has signed yet.
+pub(super) struct Judged<'a> {
+    standing: &'a Standing,
+    answering: Answering,
+    proposal: &'a str,
+    owner: Option<String>,
+    /// The last change of the proposal, which the answer reads up to.
+    changes: u64,
+    /// The units that a yes makes or changes, and none of another answer.
+    units: Vec<AnsweredUnit>,
+    /// The standing that the answer leaves.
+    after: Standing,
+}
+
+impl<'a> Judged<'a> {
+    /// The answer `answering` to the part of `owner` of the proposal
+    /// `proposal`, on `standing`; refused where the rules refuse it.
+    pub(super) fn of(
+        standing: &'a Standing,
+        answering: Answering,
+        proposal: &'a str,
+        owner: Option<String>,
+    ) -> Result<Judged<'a>, Refused> {
+        let changes = standing.proposal(proposal);
+        let changes = changes.map(Proposal::last_change).unwrap_or_default();
+        let units = match answering {
+            Answering::Approve => standing
+                .part_yes_units(proposal, owner.as_deref(), changes)
+                .unwrap_or_default(),
+            Answering::SendBack | Answering::Drop => Vec::new(),
+        };
+        let act = Act::AnswerPart(AnswerPart {
+            proposal: proposal.to_owned(),
+            proposal_hash: None,
+            part_hash: None,
+            owner: owner.clone(),
+            answer: answering.given(),
+            changes,
+            units: units.clone(),
+        });
+        let mut after = standing.clone();
+        judge(&mut after, &act)?;
+        Ok(Judged {
+            standing,
+            answering,
+            proposal,
+            owner,
+            changes,
+            units,
+            after,
+        })
+    }
+
+    /// The arguments of the answer's `v5.ProposalPartAnswered` with the
+    /// notes `notes`, at `at`, after the signed acts `acts` of the store:
+    /// it tells the key's holder `words`, and `signer` signs them.
+    pub(super) fn signed(
+        &self,
+        acts: &Acts,
+        signer: &dyn Signer,
+        (notes, at): (&str, &str),
+        words: &str,
+    ) -> Result<Value, Refused> {
+        let own = json!({
+            "proposal": self.proposal,
+            "owner": self.owner,
+            "answer": self.answering.words().0,
+            "changes": self.changes,
+            "units": self.units,
+            "notes": notes,
+            "at": at,
+        });
+        let maker = acts.maker(Some(signer.public_key()));
+        let mut args =
+            made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
+        args["signature"] = json!(signing::signed(signer, &args, words, "the answer")?);
+        Ok(args)
+    }
+}
+
+/// The `v5.ProposalPartAnswered` of the signed arguments `args`.
+pub(super) fn event_of(args: Value) -> Result<Event, Refused> {
+    Event::write(v5::ProposalPartAnswered::NAME, args)
+        .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))
+}
+
 /// The host's offset from UTC now, as its program `date` gives it, `+0100`;
 /// none where it gives none. No crate that Rollway builds reads the zone.
 fn zone(run: &dyn Run) -> Option<UtcOffset> {
     let mut command = Command::new("date");
     command.arg("+%z");
-    let call = Call::new("date", command).with_limit(Duration::from_secs(2));
-    let ended = run.output(call).ok()?;
+    let call = Call::new("date", command, Duration::from_secs(2));
+    let ended = run.output(call, &Halt::default()).ok()?;
     let said = String::from_utf8(ended.stdout).ok()?;
     let (sign, digits) = match said.trim().split_at_checked(1)? {
         ("+", digits) => (1, digits),
@@ -234,11 +327,12 @@ pub async fn answer(
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
-            Ok(Ok((standing, id, columns, reading.acts()?)))
+            let has_place = planned::has_place(reading, &id)?;
+            Ok(Ok((standing, id, columns, reading.acts()?, has_place)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts) = read?;
+    let (standing, id, columns, acts, has_place) = read?;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -250,41 +344,14 @@ pub async fn answer(
     } else {
         parts.first().and_then(|part| part.owner.clone())
     };
-    let units = match answering {
-        Answering::Approve => standing
-            .part_yes_units(&id, owner.as_deref(), changes)
-            .unwrap_or_default(),
-        Answering::SendBack | Answering::Drop => Vec::new(),
-    };
-    let act = Act::AnswerPart(AnswerPart {
-        proposal: id.clone(),
-        proposal_hash: None,
-        part_hash: None,
-        owner: owner.clone(),
-        answer: answering.given(),
-        changes,
-        units: units.clone(),
-    });
-    let mut after = standing.clone();
-    judge(&mut after, &act)?;
+    let judged = Judged::of(&standing, answering, &id, owner)?;
 
     let signer = signing::signer(host, key, "the answer")?;
 
-    let (word, does, done) = answering.words();
-    let whose = part_words(owner.as_deref());
-    let notes = notes.unwrap_or_default();
+    let (_, does, done) = answering.words();
+    let whose = part_words(judged.owner.as_deref());
+    let after = &judged.after;
     let at = (host.clock)();
-    let own = json!({
-        "proposal": id,
-        "owner": owner,
-        "answer": word,
-        "changes": changes,
-        "units": units,
-        "notes": notes,
-        "at": moment(at),
-    });
-    let maker = acts.maker(Some(signer.public_key()));
-    let mut args = made(&standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
         Statements::of(host, &standing, &id)
@@ -292,7 +359,7 @@ pub async fn answer(
         Statements::default()
     };
     let look = Look {
-        answering: Some((answering.given(), owner.as_deref())),
+        answering: Some((answering.given(), judged.owner.as_deref())),
         ..Look::of(host, &id, full)
     };
     let sheet = sheet::drawn(
@@ -313,15 +380,15 @@ pub async fn answer(
     let does = if full {
         format!(
             "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} ",
-            units.len(),
-            outcome_words(&after, &id, changes),
-            starts_words(&standing, &after)
+            judged.units.len(),
+            outcome_words(after, &id, changes),
+            starts_words(&standing, after)
         )
     } else if approves {
         // The sheet's first line asks it.
         String::new()
     } else {
-        format!("{} ", outcome_words(&after, &id, changes))
+        format!("{} ", outcome_words(after, &id, changes))
     };
     let key_words = if full {
         format!("The key {fingerprint} signs it now.")
@@ -329,17 +396,10 @@ pub async fn answer(
         "Your key signs it now.".to_owned()
     };
     let words = format!("{sheet}\n{does}{key_words}\n");
-    let signature = signing::signed(signer.as_ref(), &args, &words, "the answer")?;
-    args["signature"] = json!(signature);
-    let event = Event::read(v5::ProposalPartAnswered::NAME, args.clone())
-        .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))?;
-    host.store
-        .write(&event)
-        .await
-        .map_err(|error| match error {
-            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
-            WriteError::Failed(words) => Refused::Words(words),
-        })?;
+    let signed_at = moment(at);
+    let given = (notes.unwrap_or_default(), signed_at.as_str());
+    let mut args = judged.signed(&acts, signer.as_ref(), given, &words)?;
+    host.store.write(&event_of(args.clone())?).await?;
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
@@ -362,7 +422,7 @@ pub async fn answer(
     } else {
         text.push_str(&format!(
             "Signed at {time}: {whose} {done}, and {}.\n",
-            proposal_words(&after, &id, changes)
+            proposal_words(after, &id, changes)
         ));
     }
     let next = if approved && !clouds {
@@ -377,7 +437,32 @@ pub async fn answer(
         text.push_str(&format!("{words}: {command}\n"));
         args["next"] = json!([command]);
     }
+    // The answer stands whatever flume says.
+    if has_place && planned::is_answered(after, &id) {
+        if let Err(why) = end_place(host).await {
+            let again = match host.store.syncing() {
+                None => ", and the next `rollway run` asks again",
+                Some(_) => "",
+            };
+            text.push_str(&format!(
+                "the planning run's place is still open in flume{again}: {why}\n"
+            ));
+        }
+    }
     Ok(Answer { text, json: args })
+}
+
+/// Ends the place of each planning run whose proposal is answered, or gives
+/// why one stays open.
+async fn end_place(host: &Host) -> Result<(), String> {
+    let mut places = Places::default();
+    let drive = host.store.drive().as_str();
+    places.take(&flume::launches(&*host.run, drive, 0)?.records);
+    let left = planned::end(host, &places).await?;
+    match left.into_iter().next() {
+        Some((_, change)) => Err(change.words.unwrap_or_default()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -404,7 +489,7 @@ mod tests {
         let mut host = support::host(kit, "");
         let keys = SoftKeys::default();
         let path = kit.state().join("id_ed25519_sk");
-        keys.make(&path, Made::SecurityKey);
+        keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
         (host, keys, path)
     }
@@ -467,7 +552,7 @@ mod tests {
     fn a_yes() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
-            let clock = Scripted::default();
+            let clock = support::empty_flume();
             clock.script("date", &["+%z"], kit::Answer::code(0).stdout("+0651\n"));
             host.run = Box::new(clock);
             let proposal = waiting(&host).await;
@@ -608,7 +693,7 @@ mod tests {
             let (first, second) = (id(0xa8), id(0xa9));
             let other = "boomdrivedev/boom";
             for (proposal, repository) in [(&first, support::ROLLWAY), (&second, other)] {
-                let mut tidy = support::chore(&id(proposal.as_bytes()[31]), "tidy");
+                let mut tidy = support::no_bolt(&id(proposal.as_bytes()[31]), "tidy");
                 tidy["repository"] = json!(repository);
                 support::made(&host, proposal, &[], &[tidy]).await;
             }
@@ -908,7 +993,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             let keys = SoftKeys::default();
             let path = kit.state().join("id_ed25519_sk");
-            let key: PublicKey = keys.make(&path, Made::SecurityKey);
+            let key: PublicKey = keys.make(&path, Made::Ed25519Sk);
             host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
             answer(
@@ -958,7 +1043,7 @@ mod tests {
                 xdg_config_home: Some(config),
             };
             let keys = SoftKeys::default();
-            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::SecurityKey);
+            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::Ed25519Sk);
             host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
             answer(

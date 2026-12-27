@@ -126,7 +126,7 @@ pub struct ProposedUnit {
     pub does: Does,
     pub id: String,
     pub repository: String,
-    /// The bolt of its repository that it is in, or none for a chore.
+    /// The bolt of its repository that it is in, or none where it has no bolt.
     #[serde(deserialize_with = "present")]
     pub bolt: Option<String>,
     pub name: String,
@@ -171,7 +171,7 @@ pub struct NumberedChange {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "act", rename_all = "kebab-case")]
 pub enum Change {
-    /// Moves a unit to a bolt of its repository, or makes it a chore.
+    /// Moves a unit to a bolt of its repository, or out of any bolt.
     Move {
         unit: String,
         #[serde(deserialize_with = "present")]
