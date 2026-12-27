@@ -53,6 +53,7 @@ A piece can wait only for a piece of its own bolt, or for one that has merged. S
 - Would two of these agents get in each other's way?
 - Is a piece only a rule said again?
 - Does each new rule have its work, or a reason why it needs none that a person would accept?
+- Is everything that you found missing in the file, on the piece that needs it?
 
 Ask yourself these of the finished plan, and change it until the answers are good.
 
@@ -77,10 +78,10 @@ Ask yourself these of the finished plan, and change it until the answers are goo
       { "repository": "shop", "rule": "...@...", "by": "a-piece-of-the-plan", "why": "One line." }
     ],
     "none": [
-      { "repository": "shop", "rule": "...@...", "why": "One line, with the file that shows it." }
+      { "repository": "shop", "rule": "...@...", "why": "One line." }
     ],
     "missing": [
-      { "rule": "...@...", "missing": "What a builder needs to know and no rule says." }
+      { "repository": "shop", "pieces": ["print-the-invoice"], "rule": "...@...", "missing": "Which tax a customer in another country pays: no rule says it." }
     ]
   },
   "plan": {
@@ -103,10 +104,11 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 - `paths` are the files or folders that the piece will change, as far as you can tell. End a folder with `/`.
 - Give each new rule one answer: in the `rules` of a piece or more, in `made` where a piece that is planned or running already makes it hold, or in `none` where it holds now or asks for no work here.
 - Give each piece one entry in `places`, with `bolt` null where it goes into none.
-- `bolts` answers for each bolt that `given.md` marks, and for each open bolt that a piece goes into: `amend` where this file puts a piece into it or names a rule on a piece of it, `keep` where it stays as it is, and `split` or `cancel` where a member should decide that, which changes nothing by itself. Its `paths` are those that its open pieces will change.
+- `bolts` answers for each bolt that `given.md` marks, and for each open bolt that a piece goes into: `amend` where this file puts a piece into it or names a piece of it in `made` or `missing`, `keep` where it stays as it is, and `split` or `cancel` where a member should decide that, which changes nothing by itself. An `amend` needs no `why`, since the reasons of what goes into the bolt say it. Its `paths` are those that its open pieces will change.
 - `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Nothing keeps two bolts in an order, so a reason that needs one is none. Prefer one bolt to such a reason. Name a piece in no bolt by the piece's name.
-- `missing` is for what Boom doesn't say. Leave it empty rather than guess.
-- Each `why` is one line that the person who approves the plan reads.
+- `missing` holds everything that a builder needs to know and that neither a rule nor the code says, each in one sentence. `pieces` names each piece that needs it, a new one or one that stands in the plan already. `rule` names the due rule that leaves it open, and you leave `rule` out where no due rule asks for the thing. The person reads the sentence above each of those pieces, and the agent of such a piece asks for it before it plans or writes. So never guess an answer, and never write one into an outcome.
+- What is not in this file is not said. Nobody reads your last message, so put nothing there that the person or a builder needs.
+- Each `why` is one line that the person who approves the plan reads. Say what a person who uses the program will see, and not a field, a file or a line of the code. Say each reason once. A piece that has not merged has built nothing yet, so say what it will do: "it will send one mail", and not "it sends".
 
 Commit that file alone: `git add -- .rollway-planning/plan.json`, then `git commit -m "chore(planning): plan the new work" -- .rollway-planning/plan.json`. Change no other file, and write nothing to Rollway: the next stage, `rollway planning change`, checks the file and writes what it proposes.
 

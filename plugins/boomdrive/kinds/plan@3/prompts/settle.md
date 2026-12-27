@@ -21,7 +21,7 @@ Answer each question with one of:
     { "question": 2, "answer": "split", "units": [{ "unit": "sign-a-change", "kind": "change", "words": "Each change is signed.", "points": 2, "waits": [] }] }
     { "question": 2, "answer": "cancel" }
 
-A piece's words are one or two short sentences, 400 characters at most. The `kind` of a part is one of the question's `kinds`, and its `points` are one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
+A piece's words are one or two short sentences, 400 characters at most. The `kind` of a part is one of the question's `kinds`, and its `points` are one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89. A piece's words can open with lines that begin `Missing: `, each a thing that its agent has to ask for. Keep each of them, first and as it stands, in the words that you write, and in those of each part that needs it, unless the rule's new version now says it. They don't count toward the 400 characters.
 
 Write `.rollway-planning/settled.json` as `{"answers": [ ... ]}`, with one answer for each question of each clash, keeping each settled answer already there for a question that no clash names. Then commit that file alone: `git add -- .rollway-planning/settled.json`, then `git commit -m "chore(planning): settle the answers that clash" -- .rollway-planning/settled.json`. Change no other file, and write nothing to Rollway: the run's next stage, `rollway planning change`, checks the answers again and writes what they propose.
 
