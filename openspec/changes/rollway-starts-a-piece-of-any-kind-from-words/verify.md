@@ -1,16 +1,16 @@
 # Verification
 
-Verified at 9111d57e, against `bolt/rollway-starts-any-piece-from-words` at 24cc861c.
+Verified at b10317e7, against `bolt/rollway-starts-any-piece-from-words` at 89420ea8.
 
 **Outcome: the checks pass and the work meets each requirement.**
 
 ## The gate
 
-`sluice exec bolt/rollway-starts-any-piece-from-words`, run once with no command after it: exit 0, `passed: 11 tasks`, `recorded 11 results under their keys for 9111d57`. Sluice itself ran `claude-code:typecheck` and `command:lint` again inside that run, since it held no recorded result for them, and they passed. The gate holds the static layer and the specs. It runs no test.
+`sluice exec bolt/rollway-starts-any-piece-from-words`, run once with no command after it: exit 0, `passed: 11 tasks (4 replayed)`, `recorded 7 results under their keys for b10317e`. Sluice itself ran `command:lint` again inside that run, since it held no recorded result for it, and it passed. The gate holds the static layer and the specs. It runs no test. The three archives were left out, since they run only on GitHub's runners.
 
 ## OpenSpec
 
-- `openspec instructions apply --change rollway-starts-a-piece-of-any-kind-from-words --json`: `all_done`, 13 of 13 tasks done.
+- `openspec instructions apply --change rollway-starts-a-piece-of-any-kind-from-words --json`: `all_done`, 14 of 14 tasks done.
 - `openspec validate rollway-starts-a-piece-of-any-kind-from-words --strict`: the change is valid.
 
 ## The requirements
@@ -32,13 +32,17 @@ Each was read against the code and the tests named here, and is met. The tests w
 
 The three searches of tasks 2.1, 2.3 and 2.4 for the word chore print nothing. No reader of the old JSON name `chores` is left in `crates`, `plugins`, `nix` or the README.
 
+## The bolt's merge
+
+`answer` in `answer.rs` signs through `Judged`, writes, and then ends the place of the planning run whose proposal is answered, as the bolt's requirement "An answered proposal's planning run waits on nobody" asks. No requirement that this change modifies was altered by the bolt since the change was cut.
+
 ## The design
 
-The code follows decisions 1 to 7. The store is read and shut before the key is asked, and no event changes. The claims that the design cites are accepted in Boom.
+The code follows decisions 1 to 7. The store is read and shut before the key is asked, and no event changes. The seven claims that the design cites were read in Boom, and each is accepted.
 
 ## What was not run, and what is open
 
 - No test ran in this stage. The tasks record the apply stage's runs of them.
 - No test holds the line `moved from: no bolt` of a unit moved out of no bolt.
 - No command was run against the real flume or a security key.
-- Sluice says that the branch would conflict with `main` at 6f2bce2, in `answer.rs`, `plan.rs`, `propose.rs`, `show.rs`, `sheet.rs`, the sheet's snapshot and two `Cargo.toml`. This branch merges into its bolt with no conflict. The bolt already conflicts with `main` without this change, so the conflict is for the bolt's merge.
+- Sluice says that the branch would conflict with `main` at 6f2bce2, in the two `Cargo.toml` of the root and of `crates/rollway-command`, `answer.rs`, `plan.rs`, `propose.rs`, `show.rs`, `support.rs`, `sheet.rs`, the sheet's snapshot and `openspec/specs/member-answers/spec.md`. The branch merges into its bolt with no conflict, so this is for the bolt's merge into `main`.
