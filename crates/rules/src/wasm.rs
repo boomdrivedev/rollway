@@ -46,8 +46,9 @@ pub fn part_standings(standing: &str) -> Result<String, JsError> {
 /// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is
 /// `branch-created`, `merge-requested`, `merge-failed`, `merged` or
 /// `dropped`, and a bolt with no place is in no entry. It gives the JSON text
-/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or
-/// `{ "request_merge": <id> }`, in the order in which each is done
+/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
+/// `{ "request_merge": <id> }` or
+/// `{ "cancel_merge": <id> }`, in the order in which each is done
 /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]

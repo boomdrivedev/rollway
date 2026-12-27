@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts, which Rollway does not write, read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+
+### Requirement: The store holds each ask for a bolt's merge by its number
+
+Rollway SHALL write `v5.BoltMergeRequested` before it asks flume for a bolt's merge, and `v5.BoltMergeCancelRequested` before it takes that ask back, each with the bolt, its launch and the ask's number. A bolt's asks SHALL be numbered from 1. An ask that is made again for the same head, with no cancel between, SHALL keep its number and write nothing. The two events SHALL change nothing of the plan. A cancel of an ask that the store does not hold SHALL name the number 1.
+
+#### Scenario: An ask, its cancel and the next ask
+
+- **WHEN** the merge of a bolt is asked for, the ask is taken back, and the merge is asked for again
+- **THEN** the store gains `v5.BoltMergeRequested` numbered 1, `v5.BoltMergeCancelRequested` numbered 1 and `v5.BoltMergeRequested` numbered 2, and the plan is as before
 
 ### Requirement: Rollway writes the newer of two events and reads both
 

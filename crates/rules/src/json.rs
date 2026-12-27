@@ -120,8 +120,8 @@ pub fn part_standings_json(standing: &str) -> Result<String, String> {
 /// Gives what is due of the plan of the standing whose text is `standing`,
 /// where the text `places` is a list of what is known of its bolts, each
 /// `{ "bolt", "stage", "head_commit" }`. It gives the text of a list, each
-/// `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or `{ "request_merge":
-/// <id> }`, or the words that say why a text cannot be read.
+/// `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge":
+/// <id> }` or `{ "cancel_merge": <id> }`, or the words that say why a text cannot be read.
 pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
     let standing = read_standing(standing)?;
     let places: Vec<BoltPlace> =

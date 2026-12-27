@@ -24,6 +24,7 @@ pub mod programs;
 pub mod settings;
 pub mod sheet;
 pub mod sign;
+pub mod sluice;
 pub mod store;
 mod version;
 
@@ -73,7 +74,7 @@ mod tests {
     /// Each example of each event file of the pinned published copy, walked
     /// by the generated list of names, reads as its generated event and as
     /// Rollway's rules read it: `v3.RepositoriesPlanned` and version 5's runs
-    /// of the plan's work, which Rollway does not write, as no act, and each
+    /// of the plan's work and merges of its bolts as no act, and each
     /// example of each other event as the act of its event, a newer event as
     /// the act of the one that it follows. The
     /// act is held to the event by a `match` of the generated `Event` with
