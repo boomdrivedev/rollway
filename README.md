@@ -29,7 +29,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt, with what a piece's agent asks and the command that answers it; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
-| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with two lines of its words, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
+| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with two lines of its words, or with what changed in them, what goes to main by itself, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
@@ -141,7 +141,8 @@ landing with one command, on a drive with no cloud:
 rollway start flume/chore <owner/name> "Fix the typo in the README"
 ```
 
-It says in one line what the key is to sign, and one touch of the
+It says in one line what the key is to sign, and of a piece with no bolt that it
+goes to main by itself once its checks pass, and one touch of the
 member's security key is the whole yes. The plan then holds the piece as it
 holds every other, as a proposal of one unit with its signed approval, and
 the yes starts the drive's run in the background, as `rollway approve` does.

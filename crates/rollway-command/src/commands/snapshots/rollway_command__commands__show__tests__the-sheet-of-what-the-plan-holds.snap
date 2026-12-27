@@ -8,6 +8,7 @@ why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
 boomdrivedev/rollway
   The goal of the-new-bolt.
     new
+    Goes to main by itself once its checks pass.
     > to move                     change, 3 points   moved
         The words of to-move.
         from: the open bolt
@@ -18,10 +19,13 @@ boomdrivedev/rollway
         rules: rollway-keeps-the-plan
   The goal of the-open-bolt.
     open already
-    goes to main by itself
+    Goes to main by itself once its checks pass.
     ~ A greeting says your name   change, 3 points   changed
-        It reads the name.
-        It says it.
+        was: to change
+             The words of to-change.
+        now: A greeting says your name
+             It reads the name.
+             It says it.
         rules: rollway-keeps-the-plan
     - to drop                     change, 3 points   dropped
         The words of to-drop.
@@ -31,6 +35,9 @@ boomdrivedev/rollway
         and a second.
         after: A greeting says your name
         rules: rollway-keeps-the-plan
+
+The agents get more words than are shown here. To read them all:
+  rollway show 000000000000000000000000000000a2 --full
 
 000000000000000000000000000000a2
 

@@ -70,7 +70,9 @@ The draft's fields:
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
-    the unit's name, and the first two lines of the words after it.
+    the unit's name, and the first two lines of the words after it. Of a
+    unit whose words the proposal changes it shows the title and the first
+    two sentences, before and after, where they changed.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.

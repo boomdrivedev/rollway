@@ -40,17 +40,26 @@ Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL h
 
 ### Requirement: One touch of the key is the whole yes
 
-A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. Before the key signs, it SHALL say in one line the kind, the repository, the bolt if any and the words, after the line that names each earlier piece that starts with it, as an approval's does. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
+A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
 
 #### Scenario: One touch
 
 - **WHEN** a person starts a piece
-- **THEN** the key signs once, what it was told holds the kind, the repository and the words and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the piece's start
+- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the piece goes to main by itself, and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the piece's start
 
 #### Scenario: No touch
 
 - **WHEN** the key does not sign
 - **THEN** the command is refused, the store holds what it held, and Flume is asked nothing
+
+### Requirement: A start says before the key signs what it starts
+
+Before the key signs, a start SHALL say in one line the kind, the repository, the bolt if any and the words. The line that names each earlier piece that starts with it, as an approval's does, SHALL come before that one. For a piece with no bolt, a line after it SHALL say that the piece goes to main by itself once its checks pass.
+
+#### Scenario: A start beside a piece from before
+
+- **WHEN** nothing runs the plan, which holds one approved piece that never started, and a person starts a piece with no bolt
+- **THEN** the words told are `Your yes also starts 1 piece that you approved before:` with its title, then the line of the piece, then `Goes to main by itself once its checks pass.`
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
