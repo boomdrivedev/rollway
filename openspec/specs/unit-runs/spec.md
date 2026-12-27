@@ -195,7 +195,7 @@ Where flume refuses to run a unit, the unit SHALL stay queued, and the answer SH
 
 ### Requirement: A launch names a recipient where flume finds none
 
-A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`.
+A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. A run that a yes started in the background is given the drive's name as its `--recipient`.
 
 #### Scenario: A plain terminal
 

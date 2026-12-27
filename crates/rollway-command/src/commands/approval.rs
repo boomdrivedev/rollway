@@ -27,6 +27,7 @@ use rollway_rules::act::Approve;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
+use super::idle::Idle;
 use super::watch::Written;
 use super::{bolt_named, moment, signing, time_of_day, Answer, Host, Refused};
 use crate::events::{v2, Event};
@@ -45,6 +46,9 @@ pub async fn approve(
     repository: Option<&str>,
     key: Option<&Path>,
 ) -> Result<Written, Refused> {
+    if let Some(idle) = Idle::read(host).await? {
+        idle.tell(host);
+    }
     let read = host
         .store
         .reading(|reading| {
@@ -268,9 +272,15 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path, key) = host_with_key(&kit);
             let bolt = the_bolt(&host, Some("manual")).await;
+            let warned = support::warned(&mut host);
             let answer = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
                 .await
                 .unwrap();
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive, and 2 pieces wait for it. \
+                 Start it: rollway run --follow\n"
+            );
             assert_eq!(
                 answer.text,
                 "Yes, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\

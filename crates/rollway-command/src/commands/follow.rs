@@ -46,6 +46,7 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, change_of, Bolts};
+use super::idle::Idle;
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
 use super::watch::{self, Beside};
@@ -54,7 +55,7 @@ use super::{
 };
 use crate::background::{Folder, Lines, Lock, Read};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, OwnTask, Place, Queued, Waiting};
+use crate::flume::{self, Fix, OwnTask, Place, Queued, Waiting};
 use crate::store::drive_store::Reading;
 
 /// How long a look waits for the next where something changed.
@@ -430,6 +431,17 @@ pub struct Piece {
 impl Piece {
     fn change(&self, change: What) -> Change {
         Change::of(&self.repository, &self.name, change)
+    }
+
+    /// The place of `fix`, which flume launched for this one, a bolt's.
+    pub(super) fn fix(&self, fix: &Fix) -> Piece {
+        Piece {
+            name: format!("fix/{}", fix.name),
+            place: fix.place.clone(),
+            id: None,
+            given: None,
+            ..self.clone()
+        }
     }
 
     /// The command `flume <act> <place> <more>` in the piece's repository.
@@ -1065,8 +1077,15 @@ fn asks(piece: &Piece, waiting: &Waiting) -> Change {
 pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
+    // Before the lock is taken, which is then in use.
+    let idle = Idle::read(host).await?;
     let lock = match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => lock,
+        Some(lock) => {
+            if let Some(idle) = idle {
+                idle.tell_that_it_goes_on(host);
+            }
+            lock
+        }
         None => match watch::beside(host, &folder, screen).await? {
             Beside::Free(lock) => lock,
             Beside::Watched(answer) => return Ok(answer),
@@ -1154,6 +1173,9 @@ impl StoreRead {
         screen: &mut Screen,
         told: &mut BTreeMap<String, Told>,
     ) -> bool {
+        if let Some(lines) = &screen.lines {
+            lines.is_at_work();
+        }
         match StoreRead::read(host).await {
             Ok(read) if read.count > self.count => {
                 *self = StoreRead::kept(read, screen);
@@ -1595,13 +1617,7 @@ fn look(
         };
         looked.is_unsubmitted |= place.is_unsubmitted();
         for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
-            let of_fix = Piece {
-                name: format!("fix/{}", fix.name),
-                place: fix.place.clone(),
-                id: None,
-                given: None,
-                ..piece.clone()
-            };
+            let of_fix = piece.fix(fix);
             // A fix that no earlier look at its bolt found began since.
             let told = told.entry(fix.place.clone()).or_insert_with(|| Told {
                 is_watched,
@@ -2347,7 +2363,8 @@ mod tests {
         });
     }
 
-    /// Stopped after its launch and started again: one launch.
+    /// Stopped after its launch and started again, which says since when
+    /// nothing ran: one launch.
     #[test]
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
@@ -2361,7 +2378,14 @@ mod tests {
                 "{}",
                 answer.text
             );
+            support::last_ran(&host, "2026-12-11T08:51:00Z");
+            let warned = support::warned(&mut host);
             let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive since 8:51 AM UTC, and 1 piece waits for it. \
+                 This goes on with it.\n"
+            );
             assert!(
                 said.ends_with("landed    tidy  aaaaaaa on main\n"),
                 "{said}"
