@@ -1,0 +1,631 @@
+//! The one run of a drive: its lock, the file of its lines, and its start
+//! in the background, in a session of its own.
+//!
+//! Both files lie in `runs/rollway_<drive>/` of Rollway's state folder, and
+//! not under `stores/`, where weir takes a folder for a store. Whoever makes
+//! passes over the drive holds `lock`, which the system frees at the end of
+//! its process in whatever way, so nothing judges by a process's number
+//! whether it lives. `lines.jsonl` holds what a run says since one yes, for
+//! the windows that watch it ([`crate::commands::watch`]). No run needs what
+//! it holds, so a line that is not written stops nothing.
+//!
+//! A run outlives the command that starts it, as a resident does that a
+//! command starts (the-service-manager-starts-each-resident), so it is
+//! started apart from the child call, which ends each child with its owner.
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
+use std::os::unix::fs::MetadataExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use tokio::time::Instant;
+use weir_resident::children::OWNER;
+use weir_resident::store::DriveId;
+
+use crate::commands::follow::{Change, Doing};
+use crate::commands::moment;
+use crate::flume::OwnTask;
+use crate::store::open::store_id;
+
+/// How long a taker of the lock tries before it counts it as held: whoever
+/// only looks at the lock shares it for a moment.
+const TAKES_FOR: Duration = Duration::from_secs(1);
+
+/// How often it tries.
+const TRIES_EVERY: Duration = Duration::from_millis(100);
+
+/// The folder of a drive's run, which is made at need.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder(PathBuf);
+
+/// The drive's lock, held until it is dropped.
+#[derive(Debug)]
+pub struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // A process that another thread starts at this moment holds a copy
+        // of the file until it runs its program, so the end of this one
+        // alone could free the lock late.
+        let _ = self.0.unlock();
+    }
+}
+
+impl Folder {
+    /// The folder of the run of `drive` in Rollway's state folder `state`.
+    pub fn of(state: &Path, drive: &DriveId) -> Folder {
+        Folder(state.join("runs").join(store_id(drive)))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn lock(&self) -> PathBuf {
+        self.0.join("lock")
+    }
+
+    fn lines(&self) -> PathBuf {
+        self.0.join("lines.jsonl")
+    }
+
+    /// Takes the lock, or gives none where another holds it for as long as
+    /// this tries.
+    pub async fn take(&self) -> Result<Option<Lock>, String> {
+        let end = Instant::now() + TAKES_FOR;
+        loop {
+            let taken = self.try_take()?;
+            if taken.is_some() || Instant::now() >= end {
+                return Ok(taken);
+            }
+            tokio::time::sleep(TRIES_EVERY).await;
+        }
+    }
+
+    /// Takes the lock where nobody holds it now, not even to look.
+    pub fn try_take(&self) -> Result<Option<Lock>, String> {
+        let lock = self.lock();
+        let unopened = |error: io::Error| format!("{} is not locked: {error}", lock.display());
+        std::fs::create_dir_all(&self.0).map_err(unopened)?;
+        let mut options = OpenOptions::new();
+        let file = options.write(true).create(true).truncate(false);
+        let file = file.open(&lock).map_err(unopened)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Lock(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(unopened(error)),
+        }
+    }
+
+    /// Whether anything makes passes over the drive now. It makes nothing,
+    /// and no lock that can be read means that nothing does.
+    pub fn is_held(&self) -> bool {
+        let Ok(file) = File::open(self.lock()) else {
+            return false;
+        };
+        let is_held = matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock));
+        if !is_held {
+            let _ = file.unlock();
+        }
+        is_held
+    }
+
+    /// What the last run that read Rollway's store read, by the file.
+    pub fn last_read(&self) -> Option<Read> {
+        let lines = Reader::of(self).new_lines().into_iter().rev();
+        lines
+            .filter_map(|line| match line {
+                Line::Read(read) => Some(read),
+                _ => None,
+            })
+            .next()
+    }
+
+    /// Whether the file ends in the middle of a run.
+    pub fn is_amid_a_run(&self) -> bool {
+        let last = Reader::of(self).new_lines().pop();
+        last.is_some_and(|line| !matches!(line, Line::Last(_)))
+    }
+}
+
+/// How far a run read Rollway's store: how many events its log held, and
+/// the number of its newest yes, or 0.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Read {
+    pub count: u64,
+    pub yes: i64,
+    pub at: String,
+}
+
+/// What an agent does, as a line holds it.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Does {
+    piece: String,
+    stage: String,
+    began_at: Option<String>,
+    /// Whether it waits for what it started itself, since `since_at`.
+    waits: bool,
+    since_at: Option<String>,
+    description: Option<String>,
+}
+
+impl From<&Doing> for Does {
+    fn from(doing: &Doing) -> Does {
+        let own = doing.waits.as_ref();
+        Does {
+            piece: doing.piece.clone(),
+            stage: doing.stage.clone(),
+            began_at: doing.began.map(moment),
+            waits: own.is_some(),
+            since_at: own.and_then(|own| own.since).map(moment),
+            description: own.and_then(|own| own.description.clone()),
+        }
+    }
+}
+
+impl From<Does> for Doing {
+    fn from(does: Does) -> Doing {
+        let read = |at: Option<String>| OffsetDateTime::parse(&at?, &Rfc3339).ok();
+        let own = OwnTask {
+            description: does.description,
+            since: read(does.since_at),
+        };
+        Doing {
+            piece: does.piece,
+            stage: does.stage,
+            began: read(does.began_at),
+            waits: does.waits.then_some(own),
+        }
+    }
+}
+
+/// A line of the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// The run read Rollway's store. No window prints it.
+    Read(Read),
+    /// What the agents do now. No window prints it.
+    Doing(Vec<Doing>),
+    /// A record of the run, with its JSON as it stands.
+    Record(Box<Change>, Value),
+    /// The run's last value: its answer, or its `error`.
+    Last(Value),
+    /// An object that this version does not know.
+    Unknown(Value),
+}
+
+impl Line {
+    /// The line `text`, or none where it is no JSON object.
+    fn of(text: &[u8]) -> Option<Line> {
+        let value: Value = serde_json::from_slice(text).ok()?;
+        let object = value.as_object()?;
+        let has = |field: &str| object.contains_key(field);
+        let read = if has("change") {
+            let change = Change::deserialize(&value).ok();
+            change.map(|change| Line::Record(Box::new(change), value.clone()))
+        } else if has("read") {
+            Read::deserialize(&value["read"]).ok().map(Line::Read)
+        } else if has("doing") {
+            let does = Vec::<Does>::deserialize(&value["doing"]).ok();
+            does.map(|does| Line::Doing(does.into_iter().map(Doing::from).collect()))
+        } else if has("done") || has("error") {
+            Some(Line::Last(value.clone()))
+        } else {
+            None
+        };
+        Some(read.unwrap_or(Line::Unknown(value)))
+    }
+}
+
+/// Reads the file on from where it was read last, and goes on with another
+/// that lies in its place from that one's start.
+pub struct Reader {
+    path: PathBuf,
+    file: Option<File>,
+    /// The start of a line whose end is not written yet.
+    kept: Vec<u8>,
+}
+
+impl Reader {
+    pub fn of(folder: &Folder) -> Reader {
+        Reader {
+            path: folder.lines(),
+            file: None,
+            kept: Vec::new(),
+        }
+    }
+
+    /// The whole lines that are new, those that are no JSON object left out.
+    pub fn new_lines(&mut self) -> Vec<Line> {
+        let mut lines = Vec::new();
+        loop {
+            if self.file.is_none() {
+                self.kept.clear();
+                self.file = File::open(&self.path).ok();
+            }
+            let Some(file) = &mut self.file else {
+                return lines;
+            };
+            // Nobody writes to a file once another lies in its place, so it
+            // is asked first, and then this one is read to its end.
+            let id = |of: io::Result<std::fs::Metadata>| of.ok().map(|of| (of.dev(), of.ino()));
+            let there = id(std::fs::metadata(&self.path));
+            let is_replaced = there.is_some() && there != id(file.metadata());
+            let _ = file.read_to_end(&mut self.kept);
+            if let Some(end) = self.kept.iter().rposition(|byte| *byte == b'\n') {
+                let rest = self.kept.split_off(end + 1);
+                let whole = std::mem::replace(&mut self.kept, rest);
+                lines.extend(whole.split(|byte| *byte == b'\n').filter_map(Line::of));
+            }
+            if !is_replaced {
+                return lines;
+            }
+            self.file = None;
+        }
+    }
+}
+
+/// Writes the lines of a run, which holds the lock.
+pub struct Lines {
+    folder: Folder,
+    file: Option<File>,
+    /// Whether the file ends in the middle of a line.
+    is_torn: bool,
+    /// What the agents do, as it was written last.
+    doing: Option<Vec<Doing>>,
+}
+
+impl Lines {
+    pub fn of(folder: &Folder) -> Lines {
+        Lines {
+            folder: folder.clone(),
+            file: None,
+            is_torn: false,
+            doing: None,
+        }
+    }
+
+    /// Writes how far the run read Rollway's store. The first one begins a
+    /// new file where its yes is newer than the last that the file holds.
+    pub fn read(&mut self, read: &Read) {
+        let value = json!({ "read": read });
+        if self.file.is_none() {
+            let last = self.folder.last_read();
+            if last.is_none_or(|last| last.yes < read.yes) {
+                if let Ok(file) = self.fresh(&value) {
+                    self.file = Some(file);
+                    return;
+                }
+            }
+        }
+        self.write(&value);
+    }
+
+    /// Writes what the agents do now, where that changed.
+    pub fn doing(&mut self, doing: &[Doing]) {
+        if self.doing.as_deref() == Some(doing) {
+            return;
+        }
+        let does: Vec<Does> = doing.iter().map(Does::from).collect();
+        self.write(&json!({ "doing": does }));
+        self.doing = Some(doing.to_vec());
+    }
+
+    /// Writes `value`, a record or the run's last value.
+    pub fn write(&mut self, value: &Value) {
+        if self.file.is_none() {
+            self.file = self.opened().ok();
+        }
+        let Some(file) = &mut self.file else { return };
+        let torn = if self.is_torn { "\n" } else { "" };
+        let written = file.write_all(format!("{torn}{value}\n").as_bytes());
+        self.is_torn = written.is_err();
+    }
+
+    /// A new file with the line `first`, in the place of the last one.
+    fn fresh(&self, first: &Value) -> io::Result<File> {
+        let new = self.folder.0.join("lines.jsonl.new");
+        let mut file = File::create(&new)?;
+        file.write_all(format!("{first}\n").as_bytes())?;
+        std::fs::rename(&new, self.folder.lines())?;
+        Ok(file)
+    }
+
+    /// The file that stands, to go on at its end. A run that was killed can
+    /// have left half a line.
+    fn opened(&mut self) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        let options = options.read(true).append(true).create(true);
+        let mut file = options.open(self.folder.lines())?;
+        if file.seek(SeekFrom::End(0))? > 0 {
+            let mut last = [0];
+            file.seek(SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+            self.is_torn = last != *b"\n";
+        }
+        Ok(file)
+    }
+}
+
+/// The program `program` as the run for the yes of the number `yes` on
+/// `drive`: with this process's variables but the owner of its children,
+/// which the run outlives, and with no input and no output.
+fn run_for(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Command {
+    let mut run = Command::new(program);
+    run.args(["--drive", drive.as_str(), "run", "--follow", "--for-yes"])
+        .arg(yes.to_string())
+        .current_dir(folder.path())
+        .env_remove(OWNER)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    run
+}
+
+/// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
+/// on `drive`, whose run's folder is `folder`, and does not wait for it.
+pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Result<(), String> {
+    let mut run = run_for(program, drive, folder, yes);
+    let begun = std::fs::create_dir_all(folder.path()).and_then(|()| run.spawn());
+    begun
+        .map(drop)
+        .map_err(|error| format!("{} does not run: {error}", program.display()))
+}
+
+/// Takes this process, a run that [`begin`] started, into a session of its
+/// own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
+/// One that leads its process group already, as in a shell, stays.
+pub fn leaves_the_terminal() {
+    let _ = rustix::process::setsid();
+}
+
+#[cfg(test)]
+mod tests {
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::*;
+    use crate::commands::follow::What;
+    use crate::drive::local;
+
+    fn folder(kit: &Kit) -> Folder {
+        Folder::of(kit.state(), &local())
+    }
+
+    /// One holder at a time, and the next once it is dropped.
+    #[test]
+    fn the_lock_has_one_holder() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            assert!(!folder.is_held());
+            assert!(!folder.path().exists(), "a look makes nothing");
+            let held = folder.take().await.unwrap().unwrap();
+            assert!(folder.is_held());
+            let start = Instant::now();
+            assert!(folder.take().await.unwrap().is_none());
+            assert!(start.elapsed() >= TAKES_FOR);
+            drop(held);
+            assert!(!folder.is_held());
+            assert!(folder.take().await.unwrap().is_some());
+        });
+    }
+
+    /// A look shares the lock for a moment: a taker waits that out, and
+    /// another look does not take it for a holder.
+    #[test]
+    fn the_lock_that_one_looks_at_is_taken() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            drop(folder.take().await.unwrap());
+            let look = File::open(folder.lock()).unwrap();
+            look.try_lock_shared().unwrap();
+            assert!(!folder.is_held());
+            assert!(folder.try_take().unwrap().is_none());
+            let ends = async {
+                tokio::time::sleep(TRIES_EVERY * 3).await;
+                look.unlock().unwrap();
+            };
+            let (taken, ()) = tokio::join!(folder.take(), ends);
+            assert!(taken.unwrap().is_some());
+        });
+    }
+
+    /// Two drives have two locks, neither of them where weir looks for a
+    /// store.
+    #[test]
+    fn the_lock_is_a_drives_own() {
+        kit::run(Setup::default(), |kit| async move {
+            let ours = folder(&kit);
+            let theirs = Folder::of(kit.state(), &DriveId::new("d1").unwrap());
+            let _held = ours.take().await.unwrap().unwrap();
+            assert!(theirs.take().await.unwrap().is_some());
+            assert_eq!(ours.path(), kit.state().join("runs/rollway_local"));
+            assert!(!kit.state().join("stores").exists());
+        });
+    }
+
+    /// The run for a yes: its arguments, its folder, and the variables that
+    /// it does not take from its starter.
+    #[test]
+    fn the_program_for_yes() {
+        let folder = Folder::of(Path::new("/state/rollway"), &local());
+        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9);
+        assert_eq!(run.get_program(), "/bin/rollway");
+        let arguments: Vec<_> = run.get_args().collect();
+        let expected = ["--drive", "local", "run", "--follow", "--for-yes", "9"];
+        assert_eq!(arguments, expected);
+        let runs = Path::new("/state/rollway/runs/rollway_local");
+        assert_eq!(run.get_current_dir(), Some(runs));
+        let variables: Vec<_> = run.get_envs().collect();
+        assert_eq!(variables, [("WEIR_RESIDENT_OWNER".as_ref(), None)]);
+    }
+
+    fn read(yes: i64) -> Read {
+        Read {
+            count: 14,
+            yes,
+            at: "2026-12-11T09:00:00Z".into(),
+        }
+    }
+
+    fn landed(piece: &str) -> Change {
+        Change::of("acme/atlas", piece, What::Landed)
+    }
+
+    fn text(folder: &Folder) -> String {
+        std::fs::read_to_string(folder.lines()).unwrap()
+    }
+
+    /// Each kind of line is read back as it was written, and what the agents
+    /// do is written where it changed.
+    #[test]
+    fn the_lines_of_each_kind() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            let at =
+                |seconds: i64| OffsetDateTime::from_unix_timestamp(1_796_115_600 + seconds).ok();
+            let doing = [
+                Doing {
+                    piece: "first".into(),
+                    stage: "code".into(),
+                    began: at(0),
+                    waits: None,
+                },
+                Doing {
+                    piece: "second".into(),
+                    stage: "verify".into(),
+                    began: None,
+                    waits: Some(OwnTask {
+                        description: Some("run the suite".into()),
+                        since: at(60),
+                    }),
+                },
+            ];
+            let record = landed("first");
+            let value = record.answer().json;
+            let (done, failed) = (json!({"done": true}), json!({"error": {"message": "why"}}));
+            let mut lines = Lines::of(&folder);
+            lines.read(&read(9));
+            lines.doing(&doing);
+            lines.doing(&doing);
+            lines.write(&value);
+            lines.write(&done);
+            lines.write(&failed);
+            assert_eq!(
+                Reader::of(&folder).new_lines(),
+                [
+                    Line::Read(read(9)),
+                    Line::Doing(doing.to_vec()),
+                    Line::Record(Box::new(record), value),
+                    Line::Last(done),
+                    Line::Last(failed),
+                ]
+            );
+            let does: Value = serde_json::from_str(text(&folder).lines().nth(1).unwrap()).unwrap();
+            assert_eq!(
+                does["doing"][1],
+                json!({
+                    "piece": "second", "stage": "verify", "began_at": null, "waits": true,
+                    "since_at": "2026-12-01T09:01:00Z", "description": "run the suite",
+                })
+            );
+        });
+    }
+
+    /// A record of fewer fields reads with none for each that is missing,
+    /// one of an unknown `change` as unknown, and what is no object not at
+    /// all.
+    #[test]
+    fn the_lines_of_another_version() {
+        let of = |value: Value| Line::of(value.to_string().as_bytes());
+        let sparse = json!({
+            "change": "tasks", "piece": "first", "given": {"claims": ["a@1"]},
+            "tasks": {"done": 1}, "moon": 3,
+        });
+        let Some(Line::Record(change, value)) = of(sparse.clone()) else {
+            panic!("it is no record");
+        };
+        assert_eq!(value, sparse);
+        assert_eq!((&*change.repository, change.stage), ("", None));
+        let given = change.given.unwrap();
+        assert_eq!((given.words, given.claims), (false, vec!["a@1".to_owned()]));
+        assert_eq!(change.tasks.unwrap().total, 0);
+
+        for value in [
+            json!({"change": "eclipsed", "piece": "a"}),
+            json!({"moon": 3}),
+        ] {
+            assert_eq!(of(value.clone()), Some(Line::Unknown(value)));
+        }
+        assert_eq!(
+            of(json!({"read": {}, "moon": 3})),
+            Some(Line::Read(Read::default()))
+        );
+        assert_eq!(of(json!([1])), None);
+        assert_eq!(Line::of(b"{\"change\": \"lan"), None);
+    }
+
+    /// A line is read once it is whole, and a run goes on in a new line
+    /// after one that died in the middle of its own.
+    #[test]
+    fn the_lines_after_half_a_line() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            Lines::of(&folder).read(&read(9));
+            let mut reader = Reader::of(&folder);
+            assert_eq!(reader.new_lines().len(), 1);
+            let mut file = OpenOptions::new()
+                .append(true)
+                .open(folder.lines())
+                .unwrap();
+            file.write_all(b"{\"done\": ").unwrap();
+            assert_eq!(reader.new_lines(), []);
+            assert!(folder.is_amid_a_run());
+
+            let mut next = Lines::of(&folder);
+            next.read(&read(9));
+            next.write(&json!({"done": true}));
+            let whole = [Line::Read(read(9)), Line::Last(json!({"done": true}))];
+            assert_eq!(reader.new_lines(), whole);
+            assert!(!folder.is_amid_a_run());
+        });
+    }
+
+    /// A run with the same yes goes on in the file, and one with a newer yes
+    /// writes a new one, which a reader goes on with after the rest of the
+    /// old one.
+    #[test]
+    fn the_lines_since_one_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            assert_eq!(folder.last_read(), None);
+            let mut reader = Reader::of(&folder);
+            Lines::of(&folder).read(&read(9));
+            assert_eq!(reader.new_lines().len(), 1);
+            let mut again = Lines::of(&folder);
+            again.read(&read(9));
+            // A yes that a run reads on its way begins no file.
+            again.read(&read(11));
+            assert_eq!(text(&folder).lines().count(), 3);
+
+            let mut newer = Lines::of(&folder);
+            newer.read(&read(12));
+            newer.write(&json!({"done": true}));
+            assert_eq!(text(&folder).lines().count(), 2);
+            let since = [read(9), read(11), read(12)].map(Line::Read);
+            let last = Line::Last(json!({"done": true}));
+            assert_eq!(reader.new_lines(), [&since[..], &[last]].concat());
+            assert_eq!(folder.last_read(), Some(read(12)));
+        });
+    }
+}

@@ -1,0 +1,762 @@
+//! A window that watches the drive's run, wherever that run was started: it
+//! prints what the run writes to the drive's file ([`crate::background`]),
+//! as the run itself would, opens no store and asks flume nothing. Its end
+//! ends the watching and nothing else.
+//!
+//! It is `rollway run --follow` beside a run, and what `rollway approve`
+//! goes on with in a terminal.
+
+use std::time::Duration;
+
+use serde_json::json;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use tokio::time::Instant;
+
+use super::follow::{last_line, outcome_of, slow_words, Change, Doing, Screen, What};
+use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
+use crate::background::{Folder, Line, Lock, Reader};
+
+/// How often a window reads the file.
+const LOOKS_EVERY: Duration = Duration::from_secs(1);
+
+/// How long a window waits for a run to read its yes while none is at work.
+const BEGINS_WITHIN: Duration = Duration::from_secs(30);
+
+/// How much of what an agent calls its own task a window's last line gives,
+/// so that a terminal cuts nothing after it.
+const DESCRIBED: usize = 30;
+
+/// What the last line of a window ends with.
+const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
+
+/// Where in the file a window begins.
+#[derive(Clone, Copy, Debug)]
+pub enum Since {
+    /// Where a run first read the yes of this number, or a newer one.
+    Yes(i64),
+    /// Where a run first read the last yes that the file names.
+    LastYes,
+}
+
+/// How a `rollway run --follow` beside another ended.
+pub(super) enum Beside {
+    /// What held the lock was no run that writes lines, and it is over.
+    Free(Lock),
+    /// It watched the run, with this answer.
+    Watched(Answer),
+}
+
+/// Watches the run that holds the lock of `folder`. A single pass can hold
+/// it too, or a run that has not begun or is just over: the lock is then
+/// this one's to take once it is free.
+pub(super) async fn beside(
+    host: &Host,
+    folder: &Folder,
+    screen: &mut Screen,
+) -> Result<Beside, Refused> {
+    loop {
+        if folder.is_amid_a_run() {
+            return watch(host, Since::LastYes, screen)
+                .await
+                .map(Beside::Watched);
+        }
+        if screen
+            .stopped_within(LOOKS_EVERY, &|| Some(GOES_ON.to_owned()))
+            .await
+        {
+            return Ok(Beside::Watched(stopped(host)));
+        }
+        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
+            return Ok(Beside::Free(lock));
+        }
+    }
+}
+
+/// Prints the run's lines from `since` on until the run ends, and gives its
+/// last words, or until the person stops watching. A run that died before
+/// its last value is refused.
+pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
+    let folder = host.store.run().map_err(Refused::Words)?;
+    let mut reader = Reader::of(&folder);
+    let mut window = Window::new(since);
+    let mut free_since = Instant::now();
+    let mut was_dead = false;
+    loop {
+        // The lock before the file: a run writes its last value first, and
+        // frees the lock after.
+        let is_held = folder.is_held();
+        let lines = reader.new_lines();
+        let is_still = lines.is_empty();
+        window.takes(lines, screen);
+        if is_held {
+            free_since = Instant::now();
+        } else if window.has_begun {
+            if let Some(Line::Last(value)) = &window.last {
+                return outcome_of(host, value);
+            }
+            if was_dead && is_still {
+                return Err(dead(host));
+            }
+        } else if free_since.elapsed() >= BEGINS_WITHIN {
+            return Err(dead(host));
+        }
+        was_dead = !is_held && window.has_begun;
+        let line = || Some(window.line((host.clock)()));
+        if screen.stopped_within(LOOKS_EVERY, &line).await {
+            return Ok(stopped(host));
+        }
+    }
+}
+
+/// An approval that is written, or another answer, and the run that it
+/// started.
+#[derive(Debug)]
+pub struct Written {
+    pub answer: Answer,
+    /// The number of the yes that a run was started for, or none.
+    pub run: Option<i64>,
+    /// The command that shows the work, where the plan has a run on this
+    /// host.
+    pub see: Option<String>,
+}
+
+impl Written {
+    /// The answer of a command that returns.
+    pub fn returned(self) -> Answer {
+        let mut answer = self.answer;
+        if let Some(see) = self.see {
+            answer.text.push_str(&format!("See it: {see}\n"));
+        }
+        answer
+    }
+
+    /// Goes on with the lines of the run that it started, in `window`, the
+    /// terminal of a person, and gives the run's last words, whatever they
+    /// are: the approval did what it was asked. With no window or no run it
+    /// returns.
+    pub async fn goes_on(self, host: &Host, window: Option<&mut Screen>) -> Outcome {
+        let (Some(yes), Some(screen)) = (self.run, window) else {
+            return Ok(self.returned());
+        };
+        screen.says(&self.answer);
+        let outcome = watch(host, Since::Yes(yes), screen).await;
+        let json = last_value(&outcome, host.store.drive().as_str());
+        let words = json["error"]["message"].as_str();
+        let words = words.map(|words| format!("{words}\n"));
+        Ok(Answer {
+            text: outcome.map_or_else(|_| words.unwrap_or_default(), |answer| answer.text),
+            json,
+        })
+    }
+}
+
+/// Starts the drive's run in the background for the newest yes, which this
+/// command wrote, and gives the yes's number, or why nothing started.
+pub(super) async fn begun(host: &Host) -> Result<i64, String> {
+    let yes = host.store.reading(|reading| reading.newest_yes()).await?;
+    (host.begin)(yes).map(|()| yes)
+}
+
+/// What a window knows of the run.
+struct Window {
+    since: Since,
+    has_begun: bool,
+    /// The lines before it began.
+    before: Vec<Line>,
+    /// The last line that it took.
+    last: Option<Line>,
+    doing: Vec<Doing>,
+    /// When a slow flume is asked again, where nothing came since.
+    asks_again: Option<OffsetDateTime>,
+}
+
+impl Window {
+    fn new(since: Since) -> Window {
+        Window {
+            since,
+            has_begun: false,
+            before: Vec::new(),
+            last: None,
+            doing: Vec::new(),
+            asks_again: None,
+        }
+    }
+
+    /// Takes the new `lines`, and says on `screen` each that it prints.
+    fn takes(&mut self, lines: Vec<Line>, screen: &mut Screen) {
+        let lines = if self.has_begun {
+            lines
+        } else {
+            self.before.extend(lines);
+            let Some(start) = self.start() else { return };
+            self.has_begun = true;
+            self.before.split_off(start)
+        };
+        for line in lines {
+            self.take(&line, screen);
+            self.last = Some(line);
+        }
+    }
+
+    /// Where it begins among the lines so far.
+    fn start(&self) -> Option<usize> {
+        let yes_of = |line: &Line| match line {
+            Line::Read(read) => Some(read.yes),
+            _ => None,
+        };
+        let mut yeses = self.before.iter().map(yes_of);
+        match self.since {
+            Since::Yes(yes) => yeses.position(|each| each >= Some(yes)),
+            Since::LastYes => {
+                let last = self.before.iter().rev().find_map(yes_of)?;
+                yeses.position(|each| each == Some(last))
+            }
+        }
+    }
+
+    fn take(&mut self, line: &Line, screen: &mut Screen) {
+        match line {
+            // The run looks at Rollway's store beside a slow flume too.
+            Line::Read(_) => return,
+            Line::Doing(doing) => self.doing.clone_from(doing),
+            Line::Record(change, value) if change.change == What::Slow => {
+                if screen.last.is_some() {
+                    self.asks_again = again(change);
+                    return;
+                }
+                says(screen, change.answer().text, value);
+            }
+            Line::Record(change, value) => says(screen, change.answer().text, value),
+            // Another run goes on after it, or it is the window's outcome.
+            Line::Last(_) => self.doing.clear(),
+            Line::Unknown(value) => says(screen, String::new(), value),
+        }
+        self.asks_again = None;
+    }
+
+    /// The last line of the terminal at the moment `now`.
+    fn line(&self, now: OffsetDateTime) -> String {
+        let left = self.asks_again.map(|again| again - now);
+        let left = left.and_then(|left| Duration::try_from(left).ok());
+        let slow = left.filter(|left| !left.is_zero()).map(slow_words);
+        match slow.or_else(|| last_line(self.doing.iter(), now, Some(DESCRIBED))) {
+            Some(line) => format!("{line}. {GOES_ON}"),
+            None => GOES_ON.to_owned(),
+        }
+    }
+}
+
+fn says(screen: &mut Screen, text: String, value: &serde_json::Value) {
+    let json = value.clone();
+    screen.says(&Answer { text, json });
+}
+
+/// When the slow flume of `change` is asked again.
+fn again(change: &Change) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(change.asks_again_at.as_deref()?, &Rfc3339).ok()
+}
+
+/// The refusal of a window whose run died, or never began.
+fn dead(host: &Host) -> Refused {
+    Refused::Words(format!(
+        "the run ended before its work was done; go on with: {}",
+        next_command(host, FOLLOW)
+    ))
+}
+
+/// The answer to a person who stopped watching.
+fn stopped(host: &Host) -> Answer {
+    let next = next_command(host, FOLLOW);
+    Answer {
+        text: format!("stopped watching: the work goes on. See it again: {next}\n"),
+        json: json!({"done": false, "next": [next]}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::Value;
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::*;
+    use crate::background::{Lines, Read};
+    use crate::commands::follow::follow;
+    use crate::commands::follow::world::{
+        screen, support_now, terminal, ticks, works, Step, World,
+    };
+    use crate::commands::support::{self, approved, chore, id, made_bolt, unit};
+    use crate::commands::{moment, printed};
+    use crate::flume::OwnTask;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const DONE: &str = "done: nothing of the plan is left to run\n";
+
+    fn host(kit: &Kit) -> (Host, World) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        host.run = Box::new(world.clone());
+        (host, world)
+    }
+
+    /// A run whose lines a test writes, which holds the lock.
+    struct Run {
+        lines: Lines,
+        _held: Lock,
+    }
+
+    impl Run {
+        /// A run that has read the yes `yes`.
+        async fn of(host: &Host, yes: i64) -> Run {
+            let folder = host.store.run().unwrap();
+            let held = folder.take().await.unwrap().unwrap();
+            let mut run = Run {
+                lines: Lines::of(&folder),
+                _held: held,
+            };
+            run.reads(yes);
+            run
+        }
+
+        fn reads(&mut self, yes: i64) {
+            self.lines.read(&Read {
+                yes,
+                ..Read::default()
+            });
+        }
+
+        fn says(&mut self, piece: &str, change: What) {
+            self.lines
+                .write(&Change::of("acme/atlas", piece, change).answer().json);
+        }
+
+        fn ends(mut self) {
+            self.lines.write(&json!({"done": true}));
+        }
+
+        fn fails(mut self) {
+            self.lines
+                .write(&json!({"error": {"kind": "failed", "message": "left"}}));
+        }
+    }
+
+    async fn seconds(seconds: u64) {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+    }
+
+    type Told = Arc<Mutex<Vec<Answer>>>;
+
+    fn text(told: &Told) -> String {
+        let told = told.lock().unwrap();
+        told.iter().map(|each| each.text.clone()).collect()
+    }
+
+    /// What a window since `since` says, and its outcome.
+    async fn watched(host: &Host, since: Since) -> (String, Outcome) {
+        let (mut screen, told) = screen(pending());
+        let day = Duration::from_secs(86_400);
+        let watch = watch(host, since, &mut screen);
+        let outcome = tokio::time::timeout(day, watch).await.unwrap();
+        (text(&told), outcome)
+    }
+
+    /// Follows the plan with one window for each host of `beside`, and gives
+    /// what the run and each window say, with their outcomes.
+    async fn beside_a_run(host: &mut Host, beside: [&mut Host; 2]) -> [(Vec<Answer>, Outcome); 3] {
+        async fn follows(host: &mut Host, after: u64) -> (Vec<Answer>, Outcome) {
+            seconds(after).await;
+            let (mut screen, told) = screen(pending());
+            let outcome = follow(host, None, &mut screen).await;
+            let told = told.lock().unwrap().clone();
+            (told, outcome)
+        }
+        let [one, two] = beside;
+        let (run, one, two) = tokio::join!(follows(host, 0), follows(one, 1), follows(two, 3));
+        [run, one, two]
+    }
+
+    /// Two windows beside one run print what the run does, as text and as
+    /// JSON, a slow flume and the end among it, and flume gets no call of
+    /// theirs.
+    #[test]
+    fn a_second_follow_only_watches() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut runs, world) = host(&kit);
+            let ((mut one, ones), (mut two, twos)) = (host(&kit), host(&kit));
+            approved(&runs, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            let steps = [works(1), Step::Slow, works(1), works(1), Step::Lands(A)];
+            world.goes("chore--tidy", &steps);
+            let [run, one, two] = beside_a_run(&mut runs, [&mut one, &mut two]).await;
+            assert_eq!(run.0.len(), 4, "{run:?}");
+            assert_eq!(one, run);
+            assert_eq!(two, run);
+            assert_eq!(run.1.unwrap().text, DONE);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            for others in [ones, twos] {
+                assert!(others.0.lock().unwrap().calls.is_empty());
+            }
+        });
+    }
+
+    /// A run that leaves a manual bolt: each window ends with the run's last
+    /// words, and exit 1.
+    #[test]
+    fn a_window_of_a_run_that_leaves_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut runs, world) = host(&kit);
+            let ((mut one, _), (mut two, _)) = (host(&kit), host(&kit));
+            let bolt = id(0xb1);
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&runs, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let by = support::PLACE;
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": support::AT});
+            support::write(&runs, "v2.BoltPolicySet", policy).await;
+            world.goes(
+                "change--first",
+                &[works(1), works(1), works(1), Step::Lands(A)],
+            );
+            let [run, one, two] = beside_a_run(&mut runs, [&mut one, &mut two]).await;
+            assert_eq!(one, run);
+            assert_eq!(two, run);
+            let printed = printed(&one.1, false);
+            assert_eq!(printed.exit, 1);
+            let yes = format!("rollway approve --bolt the-bolt --artifact {A}");
+            assert!(printed.stderr.contains(&yes), "{}", printed.stderr);
+        });
+    }
+
+    /// A later window begins at the last yes that the run read, and one of
+    /// an earlier yes at that one.
+    #[test]
+    fn a_window_opened_after_a_second_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            run.says("first", What::Landed);
+            run.reads(12);
+            run.says("second", What::Started);
+            run.ends();
+            let (said, outcome) = watched(&host, Since::LastYes).await;
+            assert_eq!(said, "started   second\n");
+            assert_eq!(outcome.unwrap().text, DONE);
+            for yes in [8, 9] {
+                let (said, _) = watched(&host, Since::Yes(yes)).await;
+                assert_eq!(said, "landed    first\nstarted   second\n");
+            }
+            let (said, _) = watched(&host, Since::Yes(10)).await;
+            assert_eq!(said, "started   second\n");
+        });
+    }
+
+    /// A run that died, and one started again with the same yes: a window
+    /// prints what both said.
+    #[test]
+    fn a_window_of_a_run_started_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut died = Run::of(&host, 9).await;
+            died.says("first", What::Started);
+            drop(died);
+            let mut run = Run::of(&host, 9).await;
+            run.says("first", What::Landed);
+            run.ends();
+            let (said, outcome) = watched(&host, Since::LastYes).await;
+            assert_eq!(said, "started   first\nlanded    first\n");
+            assert_eq!(outcome.unwrap().text, DONE);
+        });
+    }
+
+    /// A last value that a next run's lines follow, in the same file or in a
+    /// new one, ends no window.
+    #[test]
+    fn a_window_goes_on_with_the_next_run() {
+        for next in [9, 12] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, _) = host(&kit);
+                let mut first = Run::of(&host, 9).await;
+                let runs = async {
+                    seconds(3).await;
+                    first.says("first", What::Landed);
+                    first.fails();
+                    let mut second = Run::of(&host, next).await;
+                    seconds(3).await;
+                    second.says("second", What::Landed);
+                    second.ends();
+                };
+                let ((said, outcome), ()) = tokio::join!(watched(&host, Since::LastYes), runs);
+                assert_eq!(said, "landed    first\nlanded    second\n", "{next}");
+                assert_eq!(outcome.unwrap().text, DONE);
+            });
+        }
+    }
+
+    /// A record of a change that this Rollway does not know: as text the
+    /// landing after it stands alone, and as JSON both stand as they are.
+    #[test]
+    fn a_window_passes_over_a_line_of_another_version() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            let newer = json!({"change": "eclipsed", "piece": "first", "moon": 3});
+            run.lines.write(&newer);
+            run.says("first", What::Landed);
+            run.ends();
+            let (mut screen, told) = screen(pending());
+            watch(&host, Since::LastYes, &mut screen).await.unwrap();
+            assert_eq!(text(&told), "landed    first\n");
+            let told = told.lock().unwrap();
+            let json: Vec<&Value> = told.iter().map(|each| &each.json).collect();
+            assert_eq!(json[0], &newer);
+            assert_eq!(json[1]["change"], "landed");
+            assert_eq!(json.len(), 2);
+        });
+    }
+
+    fn is_dead(outcome: Outcome) {
+        let printed = printed(&outcome, false);
+        assert_eq!(printed.exit, 1);
+        assert_eq!(
+            printed.stderr,
+            "rollway: refused: the run ended before its work was done; go on with: rollway run --follow\n"
+        );
+    }
+
+    /// The chore `tidy` approved in one window, and its run beside it: the
+    /// window prints the answer and then the run's lines from its yes on, and
+    /// ends well, whatever the run ends with.
+    #[test]
+    fn an_approval_then_its_work_in_a_terminal() {
+        for lands in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, _) = host(&kit);
+                let (mut runs, world) = self::host(&kit);
+                let end = if lands { Step::Lands(A) } else { Step::Done };
+                world.goes("chore--tidy", &[works(1), end]);
+                approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                let written = written(&host).await;
+                let yes = written.run.unwrap();
+                let run = async {
+                    let (mut quiet, _) = screen(pending());
+                    crate::commands::follow::follow_for(&mut runs, None, yes, &mut quiet).await
+                };
+                let (mut window, told) = screen(pending());
+                let (gone, run) = tokio::join!(written.goes_on(&host, Some(&mut window)), run);
+                let printed = printed(&gone, false);
+                assert_eq!(printed.exit, 0);
+                let said = text(&told);
+                let start = "Yes.\nstarted   tidy  from main\ncode      tidy  a Claude begins";
+                assert!(said.starts_with(start), "{said}");
+                assert_eq!(said.contains("landed    tidy  aaaaaaa on main\n"), lands);
+                if lands {
+                    assert_eq!(printed.stdout, DONE);
+                } else {
+                    let Err(Refused::Words(words)) = run else {
+                        panic!("{run:?}");
+                    };
+                    assert_eq!(printed.stdout, format!("{words}\n"));
+                }
+            });
+        }
+    }
+
+    /// An approval as its command wrote it, with its run started.
+    async fn written(host: &Host) -> Written {
+        Written {
+            answer: Answer {
+                text: "Yes.\n".into(),
+                json: json!({"starts": 1}),
+            },
+            run: Some(begun(host).await.unwrap()),
+            see: Some(FOLLOW.into()),
+        }
+    }
+
+    /// With `--json` or no terminal the command returns while the run is at
+    /// work, and so does one in a terminal whose run did not start.
+    #[test]
+    fn an_approval_then_its_work_with_no_window() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            let _run = Run::of(&host, 2).await;
+            let (mut window, told) = screen(pending());
+            for has_window in [false, true] {
+                let mut written = written(&host).await;
+                if has_window {
+                    written.run = None;
+                }
+                let window = has_window.then_some(&mut window);
+                let answer = written.goes_on(&host, window).await.unwrap();
+                assert_eq!(answer.text, "Yes.\nSee it: rollway run --follow\n");
+                assert_eq!(answer.json, json!({"starts": 1}));
+            }
+            assert_eq!(text(&told), "");
+        });
+    }
+
+    /// A run that dies while a window watches it, and one that never began
+    /// after a yes.
+    #[test]
+    fn a_dead_run_and_one_that_never_began() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let (gives, _) = self::host(&kit);
+            let start = Instant::now();
+            let (said, outcome) = watched(&host, Since::Yes(9)).await;
+            assert_eq!(said, "");
+            is_dead(outcome);
+            let took = start.elapsed();
+            assert!(
+                took >= BEGINS_WITHIN && took < BEGINS_WITHIN * 2,
+                "{took:?}"
+            );
+
+            let mut run = Run::of(&gives, 9).await;
+            let dies = async {
+                seconds(5).await;
+                run.says("first", What::Started);
+                drop(run);
+            };
+            let (mut screen, told) = screen(pending());
+            let (outcome, ()) = tokio::join!(follow(&mut host, None, &mut screen), dies);
+            is_dead(outcome);
+            assert_eq!(text(&told), "started   first\n");
+            assert!(world.0.lock().unwrap().calls.is_empty());
+        });
+    }
+
+    /// A run that frees the lock only a while after its last value is no
+    /// dead one.
+    #[test]
+    fn a_dead_run_is_none_that_wrote_its_last_value() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            let ends = async {
+                seconds(2).await;
+                run.lines.write(&json!({"done": true}));
+                seconds(4).await;
+                drop(run);
+            };
+            let start = Instant::now();
+            let ((_, outcome), ()) = tokio::join!(watched(&host, Since::Yes(9)), ends);
+            assert_eq!(outcome.unwrap().text, DONE);
+            assert!(start.elapsed() >= Duration::from_secs(6));
+        });
+    }
+
+    /// The last line of a window: an agent at work, one that waits for its
+    /// own task, none at work and a slow flume; and none where the screen has
+    /// none.
+    #[test]
+    fn the_last_line_of_a_window_says_what_goes_on() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = host(&kit);
+            ticks(&mut host);
+            let began = support_now() - time::Duration::seconds(130);
+            let doing = |waits| Doing {
+                piece: "greeting".into(),
+                stage: "code".into(),
+                began: Some(began),
+                waits,
+            };
+            let own = OwnTask {
+                description: Some("run the whole suite of the end-to-end tests".into()),
+                since: Some(began),
+            };
+            let slow = Change {
+                asks_again_at: Some(moment(support_now() + time::Duration::seconds(30))),
+                ..Change::of("", "flume", What::Slow).with_words(slow_words(BEGINS_WITHIN))
+            };
+            let slow = slow.answer().json;
+            for (does, is_slow, expected) in [
+                (vec![doing(None)], false, "code      greeting  at work for 2m 10s. "),
+                (
+                    vec![doing(Some(own))],
+                    false,
+                    "code      greeting  waits for what it started 2m 10s ago: run the whole suite of the en…. ",
+                ),
+                (Vec::new(), false, ""),
+                (
+                    vec![doing(None)],
+                    true,
+                    "Flume is slow to answer; asked again in 30 s. ",
+                ),
+            ] {
+                let mut run = Run::of(&host, 9).await;
+                run.lines.doing(&does);
+                if is_slow {
+                    run.lines.write(&slow);
+                }
+                let now = (host.clock)();
+                let since = Instant::now();
+                host.clock = Box::new(move || support_now() + since.elapsed());
+                let (mut screen, shown) = terminal(std::future::ready(()));
+                watch(&host, Since::LastYes, &mut screen).await.unwrap();
+                let first = shown.lock().unwrap().iter().flatten().next().cloned();
+                assert_eq!(first, Some(format!("{expected}{GOES_ON}")), "{now}");
+            }
+        });
+    }
+
+    /// A slow flume counts down in the last line of a terminal, and is a line
+    /// of its own where there is none.
+    #[test]
+    fn the_last_line_of_a_window_counts_down() {
+        for is_terminal in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _) = host(&kit);
+                ticks(&mut host);
+                let mut run = Run::of(&host, 9).await;
+                let at = (host.clock)() + time::Duration::seconds(30);
+                let slow = Change {
+                    asks_again_at: Some(moment(at)),
+                    ..Change::of("", "flume", What::Slow).with_words(slow_words(BEGINS_WITHIN))
+                };
+                run.lines.write(&slow.answer().json);
+                let ends = async {
+                    seconds(40).await;
+                    run.ends();
+                };
+                if !is_terminal {
+                    let ((said, _), ()) = tokio::join!(watched(&host, Since::LastYes), ends);
+                    assert_eq!(said, "Flume is slow to answer; asked again in 30 s\n");
+                    return;
+                }
+                let (mut screen, shown) = terminal(pending());
+                let watch = watch(&host, Since::LastYes, &mut screen);
+                tokio::join!(watch, ends).0.unwrap();
+                let shown = shown.lock().unwrap().clone();
+                for left in [29, 2, 1] {
+                    let line =
+                        format!("Flume is slow to answer; asked again in {left} s. {GOES_ON}");
+                    assert!(shown.contains(&Some(line.clone())), "{line}: {shown:?}");
+                }
+                assert!(shown.contains(&Some(GOES_ON.to_owned())), "{shown:?}");
+                let own = Some("Flume is slow to answer; asked again in 30 s\n".to_owned());
+                assert!(!shown.contains(&own), "{shown:?}");
+            });
+        }
+    }
+
+    /// Ctrl-C ends the window alone, with exit 0.
+    #[test]
+    fn the_last_line_of_a_window_after_ctrl_c() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = host(&kit);
+            let (gives, _) = self::host(&kit);
+            let _run = Run::of(&gives, 9).await;
+            let (mut screen, _) = terminal(seconds(3));
+            let printed = printed(&follow(&mut host, None, &mut screen).await, false);
+            assert_eq!(printed.exit, 0);
+            assert_eq!(
+                printed.stdout,
+                "stopped watching: the work goes on. See it again: rollway run --follow\n"
+            );
+            assert!(host.store.run().unwrap().is_held());
+        });
+    }
+}

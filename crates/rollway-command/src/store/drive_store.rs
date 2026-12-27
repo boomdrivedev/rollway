@@ -32,6 +32,7 @@ use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use crate::background::Folder;
 use crate::events::{v1, v2, Event};
 
 /// How long a write to a store with a backend waits for none of its events
@@ -236,6 +237,23 @@ impl Reading<'_> {
             })
             .map_err(|error| self.unread(error))?;
         Ok(u64::try_from(count).unwrap_or_default())
+    }
+
+    /// The number of the newest yes of the store's log, or 0: the last
+    /// answer that approves, of a proposal or of a part, or approval of a
+    /// bolt.
+    pub fn newest_yes(&self) -> Result<i64, String> {
+        let leader = self.store.leader().ok_or_else(|| self.shut())?;
+        let db = leader.db().lock().map_err(|_| self.poisoned())?;
+        let answers = listed(&[WHOLE_ANSWERS, PART_ANSWERS].concat());
+        let approvals = listed(&[v2::BoltApproved::NAME]);
+        let newest = format!(
+            "SELECT coalesce(max(seqNumGlobal), 0) FROM eventlog WHERE name IN ({approvals}) \
+             OR (name IN ({answers}) AND json_extract(argsJson, '$.answer') = 'approved')"
+        );
+        db.eventlog_conn()
+            .query_row(&newest, [], |row| row.get::<_, i64>(0))
+            .map_err(|error| self.unread(error))
     }
 
     /// The arguments of the last event of the store's log named `name`
@@ -519,6 +537,13 @@ impl DriveStore {
     /// unknown.
     pub fn state(&self) -> Option<&Path> {
         Some(&self.folders.as_ref().ok()?.state)
+    }
+
+    /// The folder of the drive's run in Rollway's state folder, or why that
+    /// one is unknown.
+    pub fn run(&self) -> Result<Folder, String> {
+        let folders = self.folders.as_ref().map_err(String::clone)?;
+        Ok(Folder::of(&folders.state, &self.drive))
     }
 
     /// The store's drive.

@@ -6,4 +6,5 @@
 //! sets of a process to the child that it starts. A test that must own its
 //! whole process is a program of its own, which says why at its head.
 
+mod background;
 mod binary;

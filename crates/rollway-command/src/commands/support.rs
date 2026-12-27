@@ -90,7 +90,22 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
         run: Box::new(Scripted::default()),
+        offset: None,
+        begin: Box::new(|_| Ok(())),
     }
+}
+
+/// Attaches the drive `local` of `host` to a cloud that does not answer.
+pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
+    let accounts = open::tests::accounts(&kit.state().join("accounts"));
+    open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
+    host.store = DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        Some(accounts),
+        build(),
+    );
 }
 
 /// The kind of the error that `outcome` is, and the commands that help with
