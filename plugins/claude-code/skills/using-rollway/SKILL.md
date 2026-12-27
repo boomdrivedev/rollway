@@ -1,6 +1,6 @@
 ---
 name: using-rollway
-description: Read a drive's plan and its proposals with Rollway, propose bolts, units and chores from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts, units or chores, when a member asks for work in a repository, or when it sets a bolt's policy.
+description: Read a drive's plan and its proposals with Rollway, propose bolts and pieces of work from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts or pieces of work, when a member asks for work in a repository, or when it sets a bolt's policy.
 ---
 
 # Using Rollway
@@ -13,10 +13,10 @@ to do your part, and which part is the member's.
 ## What Rollway keeps
 
 A drive's plan is each repository's line of open bolts, with their
-units, and the repository's chores. A bolt is a branch of work with a
-goal. A unit is one piece of work in a bolt. A chore is a unit in no
-bolt. A proposal changes the plan: it adds bolts and units, and it
-waits on a member until the member answers it.
+units, and the repository's pieces with no bolt. A bolt is a branch of
+work with a goal. A unit is one piece of work, in a bolt or in no bolt.
+A proposal changes the plan: it adds bolts and units, and it waits on a
+member until the member answers it.
 
 Each drive has its own store on the host. Each command takes its drive
 from `--drive`, else from the variable `ROLLWAY_DRIVE`, else it takes
@@ -31,12 +31,14 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its chores | `rollway plan` |
+| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its pieces with no bolt | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal, with each part, its owner and units, and its answer | `rollway show <id or prefix>` |
 
 Add `--json` to any command for one JSON object that a program reads.
+The JSON of `rollway plan` and `rollway show` gives a repository's pieces
+with no bolt as `no_bolt`.
 Add `--drive <drive>` to read a drive that is not your session's.
 
 Read the plan only through these commands. Never read the store's
@@ -58,12 +60,12 @@ The draft's fields:
   `null` where there is none.
 - `bolts`: the new bolts. Each is
   `{"repository": <owner/name>, "name": <name>, "goal": <words>}`.
-- `units`: the new units and chores. Each is `{"repository",
+- `units`: the new units, in a bolt or in none. Each is `{"repository",
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
   - `bolt` is the name of a bolt of the draft in the same repository,
-    else the name of an open bolt of the plan there. `null` makes the
-    unit a chore. Give `bolt` always.
+    else the name of an open bolt of the plan there. `null` puts the
+    unit in no bolt. Give `bolt` always.
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
@@ -79,7 +81,7 @@ of its repository.
 
 An example draft across two repositories. It adds a new bolt with two
 units to `boomdrivedev/rollway`, the second waiting for the first, and
-a chore to `boomdrivedev/flume`:
+a piece with no bolt to `boomdrivedev/flume`:
 
 ```json
 {
@@ -280,7 +282,19 @@ merged unit landed. The approval lets that commit through, and no
 other. The member's security key signs it, with a touch, and Rollway
 reads the member from that key.
 
-An agent never runs these commands. When a proposal waits, tell the
+`rollway start <kind> <owner/name> "<words>"` starts one piece of work
+from words, in the open bolt that `--bolt` names or in no bolt. A start is
+a person's act: one touch of their security key signs it, and the piece
+starts at once. In an agent's session, one with a place, the same command
+only proposes the piece. It asks no key and starts nothing, and it answers
+the proposal's id, its sheet and, in `next`, the `rollway approve` that a
+person runs. You can run it there to propose one piece, with
+`--place <place id>` where you know your place's id. Never take the place
+out of your session's variables to make it start. Tell the member what
+waits.
+
+An agent never runs `rollway approve`, `rollway send-back` or
+`rollway drop`. When a proposal waits, tell the
 member its id, its parts' owners, and that `rollway show <id>` gives
 its sheet. When a
 manual bolt waits for an approval, tell the member the bolt's name and
@@ -310,10 +324,11 @@ flume. One call is one pass:
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.
 
-A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a chore
-from its repository's default branch. `--recipient <recipient>` names who
-flume wakes for the ends of the places. Without it, flume finds one, and
-else the launch names `rollway`.
+A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a piece
+with no bolt from its repository's default branch.
+`--recipient <recipient>` names who flume wakes for the ends of the
+places. Without it, flume finds one, and else the launch names
+`rollway`.
 
 `rollway run --follow` goes on until nothing of the plan is left to run and
 each bolt is on its repository's branch. It says each change of a piece on

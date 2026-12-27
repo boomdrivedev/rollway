@@ -60,7 +60,7 @@ impl Plan {
 
 /// What is due of `standing` now, where `places` is what is known of its
 /// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its chores.
+/// in the order of its line and then its pieces with no bolt.
 ///
 /// A bolt's place is due before its first unit, and its units once its
 /// branch stands and while no request for its merge does. Its merge is due
@@ -99,10 +99,10 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
                 Some(BoltStage::MergeRequested | BoltStage::Merged | BoltStage::Dropped) => {}
             }
         }
-        let chores = turns
+        let with_no_bolt = turns
             .iter()
             .filter(|unit| unit.repository == repository && unit.bolt.is_none());
-        due.extend(chores.map(start));
+        due.extend(with_no_bolt.map(start));
     }
     due
 }

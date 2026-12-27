@@ -263,7 +263,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
 /// Why the units that `turns` gives for `standing` are not its turns, if
 /// they are not: one whose start the rules refuse or whose bolt is held,
 /// one given twice or out of the order of the repositories' names, their
-/// lines and then their chores, or one left out whose start the rules take
+/// lines and then their pieces with no bolt, or one left out whose start the rules take
 /// outside a held bolt.
 fn turns_out_of_shape(standing: &Standing) -> Option<String> {
     let plan = &standing.plan;

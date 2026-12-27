@@ -1,7 +1,7 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan: its id, its state, why it is due, its place
 //! and its point, then a section for each repository with its bolts, new
-//! or open, each with its owner, their units and its chores, each unit
+//! or open, each with its owner, their units and its pieces with no bolt, each unit
 //! marked with what the proposal does to it, then a section of its parts,
 //! each with its owner, intents, bolts, units, state and newest answer,
 //! then its changes in order, its answer, and the acts on it that the
@@ -108,7 +108,7 @@ pub fn parts_shown(standing: &Standing, proposal: &Proposal) -> Option<(u64, Vec
 }
 
 /// How much `proposal`, read as `proposed`, holds, in words: its
-/// repositories, bolts and units, the chores among them, and the points of
+/// repositories, bolts and units, those with no bolt among them, and the points of
 /// the units that it does not drop.
 fn counts(proposal: &Proposal, proposed: &Proposed) -> String {
     let counted = |count: usize, one: &str, more: &str| {
@@ -218,19 +218,19 @@ pub fn drawn(
                 "units": units_json(&proposed, plan, &units),
             }));
         }
-        let chores: Vec<&ProposedUnit> = proposed
+        let no_bolt: Vec<&ProposedUnit> = proposed
             .units
             .iter()
             .filter(|unit| unit.repository == repository && unit.bolt.is_none())
             .collect();
-        if !chores.is_empty() {
-            text.push_str("  chores\n");
-            text.push_str(&rows(&proposed, plan, &chores, statements));
+        if !no_bolt.is_empty() {
+            text.push_str("  no bolt\n");
+            text.push_str(&rows(&proposed, plan, &no_bolt, statements));
         }
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "chores": units_json(&proposed, plan, &chores),
+            "no_bolt": units_json(&proposed, plan, &no_bolt),
         }));
     }
 
@@ -299,7 +299,7 @@ pub fn drawn(
 
 /// `text` with no character that a terminal obeys or that turns the text
 /// around: an agent wrote the words, and a person signs what they see.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let hides = |c: char| {
         (c.is_control() && !matches!(c, '\n' | '\t'))
             || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
@@ -570,7 +570,7 @@ fn unit_name(proposed: &Proposed, plan: &Plan, id: &str) -> String {
 }
 
 /// Where the plan holds a unit that the proposal moves: the id and the
-/// name of its bolt, or none for a chore; none at all where the proposal
+/// name of its bolt, or none where it has no bolt; none at all where the proposal
 /// does not move it or the plan does not hold it.
 fn moved_from(plan: &Plan, unit: &ProposedUnit) -> Option<(Option<String>, Option<String>)> {
     if unit.does != Does::Move {
@@ -624,7 +624,7 @@ fn rows(
                 more.push(waits_words(&waits));
             }
             if let Some((_, from)) = moved_from(plan, unit) {
-                let from = from.unwrap_or_else(|| "the chores".to_owned());
+                let from = from.unwrap_or_else(|| "no bolt".to_owned());
                 more.push(format!("moved from: {from}"));
             }
             vec![

@@ -308,10 +308,10 @@ struct Ids {
 }
 
 impl Ids {
-    /// The bolt's id that `placement` gives, or none for a chore.
+    /// The bolt's id that `placement` gives, or none for no bolt.
     fn bolt(&self, placement: &Placement) -> Value {
         match placement {
-            Placement::Chore => Value::Null,
+            Placement::NoBolt => Value::Null,
             Placement::New(name) => json!(self.bolts.get(name)),
             Placement::Open(id) => json!(id),
         }

@@ -25,7 +25,8 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | Command | What it does |
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
-| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
+| `rollway start <kind> <owner/name> "<words>"` | One piece of work of any kind that flume knows, from a person's words: one touch of their security key signs it, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: each repository's bolts and units, with their words and their claims' statements, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
@@ -103,6 +104,28 @@ gives the bolt as merged with its commit. A bolt whose policy is `manual` waits 
 follow print the command that starts each agent. Ctrl-C ends the following
 alone, and the same command goes on from there. With `--json` it prints one
 object on a line for each change.
+
+**A start.** `rollway start` brings one piece of work from words to its
+landing with one command, on a drive with no cloud:
+
+```sh
+rollway start flume/chore <owner/name> "Fix the typo in the README"
+```
+
+It says in one line what the key is to sign, and one touch of the
+member's security key is the whole yes. The plan then holds the piece as it
+holds every other, as a proposal of one unit with its signed approval, and
+the command follows it as `rollway run --follow` does. The kind goes to
+flume as it was typed, and where flume refuses it the command gives
+flume's words and exits 1, with the piece still queued. `--bolt` names an
+open bolt of the repository, by its name or its id; without it, the piece
+starts from the repository's default branch. On a drive with the cloud the
+command ends once the yes is written, and the cloud starts the piece. In a
+session with a place, an agent's, which `--place`, `FLUME_PLACE_ID` or
+`FLUME_PLACE` gives, the command asks no key and starts nothing: it
+proposes the piece, and prints the sheet and the `rollway approve` with
+which a person answers it. With `--json` it prints one object on a line for
+each answer and each change.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 Rollway's data folder, `$XDG_DATA_HOME/rollway`, else

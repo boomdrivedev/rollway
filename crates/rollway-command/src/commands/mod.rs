@@ -21,6 +21,7 @@ use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
 use crate::sign::Keys;
+use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
 
 pub mod answer;
@@ -37,6 +38,7 @@ pub mod propose;
 pub mod run;
 pub mod show;
 pub mod signing;
+pub mod start;
 #[cfg(test)]
 pub(crate) mod support;
 
@@ -122,6 +124,15 @@ pub enum Refused {
 impl From<Refusal> for Refused {
     fn from(refusal: Refusal) -> Refused {
         Refused::Rules(refusal)
+    }
+}
+
+impl From<WriteError> for Refused {
+    fn from(error: WriteError) -> Refused {
+        match error {
+            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
+            WriteError::Failed(words) => Refused::Words(words),
+        }
     }
 }
 
