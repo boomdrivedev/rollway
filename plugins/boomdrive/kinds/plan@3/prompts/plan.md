@@ -10,7 +10,7 @@ Where they say that `.rollway-planning/plan.json` is refused, that file is yours
 
 {{/words}}## Read first
 
-1. `.rollway-planning/given.md`, whole. It holds the drive's constitution and context map, the whole plan as it stands, each open bolt that a due rule touches with why, and each due rule whole with its narratives.
+1. `.rollway-planning/given.md`, whole. It holds the drive's constitution and context map, the whole plan as it stands, each open bolt that a due rule touches with why, each intent that the due rules serve, and each due rule whole with its narratives. Read the intents before the rules: an intent says what has to become true for people, in the words of the person who wants it.
 2. This repository: its README, its settings, and the code that the new rules are about. A rule can hold here already.
 3. Where `.rollway-planning/answers.json` is there, a small model has said there what becomes of each planned piece whose rule changed. That work is not yours to plan, but it tells you how those bolts will stand.
 
@@ -18,7 +18,7 @@ A rule that `given.md` calls new is yours. A rule that it calls changed is not: 
 
 ## First, the work
 
-Think about what has to be built, and not about the list of rules. A piece of work is one change that one agent makes, from reading to a merged branch. One piece can make many rules hold, and one rule can need many pieces.
+Think about what has to be built for the intent, and not about the list of rules. A rule says one thing that has to hold, and the intent says what it is for. So plan the work that a person who wrote that intent would know as what they asked for, and not the least that makes a rule true. Where the rules leave out something that the intent needs, that is missing: say it below, and never add it as if a rule asked for it. Whenever you are unsure, read the intent again with the command that `given.md` gives. A piece of work is one change that one agent makes, from reading to a merged branch. One piece can make many rules hold, and one rule can need many pieces.
 
 Say each piece's outcome in one or two short sentences, 400 characters at most: what is so in this repository once it is done. The agent that builds it reads the rules themselves, so don't say them again, and don't say how to build it.
 
@@ -49,6 +49,7 @@ A piece can wait only for a piece of its own bolt, or for one that has merged. S
 
 ## What the plan is judged by
 
+- Would the person who wrote the intent see it in this plan?
 - Could a stranger build the right thing from this piece alone, with its rules to read?
 - Would two of these agents get in each other's way?
 - Is a piece only a rule said again?

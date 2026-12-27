@@ -34,9 +34,9 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its pieces with no bolt | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal: what it asks of a member, and its units | `rollway show <id or prefix>` |
+| The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
-| What one unit is part of: its outcome, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
+| What one unit is part of: its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
 
 Add `--json` to any command for one JSON object that a program reads.
 The JSON of `rollway plan` and `rollway show` gives a repository's pieces
@@ -195,6 +195,10 @@ model says what becomes of the piece.
 Rollway answers with each claim at its version and the run's place. Tell
 the member both. The plan does not change until a member answers the
 proposal that the run makes.
+
+The run plans for the intents that the claims name in Boom, and the
+proposal keeps them by version. Where every claim's intents are done or
+canceled, or only proposed, Rollway launches nothing and says why.
 
 Rollway refuses an ask that names a version that Boom does not accept, a
 claim that does not stand for the repository, or a repository that Boom
