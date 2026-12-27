@@ -253,12 +253,21 @@ Where the store has a backend, each read and each write of a command SHALL first
 
 ### Requirement: A copy that has not caught up answers as last read
 
-Where the host's copy does not catch up in that time, the command SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
+Where the host's copy does not catch up in that time, a command other than a planning run's SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
 
 #### Scenario: A read while the cloud does not answer
 
 - **WHEN** the cloud answers no pull, and `rollway plan` runs on a drive whose copy caught up before
 - **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
+
+### Requirement: A planning run plans only from a copy that caught up
+
+Where the host's copy does not catch up in that time, each command of `rollway planning` SHALL be refused with why, and SHALL commit and write nothing from that copy, since the run acts on what it reads (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A planning run while the cloud does not answer
+
+- **WHEN** the cloud answers no pull, and `rollway planning walk` runs
+- **THEN** it exits 1 saying that the copy of the store has not caught up with its object, and commits nothing
 
 ### Requirement: The moment at which a copy caught up is kept
 

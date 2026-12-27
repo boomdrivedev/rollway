@@ -17,9 +17,9 @@
 //! copy holds what its object held when the sync connected
 //! (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up). Where
 //! it does not in that time, the store goes on from the host's copy as it was
-//! last read, and [`DriveStore::behind`] says so, with since when. millpond's
-//! tick waits in the same call and is refused there instead, since it acts on
-//! what it reads where a person's read has an answer to give.
+//! last read, and [`DriveStore::behind`] says so, with since when. A planning
+//! run acts on what it reads, so its store is [`DriveStore::from_source`],
+//! and is refused there instead, as millpond's tick is.
 //!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
@@ -191,6 +191,8 @@ pub struct DriveStore {
     /// Where an opening found that the copy did not catch up, which each
     /// clone of the store shares: a command waits for that once.
     behind: Arc<Mutex<Option<Behind>>>,
+    /// Whether an opening whose copy did not catch up is refused.
+    needs_source: bool,
 }
 
 /// An open store, with the tasks that its opening runs on and their stop.
@@ -493,6 +495,7 @@ impl DriveStore {
             push_for: PUSH_FOR,
             pull_for: PULL_FOR,
             behind: Arc::default(),
+            needs_source: false,
         }
     }
 
@@ -540,6 +543,16 @@ impl DriveStore {
         DriveStore { pull_for, ..self }
     }
 
+    /// The same store, each read and write of which is refused where the copy
+    /// does not catch up with the cloud, for a command that acts on what it
+    /// reads (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+    pub fn from_source(self) -> DriveStore {
+        DriveStore {
+            needs_source: true,
+            ..self
+        }
+    }
+
     /// The copy that this store's reads and writes went on from, where it
     /// did not catch up with the cloud; none where each began from what the
     /// cloud held, and where the drive has no cloud.
@@ -580,7 +593,7 @@ impl DriveStore {
     /// Opens the store on the current runtime, with its build, trying
     /// again while another process holds it, for up to `held_for`, and
     /// waits for its copy to catch up with the cloud; why where it does not
-    /// open.
+    /// open, or where it needs its source and did not catch up.
     async fn opened(&self) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
@@ -619,7 +632,14 @@ impl DriveStore {
         match opened {
             Ok(store) => {
                 self.catch_up(&store).await;
-                Ok(Holding { store, tasks, stop })
+                let holding = Holding { store, tasks, stop };
+                match self.behind().filter(|_| self.needs_source) {
+                    Some(behind) => {
+                        holding.shut().await;
+                        Err(behind.why)
+                    }
+                    None => Ok(holding),
+                }
             }
             Err(why) => {
                 stop.cancel();

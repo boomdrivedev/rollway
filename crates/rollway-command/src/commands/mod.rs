@@ -184,17 +184,15 @@ pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
         "As last read: this host's copy of the plan did not catch up with the cloud within {} seconds. {last}.",
         behind.within.as_secs()
     );
-    let told = |mut answer: Answer| {
-        answer.text.insert_str(0, &format!("{line}\n"));
-        if let Some(members) = answer.json.as_object_mut() {
-            let read = json!({"since": behind.since, "why": behind.why});
-            members.insert("as_last_read".to_owned(), read);
-        }
-        answer
-    };
     let mut refused = match outcome {
-        Ok(answer) => return Ok(told(answer)),
-        Err(Refused::Clashes(answer)) => return Err(Refused::Clashes(told(answer))),
+        Ok(mut answer) => {
+            answer.text.insert_str(0, &format!("{line}\n"));
+            if let Some(members) = answer.json.as_object_mut() {
+                let read = json!({"since": behind.since, "why": behind.why});
+                members.insert("as_last_read".to_owned(), read);
+            }
+            return Ok(answer);
+        }
         Err(refused) => refused,
     };
     match &mut refused {
@@ -203,7 +201,8 @@ pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => words.push_str(&format!(". {line}")),
-        Refused::Clashes(_) => {}
+        // A planning run's own, whose store is read from its source alone.
+        _ => {}
     }
     Err(refused)
 }

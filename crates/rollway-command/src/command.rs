@@ -508,31 +508,20 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
 fn planning(build: Build, step: Step) -> Outcome {
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
-    let used = Rc::new(RefCell::new(None));
-    let using = Rc::clone(&used);
     let mut planning = Planning {
         folder,
-        stores: Box::new(move |drive| {
-            let store = DriveStore::of_host(drive, build.of_store());
-            *using.borrow_mut() = Some(store.clone());
-            store
-        }),
+        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store()).from_source()),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
     };
-    let outcome = runtime()?.block_on(async {
+    runtime()?.block_on(async {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
         }
-    });
-    let used = used.borrow();
-    match used.as_ref() {
-        Some(store) => commands::as_last_read(store, outcome),
-        None => outcome,
-    }
+    })
 }
 
 /// The variable `name` of this process, or none where it is not set.

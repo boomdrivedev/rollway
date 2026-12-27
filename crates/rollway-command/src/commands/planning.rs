@@ -796,7 +796,7 @@ mod tests {
             let mut by_hand = support::host(&kit, "");
             let (store, cloud) = support::synced(&kit).await;
             by_hand.store = store.clone();
-            host.stores = Box::new(move |_| store.clone());
+            host.stores = Box::new(move |_| store.clone().from_source());
             let unit = support::id(0xc1);
             let mut piece = support::no_bolt(&unit, "sign-acts");
             piece["claims"] = json!([BEFORE]);
@@ -812,6 +812,28 @@ mod tests {
                 walked.json["in_flight"][0]["unit"], "sign-acts",
                 "{walked:?}"
             );
+        });
+    }
+
+    /// The cloud answers no pull: the walk is refused saying why, and commits
+    /// nothing, so that no later stage plans from an older plan (drive-store,
+    /// "A planning run while the cloud does not answer").
+    #[test]
+    fn a_walk_while_the_cloud_does_not_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::default());
+            let (store, cloud) = support::synced(&kit).await;
+            cloud.hold_pulls_of(weir_resident::kit::cloud::TOKEN);
+            let store = store.pulling(std::time::Duration::from_millis(500));
+            host.stores = Box::new(move |_| store.clone().from_source());
+            match walk(&mut host, &params(&kit, &brief())).await {
+                Err(Refused::Words(why)) => {
+                    assert!(why.contains("rollway_local has not caught up"), "{why}");
+                }
+                other => panic!("the walk answered {other:?}"),
+            }
+            assert_eq!(commits(&folder), 1);
         });
     }
 

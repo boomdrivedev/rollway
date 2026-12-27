@@ -172,7 +172,8 @@ never while a key waits for its touch. On a drive with the cloud, each
 command first waits, up to 10 seconds, until the host's copy holds what
 the cloud holds. Where it does not by then, the command goes on from the
 copy as last read: its first line says so, with since when, and its JSON
-has `as_last_read`.
+has `as_last_read`. A planning run's commands are refused there instead,
+since the run acts on what it reads.
 
 **The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
 `~/.config/rollway/config.toml`, names the member's security key and
