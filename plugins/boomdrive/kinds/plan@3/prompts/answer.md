@@ -10,7 +10,7 @@ Say what becomes of each piece, with one of:
     { "question": 2, "answer": "cancel" }
 
 - Keep it where its words still make the rule hold at its new version.
-- Amend its words where they must change.
+- Amend its words where they must change. A piece's words are one or two short sentences, 400 characters at most.
 - Split it where its work is now two pieces or more, each of which goes in its bolt. `kind` is one of the question's `kinds`, `points` one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89, and `waits` names other pieces of the bolt.
 - Cancel it where the new version leaves it nothing to do.
 

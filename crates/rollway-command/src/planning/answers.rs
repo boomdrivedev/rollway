@@ -14,6 +14,7 @@ use rollway_rules::{Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::change::over;
 use super::commit::{path, ANSWERS, SETTLED};
 use super::walk::{record_name, Ask, Question, Questions};
 
@@ -126,6 +127,8 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
+    /// A piece's words that are longer than the run takes.
+    WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
     CrossesContext,
@@ -328,12 +331,14 @@ struct Drafted {
 /// there, and `settled`, the text of the settled answers or none, each
 /// settled answer in place of its question's answers, and checks them
 /// against `walked`, the questions, `brief` and `standing`.
+/// Words of a piece over `longest` characters clash, where it is given.
 pub fn checked(
     brief: &Brief,
     walked: &Questions,
     answers: Option<&str>,
     settled: Option<&str>,
     standing: &Standing,
+    longest: Option<usize>,
 ) -> Result<Checked, Vec<Clash>> {
     let mut clashes = Vec::new();
     let every: Vec<u32> = walked.questions.iter().map(|q| q.question).collect();
@@ -419,6 +424,29 @@ pub fn checked(
                 [*question],
                 format!("question {question} has {} answers", several.len()),
             )),
+        }
+    }
+
+    for (number, answer) in &one {
+        let words: Vec<&String> = match answer {
+            Given::Place(place) => vec![&place.words],
+            Given::Version(Version::Amend(words)) => vec![words],
+            Given::Version(Version::Split(parts)) => parts.iter().map(|part| &part.words).collect(),
+            Given::Version(Version::Keep | Version::Cancel) => Vec::new(),
+        };
+        for words in words {
+            let Some((longest, count)) =
+                longest.and_then(|longest| Some((longest, over(words, longest)?)))
+            else {
+                continue;
+            };
+            clashes.push(Clash::new(
+                Kind::WordsTooLong,
+                [*number],
+                format!(
+                    "the answer to question {number} gives a piece words of {count} characters: they are at most {longest}"
+                ),
+            ));
         }
     }
 

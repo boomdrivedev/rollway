@@ -338,6 +338,7 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
         answers.as_deref(),
         settled.as_deref(),
         &standing,
+        None,
     ) {
         Err(clashes) => Err(clashes),
         Ok(checked) => {
@@ -853,7 +854,8 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
     } else {
         let (answers, settled) = (read(ANSWERS)?, read(SETTLED)?);
         let (answers, settled) = (answers.as_deref(), settled.as_deref());
-        answers::checked(&brief, &walked, answers, settled, &held.standing)
+        let longest = Some(plan_change::LONGEST);
+        answers::checked(&brief, &walked, answers, settled, &held.standing, longest)
     };
     let has_clashed = read(CLASHES)?.is_some();
     let composed = match packets.and_then(|packets| new.with(packets)) {

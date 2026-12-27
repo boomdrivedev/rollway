@@ -97,6 +97,20 @@ The check SHALL refuse a piece whose outcome is empty, or holds no word besides 
 - **WHEN** the outcome of a piece is the statement of its one rule in other letters and marks
 - **THEN** `refused.json` says that the outcome is only its rules said again
 
+### Requirement: A piece's words are short
+
+`rollway planning change <brief>` SHALL take at most 400 characters as the words of a piece. It SHALL refuse a new piece of `plan.json` over that, and a packet's answer that amends or splits a piece into words over that SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the count.
+
+#### Scenario: A piece over the bound
+
+- **WHEN** the outcome of a new piece has 401 characters
+- **THEN** the command exits 4 and `refused.json` names the piece and the count, and an outcome of 400 characters is taken
+
+#### Scenario: A packet's answer over the bound
+
+- **WHEN** the small model amends a piece with words of 401 characters
+- **THEN** the command exits 3 with the clash `words-too-long` and the count, and with that question settled in fewer it proposes
+
 ### Requirement: The session's file says where each piece goes and why
 
 The check SHALL refuse a new piece with no place or two, a new bolt with no goal or no piece, a marked bolt with no answer of keep, amend, split or cancel, an answer that the file contradicts, and a place, a new bolt or an answer with no reason of one line.

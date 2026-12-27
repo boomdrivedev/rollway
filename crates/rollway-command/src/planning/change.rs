@@ -22,6 +22,15 @@ use super::given::unit_name;
 use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
 use super::paths::shares;
 
+/// The most characters that a piece's words have.
+pub const LONGEST: usize = 400;
+
+/// How many characters `words` have, where they are over `longest`.
+pub fn over(words: &str, longest: usize) -> Option<usize> {
+    let count = words.trim().chars().count();
+    (count > longest).then_some(count)
+}
+
 /// What `plan.json` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -422,6 +431,11 @@ impl<'a> One<'a> {
             } else if self.is_only_its_rules(piece) {
                 self.say(format!(
                     "the outcome of {name} is only its rules said again: say what is so in this repository once the piece is done"
+                ));
+            }
+            if let Some(count) = over(&piece.outcome, LONGEST) {
+                self.say(format!(
+                    "the outcome of {name} has {count} characters: a piece's words are at most {LONGEST}, so say only what is so once it is done"
                 ));
             }
             if !self.against.brief.kinds.contains(&piece.kind) {

@@ -314,7 +314,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 19] = [
+    let refusals: [(&str, Breaks); 20] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -330,6 +330,9 @@ fn each_refusal() {
         ("the outcome of show-the-tax is only its rules said again", |plan| {
             let words = format!("the words of {};", PRICES.to_uppercase());
             plan["work"]["pieces"][2]["outcome"] = json!(words);
+        }),
+        ("the outcome of show-the-tax has 401 characters", |plan| {
+            plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(401));
         }),
         ("the piece show-the-tax has no outcome", |plan| {
             plan["work"]["pieces"][2]["outcome"] = json!(" ");
@@ -389,8 +392,9 @@ fn each_refusal() {
         let refused = run.refuses(&kit, &json!({"pieces": []})).await;
         assert!(refused.contains("the file does not read"), "{refused}");
 
-        // A reason takes the last one back.
+        // A reason takes the last one back, and 400 characters are not over.
         let mut plan = four_ways();
+        plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(400));
         plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
         plan["plan"]["beside"] = json!([{
             "repository": ROLLWAY, "bolts": ["mails", "prices"], "paths": ["src/mail/"],
@@ -478,6 +482,43 @@ fn a_change_across_a_contexts_edge() {
         assert_eq!(clashes["clashes"][0]["clash"], "crosses-context");
         assert_eq!(run.changes(None).await.exit, 1);
         wrote(&run.folder, "settled.json", &json!({"answers": [keeps]}));
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// A packet's answer that gives a piece words over the bound clashes, with
+/// the count, and the larger model settles it.
+#[test]
+fn a_packets_words_over_the_bound() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let part = json!({
+            "unit": "name-each-reader", "kind": "change", "words": "a".repeat(402),
+            "points": 2, "waits": [],
+        });
+        for (count, answer) in [
+            (
+                401,
+                json!({"question": 1, "answer": "amend", "words": "a".repeat(401)}),
+            ),
+            (
+                402,
+                json!({"question": 1, "answer": "split", "units": [part]}),
+            ),
+        ] {
+            answered(&run.folder, vec![answer]);
+            let shown = run.changes(None).await;
+            assert_eq!(shown.exit, 3, "{shown:?}");
+            let clashes = run_file(&run.folder, "clashes.json");
+            assert_eq!(clashes["clashes"][0]["clash"], "words-too-long");
+            let words = clashes["clashes"][0]["words"].as_str().unwrap();
+            assert!(words.contains(&format!("{count} characters")), "{words}");
+            std::fs::remove_file(run.folder.join(".rollway-planning/clashes.json")).unwrap();
+        }
+        let amends = json!({"question": 1, "answer": "amend", "words": "a".repeat(400)});
+        wrote(&run.folder, "settled.json", &json!({"answers": [amends]}));
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
     });

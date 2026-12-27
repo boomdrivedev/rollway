@@ -46,14 +46,14 @@ A split or a cancel of a packet's answer is an act in the proposal, which a memb
 ## What code refuses
 
 - a new rule with no piece and no reason, or with two answers
-- a piece whose words are only its rules' statements said again
+- a piece whose words are only its rules' statements said again, or are over 400 characters
 - a marked bolt with no answer, or an answer that the file contradicts
 - a wait on a piece of another bolt that has not merged
 - a new piece in a bolt whose pieces have all merged, since its merge is asked for then
 - a new piece that brings back one that a member dropped from the waiting proposal
 - two bolts that touch one path, unless `beside` says why it does no harm
 
-A piece is one or two short sentences. The prompt asks for that, and code does not count.
+A piece is one or two short sentences, as the prompts ask, and at most 400 characters, which is the run's own bound. Code counts them: a new piece over it goes back to the session with the count, and a packet's answer over it clashes.
 
 Rollway's rules then judge each act, as for each other version. Code judges the new work alone first, so a refusal goes to the session that wrote it, and then both together.
 

@@ -20,7 +20,7 @@ A rule that `given.md` calls new is yours. A rule that it calls changed is not: 
 
 Think about what has to be built, and not about the list of rules. A piece of work is one change that one agent makes, from reading to a merged branch. One piece can make many rules hold, and one rule can need many pieces.
 
-Say each piece's outcome in one or two short sentences: what is so in this repository once it is done. The agent that builds it reads the rules themselves, so don't say them again, and don't say how to build it.
+Say each piece's outcome in one or two short sentences, 400 characters at most: what is so in this repository once it is done. The agent that builds it reads the rules themselves, so don't say them again, and don't say how to build it.
 
 Good, for three rules on an invoice, that it gives its due date, that it gives its total with tax, and that it prints on one page:
 
