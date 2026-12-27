@@ -84,7 +84,7 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 
 ### Requirement: The approver's key signs and Rollway checks the approval as it does an answer
 
-The approval's `signature` SHALL be made and checked as a member's answer's is: by the security key of `--key`, else of Rollway's settings, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, with no store held while the key waits. Before the key signs, Rollway SHALL tell its holder the bolt, its repository, the artifact and the member. Rollway SHALL write the approval only where weir-sign's check takes it.
+The approval's `signature` SHALL be made and checked as a member's answer's is: by the security key of `--key`, else of Rollway's settings, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, with no store held while the key waits. Before the key signs, Rollway SHALL check the event as an answer's, and tell its holder the bolt, its repository, the artifact and the member. Rollway SHALL write it only where weir-sign's check takes it.
 
 #### Scenario: The bytes that are signed
 
