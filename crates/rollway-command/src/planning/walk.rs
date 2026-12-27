@@ -71,6 +71,14 @@ pub struct Question {
     /// where none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub back: Vec<Back>,
+    /// For a packet of version 3, the lines that differ between the version
+    /// that the unit names and the claim's, `- ` and `+ ` before each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differs: Vec<String>,
+    /// For a packet of version 3, why the change crosses a context's edge,
+    /// so that the larger model answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crosses: Option<String>,
 }
 
 /// A part of a waiting proposal whose send back stands: its owner, the
@@ -362,6 +370,8 @@ pub fn walk(
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
                         back: Vec::new(),
+                        differs: Vec::new(),
+                        crosses: None,
                     });
                 }
             }
@@ -397,6 +407,8 @@ pub fn walk(
                 units: units.clone(),
                 kinds: brief.kinds.clone(),
                 back,
+                differs: Vec::new(),
+                crosses: None,
             });
         }
     }
@@ -660,6 +672,8 @@ mod tests {
                 }],
                 kinds: vec!["change".to_owned(), "chore".to_owned()],
                 back: Vec::new(),
+                differs: Vec::new(),
+                crosses: None,
             }]
         );
     }

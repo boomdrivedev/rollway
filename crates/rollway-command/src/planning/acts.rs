@@ -23,7 +23,7 @@ use rollway_rules::signed::{made as act_made, Maker};
 use rollway_rules::{judge, Act, Does, Part, Proposal, ProposedUnit, Standing, UnitState};
 use serde_json::{json, Value};
 
-use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Reshaped, Wait, Work};
+use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
 use super::walk::{self, Questions};
 use crate::events::{v1, v5, Event};
 
@@ -445,10 +445,8 @@ pub fn composed(
                     "new": true,
                 }));
             }
-            let placements = work.units.iter().map(|unit| &unit.placement);
-            let placements = placements.chain(work.reshaped.iter().map(|one| &one.placement));
-            for placement in placements {
-                if let Placement::Open(id) = placement {
+            for unit in &work.units {
+                if let Placement::Open(id) = &unit.placement {
                     if let Some(open) = standing.plan.bolt(id) {
                         if !named_open.contains(&id.as_str()) {
                             named_open.push(id);
@@ -463,27 +461,22 @@ pub fn composed(
                     }
                 }
             }
-            for one in &work.reshaped {
-                let Some(unit) = standing.plan.unit(&one.unit) else {
+            for named in &work.named {
+                let Some(unit) = standing.plan.unit(&named.unit) else {
                     continue;
                 };
-                let bolt = given_ids.bolt(&one.placement);
-                let does = if bolt == json!(unit.bolt) {
-                    "change"
-                } else {
-                    "move"
-                };
+                let claims = [unit.claims.as_slice(), named.claims.as_slice()].concat();
                 units.push(json!({
-                    "does": does,
+                    "does": "change",
                     "id": unit.id,
                     "repository": unit.repository,
-                    "bolt": bolt,
+                    "bolt": unit.bolt,
                     "name": unit.name,
                     "kind": unit.kind,
-                    "words": one.words,
-                    "points": one.points,
-                    "claims": one.claims,
-                    "waits": given_ids.waits(&one.waits),
+                    "words": unit.words,
+                    "points": unit.points,
+                    "claims": claims,
+                    "waits": unit.waits,
                 }));
             }
             for unit in &work.units {
@@ -560,8 +553,8 @@ pub fn composed(
     }
 
     // The new work of each due repository that a proposal waits on, joined
-    // to it: the drop of each unit of a sent-back part that a claim placed
-    // again names, then each new bolt with its owner, then each unit,
+    // to it: the drop of each unit of a sent-back part whose claim the run
+    // answers again, then each new bolt with its owner, then each unit,
     // numbered from one past its last change, and then the proposal's parts
     // set. A walk asks nothing of a queued unit of such a repository, so its
     // answers hold no amend, split or cancel.
@@ -570,7 +563,7 @@ pub fn composed(
         let Some(proposal) = waiting(standing, &work.repository) else {
             continue;
         };
-        if work.is_empty() {
+        if work.is_empty() && placed_again(standing, proposal, &[work]).is_empty() {
             continue;
         }
         match joined
@@ -685,38 +678,41 @@ pub fn composed(
 }
 
 /// Each unit that `proposal` adds in a part whose send back stands and
-/// that names a claim that the units of `works` place again, by its id,
-/// with the questions of the units that place its claims, each unit that
-/// waits on another of them before it, so that each drop is taken
+/// that names a claim that `works` answer again, by a unit that places it, a
+/// unit that is said to make it hold or a reason why it needs no work: by
+/// its id, with the questions of the units that place its claims, each unit
+/// that waits on another of them before it, so that each drop is taken
 /// (a-planning-run-places-a-sent-back-parts-new-units-again).
 fn placed_again(
     standing: &Standing,
     proposal: &Proposal,
     works: &[&Work],
 ) -> Vec<(String, Vec<u32>)> {
-    let placing: Vec<(&String, &[u32])> = works
-        .iter()
-        .flat_map(|work| work.units.iter())
-        .flat_map(|unit| {
-            unit.claims
-                .iter()
-                .map(|claim| (claim, unit.questions.as_slice()))
-        })
-        .collect();
+    let mut answered: Vec<(&String, &[u32])> = Vec::new();
+    for work in works {
+        for unit in &work.units {
+            let claims = unit.claims.iter();
+            answered.extend(claims.map(|claim| (claim, unit.questions.as_slice())));
+        }
+        let named = work.named.iter().flat_map(|named| &named.claims);
+        answered.extend(named.chain(&work.none).map(|claim| (claim, &[][..])));
+    }
     let mut dropped: Vec<(ProposedUnit, Vec<u32>)> = Vec::new();
     for part in walk::sent_back(standing, &proposal.proposal, &[]) {
         for unit in part.units {
             if dropped.iter().any(|(held, _)| held.id == unit.id) {
                 continue;
             }
-            let mut asked: Vec<u32> = placing
+            let mut again = answered
                 .iter()
                 .filter(|(claim, _)| unit.claims.contains(claim))
-                .flat_map(|(_, questions)| questions.iter().copied())
-                .collect();
-            if asked.is_empty() {
+                .peekable();
+            if again.peek().is_none() {
                 continue;
             }
+            let mut asked: Vec<u32> = again
+                .flat_map(|(_, questions)| questions.iter().copied())
+                .collect();
             asked.sort_unstable();
             asked.dedup();
             dropped.push((unit, asked));
@@ -739,25 +735,15 @@ fn placed_again(
     ordered
 }
 
-/// A piece that stays where a proposal waits, as the plan leaves it.
-struct Staying {
-    /// The unit as the proposal leaves it now.
-    unit: ProposedUnit,
-    bolt: Value,
-    points: u32,
-    waits: Vec<String>,
-}
-
 /// The changes that join `work`, work of a repository that the proposal
 /// waits on, to it, numbered from `number` on: each new bolt with its
-/// owner from `brief`, each piece that goes, then each unit, each that
-/// another waits for before it. `here` is the run's place and the moment.
+/// owner from `brief`, then each unit, each that another waits for before
+/// it. `here` is the run's place and the moment.
 ///
-/// No change gives a piece of a proposal other words or other rules, so
-/// such a piece is dropped and added again under a new id, which `again`
-/// takes with the old one. Each change is judged as it is taken, so a wait
-/// on a piece that goes, moves or comes again is taken off first and put
-/// back last.
+/// No change names a rule on a piece of a proposal, so a piece that the
+/// session names one on is dropped and added again under a new id, which
+/// `again` takes with the old one. Each change is judged as it is taken, so
+/// a wait on such a piece is taken off first and put back last.
 #[allow(clippy::too_many_arguments)]
 fn joined_work<'a>(
     made: &mut Making<'a>,
@@ -799,96 +785,53 @@ fn joined_work<'a>(
     }
 
     let held = pieces(standing, proposal, repository);
-    let reshaped = |id: &str| work.reshaped.iter().find(|one| one.unit == id);
     // The pieces that come again, by the id that each had.
     let mut new_ids: BTreeMap<String, String> = BTreeMap::new();
-    for one in &work.reshaped {
-        let unit = held.iter().find(|unit| unit.id == one.unit);
-        if unit.is_some_and(|unit| unit.words != one.words || unit.claims != one.claims) {
-            new_ids.insert(one.unit.clone(), ids().map_err(Failed::Words)?);
-        }
+    for named in &work.named {
+        new_ids.insert(named.unit.clone(), ids().map_err(Failed::Words)?);
     }
     let now = |id: &String| new_ids.get(id).unwrap_or(id).clone();
-    let waits_of = |unit: &ProposedUnit, one: Option<&Reshaped>| -> Vec<String> {
-        let waits = one.map_or_else(|| unit.waits.clone(), |one| given_ids.waits(&one.waits));
-        waits.iter().map(now).collect()
-    };
-    let cancelled = |id: &str| work.cancelled.iter().any(|touched| touched.unit == id);
-    let goes = |id: &str| new_ids.contains_key(id) || cancelled(id);
-    let staying: Vec<Staying> = held
+    let waits = |waits: &[String]| waits.iter().map(now).collect::<Vec<_>>();
+    let (coming, staying): (Vec<_>, Vec<_>) =
+        held.iter().partition(|unit| new_ids.contains_key(&unit.id));
+    let waiting = staying
         .iter()
-        .filter(|unit| !goes(&unit.id))
-        .map(|unit| {
-            let one = reshaped(&unit.id);
-            Staying {
-                bolt: one.map_or_else(|| json!(unit.bolt), |one| given_ids.bolt(&one.placement)),
-                points: one.map_or(unit.points, |one| one.points),
-                waits: waits_of(unit, one),
-                unit: unit.clone(),
-            }
-        })
-        .collect();
-    let moves = |id: &str| {
-        let mut staying = staying.iter();
-        staying.any(|each| each.unit.id == id && each.bolt != json!(each.unit.bolt))
-    };
-    let mut waits_now: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for each in &staying {
-        let id = each.unit.id.as_str();
-        let stays = |wait: &&String| !moves(id) && !goes(wait) && !moves(wait);
-        let kept: Vec<String> = each.unit.waits.iter().filter(stays).cloned().collect();
-        if kept != each.unit.waits {
-            let change = json!({"act": "waits", "unit": id, "waits": kept});
-            join(made, change, Vec::new());
-        }
-        waits_now.insert(id, kept);
-    }
-    let gone: Vec<&ProposedUnit> = held.iter().filter(|unit| goes(&unit.id)).collect();
-    // One that waits goes before the one that it waits for.
-    let mut in_order = ordered(gone, |unit, other| unit.waits.contains(&other.id));
-    in_order.reverse();
-    for unit in in_order {
-        let change = json!({"act": "drop", "unit": unit.id});
+        .filter(|unit| waits(&unit.waits) != unit.waits);
+    let waiting: Vec<&ProposedUnit> = waiting.copied().collect();
+    for unit in &waiting {
+        let kept = unit.waits.iter().filter(|id| !new_ids.contains_key(*id));
+        let kept: Vec<&String> = kept.collect();
+        let change = json!({"act": "waits", "unit": unit.id, "waits": kept});
         join(made, change, Vec::new());
     }
-    for each in &staying {
-        let id = &each.unit.id;
-        if each.bolt != json!(each.unit.bolt) {
-            let change = json!({"act": "move", "unit": id, "bolt": each.bolt});
-            join(made, change, Vec::new());
-        }
-        if each.points != each.unit.points {
-            let change = json!({"act": "points", "unit": id, "points": each.points});
-            join(made, change, Vec::new());
-        }
+    // One that waits goes before the one that it waits for.
+    let mut going = ordered(coming.clone(), |unit, other| unit.waits.contains(&other.id));
+    going.reverse();
+    for unit in going {
+        join(made, json!({"act": "drop", "unit": unit.id}), Vec::new());
     }
     let mut added: Vec<(Value, Vec<u32>)> = Vec::new();
     for unit in &work.units {
         let mut value = given_ids.unit(repository, unit);
-        value["waits"] = json!(given_ids
-            .waits(&unit.waits)
-            .iter()
-            .map(now)
-            .collect::<Vec<_>>());
+        value["waits"] = json!(waits(&given_ids.waits(&unit.waits)));
         added.push((value, unit.questions.clone()));
     }
-    for unit in held.iter().filter(|unit| new_ids.contains_key(&unit.id)) {
-        let Some(one) = reshaped(&unit.id) else {
-            continue;
-        };
+    for unit in coming {
+        let named = work.named.iter().filter(|named| named.unit == unit.id);
+        let named: Vec<&String> = named.flat_map(|named| &named.claims).collect();
         let id = now(&unit.id);
         again.insert(id.clone(), unit.id.clone());
         added.push((
             json!({
                 "id": id,
                 "repository": repository,
-                "bolt": given_ids.bolt(&one.placement),
+                "bolt": unit.bolt,
                 "name": unit.name,
                 "kind": unit.kind,
-                "words": one.words,
-                "points": one.points,
-                "claims": one.claims,
-                "waits": waits_of(unit, Some(one)),
+                "words": unit.words,
+                "points": unit.points,
+                "claims": unit.claims.iter().chain(named).collect::<Vec<_>>(),
+                "waits": waits(&unit.waits),
             }),
             Vec::new(),
         ));
@@ -900,12 +843,9 @@ fn joined_work<'a>(
     for (unit, questions) in ordered(added, waits_for) {
         join(made, json!({"act": "add", "unit": unit}), questions);
     }
-    for each in &staying {
-        let id = each.unit.id.as_str();
-        if waits_now.get(id) != Some(&each.waits) {
-            let change = json!({"act": "waits", "unit": id, "waits": each.waits});
-            join(made, change, Vec::new());
-        }
+    for unit in waiting {
+        let change = json!({"act": "waits", "unit": unit.id, "waits": waits(&unit.waits)});
+        join(made, change, Vec::new());
     }
     Ok(())
 }

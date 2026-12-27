@@ -1,19 +1,20 @@
-//! What a planning run of version 3 finds before a session starts: each due
-//! rule sorted as new or changed, the whole plan of each due repository,
-//! the bolts that a due rule touches, and which stage runs next. Code
-//! decides all that code can
+//! What a planning run of version 3 finds before a model starts: each due
+//! rule sorted as new or changed, the packets of the changed ones, the
+//! bolts that a due rule touches, and which stage runs next. New work goes
+//! to one reasoning session, and changed work to a small model's packets.
+//! Code decides all that code can
 //! (code-finds-a-cheap-model-answers-and-a-larger-model-takes-what-clashes;
 //! a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
-use rollway_rules::{Standing, UnitState};
+use rollway_rules::Standing;
 use serde::{Deserialize, Serialize};
 
-use super::open::{BoltStands, OpenPlan, OpenUnit, UnitStands};
+use super::open::{BoltStands, OpenPlan, UnitStands};
 use super::paths::shares;
-use super::walk::{self, record_name, Ask, DueElaboration, Questions, Unplanned};
+use super::walk::{self, record_name, Ask, DueElaboration, Question, Questions, Unplanned};
 use crate::boom::Whole;
 use crate::store::tables::PartAnswerColumns;
 
@@ -31,6 +32,8 @@ pub struct Found {
     pub marked: Vec<Marked>,
     /// The paths that the branch of each bolt in progress has changed.
     pub changed: Vec<Changed>,
+    /// Each piece on another version of a due rule that no packet asks of.
+    pub held: Vec<Held>,
     pub elaborations: Vec<DueElaboration>,
     pub unplanned: Vec<Unplanned>,
 }
@@ -67,6 +70,17 @@ pub struct On {
     pub started: bool,
 }
 
+/// A piece that stays on another version of a due rule in this run, with
+/// why no packet asks of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    pub repository: String,
+    pub rule: String,
+    pub piece: String,
+    pub why: String,
+}
+
 /// An open bolt that a due rule touches, with why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,32 +102,45 @@ pub struct Changed {
 /// Which stage runs after the find.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
-    /// A rule is new: the session that cuts the work.
-    Work,
-    /// Changed work alone, a packet for each: the small model.
-    Answer,
-    /// Changed work that a packet can't answer: the session that plans.
+    /// New work alone: the session that plans it.
     Plan,
+    /// Changed work alone: the small model that answers its packets.
+    Answer,
+    /// Both: the small model, and then the session.
+    Both,
     /// Nothing for a model.
     Propose,
 }
 
 impl Next {
+    /// Which stage runs for `due` and `packets`.
+    pub fn of(due: &[Due], packets: &Questions) -> Next {
+        let is_new = due.iter().any(|due| due.is == Is::New);
+        match (is_new, packets.questions.is_empty()) {
+            (true, true) => Next::Plan,
+            (false, false) => Next::Answer,
+            (true, false) => Next::Both,
+            (false, true) => Next::Propose,
+        }
+    }
+
     /// The exit that takes the run there.
     pub fn exit(self) -> u8 {
         match self {
-            Next::Work => 0,
+            Next::Plan => 0,
             Next::Answer => 5,
-            Next::Plan => 6,
+            Next::Both => 6,
             Next::Propose => 7,
         }
     }
 
     pub fn words(self) -> &'static str {
         match self {
-            Next::Work => "new work is due: a session cuts it next",
-            Next::Answer => "changed work alone is due: a small model answers its packets next",
-            Next::Plan => "changed work is due that a packet can't answer: a session plans it next",
+            Next::Plan => "new work is due: a session plans it next",
+            Next::Answer => "planned work changed: a small model answers its packets next",
+            Next::Both => {
+                "planned work changed and new work is due: a small model answers the packets next, then a session plans the new work"
+            }
             Next::Propose => "nothing is due for a model",
         }
     }
@@ -170,60 +197,132 @@ pub fn same_rule(one: &str, other: &str) -> bool {
 }
 
 /// The packets of the changed rules: the walk's questions of what becomes
-/// of a queued piece, numbered from 1, and no other.
+/// of a queued piece, those of one bolt together, numbered from 1, and no
+/// other. Each gives the lines that differ between the version that the
+/// piece was planned on and the due one, as `read` holds them, and why the
+/// change crosses a context's edge, where it does.
 pub fn packets(
     brief: &Brief,
     standing: &Standing,
     point: u64,
     answers: &[PartAnswerColumns],
+    due: &[Due],
+    read: &Read,
 ) -> Questions {
     let mut walked = walk::walk(brief, standing, point, answers);
-    walked
-        .questions
-        .retain(|question| question.ask == Ask::Version);
-    for (at, question) in walked.questions.iter_mut().enumerate() {
+    let questions = &mut walked.questions;
+    questions.retain(|question| question.ask == Ask::Version);
+    let order = |repository: &str| {
+        let mut all = brief.repositories.iter();
+        all.position(|one| one.repository == repository)
+    };
+    questions.sort_by_cached_key(|question| {
+        let bolt = question.unit.as_ref().and_then(|unit| unit.bolt.clone());
+        (order(&question.repository), bolt)
+    });
+    let text = |cited: &str| {
+        read.get(cited).map_or_else(String::new, |whole| {
+            let body = whole.body.as_deref().unwrap_or_default();
+            format!("{}\n\n{}", whole.statement.trim(), body.trim())
+        })
+    };
+    for (at, question) in questions.iter_mut().enumerate() {
         question.question = u32::try_from(at + 1).unwrap_or(u32::MAX);
+        let names = question.names.as_deref().unwrap_or_default();
+        question.differs = differing(&text(names), &text(&question.claim));
+        question.crosses = crosses(question, due, read);
     }
     walked
 }
 
-/// Which stage runs next, for `due`, with `read`, what Boom gives of each
-/// due rule. A packet is for a queued piece of the plan alone, and for a
-/// rule that stays in one repository and in one context.
-pub fn next(due: &[Due], plans: &[OpenPlan], read: &Read) -> Next {
-    if due.is_empty() {
-        return Next::Propose;
+/// Why the change that `question` asks of crosses a context's edge, or
+/// none: its rule binds two contexts or more, or it changed under pieces of
+/// another repository too.
+fn crosses(question: &Question, due: &[Due], read: &Read) -> Option<String> {
+    let whole = read.get(&question.claim);
+    let contexts = whole.map_or_else(Vec::new, |whole| whole.context_names());
+    if contexts.len() > 1 {
+        return Some(format!("it binds the contexts {}", contexts.join(", ")));
     }
-    if due.iter().any(|due| due.is == Is::New) {
-        return Next::Work;
-    }
-    let is_a_packet = |one: &Due| {
-        let plan = plans.iter().find(|plan| plan.repository == one.repository);
-        let has_queued = plan.is_some_and(|plan| {
-            let is_queued = |held: &OpenUnit| {
-                held.stands == UnitStands::Queued && held.unit.state == UnitState::Queued
-            };
-            let mut named = one.on.iter().filter_map(|on| plan.unit_named(&on.piece));
-            plan.proposal.is_none() && named.all(is_queued)
-        });
-        let elsewhere = due
-            .iter()
-            .any(|other| other.repository != one.repository && same_rule(&other.rule, &one.rule));
-        let contexts = read.get(&one.rule).map_or(0, |held| held.contexts.len());
-        has_queued && !elsewhere && contexts < 2
+    let mut due = due.iter();
+    let other = due.find(|one| {
+        one.is == Is::Changed
+            && one.repository != question.repository
+            && same_rule(&one.rule, &question.claim)
+    })?;
+    Some(format!("pieces of {} name it too", other.repository))
+}
+
+/// Each piece on another version of a rule of `due` that no question of
+/// `packets` asks of, with why.
+pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
+    let asked = |repository: &str, piece: &str| {
+        packets.questions.iter().any(|question| {
+            let unit = question.unit.as_ref();
+            question.repository == repository && unit.is_some_and(|unit| unit.name == piece)
+        })
     };
-    if due.iter().all(is_a_packet) {
-        Next::Answer
-    } else {
-        Next::Plan
+    let mut held = Vec::new();
+    for due in due {
+        for on in &due.on {
+            if asked(&due.repository, &on.piece) {
+                continue;
+            }
+            let stays = if on.started {
+                "has started"
+            } else {
+                "is in a repository whose proposal waits for a yes"
+            };
+            held.push(Held {
+                repository: due.repository.clone(),
+                rule: due.rule.clone(),
+                piece: on.piece.clone(),
+                why: format!(
+                    "the piece {} {stays}, so it stays on {}",
+                    on.piece, on.names
+                ),
+            });
+        }
     }
+    held
+}
+
+/// The lines that `new` takes out of `old` and those that it adds, `- ` and
+/// `+ ` before each, in their order.
+pub fn differing(old: &str, new: &str) -> Vec<String> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    // How many lines the longest common run from each pair on holds.
+    let mut common = vec![vec![0usize; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            common[i][j] = if old[i] == new[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut lines) = (0, 0, Vec::new());
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            (i, j) = (i + 1, j + 1);
+        } else if j == new.len() || i < old.len() && common[i + 1][j] >= common[i][j + 1] {
+            lines.push(format!("- {}", old[i]));
+            i += 1;
+        } else {
+            lines.push(format!("+ {}", new[j]));
+            j += 1;
+        }
+    }
+    lines
 }
 
 /// The open bolts of `plans` that a rule of `due` touches, each with why.
 /// `read` is what Boom gives of each due rule, of each rule of an open
 /// piece and of each context, and `changed` the paths of each bolt's
 /// branch. Only a context owns paths in Boom, so a rule touches a path by
-/// its contexts, or by naming the path.
+/// its contexts, or by naming the path. A piece on another version of a
+/// changed rule is a packet's, and marks nothing.
 pub fn marked(due: &[Due], plans: &[OpenPlan], read: &Read, changed: &[Changed]) -> Vec<Marked> {
     let mut marked = Vec::new();
     for plan in plans {
@@ -248,7 +347,9 @@ pub fn marked(due: &[Due], plans: &[OpenPlan], read: &Read, changed: &[Changed])
                 for held in plan.units_of(&bolt.id) {
                     for cited in &held.unit.claims {
                         if same_rule(cited, &due.rule) {
-                            say(format!("its piece {} names {cited}", held.unit.name));
+                            if due.is == Is::New {
+                                say(format!("its piece {} names {cited}", held.unit.name));
+                            }
                             continue;
                         }
                         let Some(of_piece) = read.get(cited) else {
@@ -325,4 +426,16 @@ pub fn cited(due: &[Due], plans: &[OpenPlan]) -> (BTreeSet<String>, BTreeSet<Str
         .filter(|cited| !needed.contains(cited))
         .collect();
     (needed, of_pieces)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lines_that_differ() {
+        let differ = differing("a\nb\nc", "a\nx\nc\nd");
+        assert_eq!(differ, ["- b", "+ x", "+ d"]);
+        assert!(differing("a\nb", "a\nb").is_empty());
+    }
 }

@@ -24,19 +24,15 @@ pub const CLASHES: &str = "clashes.json";
 /// What the run proposed.
 pub const PROPOSED: &str = "proposed.json";
 
-/// All that the sessions of version 3 are given, as text.
+/// All that the session of version 3 is given, as text.
 pub const GIVEN: &str = "given.md";
 /// What the find sorted and marked.
 pub const FOUND: &str = "found.json";
-/// The pieces of work that the first session cuts.
-pub const WORK: &str = "work.json";
-/// That the pieces of work passed their check.
-pub const PIECES: &str = "pieces.json";
-/// What the second session changes in the plan.
+/// The new work and where it goes in the plan, by the session.
 pub const PLAN: &str = "plan.json";
-/// Each choice of the plan that the run wrote, with its reason.
+/// Each choice of the run's plan that it wrote, with its reason.
 pub const PLANNED: &str = "planned.json";
-/// What code refused of a session's file.
+/// What code refused of the session's file.
 pub const REFUSED: &str = "refused.json";
 
 /// The path of the run's file `file`, from the place's tree.

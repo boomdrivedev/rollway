@@ -126,6 +126,9 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
+    /// A change that crosses a context's edge, which the larger model
+    /// answers.
+    CrossesContext,
     /// An act that Rollway's rules, its schema or its store refuse.
     Refused,
 }
@@ -197,17 +200,14 @@ pub struct Touched {
     pub question: u32,
 }
 
-/// A piece that waits and that a plan changes: the whole of what it is
-/// then. Its name and its kind stay.
+/// A piece that waits and that makes new rules hold too, which a session's
+/// plan names on it. Nothing else of it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reshaped {
+pub struct Named {
     /// The unit, by its id.
     pub unit: String,
-    pub placement: Placement,
-    pub words: String,
-    pub points: u32,
+    /// Each new rule that it makes hold, by the brief's version.
     pub claims: Vec<String>,
-    pub waits: Vec<Wait>,
 }
 
 /// The work that the answers ask for in one due repository.
@@ -220,9 +220,11 @@ pub struct Work {
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
     pub cancelled: Vec<Touched>,
-    /// Each piece that a session's plan changes; the answers to questions
-    /// give none.
-    pub reshaped: Vec<Reshaped>,
+    /// Each piece that a session's plan names new rules on; the answers to
+    /// questions give none.
+    pub named: Vec<Named>,
+    /// Each due rule that needs no work, as a session's plan says.
+    pub none: Vec<String>,
 }
 
 impl Work {
@@ -233,7 +235,40 @@ impl Work {
             && self.amended.is_empty()
             && self.split.is_empty()
             && self.cancelled.is_empty()
-            && self.reshaped.is_empty()
+            && self.named.is_empty()
+    }
+
+    /// Joins to this, a session's new work, `packets`, the work that the
+    /// answers to the packets of the same repository ask for. A piece that
+    /// both change is one amended piece with the claims of both, and one
+    /// that a packet ends while the session names a rule on it clashes.
+    fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
+        self.units.extend(packets.units);
+        self.amended.extend(packets.amended);
+        for touched in packets.split.iter().chain(&packets.cancelled) {
+            for named in self.named.iter().filter(|named| named.unit == touched.unit) {
+                clashes.push(Clash::new(
+                    Kind::NameUnknown,
+                    [touched.question],
+                    format!(
+                        "the answer to question {} ends a unit that the plan of the new work says makes {} hold: keep the unit or amend it",
+                        touched.question,
+                        named.claims.join(", ")
+                    ),
+                ));
+            }
+        }
+        self.split.extend(packets.split);
+        self.cancelled.extend(packets.cancelled);
+        for (touched, _) in &mut self.amended {
+            self.named.retain(|named| {
+                let is_one = named.unit == touched.unit;
+                if is_one {
+                    touched.claims.extend(named.claims.iter().cloned());
+                }
+                !is_one
+            });
+        }
     }
 }
 
@@ -242,6 +277,26 @@ impl Work {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Checked {
     pub work: Vec<Work>,
+}
+
+impl Checked {
+    /// This, a session's new work, with `packets`, the work that the answers
+    /// to the packets ask for, in one, or each clash of the two.
+    pub fn with(mut self, packets: Checked) -> Result<Checked, Vec<Clash>> {
+        let mut clashes = Vec::new();
+        for work in packets.work {
+            let mut held = self.work.iter_mut();
+            match held.find(|held| held.repository == work.repository) {
+                Some(held) => held.join(work, &mut clashes),
+                None => self.work.push(work),
+            }
+        }
+        if clashes.is_empty() {
+            Ok(self)
+        } else {
+            Err(clashes)
+        }
+    }
 }
 
 /// A unit as the answers give it, before its bolt and waits are resolved.
@@ -309,6 +364,7 @@ pub fn checked(
             &mut clashes,
         ),
     }
+    let mut is_settled: BTreeSet<u32> = BTreeSet::new();
     if let Some(text) = settled {
         let file = path(SETTLED);
         let mut settled: BTreeMap<u32, Vec<Given>> = BTreeMap::new();
@@ -321,7 +377,25 @@ pub fn checked(
             &mut clashes,
         );
         for (question, answers) in settled {
+            is_settled.insert(question);
             given.insert(question, answers);
+        }
+    }
+    for question in &walked.questions {
+        let number = question.question;
+        if let Some(why) = question
+            .crosses
+            .as_ref()
+            .filter(|_| !is_settled.contains(&number))
+        {
+            clashes.push(Clash::new(
+                Kind::CrossesContext,
+                [number],
+                format!(
+                    "the change of {} in question {number} crosses a context's edge: {why}",
+                    question.claim
+                ),
+            ));
         }
     }
 
@@ -835,6 +909,7 @@ fn resolved(
         amended: work.amended.clone(),
         split: work.split.clone(),
         cancelled: work.cancelled.clone(),
-        reshaped: Vec::new(),
+        named: Vec::new(),
+        none: Vec::new(),
     }
 }

@@ -79,8 +79,8 @@ enum Command {
         /// flume knows
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// A kind that a unit may name, given again for each, else `change`
-        /// and `chore`
+        /// A kind that a unit may name, given again for each, else each that
+        /// flume can run in the repository and land
         #[arg(long = "kind")]
         kinds: Vec<String>,
         /// The recipient of the planning run's ends, a terminal's session or
@@ -213,18 +213,14 @@ enum Step {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
-    /// Find what is due over the whole plan, write it for the run's
-    /// sessions, and say by the exit which stage runs next
+    /// Find what is due over the whole plan, write it for the run's models,
+    /// and say by the exit which stage runs next
     Find {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
-    /// Check the pieces of work that the first session cut
-    Pieces {
-        /// The brief's file: the launch's parameters
-        brief: PathBuf,
-    },
-    /// Check what the second session changes in the plan, and propose it
+    /// Check the session's new work and the answers to the packets, and
+    /// propose both
     Change {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
@@ -519,7 +515,7 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
 fn planning(build: Build, step: Step) -> Outcome {
-    let var = |name| std::env::var_os(name);
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
@@ -536,7 +532,6 @@ fn planning(build: Build, step: Step) -> Outcome {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
             Step::Find { brief } => commands::planning::find(&mut planning, &brief).await,
-            Step::Pieces { brief } => commands::planning::pieces(&mut planning, &brief).await,
             Step::Change { brief } => commands::planning::change(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
         }

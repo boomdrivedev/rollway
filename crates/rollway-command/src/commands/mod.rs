@@ -9,8 +9,8 @@
 //! `--json`, the one form of the family's tools
 //! (every-tool-prints-an-error-in-one-json-form), with exit 1. A planning
 //! run whose answers clash commits the clashes, prints an error too, and
-//! exits 3, so that the run reaches its larger model, and a planning run's
-//! find exits with the number that takes the run to its next stage.
+//! exits 3, so that the run reaches its larger model. Each other exit of a
+//! planning run's command takes the run to its next stage.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -147,7 +147,7 @@ pub enum Refused {
     /// A planning run's answers clash: it committed the clashes, which
     /// this answer names, for the larger model: the kind `conflict`.
     Clashes(Answer),
-    /// No refusal: a planning run's find committed what it found, and its
+    /// A planning run's command committed what it found or refused, and its
     /// exit, the number, says which stage runs next.
     Goes(Answer, u8),
 }

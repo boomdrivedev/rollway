@@ -1,4 +1,4 @@
-//! The text that the sessions of a planning run are given, `given.md`: the
+//! The text that the session of a planning run is given, `given.md`: the
 //! drive's constitution and its context map, the rest of the drive, the
 //! whole plan of each due repository, and each due rule whole, the most
 //! stable first, so that one run's text starts as another's
@@ -8,7 +8,7 @@
 use rollway_brief::Brief;
 use rollway_rules::{Change, Standing};
 
-use super::find::{same_rule, Found, Is, Read};
+use super::find::{differing, same_rule, Found, Is, Read};
 use super::open::{MembersChange, OpenPlan, UnitStands};
 use super::walk::record_name;
 
@@ -154,8 +154,7 @@ fn whole_plan(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
         let owner = bolt.owner.as_deref().unwrap_or("nobody");
         text.push_str(&format!("- owner: {owner}\n"));
         let mut changed = giving.found.changed.iter();
-        let changed =
-            changed.find(|each| each.repository == *repository && each.bolt == bolt.name);
+        let changed = changed.find(|each| each.repository == *repository && each.bolt == bolt.name);
         let is_unread = giving
             .unread
             .iter()
@@ -243,9 +242,15 @@ fn waiting(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
             }
         ));
     }
-    for made in giving.members.iter().filter(|made| made.proposal == *proposal) {
+    for made in giving
+        .members
+        .iter()
+        .filter(|made| made.proposal == *proposal)
+    {
         let words = change_words(giving.standing, plan, made);
-        text.push_str(&format!("- a member changed it, and it stays so: {words}\n"));
+        text.push_str(&format!(
+            "- a member changed it, and it stays so: {words}\n"
+        ));
     }
 }
 
@@ -302,9 +307,14 @@ fn due(text: &mut String, giving: &Giving<'_>) {
     for due in &giving.found.due {
         let is = match due.is {
             Is::New => "new: no piece makes it hold",
-            Is::Changed => "changed: a piece was planned on another version",
+            Is::Changed => {
+                "changed: a piece was planned on another version, and this session plans nothing for it"
+            }
         };
-        text.push_str(&format!("\n### In {}: {}\n\n{is}.\n", due.repository, due.rule));
+        text.push_str(&format!(
+            "\n### In {}: {}\n\n{is}.\n",
+            due.repository, due.rule
+        ));
         for on in &due.on {
             let bolt = on.bolt.as_deref().map_or_else(
                 || "in no bolt".to_owned(),
@@ -349,46 +359,9 @@ fn due(text: &mut String, giving: &Giving<'_>) {
     }
 }
 
-/// The lines that `new` takes out of `old` and those that it adds, `- ` and
-/// `+ ` before each, in their order.
-pub fn differing(old: &str, new: &str) -> Vec<String> {
-    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    // How many lines the longest common run from each pair on holds.
-    let mut common = vec![vec![0usize; new.len() + 1]; old.len() + 1];
-    for i in (0..old.len()).rev() {
-        for j in (0..new.len()).rev() {
-            common[i][j] = if old[i] == new[j] {
-                common[i + 1][j + 1] + 1
-            } else {
-                common[i + 1][j].max(common[i][j + 1])
-            };
-        }
-    }
-    let (mut i, mut j, mut lines) = (0, 0, Vec::new());
-    while i < old.len() || j < new.len() {
-        if i < old.len() && j < new.len() && old[i] == new[j] {
-            (i, j) = (i + 1, j + 1);
-        } else if j == new.len() || i < old.len() && common[i + 1][j] >= common[i][j + 1] {
-            lines.push(format!("- {}", old[i]));
-            i += 1;
-        } else {
-            lines.push(format!("+ {}", new[j]));
-            j += 1;
-        }
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_lines_that_differ() {
-        let differ = differing("a\nb\nc", "a\nx\nc\nd");
-        assert_eq!(differ, ["- b", "+ x", "+ d"]);
-        assert!(differing("a\nb", "a\nb").is_empty());
-    }
 
     #[test]
     fn a_claims_own_headings_go_under_it() {

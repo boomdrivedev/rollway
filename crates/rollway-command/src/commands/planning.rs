@@ -1,9 +1,9 @@
 //! `rollway planning walk` and `rollway planning propose`, a planning run's
 //! command stages, and those of its version 3: `find`, which writes all that
-//! the run's sessions are given and says which runs next, `pieces`, which
-//! checks the work that one cut, and `change`, which checks what the other
-//! changes in the plan and proposes it. Each is on the brief that its launch gives as its
-//! parameters' file (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
+//! the run's models are given and says which runs next, and `change`, which
+//! checks the session's new work and the small model's answers and proposes
+//! both. Each is on the brief that its launch gives as its parameters' file
+//! (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
 //! a-planning-launch-reads-the-drive-only-through-its-brief). Each takes
 //! its drive from the brief alone, reads the drive's store once, and
 //! commits its one file in the folder that it runs in. The run's place is
@@ -26,16 +26,15 @@ use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
-use crate::planning::answers::{self, Clash, Kind};
-use crate::planning::change as plan_change;
+use crate::planning::answers::{self, Checked, Clash, Kind};
+use crate::planning::change::{self as plan_change, PlanFile, Refusals};
 use crate::planning::commit::{
-    self, ANSWERS, CLASHES, FOUND, GIVEN, PIECES, PLAN, PLANNED, PROPOSED, QUESTIONS, REFUSED,
-    SETTLED, WORK,
+    self, ANSWERS, CLASHES, FOUND, GIVEN, PLAN, PLANNED, PROPOSED, QUESTIONS, REFUSED, SETTLED,
 };
-use crate::planning::find::{self, Changed, Found};
+use crate::planning::find::{self, Changed, Found, Next};
 use crate::planning::given::{self, Drive, Giving};
 use crate::planning::open::{MembersChange, OpenPlan};
-use crate::planning::pieces::{self as cut, Refusals, WorkFile};
+use crate::planning::reasons::Planned;
 use crate::planning::walk::{self, record_name, Questions};
 use crate::store::drive_store::{Reading, WriteError};
 use crate::store::DriveStore;
@@ -287,6 +286,31 @@ pub struct Clashed {
     pub written: Proposed,
 }
 
+/// The walk's questions of this run, of the drive that `brief` names.
+fn questions(planning: &Planning, brief: &Brief) -> Result<Questions, Refused> {
+    let walked: Questions = run_json(&planning.folder, QUESTIONS)?.ok_or_else(|| {
+        Refused::InvalidInput(format!(
+            "{} is not there: the walk commits it before the run proposes",
+            commit::path(QUESTIONS)
+        ))
+    })?;
+    of_the_drive(&walked.drive, QUESTIONS, brief)?;
+    Ok(walked)
+}
+
+/// Refuses the run's file `file` where it is of another drive, `drive`, than
+/// `brief`.
+fn of_the_drive(drive: &str, file: &str, brief: &Brief) -> Result<(), Refused> {
+    if drive == brief.drive {
+        return Ok(());
+    }
+    Err(Refused::InvalidInput(format!(
+        "{} is of the drive {drive}, and the brief names {}",
+        commit::path(file),
+        brief.drive
+    )))
+}
+
 /// A run's proposal composed against the drive's store as one read gave
 /// it: the acts to write, or the clashes.
 pub struct Composition {
@@ -300,30 +324,8 @@ pub struct Composition {
 /// give.
 pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition, Refused> {
     let (brief, store) = briefed(planning, file)?;
-    let folder = &planning.folder;
-    let read = |name: &str| commit::read(folder, name).map_err(Refused::Words);
-    let walked: Questions = match read(QUESTIONS)? {
-        None => {
-            return Err(Refused::InvalidInput(format!(
-                "{} is not there: the walk commits it before the run proposes",
-                commit::path(QUESTIONS)
-            )));
-        }
-        Some(text) => serde_json::from_str(&text).map_err(|error| {
-            Refused::InvalidInput(format!(
-                "{} does not read: {error}",
-                commit::path(QUESTIONS)
-            ))
-        })?,
-    };
-    if walked.drive != brief.drive {
-        return Err(Refused::InvalidInput(format!(
-            "{} is of the drive {}, and the brief names {}",
-            commit::path(QUESTIONS),
-            walked.drive,
-            brief.drive
-        )));
-    }
+    let walked = questions(planning, &brief)?;
+    let read = |name: &str| commit::read(&planning.folder, name).map_err(Refused::Words);
     let answers = read(ANSWERS)?;
     let settled = read(SETTLED)?;
     let (standing, acts) = store
@@ -577,42 +579,42 @@ fn found(planning: &Planning, brief: &Brief) -> Result<Found, Refused> {
             commit::path(FOUND)
         ))
     })?;
-    if found.drive != brief.drive {
-        return Err(Refused::InvalidInput(format!(
-            "{} is of the drive {}, and the brief names {}",
-            commit::path(FOUND),
-            found.drive,
-            brief.drive
-        )));
-    }
+    of_the_drive(&found.drive, FOUND, brief)?;
     Ok(found)
 }
 
-/// Commits what code refuses of the session's file `file`, and gives it as
-/// the words that go back to the session.
-fn refused(planning: &Planning, file: &str, refusals: Vec<String>) -> Refused {
+/// Commits what code refuses of the session's file, which takes the run back
+/// to the session once: the exit is 4 the first time, and 1 the second, so
+/// that the place waits for its caller.
+fn refused(planning: &Planning, refusals: Vec<String>) -> Refused {
+    let is_again = match commit::read(&planning.folder, REFUSED) {
+        Ok(held) => held.is_some(),
+        Err(why) => return Refused::Words(why),
+    };
     let refused = Refusals {
-        file: commit::path(file),
+        file: commit::path(PLAN),
         refusals,
     };
     let count = counted(refused.refusals.len(), "refusal", "refusals");
-    let committed = commit::committed_all(
+    if let Err(why) = commit::committed_all(
         &planning.git,
         &planning.folder,
         &[(REFUSED, commit::pretty(&refused))],
-        &format!("name {count} of {file}"),
-    );
-    let committed = match committed {
-        Ok(_) => commit::path(REFUSED),
-        Err(why) => return Refused::Words(why),
-    };
-    let mut text = format!("rollway: {} is refused, as {committed} says:\n", refused.file);
+        &format!("name {count} of {PLAN}"),
+    ) {
+        return Refused::Words(why);
+    }
+    let committed = commit::path(REFUSED);
+    let mut text = format!("{} is refused, as {committed} says:\n", refused.file);
     for refusal in &refused.refusals {
         text.push_str(&format!("  {refusal}\n"));
     }
+    if is_again {
+        return Refused::Words(text);
+    }
     let mut json = json!(refused);
     json["committed"] = json!(committed);
-    Refused::Clashes(Answer { text, json })
+    Refused::Goes(Answer { text, json }, 4)
 }
 
 /// What Boom gives of the drive's constitution and context map, and of each
@@ -725,7 +727,7 @@ fn changed(planning: &Planning, plans: &[OpenPlan]) -> (Vec<Changed>, Vec<(Strin
 }
 
 /// Finds all that is due by the brief of the file `file` over the whole
-/// plan, commits what the run's sessions are given, what it sorted and
+/// plan, commits what the run's models are given, what it sorted and
 /// marked, and the packets of changed work, and says by its exit which
 /// stage runs next.
 pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
@@ -733,18 +735,26 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let held = Held::read(&store).await?;
     let plans = held.plans(&brief);
     let (due, unplanned) = find::due(&brief, &plans);
-    let packets = find::packets(&brief, &held.standing, held.point, &held.answers);
     let drive = if due.is_empty() {
         Drive::default()
     } else {
         from_boom(&*planning.run, &brief, &due, &plans).map_err(Refused::Words)?
     };
     let (changed, unread) = changed(planning, &plans);
-    let next = find::next(&due, &plans, &drive.read);
+    let packets = find::packets(
+        &brief,
+        &held.standing,
+        held.point,
+        &held.answers,
+        &due,
+        &drive.read,
+    );
+    let next = Next::of(&due, &packets);
     let marked = find::marked(&due, &plans, &drive.read, &changed);
     let found = Found {
         drive: brief.drive.clone(),
         point: held.point,
+        held: find::held(&due, &packets),
         due,
         marked,
         changed,
@@ -752,7 +762,7 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
         unplanned,
     };
     let given = if found.due.is_empty() {
-        "# What this run is given\n\nNothing is due for a session.\n".to_owned()
+        "# What this run is given\n\nNothing is due.\n".to_owned()
     } else {
         given::text(&Giving {
             brief: &brief,
@@ -785,6 +795,9 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
         };
         text.push_str(&format!("{is} in {}: {}\n", due.repository, due.rule));
     }
+    for held in &found.held {
+        text.push_str(&format!("held in {}: {}\n", held.repository, held.why));
+    }
     for unplanned in &found.unplanned {
         text.push_str(&format!(
             "unplanned in {}: {}, as {}\n",
@@ -810,97 +823,125 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     }
 }
 
-/// Checks the work that the run's first session cut, `work.json`, and
-/// commits that it passed, or commits each refusal and exits 3.
-pub async fn pieces(planning: &mut Planning, file: &Path) -> Outcome {
-    let (brief, store) = briefed(planning, file)?;
-    let found = found(planning, &brief)?;
-    let held = Held::read(&store).await?;
-    let text = commit::read(&planning.folder, WORK).map_err(Refused::Words)?;
-    let work = match text {
-        None => Err(vec!["the file is not there".to_owned()]),
-        Some(text) => cut::checked(&text, &found, &held.plans(&brief)),
-    };
-    let work = work.map_err(|refusals| refused(planning, WORK, refusals))?;
-    let passed = json!({
-        "pieces": work.pieces.len(),
-        "made": work.made.len(),
-        "none": work.none.len(),
-        "missing": work.missing.len(),
-    });
-    let cut = counted(work.pieces.len(), "piece", "pieces");
-    commit::committed_all(
-        &planning.git,
-        &planning.folder,
-        &[(PIECES, commit::pretty(&passed))],
-        &format!("take {cut} of work"),
-    )
-    .map_err(Refused::Words)?;
-    Ok(Answer {
-        text: format!("{cut} of work, each checked\n"),
-        json: passed,
-    })
-}
-
-/// Checks what the run's second session changes in the plan, `plan.json`,
-/// writes it as the acts of the run, and commits each choice with its
-/// reason; or commits each refusal, writes nothing and exits 3. Where
-/// nothing was due, it proposes the due elaborations alone.
+/// Checks the new work that the run's session wrote, `plan.json`, where new
+/// work is due, and the answers to the packets, where planned work changed,
+/// and writes both as the acts of one run, with the reason of each choice.
+/// What it refuses of the session's file it commits, with exit 4, and the
+/// answers that clash, or that do not fit the new work, with exit 3: it then
+/// writes nothing to the store. A second refusal of either exits 1. Where
+/// nothing is due and nothing changed, it says so, and proposes the due
+/// elaborations alone.
 pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let found = found(planning, &brief)?;
+    let walked = questions(planning, &brief)?;
     let held = Held::read(&store).await?;
-    let text = commit::read(&planning.folder, PLAN).map_err(Refused::Words)?;
-    let work: Option<WorkFile> = run_json(&planning.folder, WORK)?;
-    let plans = held.plans(&brief);
-    let checked = match text {
-        None if found.due.is_empty() => Ok(Default::default()),
-        None => Err(vec!["the file is not there".to_owned()]),
-        Some(text) => plan_change::checked(
-            &text,
-            &plan_change::Against {
-                brief: &brief,
-                standing: &held.standing,
-                found: &found,
-                plans: &plans,
-                work: work.as_ref(),
-                members: &held.members,
-            },
-        ),
-    };
-    let (checked, planned) = checked.map_err(|refusals| refused(planning, PLAN, refusals))?;
-    let walked = Questions {
-        drive: found.drive.clone(),
-        point: found.point,
-        questions: Vec::new(),
-        elaborations: found.elaborations.clone(),
-        unplanned: Vec::new(),
-        in_flight: Vec::new(),
-    };
+    let next = Next::of(&found.due, &walked);
     let at = moment((planning.clock)());
+
+    let (new, file) = if matches!(next, Next::Plan | Next::Both) {
+        match new_work(planning, &brief, &found, &held, &walked, &at)? {
+            Ok((new, file)) => (new, Some(file)),
+            Err(refusals) => return Err(refused(planning, refusals)),
+        }
+    } else {
+        (Checked::default(), None)
+    };
+    let read = |name: &str| commit::read(&planning.folder, name).map_err(Refused::Words);
+    let packets = if walked.questions.is_empty() {
+        Ok(Checked::default())
+    } else {
+        let (answers, settled) = (read(ANSWERS)?, read(SETTLED)?);
+        let (answers, settled) = (answers.as_deref(), settled.as_deref());
+        answers::checked(&brief, &walked, answers, settled, &held.standing)
+    };
+    let has_clashed = read(CLASHES)?.is_some();
+    let composed = match packets.and_then(|packets| new.with(packets)) {
+        Err(clashes) => Err(clashes),
+        Ok(checked) => composed(planning, &brief, &walked, &checked, &held, &at)?,
+    };
+    let planned = Planned {
+        new: file,
+        held: found.held,
+    };
+    if composed.is_ok() {
+        commit::committed_all(
+            &planning.git,
+            &planning.folder,
+            &[(PLANNED, commit::pretty(&planned))],
+            "keep the reason of each choice",
+        )
+        .map_err(Refused::Words)?;
+    }
+    let mut answer = match write(planning, Composition { store, composed }).await {
+        Err(Refused::Clashes(clashed)) if has_clashed => {
+            return Err(Refused::Words(clashed.text));
+        }
+        outcome => outcome?,
+    };
+    let mut words = planned.words();
+    if next == Next::Propose && words.is_empty() {
+        words = "nothing is due and nothing changed: the plan stays as it is\n".to_owned();
+    }
+    answer.text.insert_str(0, &words);
+    answer.json["planned"] = json!(planned);
+    Ok(answer)
+}
+
+/// The new work of the session's file, checked and judged alone, with the
+/// file; or each refusal, which goes back to the session.
+#[allow(clippy::type_complexity)]
+fn new_work(
+    planning: &mut Planning,
+    brief: &Brief,
+    found: &Found,
+    held: &Held,
+    walked: &Questions,
+    at: &str,
+) -> Result<Result<(Checked, PlanFile), Vec<String>>, Refused> {
+    let Some(text) = commit::read(&planning.folder, PLAN).map_err(Refused::Words)? else {
+        return Ok(Err(vec!["the file is not there".to_owned()]));
+    };
+    let plans = held.plans(brief);
+    let against = plan_change::Against {
+        brief,
+        standing: &held.standing,
+        found,
+        plans: &plans,
+        members: &held.members,
+    };
+    let (new, file) = match plan_change::checked(&text, &against) {
+        Ok(checked) => checked,
+        Err(refusals) => return Ok(Err(refusals)),
+    };
+    let composed = composed(planning, brief, walked, &new, held, at)?;
+    Ok(match composed {
+        Ok(_) => Ok((new, file)),
+        Err(clashes) => Err(clashes.into_iter().map(|clash| clash.words).collect()),
+    })
+}
+
+/// The acts that `checked` gives, judged over what `held` read, or each
+/// clash.
+fn composed(
+    planning: &mut Planning,
+    brief: &Brief,
+    walked: &Questions,
+    checked: &Checked,
+    held: &Held,
+    at: &str,
+) -> Result<Result<Vec<Composed>, Vec<Clash>>, Refused> {
     let against = Against {
         standing: &held.standing,
         maker: &held.acts,
-        at: &at,
+        at,
         ids: &mut *planning.ids,
     };
-    let composed = match acts::composed(&brief, &walked, &checked, against) {
-        Ok(composed) => composed,
-        Err(Failed::Clashes(clashes)) => {
-            let words = clashes.into_iter().map(|clash| clash.words).collect();
-            return Err(refused(planning, PLAN, words));
-        }
-        Err(Failed::Words(words)) => return Err(Refused::Words(words)),
-    };
-    commit::committed_all(
-        &planning.git,
-        &planning.folder,
-        &[(PLANNED, commit::pretty(&planned))],
-        "keep the reason of each choice",
-    )
-    .map_err(Refused::Words)?;
-    let composed = Ok(composed);
-    write(planning, Composition { store, composed }).await
+    match acts::composed(brief, walked, checked, against) {
+        Ok(composed) => Ok(Ok(composed)),
+        Err(Failed::Clashes(clashes)) => Ok(Err(clashes)),
+        Err(Failed::Words(words)) => Err(Refused::Words(words)),
+    }
 }
 
 /// Proposes from the answers to the walk's questions of the brief of the
@@ -925,6 +966,9 @@ mod tests {
     use crate::commands::printed;
     use crate::commands::support::{self, NOW};
     use crate::store::open::tests::build;
+
+    /// The runs of version 3.
+    mod whole;
 
     const ROLLWAY: &str = "boomdrivedev/rollway";
     const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";
@@ -1275,20 +1319,16 @@ mod tests {
     /// Commits `answers` as the small model's answers, as the stage
     /// `answer` does.
     fn answered(folder: &Path, answers: Vec<Value>) {
-        let file = folder.join(".rollway-planning/answers.json");
-        std::fs::write(file, json!({"answers": answers}).to_string()).unwrap();
-        git(folder, &["add", "--", ".rollway-planning/answers.json"]);
-        git(
-            folder,
-            &[
-                "commit",
-                "--quiet",
-                "-m",
-                "chore(planning): answer the questions",
-                "--",
-                ".rollway-planning/answers.json",
-            ],
-        );
+        wrote(folder, "answers.json", &json!({"answers": answers}));
+    }
+
+    /// Commits `value` as the run's file `file`, as an agent's stage does.
+    fn wrote(folder: &Path, file: &str, value: &Value) {
+        let path = format!(".rollway-planning/{file}");
+        std::fs::write(folder.join(&path), value.to_string()).unwrap();
+        git(folder, &["add", "--", &path]);
+        let says = "chore(planning): answer";
+        git(folder, &["commit", "--quiet", "--allow-empty", "-m", says]);
     }
 
     /// The JSON of the run's file `file` of `folder`.
