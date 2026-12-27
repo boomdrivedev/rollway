@@ -90,6 +90,14 @@ pub struct MergedBolt {
     pub at: String,
 }
 
+/// Where a unit merged, as its `v1.UnitMerged` or `v2.UnitMerged` gives it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct MergedUnit {
+    pub unit: String,
+    /// The commit that it merged as.
+    pub revision: String,
+}
+
 /// Why a write took no act.
 #[derive(Debug)]
 pub enum WriteError {
@@ -259,17 +267,18 @@ impl Reading<'_> {
     /// store's order that the rules took, passing over each that they
     /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
-        let mut found = None;
-        for (_, args) in self.taken(&MERGES)? {
-            let unit = args.get("unit").and_then(Value::as_str);
-            let revision = args.get("revision").and_then(Value::as_str);
-            if let (Some(unit), Some(revision)) = (unit, revision) {
-                if units.contains(&unit) {
-                    found = Some((unit.to_owned(), revision.to_owned()));
-                }
-            }
-        }
-        Ok(found)
+        let merges = self.merged_units()?.into_iter().rev();
+        let mut of = merges.filter(|merge| units.contains(&merge.unit.as_str()));
+        Ok(of.next().map(|merge| (merge.unit, merge.revision)))
+    }
+
+    /// Each unit that merged, the newest last: each event of [`MERGES`] that
+    /// the rules took and that names its unit and its revision.
+    pub fn merged_units(&self) -> Result<Vec<MergedUnit>, String> {
+        let merges = self.taken(&MERGES)?.into_iter();
+        Ok(merges
+            .filter_map(|(_, args)| serde_json::from_value(args).ok())
+            .collect())
     }
 
     /// The position in flume's store of the drive that this store's runs

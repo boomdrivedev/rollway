@@ -826,7 +826,7 @@ impl Pass {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use rollway_rules::{Bolt, BoltState};
 
     use super::*;
@@ -836,7 +836,7 @@ mod tests {
     pub(super) const LATER: &str = "2026-12-12T10:00:00Z";
 
     /// The bolt `0xb0 + n` of `ROLLWAY`, open, named `name`.
-    pub(super) fn bolt(n: u8, name: &str) -> Bolt {
+    pub(in crate::commands) fn bolt(n: u8, name: &str) -> Bolt {
         Bolt {
             bolt: id(0xb0 + n),
             repository: ROLLWAY.into(),
@@ -851,7 +851,7 @@ mod tests {
 
     /// The queued unit `0xc0 + n` of `ROLLWAY` named `name`, in the bolt
     /// `0xb0 + bolt` or in none, that waits for the units `waits`.
-    pub(super) fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Unit {
+    pub(in crate::commands) fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Unit {
         Unit {
             id: id(0xc0 + n),
             repository: ROLLWAY.into(),
@@ -868,7 +868,7 @@ mod tests {
 
     /// The plan of `bolts` in their line and `units`, each queued unit of
     /// which entered it at `AT`.
-    pub(super) fn plan(bolts: Vec<Bolt>, units: Vec<Unit>) -> Plan {
+    pub(in crate::commands) fn plan(bolts: Vec<Bolt>, units: Vec<Unit>) -> Plan {
         let mut standing = Standing::default();
         standing.plan.lines.insert(
             ROLLWAY.into(),

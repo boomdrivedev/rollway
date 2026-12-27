@@ -119,12 +119,14 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// The sheet of one proposal
+    /// The sheet of one proposal, or what one unit is part of
     Show {
-        /// The proposal, by its id or a prefix of it, else the one that
-        /// waits
-        proposal: Option<String>,
-        /// Every word, with each version, id, owner, part and change
+        /// The proposal, by its id or a prefix of it, or the unit, by its
+        /// id, its name or a prefix of its id, else the proposal that waits
+        #[arg(value_name = "PROPOSAL OR UNIT")]
+        named: Option<String>,
+        /// Every word of a proposal, with each version, id, owner, part and
+        /// change. A unit's answer always gives every word
         #[arg(long)]
         full: bool,
     },
@@ -551,9 +553,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             commands::start::start(host, &session, &starting, &mut screen(json)).await
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal, full } => {
-            commands::show::show(host, proposal.as_deref(), full).await
-        }
+        Command::Show { named, full } => commands::show::show(host, named.as_deref(), full).await,
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),

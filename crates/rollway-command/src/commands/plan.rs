@@ -396,7 +396,7 @@ pub(crate) fn waits_words(names: &[String]) -> String {
 
 /// The row of a unit of `plan`: its name, its kind, its points, its state
 /// and the units that it waits for.
-fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
+pub(crate) fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
     let waits: Vec<String> = unit.waits.iter().map(|id| name_in(plan, id)).collect();
     vec![
         unit.name.clone(),

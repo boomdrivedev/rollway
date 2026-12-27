@@ -121,6 +121,44 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 - **WHEN** the plan is read, with `--json`, from a store that passed over no event
 - **THEN** the text gives no act passed over, and the JSON's `passed_over` is empty
 
+### Requirement: A unit's read gives what the unit is part of
+
+`rollway show` given a unit SHALL give, as text and as JSON, the unit's words, its claims by version, its kind, points and state, the units that it waits for, its repository, and its bolt with its name, goal and state. It SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as, and each unit that waits for it. It SHALL give each act that the store passed over on the unit, or on its bolt and no unit. The text SHALL leave out a part that holds nothing.
+
+#### Scenario: A started unit of a bolt
+
+- **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
+- **THEN** the answer gives its words, its claims, its bolt's name and goal, both units beside it with their state, the merged unit with its commit, and the queued unit as one that waits for it, and nothing of another bolt
+
+#### Scenario: A unit that merged first
+
+- **WHEN** `rollway --json show` is given a merged unit, and another unit of its bolt merged after it
+- **THEN** `merged_before` is empty, and `beside` gives the other unit
+
+#### Scenario: A piece with no bolt
+
+- **WHEN** `rollway --json show` is given a piece with no bolt whose repository's one other such piece merged
+- **THEN** `bolt` is null, and `beside` is empty
+
+### Requirement: A unit is shown by its id, its name or a prefix of its id
+
+`rollway show` SHALL take what it is given as a proposal first, and as a unit where it names no proposal. It SHALL take a unit by its id, else by its name, a unit in work before one that merged or was dropped, else by a prefix of its id. Where several units match, it SHALL refuse the command naming each by its id and its repository. Where neither a proposal nor a unit matches, it SHALL refuse the command saying so.
+
+#### Scenario: A name that a merged unit and a queued unit share
+
+- **WHEN** `rollway show` is given a name that a merged unit and a queued unit have
+- **THEN** it gives the queued unit
+
+#### Scenario: A prefix of several units
+
+- **WHEN** `rollway show` is given a prefix that the ids of several units share, and that names no proposal
+- **THEN** it is refused naming each of those units by its id
+
+#### Scenario: A word that names nothing
+
+- **WHEN** `rollway show` is given a word that names no proposal and no unit
+- **THEN** it is refused, and the words say that it names no proposal and no unit
+
 ### Requirement: With --json an error is one object named error
 
 With `--json`, a command that gives no answer SHALL print one JSON object on standard output, whose `error` holds `kind`, a word in snake case, `message`, the reason for a person, and `next`, a list of commands, empty where none helps. It SHALL print nothing on standard error. An error of kind `refused` SHALL also hold `rule` and `offer`, the changes that the rules offer, and an error of another kind SHALL hold neither.
