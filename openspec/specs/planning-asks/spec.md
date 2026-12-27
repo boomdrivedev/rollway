@@ -54,16 +54,16 @@ The ask SHALL find the repository's name in Boom as the one that Boom registers 
 
 ### Requirement: An asked claim is due because a member asked
 
-The brief of an ask SHALL give the repository the reason `asked` with no link, and each claim `held` false and no intent. It SHALL give no member for the repository's new bolts, and no due intent. It SHALL give as the kinds that a unit may name each kind that `--kind` names, else `change` and `chore`.
+The brief of an ask SHALL give the repository the reason `asked` with no link, and each claim `held` false and no intent. It SHALL give no member for the repository's new bolts, and no due intent. It SHALL give as the kinds that a unit may name each kind that `--kind` names, else each kind that flume says can run in the repository.
 
 #### Scenario: The brief of an ask
 
-- **WHEN** an ask with no `--kind` names one claim
+- **WHEN** an ask with no `--kind` names one claim, and flume says that `flume/change@13` and `flume/chore@2` can run there
 - **THEN** the brief gives the reason `asked` with a null link, the claim with `held` false and no intent, a null owner, no due intent, and the kinds `change` and `chore`
 
 #### Scenario: The kinds named
 
-- **WHEN** an ask is given `--kind change --kind fix`
+- **WHEN** an ask is given `--kind change --kind fix`, and flume refuses neither
 - **THEN** the brief gives the kinds `change` and `fix`
 
 ### Requirement: The run's place is made in the repository's clone on the host
@@ -186,3 +186,26 @@ An ask SHALL end its launch at one hour, and each other call to `boom` or `flume
 
 - **WHEN** an ask reads a claim in Boom and then launches its run
 - **THEN** the read has a limit of 30 seconds and the launch a limit of one hour
+
+### Requirement: The sheet of an ask says why
+
+Where the run left its reasons, the sheet that an ask prints SHALL say where each piece goes and why in a line, what becomes of each open bolt that the new work touches, each rule that needs no work with its reason, under `For you to decide` each bolt that could be split or cancelled, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing.
+
+#### Scenario: A run that left its reasons
+
+- **WHEN** a run's place holds a `planned.json`
+- **THEN** the sheet gives each of its reasons by the piece, the bolt or the rule that it is of
+
+### Requirement: An ask plans with the kinds that can run
+
+Before it launches, an ask SHALL ask flume once, with `flume status --binding --json --repository <folder>`, which kinds can run in the repository's folder. A kind can run where flume gives its newest version there with no refusal and says that it lands. Where no kind can run, or `--kind` names one that flume refuses or does not give, the ask SHALL be refused with flume's words for each and the file to change, and SHALL launch nothing.
+
+#### Scenario: A kind that can't run
+
+- **WHEN** an ask names `--kind change`, and flume refuses `flume/change@13` there with words of its own
+- **THEN** the ask exits 1 with those words, and launches nothing
+
+#### Scenario: No kind that fits
+
+- **WHEN** flume refuses each kind of the repository
+- **THEN** the ask exits 1 with the words for each kind and names `.config/flume.toml`
