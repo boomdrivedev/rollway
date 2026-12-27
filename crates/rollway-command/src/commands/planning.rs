@@ -1,5 +1,8 @@
-//! `rollway planning walk` and `rollway planning propose`: a planning run's
-//! two command stages, each on the brief that its launch gives as its
+//! `rollway planning walk` and `rollway planning propose`, a planning run's
+//! command stages, and those of its version 3: `find`, which writes all that
+//! the run's sessions are given and says which runs next, `pieces`, which
+//! checks the work that one cut, and `change`, which checks what the other
+//! changes in the plan and proposes it. Each is on the brief that its launch gives as its
 //! parameters' file (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
 //! a-planning-launch-reads-the-drive-only-through-its-brief). Each takes
 //! its drive from the brief alone, reads the drive's store once, and
@@ -11,19 +14,30 @@ use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
+use rollway_rules::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
+use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
 use super::{moment, Answer, Outcome, Refused};
+use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, v5, Event};
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Clash, Kind};
-use crate::planning::commit::{self, ANSWERS, CLASHES, PROPOSED, QUESTIONS, SETTLED};
-use crate::planning::walk::{self, Questions};
-use crate::store::drive_store::WriteError;
+use crate::planning::change as plan_change;
+use crate::planning::commit::{
+    self, ANSWERS, CLASHES, FOUND, GIVEN, PIECES, PLAN, PLANNED, PROPOSED, QUESTIONS, REFUSED,
+    SETTLED, WORK,
+};
+use crate::planning::find::{self, Changed, Found};
+use crate::planning::given::{self, Drive, Giving};
+use crate::planning::open::{MembersChange, OpenPlan};
+use crate::planning::pieces::{self as cut, Refusals, WorkFile};
+use crate::planning::walk::{self, record_name, Questions};
+use crate::store::drive_store::{Reading, WriteError};
 use crate::store::DriveStore;
 
 /// The variable in which flume gives a command stage's run its place's id
@@ -46,6 +60,9 @@ pub struct Planning {
     /// The value of [`FLUME_PLACE_ID`], the run's place where its brief
     /// names none, an empty one passed over.
     pub place: Option<String>,
+    /// The call that runs `boom`, from which version 3 reads each due rule
+    /// whole.
+    pub run: Box<dyn Run>,
 }
 
 /// The brief of the file `file`, with the run's place that flume gives where
@@ -490,6 +507,402 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
     Err(Refused::Clashes(Answer { text, json }))
 }
 
+/// What version 3's commands read of the drive's store at once.
+struct Held {
+    standing: rollway_rules::Standing,
+    point: u64,
+    answers: Vec<crate::store::tables::PartAnswerColumns>,
+    acts: rollway_rules::signed::Maker,
+    members: Vec<MembersChange>,
+}
+
+impl Held {
+    async fn read(store: &DriveStore) -> Result<Held, Refused> {
+        let read = |reading: &Reading<'_>| {
+            let standing = reading.standing()?;
+            let mut members = Vec::new();
+            for proposal in standing.proposals.iter().filter(|each| each.waits()) {
+                let id = &proposal.proposal;
+                for args in reading.events(v5::ProposalChanged::NAME, "proposal", id)? {
+                    // A run's change names its place.
+                    if args["place"].is_string() {
+                        continue;
+                    }
+                    let change: Change = serde_json::from_value(args["change"].clone())
+                        .map_err(|error| format!("a change of {id} does not read: {error}"))?;
+                    members.push(MembersChange {
+                        proposal: id.clone(),
+                        change,
+                    });
+                }
+            }
+            Ok(Held {
+                standing,
+                point: reading.count()?,
+                answers: reading.part_answers()?,
+                acts: reading.acts()?.maker(None),
+                members,
+            })
+        };
+        store.reading(read).await.map_err(Refused::Words)
+    }
+
+    /// The plan of each due repository of `brief`, in its order.
+    fn plans(&self, brief: &Brief) -> Vec<OpenPlan> {
+        let due = brief.repositories.iter();
+        due.map(|due| OpenPlan::of(&self.standing, &due.repository, &self.answers))
+            .collect()
+    }
+}
+
+/// The run's file `file` of `folder` read as `T`, or none where it is not
+/// there.
+fn run_json<T: serde::de::DeserializeOwned>(
+    folder: &Path,
+    file: &str,
+) -> Result<Option<T>, Refused> {
+    let Some(text) = commit::read(folder, file).map_err(Refused::Words)? else {
+        return Ok(None);
+    };
+    serde_json::from_str(&text).map(Some).map_err(|error| {
+        Refused::InvalidInput(format!("{} does not read: {error}", commit::path(file)))
+    })
+}
+
+/// What the find of this run found, of the drive that `brief` names.
+fn found(planning: &Planning, brief: &Brief) -> Result<Found, Refused> {
+    let found: Found = run_json(&planning.folder, FOUND)?.ok_or_else(|| {
+        Refused::InvalidInput(format!(
+            "{} is not there: the find commits it before a session starts",
+            commit::path(FOUND)
+        ))
+    })?;
+    if found.drive != brief.drive {
+        return Err(Refused::InvalidInput(format!(
+            "{} is of the drive {}, and the brief names {}",
+            commit::path(FOUND),
+            found.drive,
+            brief.drive
+        )));
+    }
+    Ok(found)
+}
+
+/// Commits what code refuses of the session's file `file`, and gives it as
+/// the words that go back to the session.
+fn refused(planning: &Planning, file: &str, refusals: Vec<String>) -> Refused {
+    let refused = Refusals {
+        file: commit::path(file),
+        refusals,
+    };
+    let count = counted(refused.refusals.len(), "refusal", "refusals");
+    let committed = commit::committed_all(
+        &planning.git,
+        &planning.folder,
+        &[(REFUSED, commit::pretty(&refused))],
+        &format!("name {count} of {file}"),
+    );
+    let committed = match committed {
+        Ok(_) => commit::path(REFUSED),
+        Err(why) => return Refused::Words(why),
+    };
+    let mut text = format!("rollway: {} is refused, as {committed} says:\n", refused.file);
+    for refusal in &refused.refusals {
+        text.push_str(&format!("  {refusal}\n"));
+    }
+    let mut json = json!(refused);
+    json["committed"] = json!(committed);
+    Refused::Clashes(Answer { text, json })
+}
+
+/// What Boom gives of the drive's constitution and context map, and of each
+/// due rule of `found` with its narratives. A due rule that Boom does not
+/// give whole stops the run, which names it.
+fn from_boom(
+    run: &dyn Run,
+    brief: &Brief,
+    due: &[find::Due],
+    plans: &[OpenPlan],
+) -> Result<Drive, String> {
+    let of = brief.drive.as_str();
+    let mut drive = Drive::default();
+    let (needed, of_pieces) = find::cited(due, plans);
+    for cited in needed {
+        let whole = boom::whole(run, &cited, of).map_err(|why| {
+            format!("the run stops, since Boom does not give the due rule {cited} whole: {why}")
+        })?;
+        drive.read.insert(cited, whole);
+    }
+    for cited in of_pieces {
+        // One that Boom does not give marks nothing.
+        if let Ok(whole) = boom::whole(run, &cited, of) {
+            drive.read.insert(cited, whole);
+        }
+    }
+
+    let mut stands: Vec<boom::Stands> = Vec::new();
+    for repository in &brief.repositories {
+        let repository = &repository.repository;
+        let names = boom::registered(run, of)?.names_of(repository);
+        let [name] = names.as_slice() else {
+            return Err(format!(
+                "Boom registers {repository} by {} names, and a run reads it by one: `boom repo show` gives them",
+                names.len()
+            ));
+        };
+        for claim in boom::standing(run, name, of)? {
+            if !stands.contains(&claim) {
+                stands.push(claim);
+            }
+        }
+    }
+    stands.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
+    let mut narratives = Vec::new();
+    for claim in stands {
+        let cited = format!("{}@{}", claim.name, claim.version);
+        let into = match claim.kind.as_str() {
+            "constitution" => &mut drive.constitution,
+            "context" | "relationship" => &mut drive.map,
+            "narrative" => &mut narratives,
+            _ => continue,
+        };
+        into.push(cited.clone());
+        let whole = boom::whole(run, &cited, of).map_err(|why| {
+            format!("the run stops, since Boom does not give {cited} whole: {why}")
+        })?;
+        drive.read.insert(cited, whole);
+    }
+    for due in due {
+        let Some(rule) = drive.read.get(&due.rule) else {
+            continue;
+        };
+        let name = record_name(&due.rule);
+        let goes_with = narratives.iter().filter(|cited| {
+            let includes = drive.read.get(*cited);
+            rule.names(record_name(cited)) || includes.is_some_and(|whole| whole.includes(name))
+        });
+        let goes_with = goes_with.cloned().collect();
+        drive.narratives.push((due.rule.clone(), goes_with));
+    }
+    Ok(drive)
+}
+
+/// The paths that the branch of each bolt in progress has changed, from the
+/// clone that the run's place is a tree of, and each bolt whose branch is not
+/// in it.
+fn changed(planning: &Planning, plans: &[OpenPlan]) -> (Vec<Changed>, Vec<(String, String)>) {
+    let git = |args: &[&str]| commit::printed(&planning.git, &planning.folder, args);
+    let remote = git(&["remote", "get-url", "origin"]).unwrap_or_default();
+    let (mut changed, mut unread) = (Vec::new(), Vec::new());
+    for plan in plans {
+        let repository = &plan.repository;
+        let is_here = plans.len() == 1 || boom::is_remote_of(remote.trim(), repository);
+        for bolt in find::begun(plan) {
+            let refs = [
+                format!("refs/remotes/origin/bolt/{bolt}"),
+                format!("refs/heads/bolt/{bolt}"),
+            ];
+            let of = |branch: &String| {
+                let since = format!("HEAD...{branch}");
+                git(&["diff", "--name-only", &since])
+            };
+            let paths = if is_here {
+                refs.iter().find_map(of)
+            } else {
+                None
+            };
+            match paths {
+                Some(paths) => changed.push(Changed {
+                    repository: repository.clone(),
+                    bolt: bolt.to_owned(),
+                    paths: paths.lines().map(str::to_owned).collect(),
+                }),
+                None => unread.push((repository.clone(), bolt.to_owned())),
+            }
+        }
+    }
+    (changed, unread)
+}
+
+/// Finds all that is due by the brief of the file `file` over the whole
+/// plan, commits what the run's sessions are given, what it sorted and
+/// marked, and the packets of changed work, and says by its exit which
+/// stage runs next.
+pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
+    let (brief, store) = briefed(planning, file)?;
+    let held = Held::read(&store).await?;
+    let plans = held.plans(&brief);
+    let (due, unplanned) = find::due(&brief, &plans);
+    let packets = find::packets(&brief, &held.standing, held.point, &held.answers);
+    let drive = if due.is_empty() {
+        Drive::default()
+    } else {
+        from_boom(&*planning.run, &brief, &due, &plans).map_err(Refused::Words)?
+    };
+    let (changed, unread) = changed(planning, &plans);
+    let next = find::next(&due, &plans, &drive.read);
+    let marked = find::marked(&due, &plans, &drive.read, &changed);
+    let found = Found {
+        drive: brief.drive.clone(),
+        point: held.point,
+        due,
+        marked,
+        changed,
+        elaborations: packets.elaborations.clone(),
+        unplanned,
+    };
+    let given = if found.due.is_empty() {
+        "# What this run is given\n\nNothing is due for a session.\n".to_owned()
+    } else {
+        given::text(&Giving {
+            brief: &brief,
+            standing: &held.standing,
+            plans: &plans,
+            found: &found,
+            drive: &drive,
+            members: &held.members,
+            unread: &unread,
+        })
+    };
+    let rules = counted(found.due.len(), "due rule", "due rules");
+    let committed = commit::committed_all(
+        &planning.git,
+        &planning.folder,
+        &[
+            (GIVEN, given),
+            (FOUND, commit::pretty(&found)),
+            (QUESTIONS, commit::pretty(&packets)),
+        ],
+        &format!("find {rules}"),
+    )
+    .map_err(Refused::Words)?;
+
+    let mut text = String::new();
+    for due in &found.due {
+        let is = match due.is {
+            find::Is::New => "new",
+            find::Is::Changed => "changed",
+        };
+        text.push_str(&format!("{is} in {}: {}\n", due.repository, due.rule));
+    }
+    for unplanned in &found.unplanned {
+        text.push_str(&format!(
+            "unplanned in {}: {}, as {}\n",
+            unplanned.repository, unplanned.claim, unplanned.why
+        ));
+    }
+    for marked in &found.marked {
+        text.push_str(&format!(
+            "marked in {}: bolt {}, as {}\n",
+            marked.repository,
+            marked.bolt,
+            marked.why.join("; ")
+        ));
+    }
+    text.push_str(&format!("{}\n", next.words()));
+    let mut json = json!(found);
+    json["next"] = json!(next.words());
+    json["committed"] = json!(committed);
+    let answer = Answer { text, json };
+    match next.exit() {
+        0 => Ok(answer),
+        exit => Err(Refused::Goes(answer, exit)),
+    }
+}
+
+/// Checks the work that the run's first session cut, `work.json`, and
+/// commits that it passed, or commits each refusal and exits 3.
+pub async fn pieces(planning: &mut Planning, file: &Path) -> Outcome {
+    let (brief, store) = briefed(planning, file)?;
+    let found = found(planning, &brief)?;
+    let held = Held::read(&store).await?;
+    let text = commit::read(&planning.folder, WORK).map_err(Refused::Words)?;
+    let work = match text {
+        None => Err(vec!["the file is not there".to_owned()]),
+        Some(text) => cut::checked(&text, &found, &held.plans(&brief)),
+    };
+    let work = work.map_err(|refusals| refused(planning, WORK, refusals))?;
+    let passed = json!({
+        "pieces": work.pieces.len(),
+        "made": work.made.len(),
+        "none": work.none.len(),
+        "missing": work.missing.len(),
+    });
+    let cut = counted(work.pieces.len(), "piece", "pieces");
+    commit::committed_all(
+        &planning.git,
+        &planning.folder,
+        &[(PIECES, commit::pretty(&passed))],
+        &format!("take {cut} of work"),
+    )
+    .map_err(Refused::Words)?;
+    Ok(Answer {
+        text: format!("{cut} of work, each checked\n"),
+        json: passed,
+    })
+}
+
+/// Checks what the run's second session changes in the plan, `plan.json`,
+/// writes it as the acts of the run, and commits each choice with its
+/// reason; or commits each refusal, writes nothing and exits 3. Where
+/// nothing was due, it proposes the due elaborations alone.
+pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
+    let (brief, store) = briefed(planning, file)?;
+    let found = found(planning, &brief)?;
+    let held = Held::read(&store).await?;
+    let text = commit::read(&planning.folder, PLAN).map_err(Refused::Words)?;
+    let work: Option<WorkFile> = run_json(&planning.folder, WORK)?;
+    let plans = held.plans(&brief);
+    let checked = match text {
+        None if found.due.is_empty() => Ok(Default::default()),
+        None => Err(vec!["the file is not there".to_owned()]),
+        Some(text) => plan_change::checked(
+            &text,
+            &plan_change::Against {
+                brief: &brief,
+                standing: &held.standing,
+                found: &found,
+                plans: &plans,
+                work: work.as_ref(),
+                members: &held.members,
+            },
+        ),
+    };
+    let (checked, planned) = checked.map_err(|refusals| refused(planning, PLAN, refusals))?;
+    let walked = Questions {
+        drive: found.drive.clone(),
+        point: found.point,
+        questions: Vec::new(),
+        elaborations: found.elaborations.clone(),
+        unplanned: Vec::new(),
+        in_flight: Vec::new(),
+    };
+    let at = moment((planning.clock)());
+    let against = Against {
+        standing: &held.standing,
+        maker: &held.acts,
+        at: &at,
+        ids: &mut *planning.ids,
+    };
+    let composed = match acts::composed(&brief, &walked, &checked, against) {
+        Ok(composed) => composed,
+        Err(Failed::Clashes(clashes)) => {
+            let words = clashes.into_iter().map(|clash| clash.words).collect();
+            return Err(refused(planning, PLAN, words));
+        }
+        Err(Failed::Words(words)) => return Err(Refused::Words(words)),
+    };
+    commit::committed_all(
+        &planning.git,
+        &planning.folder,
+        &[(PLANNED, commit::pretty(&planned))],
+        "keep the reason of each choice",
+    )
+    .map_err(Refused::Words)?;
+    let composed = Ok(composed);
+    write(planning, Composition { store, composed }).await
+}
+
 /// Proposes from the answers to the walk's questions of the brief of the
 /// file `file`: the acts composed and judged against one read of the
 /// drive's store, then each written at the head, and `proposed.json`
@@ -506,7 +919,7 @@ mod tests {
     use std::rc::Rc;
 
     use serde_json::Value;
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
     use crate::commands::printed;
@@ -599,6 +1012,7 @@ mod tests {
             }),
             git: PathBuf::from("git"),
             place: None,
+            run: Box::new(Scripted::default()),
         }
     }
 

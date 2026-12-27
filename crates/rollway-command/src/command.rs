@@ -213,6 +213,22 @@ enum Step {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
+    /// Find what is due over the whole plan, write it for the run's
+    /// sessions, and say by the exit which stage runs next
+    Find {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Check the pieces of work that the first session cut
+    Pieces {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Check what the second session changes in the plan, and propose it
+    Change {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
     /// Propose from the answers, or commit the answers that clash
     Propose {
         /// The brief's file: the launch's parameters
@@ -503,6 +519,8 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
 fn planning(build: Build, step: Step) -> Outcome {
+    let var = |name| std::env::var_os(name);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
@@ -512,10 +530,14 @@ fn planning(build: Build, step: Step) -> Outcome {
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
+        run: Box::new(Programs::new(state)),
     };
     runtime()?.block_on(async {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
+            Step::Find { brief } => commands::planning::find(&mut planning, &brief).await,
+            Step::Pieces { brief } => commands::planning::pieces(&mut planning, &brief).await,
+            Step::Change { brief } => commands::planning::change(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
         }
     })

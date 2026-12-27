@@ -1,9 +1,13 @@
 //! What Rollway asks of Boom's command `boom` to draw a sheet: the
-//! statement of a claim at the version that a proposal names. An ask reads
-//! the claims that stand for a repository in [`crate::commands::ask`].
+//! statement of a claim at the version that a proposal names; and to give a
+//! planning run what it reads: a claim whole at a version, and the claims
+//! that stand for a repository. An ask reads those in
+//! [`crate::commands::ask`].
 
 use std::process::Command;
 
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::Value;
 use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
@@ -55,4 +59,154 @@ pub fn statement(run: &dyn Run, claim: &str, drive: &str) -> Result<String, Unsa
         str::to_owned,
     );
     Err(Unsaid::Refused(format!("`boom show {claim}`: {why}")))
+}
+
+/// What `boom repo show` gives, of which Rollway reads each repository's
+/// name and remote.
+#[derive(Debug, Deserialize)]
+pub struct Registered {
+    repositories: Vec<RegisteredRepository>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RegisteredRepository {
+    name: String,
+    remote: Option<String>,
+}
+
+impl Registered {
+    /// Each name by which Boom registers `repository`: those whose remote
+    /// ends in `/<owner>/<name>`.
+    pub fn names_of(self, repository: &str) -> Vec<String> {
+        self.repositories
+            .into_iter()
+            .filter(|one| {
+                let remote = one.remote.as_deref();
+                remote.is_some_and(|remote| is_remote_of(remote, repository))
+            })
+            .map(|one| one.name)
+            .collect()
+    }
+}
+
+/// Whether `remote` is a remote of `repository`, `<owner>/<name>`.
+pub fn is_remote_of(remote: &str, repository: &str) -> bool {
+    let remote = remote.strip_suffix(".git").unwrap_or(remote);
+    let before = remote.strip_suffix(repository);
+    before.is_some_and(|before| before.ends_with(['/', ':']))
+}
+
+/// A claim that stands for a repository, by its accepted version.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Stands {
+    pub name: String,
+    pub kind: String,
+    pub version: String,
+}
+
+/// One version of a claim, whole. Whatever else Boom gives, or leaves out,
+/// changes nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Whole {
+    pub statement: String,
+    #[serde(default)]
+    pub body: Option<String>,
+    /// The claims that it rests on.
+    #[serde(default)]
+    source: Vec<Cited>,
+    /// What caused this version.
+    #[serde(default)]
+    cause: Vec<Cited>,
+    /// For a narrative, the claims that it includes.
+    #[serde(default)]
+    includes: Vec<Cited>,
+    #[serde(default)]
+    pub contexts: Vec<Value>,
+    /// For a context, the globs that it owns, `<repository>:<pattern>`.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Cited {
+    claim: String,
+}
+
+impl Whole {
+    /// Whether it rests on the claim named `name`.
+    pub fn rests_on(&self, name: &str) -> bool {
+        self.source.iter().any(|cited| cited.claim == name)
+    }
+
+    /// Whether it is a narrative that includes the claim named `name`.
+    pub fn includes(&self, name: &str) -> bool {
+        self.includes.iter().any(|cited| cited.claim == name)
+    }
+
+    /// Whether it names the claim named `name`: as a source, as a cause, or
+    /// in code marks in its text.
+    pub fn names(&self, name: &str) -> bool {
+        let quoted = [format!("`{name}`"), format!("`{name}@")];
+        let body = self.body.as_deref().unwrap_or_default();
+        self.rests_on(name)
+            || self.cause.iter().any(|cited| cited.claim == name)
+            || quoted.iter().any(|quoted| body.contains(quoted))
+    }
+
+    /// The names of the contexts that it binds.
+    pub fn context_names(&self) -> Vec<&str> {
+        let given = self.contexts.iter().filter_map(|context| {
+            let of = ["context", "claim", "name"];
+            let named = of.iter().find_map(|field| context[field].as_str());
+            context.as_str().or(named)
+        });
+        given
+            .map(|given| given.split_once('@').map_or(given, |(name, _)| name))
+            .collect()
+    }
+}
+
+/// What `boom` answers to `arguments` for Rollway's drive `drive`, as JSON,
+/// or why it gives none, in words that name the call.
+fn asked<T: DeserializeOwned>(run: &dyn Run, arguments: &[&str], drive: &str) -> Result<T, String> {
+    let called = format!("boom {}", arguments.join(" "));
+    let mut command = Command::new("boom");
+    command
+        .args(arguments)
+        .args(drive_options(drive))
+        .arg("--json");
+    let ended = run
+        .output(Call::new(&called, command, TRY_FOR), &Halt::default())
+        .map_err(|error| format!("boom does not run: {error}"))?;
+    if ended.stopped.is_some() {
+        return Err(format!("`{called}` did not answer in time"));
+    }
+    if !ended.status.is_some_and(|status| status.success()) {
+        let answer: Value = serde_json::from_slice(&ended.stdout).unwrap_or_default();
+        let printed = String::from_utf8_lossy(&ended.stderr);
+        let why = programs::reason(&answer).unwrap_or(printed.trim());
+        return Err(format!("`{called}`: {why}"));
+    }
+    serde_json::from_slice(&ended.stdout)
+        .map_err(|error| format!("the answer of `{called}` does not read: {error}"))
+}
+
+/// The version `claim`, `<name>@<version>`, whole.
+pub fn whole(run: &dyn Run, claim: &str, drive: &str) -> Result<Whole, String> {
+    asked(run, &["show", claim], drive)
+}
+
+/// The repositories that Boom registers.
+pub fn registered(run: &dyn Run, drive: &str) -> Result<Registered, String> {
+    asked(run, &["repo", "show"], drive)
+}
+
+/// Each claim that stands for the repository that Boom registers as `name`.
+pub fn standing(run: &dyn Run, name: &str, drive: &str) -> Result<Vec<Stands>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        claims: Vec<Stands>,
+    }
+    let answer: Answer = asked(run, &["query", "--repository", name], drive)?;
+    Ok(answer.claims)
 }

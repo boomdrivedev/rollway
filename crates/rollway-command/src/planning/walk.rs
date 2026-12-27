@@ -425,7 +425,7 @@ fn next(walked: &Questions) -> u32 {
 
 /// Why `claim` is not planned, or none where it is: it is planned where it
 /// held before, names no intent, or has an intent in progress.
-fn unplanned(claim: &Claim) -> Option<&'static str> {
+pub fn unplanned(claim: &Claim) -> Option<&'static str> {
     let in_progress = claim
         .intents
         .iter()

@@ -75,19 +75,6 @@ pub struct Asked {
     pub recipient: Option<String>,
 }
 
-/// What `boom repo show` gives, of which an ask reads each repository's
-/// name and remote.
-#[derive(Deserialize)]
-struct Registered {
-    repositories: Vec<RegisteredRepository>,
-}
-
-#[derive(Deserialize)]
-struct RegisteredRepository {
-    name: String,
-    remote: Option<String>,
-}
-
 /// What `boom query` gives, of which an ask reads each claim that stands
 /// for the repository, at its accepted version.
 #[derive(Deserialize)]
@@ -352,21 +339,8 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
 /// ends in `/<owner>/<name>`. `boom query` answers for a name that Boom
 /// does not register too, so an ask reads the name first.
 fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
-    let registered: Registered = boom_answers(asking, &["repo", "show"])?;
-    let address = format!("/{repository}");
-    let mut names: Vec<String> = registered
-        .repositories
-        .into_iter()
-        .filter(|one| {
-            one.remote.as_deref().is_some_and(|remote| {
-                remote
-                    .strip_suffix(".git")
-                    .unwrap_or(remote)
-                    .ends_with(&address)
-            })
-        })
-        .map(|one| one.name)
-        .collect();
+    let registered: boom::Registered = boom_answers(asking, &["repo", "show"])?;
+    let mut names = registered.names_of(repository);
     let next = vec![boom_command(asking, &["repo", "show"])];
     let drive = match asking.drive.as_str() {
         LOCAL => "drive that it reads by default".to_owned(),

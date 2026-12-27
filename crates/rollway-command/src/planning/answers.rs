@@ -197,6 +197,19 @@ pub struct Touched {
     pub question: u32,
 }
 
+/// A piece that waits and that a plan changes: the whole of what it is
+/// then. Its name and its kind stay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reshaped {
+    /// The unit, by its id.
+    pub unit: String,
+    pub placement: Placement,
+    pub words: String,
+    pub points: u32,
+    pub claims: Vec<String>,
+    pub waits: Vec<Wait>,
+}
+
 /// The work that the answers ask for in one due repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Work {
@@ -207,6 +220,9 @@ pub struct Work {
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
     pub cancelled: Vec<Touched>,
+    /// Each piece that a session's plan changes; the answers to questions
+    /// give none.
+    pub reshaped: Vec<Reshaped>,
 }
 
 impl Work {
@@ -217,6 +233,7 @@ impl Work {
             && self.amended.is_empty()
             && self.split.is_empty()
             && self.cancelled.is_empty()
+            && self.reshaped.is_empty()
     }
 }
 
@@ -818,5 +835,6 @@ fn resolved(
         amended: work.amended.clone(),
         split: work.split.clone(),
         cancelled: work.cancelled.clone(),
+        reshaped: Vec::new(),
     }
 }

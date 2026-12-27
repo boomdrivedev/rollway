@@ -24,6 +24,21 @@ pub const CLASHES: &str = "clashes.json";
 /// What the run proposed.
 pub const PROPOSED: &str = "proposed.json";
 
+/// All that the sessions of version 3 are given, as text.
+pub const GIVEN: &str = "given.md";
+/// What the find sorted and marked.
+pub const FOUND: &str = "found.json";
+/// The pieces of work that the first session cuts.
+pub const WORK: &str = "work.json";
+/// That the pieces of work passed their check.
+pub const PIECES: &str = "pieces.json";
+/// What the second session changes in the plan.
+pub const PLAN: &str = "plan.json";
+/// Each choice of the plan that the run wrote, with its reason.
+pub const PLANNED: &str = "planned.json";
+/// What code refused of a session's file.
+pub const REFUSED: &str = "refused.json";
+
 /// The path of the run's file `file`, from the place's tree.
 pub fn path(file: &str) -> String {
     format!("{FOLDER}/{file}")
@@ -75,6 +90,53 @@ pub fn committed(
         ],
     )?;
     Ok(named)
+}
+
+/// `value` as a run's file holds it: pretty JSON.
+pub fn pretty(value: &impl Serialize) -> String {
+    let mut text =
+        serde_json::to_string_pretty(value).expect("a planning run's file is always written");
+    text.push('\n');
+    text
+}
+
+/// Writes each of `files`, a run's file and its text, in `folder`, and
+/// commits them alone, in one commit that is made also where none of them
+/// differs, so that a stage which writes the same again delivers. It gives
+/// their paths.
+pub fn committed_all(
+    git: &Path,
+    folder: &Path,
+    files: &[(&str, String)],
+    what: &str,
+) -> Result<Vec<String>, String> {
+    std::fs::create_dir_all(folder.join(FOLDER))
+        .map_err(|error| format!("{FOLDER} is not made in {}: {error}", folder.display()))?;
+    let mut named = Vec::new();
+    for (file, text) in files {
+        let path = path(file);
+        std::fs::write(folder.join(&path), text)
+            .map_err(|error| format!("{path} is not written: {error}"))?;
+        named.push(path);
+    }
+    let paths: Vec<&str> = named.iter().map(String::as_str).collect();
+    run(git, folder, &[&["add", "--"], paths.as_slice()].concat())?;
+    let subject = format!("chore(planning): {what}");
+    let commit = ["commit", "--quiet", "--allow-empty", "-m", &subject, "--"];
+    run(git, folder, &[&commit, paths.as_slice()].concat())?;
+    Ok(named)
+}
+
+/// What `git` prints for `args` in `folder`, or none where it fails.
+pub fn printed(git: &Path, folder: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new(git)
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .output()
+        .ok()?;
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    output.status.success().then_some(printed)
 }
 
 /// Runs `git` with `args` in `folder`, or gives why it failed.
