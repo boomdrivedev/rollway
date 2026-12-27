@@ -73,17 +73,40 @@ Rollway SHALL ask flume to run a unit under the unit's name and kind, in the uni
 
 ### Requirement: A launch's brief carries its unit alone
 
-The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, the name of each unit that it waited for, and its bolt's name and goal. It SHALL hold nothing of another unit but that name.
+The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL hold nothing of another unit.
 
 #### Scenario: The brief of a unit
 
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
-- **THEN** the brief holds the unit's words, the claim as `<name>@<version>`, the merged unit's name, and the bolt's name and goal, and not the merged unit's words
+- **THEN** the brief holds the unit's words, the claim as `<name>@<version>` and the bolt's name, and neither the merged unit's name nor its words
 
 #### Scenario: The same brief from both builds
 
 - **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
 - **THEN** each gives the text that the case's snapshot holds
+
+### Requirement: A launch's brief gives the path to the unit's context
+
+The brief of a unit's launch SHALL end with the path by which its agent learns the rest, the same lines for each unit and each kind, from the command line and from the cloud: `rollway show` of the unit by its id, `boom show` of each claim at its version, `boom query`, and the code.
+
+#### Scenario: What the agent does with what it read
+
+- **WHEN** a unit's brief is composed
+- **THEN** its last lines ask the agent to say what its work is for and what binds it before it begins, and to stop short, naming what is missing, where a claim doesn't say what it needs to know
+
+### Requirement: Each command of a brief's path runs as it stands
+
+Each command of a brief's path SHALL name the launch's drive, except that on the drive `local` each command of `boom` SHALL name none, so that Boom answers from the drive that it reads by default.
+
+#### Scenario: A unit on a named drive
+
+- **WHEN** the brief of a unit is composed for the drive `d1`
+- **THEN** its path names `rollway show <the unit's id> --drive d1`, `boom show <name>@<version> --drive d1` and `boom query --drive d1`
+
+#### Scenario: A chore on the drive local
+
+- **WHEN** the brief of a chore with no bolt is composed for the drive `local`
+- **THEN** its path is the same lines, with `rollway show <the unit's id> --drive local`, and `boom show` and `boom query` with no drive
 
 ### Requirement: flume says where a repository's folder is
 
@@ -96,7 +119,7 @@ Rollway SHALL ask flume for the folder of a unit's repository by its address, `<
 
 ### Requirement: Each run is recorded from flume's store with its number
 
-Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch, and SHALL ask sluice for nothing. A merge SHALL name the commit that the end gives and the branch that the unit started from.
+Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch, nor from an answer of sluice. A merge SHALL name the commit that the end gives and the branch that the unit started from.
 
 #### Scenario: A start
 
@@ -270,16 +293,25 @@ Where flume's status of a bolt whose merge was asked for names a live fix, a fol
 
 ### Requirement: One rule says what is due of a plan
 
-The rules SHALL say what is due of a plan from the plan and what is known of its bolts' places: a bolt's place to start, a unit to start, or a bolt's merge to ask for. The place of an open bolt with a queued unit SHALL be due first, its units while its branch stands and no request for its merge does, and its merge once each unit has merged or was dropped, one has merged, and an approval names a manual bolt's head. Of a held bolt nothing SHALL be due.
+The rules SHALL say what is due of a plan from the plan and what is known of its bolts' places: a bolt's place to start, a unit to start, a bolt's merge to ask for, or that ask to take back. The place of an open bolt with a queued unit SHALL be due first, its units while its branch stands and no request for its merge does, and its merge once each unit has merged or was dropped, one has merged, and an approval names a manual bolt's head. Of a held bolt nothing SHALL be due.
 
 #### Scenario: Each case in both builds
 
 - **WHEN** the machine's build and the WebAssembly module's `due` each read a case of `crates/rules/tests/due`
 - **THEN** each gives what the case's snapshot holds
 
+### Requirement: A new unit makes the ask for a merge due to be taken back
+
+While the merge of a bolt that is not held is asked for and one of its units is queued, the rules SHALL say that the ask is due to be taken back, and that no unit of the bolt is due.
+
 #### Scenario: A new unit while the merge is asked for
 
 - **WHEN** a unit is queued in a bolt whose merge is requested
+- **THEN** the ask for the bolt's merge is due to be taken back, and the unit is not due
+
+#### Scenario: A new unit after the merge
+
+- **WHEN** a unit is queued in a bolt that is merged
 - **THEN** nothing of the bolt is due
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
@@ -326,6 +358,34 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 - **WHEN** flume's store ends the bolt's place dropped
 - **THEN** no pass starts it again, and the answer gives the `flume launch` that does, with its repository's folder, the drive and the recipient
 
+### Requirement: A pass takes the ask for a merge back for a new unit
+
+Where a bolt's merge is asked for and a unit of it is queued whose approval verifies, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then ask sluice to withdraw the bolt's submission, as flume has no command that does. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
+
+#### Scenario: A unit added while the merge is under test
+
+- **WHEN** a yes adds a unit to a bolt whose merge is under test, and a follow runs
+- **THEN** sluice is asked once to withdraw the submission, the unit starts from the bolt's branch once flume shows the withdrawal, and the merge is asked for a second time after the unit has landed
+
+#### Scenario: A bolt that lands before its merge is taken back
+
+- **WHEN** a yes adds a unit to a bolt whose merge is asked for, and sluice refuses the withdrawal because the submission has landed
+- **THEN** the bolt closes at that landing, the unit starts nowhere, and a follow ends with exit 1 naming the unit and that its bolt has landed without it
+
+#### Scenario: A unit added to a bolt that has landed
+
+- **WHEN** a proposal that adds a unit to a closed bolt is made or answered
+- **THEN** the rules refuse it under the rule that a bolt is not open, before a security key is asked for
+
+### Requirement: A follow says that an ask was taken back
+
+A follow SHALL say once that a bolt's ask was taken back, and SHALL ask nothing of the person for a submission that Rollway took back. A submission that a person withdrew SHALL wait for the person.
+
+#### Scenario: A submission that Rollway took back
+
+- **WHEN** Rollway takes a bolt's ask back for a new unit, and flume then says that the withdrawn submission waits for a retry
+- **THEN** the follow says that the ask was taken back, gives no command to the person, and asks for the merge itself once the unit has landed
+
 ### Requirement: A pass closes a bolt that has merged
 
 Where flume's store holds the landed end of a bolt's place, a pass SHALL write `v1.BoltClosed` once, with the branch, the commit and the time of that end. Where the rules refuse the close, the bolt SHALL stay open, and the answer SHALL say that it has merged and why it stays open. A follow SHALL end only once each merge that was asked for has landed.
@@ -339,6 +399,15 @@ Where flume's store holds the landed end of a bolt's place, a pass SHALL write `
 
 - **WHEN** the merge queue sends a bolt's merge back, and flume waits for the person
 - **THEN** a follow gives the merge queue's words and the `flume retry` that answers, and goes on until the bolt lands
+
+### Requirement: A pass names each unit that its bolt landed without
+
+A queued unit of a bolt that closes SHALL stay queued, and no pass SHALL start it there. Each pass SHALL name it, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
+
+#### Scenario: A unit moved to the next bolt
+
+- **WHEN** a bolt has landed without a unit, and a yes moves that unit to a new bolt of the repository
+- **THEN** the next follow starts the new bolt's place and then the unit from its branch, and ends with exit 0 once both have landed
 
 ### Requirement: rollway run is refused where the drive has the cloud
 
@@ -534,7 +603,7 @@ With `--json`, each record of an agent SHALL give its facts as fields beside tho
 
 ### Requirement: Each call to flume ends at its limit
 
-Rollway SHALL end each read of flume, and each ask that a planning run's place be done, at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
+Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
 
 #### Scenario: The limit of each call
 

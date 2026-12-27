@@ -74,6 +74,15 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 - **WHEN** the merge queue failed a bolt's merge, and flume waits on the person to ask again
 - **THEN** the plan gives, under the open bolt, the merge queue's words and the `flume retry` that answers
 
+### Requirement: The plan gives each unit that its bolt landed without
+
+`rollway plan` SHALL give each merged bolt that still holds a queued unit, however many bolts merged after it. Under that bolt it SHALL give each such unit, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
+
+#### Scenario: A merged bolt that landed without a unit
+
+- **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
+- **THEN** each gives the unit under the merged bolt, with the words that its bolt has landed without it
+
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
 `rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give that Rollway records no owner for it.
@@ -120,6 +129,62 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 - **WHEN** the plan is read, with `--json`, from a store that passed over no event
 - **THEN** the text gives no act passed over, and the JSON's `passed_over` is empty
+
+### Requirement: A unit's read gives what the unit is part of
+
+`rollway show` given a unit SHALL give, as text and as JSON, the unit's words, its claims by version, its kind, points and state, the units that it waits for, its repository, and its bolt with its name, goal and state. The text SHALL leave out a part that holds nothing.
+
+#### Scenario: A started unit of a bolt
+
+- **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
+- **THEN** the answer gives its words, its claims, and its bolt's name and goal
+
+### Requirement: A unit's read gives the units about it
+
+`rollway show` given a unit SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as. It SHALL give each unit that waits for it.
+
+#### Scenario: The units about a started unit
+
+- **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
+- **THEN** the answer gives both units beside it with their state, the merged unit with its commit, and the queued unit as one that waits for it, and nothing of another bolt
+
+#### Scenario: A unit that merged first
+
+- **WHEN** `rollway --json show` is given a merged unit, and another unit of its bolt merged after it
+- **THEN** `merged_before` is empty, and `beside` gives the other unit
+
+#### Scenario: A piece with no bolt
+
+- **WHEN** `rollway --json show` is given a piece with no bolt whose repository's one other such piece merged
+- **THEN** `bolt` is null, and `beside` is empty
+
+### Requirement: A unit's read gives the acts passed over on it
+
+`rollway show` given a unit SHALL give each act that the store passed over on the unit, or on its bolt and no unit.
+
+#### Scenario: Acts on the unit, its bolt and another unit
+
+- **WHEN** the store passed over an act on a unit, one on its bolt alone and one on another unit of the bolt, and `rollway show` is given the unit
+- **THEN** the answer gives the first two and not the third
+
+### Requirement: A unit is shown by its id, its name or a prefix of its id
+
+`rollway show` SHALL take what it is given as a proposal first, and as a unit where it names no proposal. It SHALL take a unit by its id, else by its name, a unit in work before one that merged or was dropped, else by a prefix of its id. Where several units match, it SHALL refuse the command naming each by its id and its repository. Where neither a proposal nor a unit matches, it SHALL refuse the command saying so.
+
+#### Scenario: A name that a merged unit and a queued unit share
+
+- **WHEN** `rollway show` is given a name that a merged unit and a queued unit have
+- **THEN** it gives the queued unit
+
+#### Scenario: A prefix of several units
+
+- **WHEN** `rollway show` is given a prefix that the ids of several units share, and that names no proposal
+- **THEN** it is refused naming each of those units by its id
+
+#### Scenario: A word that names nothing
+
+- **WHEN** `rollway show` is given a word that names no proposal and no unit
+- **THEN** it is refused, and the words say that it names no proposal and no unit
 
 ### Requirement: With --json an error is one object named error
 

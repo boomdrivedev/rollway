@@ -7,6 +7,8 @@
 //! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//! Given the name of a unit, it gives what that unit is part of
+//! ([`super::unit`]).
 
 use std::collections::BTreeSet;
 
@@ -14,7 +16,7 @@ use rollway_rules::Standing;
 use serde_json::json;
 
 use super::proposals::own;
-use super::{next_command, one_waiting, Host, Outcome, Refused, PROPOSALS};
+use super::{next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
 use crate::passed;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::PassedOver;
@@ -22,7 +24,8 @@ use crate::store::tables::PassedOver;
 /// The sheet of the proposal that `given` names, among the proposals of the
 /// standing and those that the store never took, or with none given, of the
 /// one that waits, with every word where `full`. It gives the command that
-/// approves one that waits.
+/// approves one that waits. Where `given` names no proposal and names a
+/// unit of the plan, it gives what that unit is part of.
 pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
     let read = host
         .store
@@ -31,7 +34,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let over = reading.passed_over()?;
             let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
-                Err(refused) => return Ok(Err(refused)),
+                Err(refused) => return Ok(Err(unit::or_unit(reading, &standing, given, refused)?)),
             };
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
@@ -41,7 +44,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client) = read?;
+    let (standing, id, columns, acts, over, client) = match read {
+        Ok(proposal) => proposal,
+        Err(outcome) => return outcome,
+    };
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
     }

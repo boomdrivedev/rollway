@@ -326,6 +326,10 @@ pub struct OwnTask {
 pub struct Submission {
     /// `none`, or what the merge queue holds, under `found`.
     read: Value,
+    /// How many times flume submitted the place.
+    pub submits: i64,
+    /// The last outcome that flume's own store holds of it, or null.
+    verdict: Value,
 }
 
 /// Where a submission stands in the merge queue.
@@ -338,6 +342,18 @@ pub enum Queued {
 }
 
 impl Submission {
+    /// Whether flume's store shows that the last submission was withdrawn.
+    /// flume takes a launch on the place's branch from then on.
+    pub fn is_withdrawn(&self) -> bool {
+        self.verdict == "withdrawn"
+    }
+
+    /// The branch that the submission lands on, or none where the merge
+    /// queue holds none.
+    pub fn target(&self) -> Option<&str> {
+        self.read.pointer("/found/submission/target")?.as_str()
+    }
+
     /// The submission's id in the merge queue and where it stands, or none
     /// where the merge queue holds none.
     pub fn queued(&self) -> Option<(&str, Queued)> {
@@ -619,10 +635,10 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
         .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
 }
 
-/// The JSON that flume answers `call` with, or why there is none: flume did
-/// not run or did not end within the call's limit, or it refused, in its own
+/// The JSON that the program of `call`, flume or the merge queue, answers it
+/// with, or why there is none: it did not run or did not end within the call's limit, or it refused, in its own
 /// words.
-fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
+pub(crate) fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
         .output(call, &Halt::default())

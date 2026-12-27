@@ -45,6 +45,7 @@ pub mod signing;
 pub mod start;
 #[cfg(test)]
 pub(crate) mod support;
+pub mod unit;
 pub mod watch;
 
 /// What a command reads from the host beside its arguments.
