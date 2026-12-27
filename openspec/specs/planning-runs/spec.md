@@ -379,7 +379,7 @@ The check SHALL refuse a piece whose outcome is empty, or holds no word besides 
 
 ### Requirement: A piece's words are short
 
-`rollway planning change <brief>` SHALL take at most 400 characters as the words of a piece. It SHALL refuse a new piece of `plan.json` over that, and a packet's answer that amends or splits a piece into words over that SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the count.
+`rollway planning change <brief>` SHALL take at most 400 characters as the words of a piece. It SHALL refuse a new piece of `plan.json` over that, and a packet's answer that amends or splits a piece into words over that SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the count. The count SHALL leave out the lines that say what is missing.
 
 #### Scenario: A piece over the bound
 
@@ -391,9 +391,32 @@ The check SHALL refuse a piece whose outcome is empty, or holds no word besides 
 - **WHEN** the small model amends a piece with words of 401 characters
 - **THEN** the command exits 3 with the clash `words-too-long` and the count, and with that question settled in fewer it proposes
 
+### Requirement: What is missing names the pieces that need it
+
+Each entry of `missing` in `plan.json` SHALL give one line that says what is missing, and each new or open piece that needs it. It MAY name the due rule that leaves it open. The check SHALL refuse an entry with no words or more than one line, with no piece, with a name that is no new piece and no open piece, and with a rule that is not due. It SHALL refuse an outcome that opens with `Missing: `.
+
+#### Scenario: A thing that no rule asks for
+
+- **WHEN** an entry names a queued piece of the plan and no rule
+- **THEN** the file passes
+
+#### Scenario: An entry that names no piece
+
+- **WHEN** an entry of `missing` has no piece
+- **THEN** `refused.json` says that it names no piece that needs it
+
+### Requirement: What is missing opens the words of its pieces
+
+`rollway planning change` SHALL write each entry of `missing` as a line `Missing: <sentence>` at the head of the words of each new piece and of each waiting piece that it names, once, and SHALL change no other word of a waiting piece. It SHALL change nothing of a piece that has started, and `planned.json` SHALL give what such a piece lacks.
+
+#### Scenario: A new piece and a waiting one
+
+- **WHEN** one entry names a new piece and a queued piece
+- **THEN** the proposal adds the first and changes the second, and the words of both open with the same line
+
 ### Requirement: The session's file says where each piece goes and why
 
-The check SHALL refuse a new piece with no place or two, a new bolt with no goal or no piece, a marked bolt with no answer of keep, amend, split or cancel, an answer that the file contradicts, and a place, a new bolt or an answer with no reason of one line.
+The check SHALL refuse a new piece with no place or two, a new bolt with no goal or no piece, a marked bolt with no answer of keep, amend, split or cancel, an answer that the file contradicts, and a place, a new bolt or an answer with no reason of one line. An answer of amend MAY have none.
 
 #### Scenario: A marked bolt with no answer
 

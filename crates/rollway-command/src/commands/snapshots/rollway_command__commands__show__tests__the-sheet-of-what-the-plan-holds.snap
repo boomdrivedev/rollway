@@ -19,9 +19,10 @@ boomdrivedev/rollway
   The goal of the-open-bolt.
     open already
     goes to main by itself
-    ~ A greeting says your name   change, 3 points   changed
+    ~ A greeting says your name   change, 3 points
         It reads the name.
         It says it.
+        changed: its words are new
         rules: rollway-keeps-the-plan
     - to drop                     change, 3 points   dropped
         The words of to-drop.

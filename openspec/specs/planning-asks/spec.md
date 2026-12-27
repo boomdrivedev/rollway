@@ -189,12 +189,30 @@ An ask SHALL end its launch at one hour, and each other call to `boom` or `flume
 
 ### Requirement: The sheet of an ask says why
 
-Where the run left its reasons, the sheet that an ask prints SHALL say where each piece goes and why in a line, what becomes of each open bolt that the new work touches, each rule that needs no work with its reason, under `For you to decide` each bolt that could be split or cancelled, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing.
+Where the run left its reasons, the sheet that an ask prints SHALL say, under the goal of each bolt that the new work touches, why the bolt is new or stays as it is, and why each piece goes into it. It SHALL say which planned piece makes a rule hold, why two bolts can go on side by side, and why a rule needs no work. Under `For you to decide` it SHALL give each bolt that could be split or cancelled.
 
 #### Scenario: A run that left its reasons
 
 - **WHEN** a run's place holds a `planned.json`
-- **THEN** the sheet gives each of its reasons by the piece, the bolt or the rule that it is of
+- **THEN** the sheet gives each of its reasons under the bolt that it is of, or by the rule that it is of
+
+### Requirement: The reasons name work as the sheet does, and once
+
+The reasons of an ask's sheet SHALL name each bolt by its goal and each piece by its title, as the sheet below them does. They SHALL give no reason for a bolt that takes work besides the reasons of that work.
+
+#### Scenario: A piece in an open bolt
+
+- **WHEN** `planned.json` has a piece that goes into an open bolt, with a reason for each of the two
+- **THEN** the sheet gives the bolt's goal, and under it the piece's title with the piece's reason alone
+
+### Requirement: An ask says what a started piece lacks
+
+Where the run's plan says that a piece which has started lacks something, the sheet that an ask prints SHALL give the piece and what is missing, and SHALL say that its agent is not told.
+
+#### Scenario: A piece that has started
+
+- **WHEN** the plan's `missing` names a started piece
+- **THEN** the words before the sheet give the piece's title with the sentence, and the proposal changes nothing of the piece
 
 ### Requirement: An ask plans with the kinds that can run
 

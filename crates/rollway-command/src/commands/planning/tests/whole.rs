@@ -165,6 +165,11 @@ fn answer(bolt: &str, answer: &str) -> Value {
     json!({"repository": ROLLWAY, "bolt": bolt, "answer": answer, "why": "It fits."})
 }
 
+/// What the pieces `of` lack, which no rule asks for.
+fn missing(of: &[&str], says: &str) -> Value {
+    json!({"repository": ROLLWAY, "pieces": of, "missing": says})
+}
+
 /// The four new rules of [`FOUR`], each its own way: into the bolt that
 /// waits, into the one in progress behind a piece of it, into a new bolt,
 /// and named on a queued piece.
@@ -182,7 +187,10 @@ fn four_ways() -> Value {
                 "why": "It stores the greeting.",
             }],
             "none": [],
-            "missing": [{"rule": PRICES, "missing": "which tax"}],
+            "missing": [
+                missing(&["show-the-tax", "name-the-reader"], "Which tax a price shows."),
+                missing(&["send-a-mail"], "Where a mail's address stands."),
+            ],
         },
         "plan": {
             "new_bolts": [{
@@ -272,7 +280,10 @@ fn the_ways_of_the_find() {
     }
 }
 
-/// Four rules, four ways, in one proposal, with the reason of each choice.
+/// Four rules, four ways, in one proposal, with the reason of each choice
+/// under its bolt's goal. What is missing opens the words of each new and
+/// each waiting piece that needs it, stands above it on the sheet and in its
+/// JSON, and is said apart for the piece that has started.
 #[test]
 fn four_rules_four_ways() {
     kit::run(Setup::default(), |kit| async move {
@@ -281,12 +292,15 @@ fn four_rules_four_ways() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         for says in [
-            "send-again goes in the bolt mails: It belongs there.",
-            "a-greeting-is-stored-once is made by name-the-reader: It stores the greeting.",
-            "a-price-shows-its-tax: which tax",
+            "  A buyer sees what they pay.\n    new: No open bolt is of prices.\n    show the tax: It belongs there.\n",
+            "  The goal of mails.\n    send again: It belongs there.\n",
+            "    a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
+            "whose agent is not told:\n  send a mail: Where a mail's address stands.\n",
         ] {
             assert!(shown.stdout.contains(says), "{says}: {}", shown.stdout);
         }
+        // The answer of a bolt that takes pieces says no more than they do.
+        assert!(!shown.stdout.contains("It fits."), "{}", shown.stdout);
         let (standing, _) = support::store(&kit).read().await.unwrap();
         let waiting: Vec<_> = standing
             .proposals
@@ -304,8 +318,30 @@ fn four_rules_four_ways() {
         assert_eq!(by("send-again").bolt, Some(support::id(0xb2)));
         assert_eq!(by("send-again").waits, [support::id(0xc2)]);
         assert_eq!(by("name-the-reader").claims, [NAMES_OLD, STORED]);
+        let lacks = "Missing: Which tax a price shows.\n";
+        let words = "Once show-the-tax is done, a reader sees it.";
+        assert_eq!(by("show-the-tax").words, format!("{lacks}{words}"));
+        let words = "The words of name-the-reader.";
+        assert_eq!(by("name-the-reader").words, format!("{lacks}{words}"));
         let planned = run_file(&run.folder, "planned.json");
         assert_eq!(planned["new"]["plan"], four_ways()["plan"]);
+
+        let mut host = support::host(&kit, "");
+        let sheet = crate::commands::show::show(&mut host, None, false);
+        let sheet = sheet.await.unwrap();
+        for says in [
+            "    ! missing: Which tax a price shows.\n    + show the tax ",
+            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
+            "        changed: one rule more is kept by it, a-greeting-is-stored-once; its agent asks",
+        ] {
+            assert!(sheet.text.contains(says), "{says}: {}", sheet.text);
+        }
+        let bolts = sheet.json["sections"][0]["bolts"].as_array().unwrap();
+        let mut units = bolts
+            .iter()
+            .flat_map(|bolt| bolt["units"].as_array().unwrap());
+        let tax = units.find(|unit| unit["name"] == "show-the-tax").unwrap();
+        assert_eq!(tax["missing"], json!(["Which tax a price shows."]));
     });
 }
 
@@ -314,7 +350,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 20] = [
+    let refusals: [(&str, Breaks); 25] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -376,6 +412,21 @@ fn each_refusal() {
         ("the piece show-the-tax waits for nothing-at-all, which is no new piece", |plan| {
             plan["work"]["pieces"][2]["waits"] = json!(["nothing-at-all"]);
         }),
+        ("the outcome of show-the-tax opens with `Missing:`", |plan| {
+            plan["work"]["pieces"][2]["outcome"] = json!("Missing: Which tax.\nIt shows.");
+        }),
+        ("an entry of `missing` does not say what is missing", |plan| {
+            plan["work"]["missing"][0]["missing"] = json!(" ");
+        }),
+        ("names no piece that needs it", |plan| {
+            plan["work"]["missing"][0]["pieces"] = json!([]);
+        }),
+        ("`missing` names nothing-at-all, which is no new piece and no open piece", |plan| {
+            plan["work"]["missing"][0]["pieces"] = json!(["nothing-at-all"]);
+        }),
+        ("which is not due in boomdrivedev/rollway: leave `rule` out", |plan| {
+            plan["work"]["missing"][0]["rule"] = json!(SENDS);
+        }),
         ("mails and prices can run side by side, and both touch src/mail/", |plan| {
             plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
         }),
@@ -436,7 +487,7 @@ fn new_and_changed_work_together() {
         answered(&run.folder, vec![amends]);
         let mut plan = four_ways();
         plan["work"]["pieces"].as_array_mut().unwrap().truncate(1);
-        plan["work"]["missing"] = json!([]);
+        plan["work"]["missing"] = json!([missing(&["name-the-reader"], "Whose name.")]);
         plan["plan"] = json!({
             "places": [place("greet-in-a-language", Some("greetings"))],
             "bolts": [answer("greetings", "amend")],
@@ -460,7 +511,8 @@ fn new_and_changed_work_together() {
         assert_eq!(proposed.units.len(), 2);
         let mut units = proposed.units.iter();
         let amended = units.find(|unit| unit.name == "name-the-reader").unwrap();
-        assert_eq!(amended.words, "Name the reader in each mail.");
+        let words = "Missing: Whose name.\nName the reader in each mail.";
+        assert_eq!(amended.words, words);
         assert_eq!(amended.claims, [NAMES, STORED]);
     });
 }

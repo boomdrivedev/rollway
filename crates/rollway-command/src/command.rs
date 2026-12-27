@@ -125,8 +125,8 @@ enum Command {
         /// id, its name or a prefix of its id, else the proposal that waits
         #[arg(value_name = "PROPOSAL OR UNIT")]
         named: Option<String>,
-        /// Every word of a proposal, with each version, id, owner, part and
-        /// change. A unit's answer always gives every word
+        /// Each version, id, owner, part and change of a proposal too. A
+        /// unit's answer always gives them
         #[arg(long)]
         full: bool,
     },
@@ -249,7 +249,7 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with each version and id, before the key signs
     #[arg(long, conflicts_with = "bolt")]
     full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
@@ -281,7 +281,7 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with each version and id, before the key signs
     #[arg(long)]
     full: bool,
     /// Your security key's private key file, else the key of Rollway's

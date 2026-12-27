@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
-use rollway_rules::{Standing, Unit, UnitState};
+use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -203,14 +203,16 @@ pub struct Touched {
     pub question: u32,
 }
 
-/// A piece that waits and that makes new rules hold too, which a session's
-/// plan names on it. Nothing else of it changes.
+/// A piece that waits and that a session's plan names: new rules that it
+/// makes hold too, and what it lacks. Nothing else of it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
     /// The unit, by its id.
     pub unit: String,
     /// Each new rule that it makes hold, by the brief's version.
     pub claims: Vec<String>,
+    /// Each thing that its agent needs to know and nobody has said.
+    pub missing: Vec<String>,
 }
 
 /// The work that the answers ask for in one due repository.
@@ -223,8 +225,8 @@ pub struct Work {
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
     pub cancelled: Vec<Touched>,
-    /// Each piece that a session's plan names new rules on; the answers to
-    /// questions give none.
+    /// Each piece that a session's plan names; the answers to questions give
+    /// none.
     pub named: Vec<Named>,
     /// Each due rule that needs no work, as a session's plan says.
     pub none: Vec<String>,
@@ -244,30 +246,35 @@ impl Work {
     /// Joins to this, a session's new work, `packets`, the work that the
     /// answers to the packets of the same repository ask for. A piece that
     /// both change is one amended piece with the claims of both, and one
-    /// that a packet ends while the session names a rule on it clashes.
+    /// that a packet ends while the session names it clashes.
     fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
         self.units.extend(packets.units);
         self.amended.extend(packets.amended);
         for touched in packets.split.iter().chain(&packets.cancelled) {
             for named in self.named.iter().filter(|named| named.unit == touched.unit) {
+                let says = if named.claims.is_empty() {
+                    "lacks something".to_owned()
+                } else {
+                    format!("makes {} hold", named.claims.join(", "))
+                };
                 clashes.push(Clash::new(
                     Kind::NameUnknown,
                     [touched.question],
                     format!(
-                        "the answer to question {} ends a unit that the plan of the new work says makes {} hold: keep the unit or amend it",
+                        "the answer to question {} ends a unit that the plan of the new work says {says}: keep the unit or amend it",
                         touched.question,
-                        named.claims.join(", ")
                     ),
                 ));
             }
         }
         self.split.extend(packets.split);
         self.cancelled.extend(packets.cancelled);
-        for (touched, _) in &mut self.amended {
+        for (touched, words) in &mut self.amended {
             self.named.retain(|named| {
                 let is_one = named.unit == touched.unit;
                 if is_one {
                     touched.claims.extend(named.claims.iter().cloned());
+                    *words = with_missing(&named.missing, words);
                 }
                 !is_one
             });

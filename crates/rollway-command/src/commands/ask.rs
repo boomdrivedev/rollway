@@ -297,7 +297,7 @@ async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) ->
         Some(proposal) => {
             let mut sheet = show(host, Some(&proposal), false).await?;
             if let Some(planned) = folder.and_then(planned) {
-                let words = planned.words();
+                let words = planned.words(host.width);
                 if !words.is_empty() {
                     sheet.text.insert_str(0, &format!("{words}\n"));
                 }
@@ -1639,7 +1639,7 @@ mod tests {
                     "new": {
                         "work": {
                             "none": [{"repository": REPOSITORY, "rule": GREETS_ACCEPTED, "why": "src/greet.rs does so."}],
-                            "missing": [{"rule": GREETS_ACCEPTED, "missing": "the reader's language"}],
+                            "missing": [{"repository": REPOSITORY, "pieces": ["greet"], "missing": "the reader's language"}],
                         },
                         "plan": {
                             "places": [{"repository": REPOSITORY, "piece": "tidy", "bolt": null, "why": "It stands alone."}],
@@ -1647,6 +1647,9 @@ mod tests {
                         },
                     },
                     "held": [],
+                    "goals": [{"repository": REPOSITORY, "name": "greetings", "says": "A reader is greeted."}],
+                    "titles": [{"repository": REPOSITORY, "name": "greet", "says": "Greet a reader"}],
+                    "untold": [{"repository": REPOSITORY, "name": "greet", "says": "the reader's language"}],
                 });
                 std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
                 let world = World::default();
@@ -1658,12 +1661,13 @@ mod tests {
                 let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
                 let reasons = "the plan is here:\n\n\
                      Why the plan is so:\n  \
-                     tidy goes in no bolt: It stands alone.\n  \
+                     In no bolt\n    \
+                     tidy: It stands alone.\n  \
                      the-greeting-names-its-reader needs no work: src/greet.rs does so.\n\
                      For you to decide:\n  \
-                     the bolt greetings could be split: It has two goals.\n\
-                     Not said in Boom yet:\n  \
-                     the-greeting-names-its-reader: the reader's language\n\n\
+                     \"A reader is greeted\" could be split: It has two goals.\n\
+                     Missing for work that has begun, whose agent is not told:\n  \
+                     Greet a reader: the reader's language\n\n\
                      Build this piece?\n";
                 assert!(answer.text.starts_with(reasons), "{}", answer.text);
                 assert_eq!(

@@ -71,7 +71,11 @@ The draft's fields:
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
-    the unit's name, and the first two lines of the words after it.
+    the unit's name, and the words after it whole. Where the unit's
+    agent needs to know something that nobody has said, open the words
+    with a line `Missing: <one sentence>` for each such thing. The sheet
+    shows it above the unit, and the unit's first stage asks for it
+    before it plans or writes.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
@@ -287,7 +291,8 @@ for the part of no owner, where the proposal has several parts,
 key file. The member's security key signs each answer, with a touch.
 `rollway proposals` gives each proposal's parts, and `rollway show
 --full` gives each part with its answer. With `--full` each command
-prints every word of the proposal before the key signs.
+prints the full sheet before the key signs: each claim by its version, the
+ids and the changes.
 
 `rollway approve --bolt <bolt>` approves one head of a bolt whose
 policy is not `auto`. `--artifact <commit>` names the head by its full

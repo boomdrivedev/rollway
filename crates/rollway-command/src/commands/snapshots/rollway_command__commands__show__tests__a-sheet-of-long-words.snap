@@ -13,12 +13,10 @@ boomdrivedev/rollway
       The words of the-second-of-two-units-whose-name-is-long-on-purpose.
   + waits for both                                          chore, 1 point
       Every word of these stands in the sheet, one line under the other. Every word of these stands
-      in the sheet, one line under the other. Every word of these stands in the sheet, one line...
+      in the sheet, one line under the other. Every word of these stands in the sheet, one line
+      under the other. Every word of these stands in the sheet, one line under the other.
       after: the second of two units whose name is long on purpose, the first of two units whose
              name is long on purpose
-
-The agents get more words than are shown here. To read them all:
-  rollway show 000000000000000000000000000000a1 --full
 
 000000000000000000000000000000a1
 
@@ -63,14 +61,14 @@ boomdrivedev/rollway
       the-second-of-two-units-whose-name-is-long-on-purpose.
   + waits for both   chore, 1 point
       Every word of these stands in the sheet, one line
-      under the other. Every word of these stands in the...
+      under the other. Every word of these stands in the
+      sheet, one line under the other. Every word of these
+      stands in the sheet, one line under the other. Every
+      word of these stands in the sheet, one line under the
+      other.
       after: the second of two units whose name is long on
              purpose, the first of two units whose name is
              long on purpose
-
-The agents get more words than are shown here. To read them
-all:
-  rollway show 000000000000000000000000000000a1 --full
 
 000000000000000000000000000000a1
 

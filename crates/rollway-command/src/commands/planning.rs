@@ -862,10 +862,7 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
         Err(clashes) => Err(clashes),
         Ok(checked) => composed(planning, &brief, &walked, &checked, &held, &at)?,
     };
-    let planned = Planned {
-        new: file,
-        held: found.held,
-    };
+    let planned = Planned::of(file, found.held, &held.plans(&brief));
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,
@@ -881,7 +878,7 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
         }
         outcome => outcome?,
     };
-    let mut words = planned.words();
+    let mut words = planned.words(super::WIDTH);
     if next == Next::Propose && words.is_empty() {
         words = "nothing is due and nothing changed: the plan stays as it is\n".to_owned();
     }

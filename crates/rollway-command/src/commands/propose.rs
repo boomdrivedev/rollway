@@ -125,7 +125,7 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     // answer names the proposal alone.
     let drawn = made.after.as_ref().ok().and_then(|after| {
         let statements = Statements::of(host, after, id);
-        let look = Look::of(host, id, false);
+        let look = Look::of(host, false);
         sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
     });
     let words = format!("proposal {id} is made\n");

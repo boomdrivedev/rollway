@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use livestore_schema::Event as _;
 use rollway_brief::{Brief, ClaimIntent};
 use rollway_rules::signed::{made as act_made, Maker};
-use rollway_rules::{judge, Act, Does, Part, Proposal, ProposedUnit, Standing, UnitState};
+use rollway_rules::{
+    judge, with_missing, Act, Does, Part, Proposal, ProposedUnit, Standing, UnitState,
+};
 use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
@@ -473,7 +475,7 @@ pub fn composed(
                     "bolt": unit.bolt,
                     "name": unit.name,
                     "kind": unit.kind,
-                    "words": unit.words,
+                    "words": with_missing(&named.missing, &unit.words),
                     "points": unit.points,
                     "claims": claims,
                     "waits": unit.waits,
@@ -740,8 +742,8 @@ fn placed_again(
 /// owner from `brief`, then each unit, each that another waits for before
 /// it. `here` is the run's place and the moment.
 ///
-/// No change names a rule on a piece of a proposal, so a piece that the
-/// session names one on is dropped and added again under a new id, which
+/// No change names a rule on a piece of a proposal or gives it other words,
+/// so a piece that the session names is dropped and added again under a new id, which
 /// `again` takes with the old one. Each change is judged as it is taken, so
 /// a wait on such a piece is taken off first and put back last.
 #[allow(clippy::too_many_arguments)]
@@ -817,8 +819,9 @@ fn joined_work<'a>(
         added.push((value, unit.questions.clone()));
     }
     for unit in coming {
-        let named = work.named.iter().filter(|named| named.unit == unit.id);
-        let named: Vec<&String> = named.flat_map(|named| &named.claims).collect();
+        let named = || work.named.iter().filter(|named| named.unit == unit.id);
+        let lacks: Vec<String> = named().flat_map(|named| named.missing.clone()).collect();
+        let named: Vec<&String> = named().flat_map(|named| &named.claims).collect();
         let id = now(&unit.id);
         again.insert(id.clone(), unit.id.clone());
         added.push((
@@ -828,7 +831,7 @@ fn joined_work<'a>(
                 "bolt": unit.bolt,
                 "name": unit.name,
                 "kind": unit.kind,
-                "words": unit.words,
+                "words": with_missing(&lacks, &unit.words),
                 "points": unit.points,
                 "claims": unit.claims.iter().chain(named).collect::<Vec<_>>(),
                 "waits": waits(&unit.waits),
