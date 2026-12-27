@@ -32,6 +32,16 @@ pub(crate) use crate::store::tables::tests::{
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
 
+/// Words that the store refuses at a commit though the rules take them, each
+/// by what it holds, with a word of the refusal: a secret of a made-up value,
+/// and a path of a computer.
+pub(crate) fn refused_words() -> [(String, &'static str); 2] {
+    [
+        (format!("Use the token ghp_{}", "a1B2".repeat(9)), "secret"),
+        ("Fix /Users/ada/notes.md".to_owned(), "path"),
+    ]
+}
+
 /// The keys of a test that asks for none.
 pub(crate) struct NoKeys;
 
