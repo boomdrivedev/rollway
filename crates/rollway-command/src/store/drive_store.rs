@@ -288,10 +288,24 @@ impl Reading<'_> {
     /// The signed acts of the store's log, each checked, with what the next
     /// act names.
     pub fn acts(&self) -> Result<Acts, String> {
-        let sql = "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
-                   FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal";
-        let rows = self.log(sql)?.into_iter();
-        let log = rows.map(|row| {
+        Ok(Acts::of(self.drive.as_str(), self.leaves("")?))
+    }
+
+    /// What names the store among those that the drive had: the leaf of its
+    /// log's first event, or nothing where it holds none.
+    pub fn first(&self) -> Result<String, String> {
+        let first = self.leaves("LIMIT 1")?.next();
+        Ok(first.map_or_else(String::new, |first| weir_tree::leaf(&first).to_string()))
+    }
+
+    /// The events of the store's log as its tree takes them, in their order,
+    /// up to the `limit` of the query.
+    fn leaves(&self, limit: &str) -> Result<impl Iterator<Item = weir_tree::Event>, String> {
+        let rows = self.log(&format!(
+            "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
+             FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal {limit}"
+        ))?;
+        Ok(rows.into_iter().map(|row| {
             let number = |column: &str| row[column].as_i64().unwrap_or_default().unsigned_abs();
             let text = |column: &str| row[column].as_str().unwrap_or_default();
             weir_tree::Event {
@@ -302,8 +316,7 @@ impl Reading<'_> {
                 client: text("clientId").to_owned(),
                 session: text("sessionId").to_owned(),
             }
-        });
-        Ok(Acts::of(self.drive.as_str(), log))
+        }))
     }
 
     /// How many events the store's log holds.

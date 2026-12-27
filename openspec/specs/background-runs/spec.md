@@ -129,7 +129,7 @@ A window that watches SHALL end nothing but itself, on Ctrl-C or in any other wa
 
 ### Requirement: No yes is lost to a run that ends
 
-A yes that is written while anything holds the drive's lock SHALL be taken up by the run that holds it, or by a run that begins once the lock is free. No more than one run SHALL come of it.
+A yes that is written while anything holds the drive's lock SHALL be taken up by the run that holds it, or by a run that begins once the lock is free. Where nothing holds the lock, the run started for the yes SHALL take it and make its pass, whatever the drive's file says; one that finds nothing to do ends by itself. Only the run at work SHALL make another run needless, once it has read the yes in the store that holds it now.
 
 #### Scenario: A yes as the run ends
 
@@ -145,6 +145,20 @@ A yes that is written while anything holds the drive's lock SHALL be taken up by
 
 - **WHEN** a yes is written while `rollway run` makes its pass
 - **THEN** a run begins once that pass has ended, and starts the yes's unit
+
+### Requirement: A drive begun anew takes a yes like any other
+
+A drive's data can be begun anew, and its yeses then count from the start again. So each read that a run writes to the drive's file SHALL name the store too, and a window and a run SHALL take no read of another store for one of the yes.
+
+#### Scenario: A yes of a drive begun anew
+
+- **WHEN** a run has read a yes and ended, the drive's store is begun anew, and a member approves a unit in a terminal with a yes of a lower number
+- **THEN** the run started for the yes starts the unit, and the window prints that unit's lines alone, up to its landing
+
+#### Scenario: A drive begun anew under a run
+
+- **WHEN** a drive's store is begun anew while a run is at work, and a yes is then written
+- **THEN** that run reads the new store at its next look and starts the yes's unit, and the run started for the yes ends with no pass of its own
 
 ### Requirement: A run that dies loses nothing
 
