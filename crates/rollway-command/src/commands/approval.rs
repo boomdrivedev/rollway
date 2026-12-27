@@ -16,7 +16,9 @@
 //! key sign, and checks the signature, with no store open meanwhile
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
 //! rollway-keeps-the-members-key-in-its-own-settings). It writes
-//! `v2.BoltApproved`, which the rules judge again at the head.
+//! `v2.BoltApproved`, which the rules judge again at the head. On a drive
+//! with no cloud it then starts the drive's run in the background, which
+//! asks for the merge, as an answer does ([`super::answer`]).
 
 use std::path::Path;
 
@@ -25,7 +27,10 @@ use rollway_rules::act::Approve;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
-use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
+use super::watch::{self, Written};
+use super::{
+    bolt_named, moment, next_command, signing, time_of_day, Answer, Host, Refused, FOLLOW,
+};
 use crate::events::{v2, Event};
 use crate::ledger;
 use crate::sign;
@@ -41,7 +46,7 @@ pub async fn approve(
     artifact: Option<&str>,
     repository: Option<&str>,
     key: Option<&Path>,
-) -> Outcome {
+) -> Result<Written, Refused> {
     let read = host
         .store
         .reading(|reading| {
@@ -99,11 +104,12 @@ pub async fn approve(
     let signer = signing::signer(host, key, "the approval")?;
     let approver = ledger::member(&host.ledger, signer.public_key(), "no approval is signed")
         .map_err(Refused::Words)?;
+    let now = (host.clock)();
     let mut args = json!({
         "bolt": bolt.bolt,
         "artifact": artifact,
         "approver": approver,
-        "at": moment((host.clock)()),
+        "at": moment(now),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
     let words = format!(
@@ -122,14 +128,31 @@ pub async fn approve(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     args["key"] = json!(fingerprint);
-    Ok(Answer {
-        text: format!(
-            "bolt {} approved at {}, by {approver}, signed by {fingerprint}\n",
-            bolt.name,
-            &artifact[..7]
-        ),
+    let mut words = format!(
+        "Yes, signed at {}. The bolt {} can land at {}.\n",
+        time_of_day(now, host.offset),
+        bolt.name,
+        &artifact[..7]
+    );
+    let (mut run, mut see) = (None, None);
+    // On a drive with the cloud the broker asks for the merge.
+    if host.store.syncing().is_none() {
+        let command = next_command(host, FOLLOW);
+        args["next"] = json!([command]);
+        see = Some(command);
+        match watch::begun(host).await {
+            Ok(yes) => run = Some(yes),
+            Err(why) => {
+                words.push_str(&format!("Nothing started: {why}.\n"));
+                args["not_begun"] = json!(why);
+            }
+        }
+    }
+    let answer = Answer {
+        text: words,
         json: args,
-    })
+    };
+    Ok(Written { answer, run, see })
 }
 
 /// Whether `text` is a full commit id: 40 or 64 lowercase hexadecimal
@@ -140,7 +163,9 @@ fn is_commit(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::path::PathBuf;
+    use std::rc::Rc;
 
     use rollway_rules::{Approval, Rule};
     use serde_json::{json, Value};
@@ -149,11 +174,24 @@ mod tests {
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
+    use crate::commands::Outcome;
     use crate::sign::fingerprint;
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
 
     /// A head of the bolt, a full commit id.
     const HEAD: &str = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
+
+    /// The approval of a command that returns.
+    async fn approve(
+        host: &mut Host,
+        given: &str,
+        artifact: Option<&str>,
+        repository: Option<&str>,
+        key: Option<&Path>,
+    ) -> Outcome {
+        let written = super::approve(host, given, artifact, repository, key).await;
+        written.map(Written::returned)
+    }
 
     /// The host of a test with a security key made in software, which the
     /// host's copy of the ledger holds for `member-7f3a`, the keys, the
@@ -244,11 +282,11 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 answer.text,
-                format!(
-                    "bolt the-bolt approved at 4e1f0a2, by member-7f3a, signed by {}\n",
-                    fingerprint(&key)
-                )
+                "Yes, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
+                 See it: rollway run --follow\n"
             );
+            assert_eq!(answer.json["key"], fingerprint(&key));
+            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
             let args = approved(&host, &bolt).await.unwrap();
             assert_eq!(args["artifact"], HEAD);
             assert_eq!(args["approver"], "member-7f3a");
@@ -263,6 +301,42 @@ mod tests {
             );
             assert_eq!(keys.signatures(), 1);
         });
+    }
+
+    /// An approval starts one run, for its own yes, after its event; one
+    /// that does not start is said, and the approval stands; and beside the
+    /// cloud none is started.
+    #[test]
+    fn an_approval_starts_the_run() {
+        for (fails, has_cloud) in [(false, false), (true, false), (false, true)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path, _) = host_with_key(&kit);
+                the_bolt(&host, Some("manual")).await;
+                let begun: Rc<RefCell<Vec<i64>>> = Rc::default();
+                let kept = Rc::clone(&begun);
+                host.begin = Box::new(move |yes| {
+                    kept.borrow_mut().push(yes);
+                    if fails {
+                        return Err("no program".to_owned());
+                    }
+                    Ok(())
+                });
+                if has_cloud {
+                    support::with_the_cloud(&kit, &mut host);
+                }
+                let written = super::approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
+                let written = written.await.unwrap();
+                assert_eq!(written.run, (!fails && !has_cloud).then_some(4));
+                assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
+                let text = written.returned().text;
+                assert_eq!(
+                    text.contains("Nothing started: no program."),
+                    fails,
+                    "{text}"
+                );
+                assert_eq!(text.contains("rollway run --follow"), !has_cloud, "{text}");
+            });
+        }
     }
 
     /// No `--artifact`, and two units of the bolt merged one after the

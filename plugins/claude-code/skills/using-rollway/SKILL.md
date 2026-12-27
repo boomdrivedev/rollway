@@ -315,10 +315,29 @@ from its repository's default branch. `--recipient <recipient>` names who
 flume wakes for the ends of the places. Without it, flume finds one, and
 else the launch names `rollway`.
 
-`rollway run --follow` goes on until nothing of the plan is left to run and
-each bolt is on its repository's branch. It says each change of a piece on
-a line, with `--json` as one object. It says what waits for a person with the command that answers it.
-It can take hours, so run it in the background, or leave it to the member.
+A member's yes starts the work. The `rollway approve` that approves a
+proposal, and `rollway approve --bolt`, start the drive's run in the
+background, which makes passes until nothing of the plan is left to run and
+each bolt is on its repository's branch. Two commands take an ask to main:
+`rollway ask` and `rollway approve`. So you need no `rollway run --follow`
+in the background after a yes. A run at work takes up a later yes by itself.
+
+In a terminal the approval stays open as a window: it prints each change of
+a piece on a line until the run ends. Ctrl-C ends the window alone, and the
+work goes on. With `--json`, or with no terminal, the approval returns at
+once: `starts` counts the pieces that start now, `not_begun` says why
+the run did not start, and `next` names the command that shows the work.
+
+`rollway run --follow` shows the run again, with `--json` as one object on a
+line. It says what waits for a person with the command that answers it.
+While a run is at work, it only watches, and `rollway run` makes no pass and
+answers `at_work: true`. With no run at work, `rollway run --follow` makes
+the passes itself: Ctrl-C ends them, and they can take hours.
+
+`rollway plan` says on its first line where work is left and nothing runs
+it, with `rollway run --follow` as what to do. Its JSON gives `run`: whether
+a run is `at_work`, how many pieces are `with_turn`, and `next`. Run that
+command in the background then, or tell the member.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks
