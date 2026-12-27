@@ -232,6 +232,36 @@ Where the store has a backend, a write SHALL wait for its events to reach the cl
 - **WHEN** an act is written to a drive that an account's `host.toml` names with `rollway` among its stores, and the cloud does not answer
 - **THEN** the write takes the act once the wait of 30 seconds ends, and the host's copy holds its event, waiting to be pushed
 
+### Requirement: A command begins from what the cloud holds
+
+Where the store has a backend, each read and each write of a command SHALL first wait, up to 10 seconds, until the host's copy holds every event that the store's object held when the sync connected. A planning run's commands SHALL do the same. A store with no backend SHALL wait for no pull (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A piece that the cloud started
+
+- **WHEN** the host's copy holds a queued piece, the cloud's broker then writes its `v2.UnitStarted`, and `rollway plan` or `rollway show` of the piece runs
+- **THEN** its first answer gives the piece as started
+
+#### Scenario: A planning run's look
+
+- **WHEN** the host's copy holds a queued unit that names a claim of the brief at another version, the cloud's broker then writes its `v2.UnitStarted`, and `rollway planning walk` runs
+- **THEN** the walk gives the unit as in flight
+
+#### Scenario: A read of a drive with no cloud
+
+- **WHEN** `rollway plan` runs on a drive that no account's `host.toml` attaches
+- **THEN** it answers with no wait for a pull
+
+### Requirement: A copy that has not caught up answers as last read
+
+Where the host's copy does not catch up in that time, the command SHALL go on from the copy as it is and SHALL NOT fail for it. Its answer's first line SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. Its JSON SHALL have `as_last_read`, with that moment, or null, as `since`, and why the copy did not catch up as `why`. A refusal's words SHALL end with the same line. The command SHALL wait for no other pull. An answer from a copy that caught up SHALL have no `as_last_read`.
+
+Rollway SHALL keep the moment at which the copy last caught up in `read/rollway_<drive>` of its state folder.
+
+#### Scenario: A read while the cloud does not answer
+
+- **WHEN** the cloud answers no pull, and `rollway plan` runs on a drive whose copy caught up before
+- **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
+
 ### Requirement: A drive's store opens in the folder that holds it
 
 Rollway SHALL open a drive's store in the folder that holds it, its data folder first, then its state folder. A store that neither folder holds SHALL be made in the data folder where it has no backend, and in the state folder where its backend is the cloud's object. Rollway SHALL move no store's folder.
