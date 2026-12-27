@@ -288,6 +288,7 @@ mod tests {
                      {ROLLWAY}\n\
                      \x20 A drive plans with Rollway's commands.\n\
                      \x20   new\n\
+                     \x20   Goes to main by itself once its checks pass.\n\
                      \x20   + rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
                      \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
@@ -297,6 +298,10 @@ mod tests {
                      \n\
                      {FLUME}\n\
                      \x20 + move to the next parser   chore, 1 point\n\
+                     \x20     Goes to main by itself once its checks pass.\n\
+                     \n\
+                     The agents get more words than are shown here. To read them all:\n\
+                     \x20 rollway show {made} --full\n\
                      \n\
                      {made}\n"
                 )

@@ -10,10 +10,12 @@ boomdrivedev/flume
   + move to the next parser   chore, 1 point
       unit: move-to-the-next-parser, 000000000000000000000000000000c3
       The words of move-to-the-next-parser.
+      Goes to main by itself once its checks pass.
 
 boomdrivedev/rollway
   The goal of a-drive-plans-in-rollway.
     bolt: a-drive-plans-in-rollway, new, 000000000000000000000000000000b1
+    Goes to main by itself once its checks pass.
     + rollways commands       change, 3 points
         unit: rollways-commands, 000000000000000000000000000000c1
         The words of rollways-commands.

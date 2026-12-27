@@ -211,7 +211,7 @@ mod tests {
     /// A proposal that changes, moves and drops a queued unit of an open bolt
     /// whose policy is `auto`, for two reasons: the sheet says each of these
     /// beside the unit, why the plan is asked for, that the bolt is open
-    /// already and that it goes to main by itself. A unit's title is the
+    /// already and that each bolt goes to main by itself. A unit's title is the
     /// first line of its words where an empty line follows it, there and
     /// where another unit comes after it; the unit whose first line is too
     /// long, or has no empty line under it, has its name.
@@ -261,6 +261,74 @@ mod tests {
             support::write(&host, "v1.ProposalMade", proposal).await;
             let sheet = show(&mut host, None, false).await.unwrap();
             insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", sheet.text);
+        });
+    }
+
+    /// A proposal that changes the words of three pieces with no bolt: one
+    /// past its first two sentences, one in its second sentence, and one in
+    /// its title alone. The sheet gives what changed, as it was and as it is
+    /// now, and the full sheet the whole of both. Once the plan has moved on
+    /// from the proposal it compares nothing.
+    #[test]
+    fn a_sheet_of_changed_words() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let piece = |n: u8, name: &str, words: &str| {
+                let mut piece = no_bolt(&id(n), name);
+                piece["words"] = json!(words);
+                piece["claims"] = json!([]);
+                piece
+            };
+            let held = [
+                piece(0xc1, "late", "One. Two. Three."),
+                piece(0xc2, "second", "A title\n\nOne\nand more. Two.\n\nThree."),
+                piece(0xc3, "titled", "The old title\n\nOne."),
+            ];
+            support::approved(&host, id(0xa1), &[], &held).await;
+            let mut now = [
+                piece(0xc1, "late", "One. Two. Four."),
+                piece(
+                    0xc2,
+                    "second",
+                    "A title\n\nOne\nand less! 2.5 is two.\n\nThree.",
+                ),
+                piece(0xc3, "titled", "The new title\n\nOne."),
+            ];
+            for piece in &mut now {
+                piece["does"] = json!("change");
+            }
+            support::made(&host, &id(0xa2), &[], &now).await;
+            let mut sheets = String::new();
+            for full in [false, true] {
+                let sheet = show(&mut host, None, full).await.unwrap();
+                let was = &sheet.json["sections"][0]["no_bolt"][0]["was"];
+                assert_eq!(was, &json!({"name": "late", "words": "One. Two. Three."}));
+                sheets.push_str(&format!("== full: {full}\n{}\n", sheet.text));
+            }
+            insta::assert_snapshot!("a-sheet-of-changed-words", sheets);
+            let first = show(&mut host, Some(&id(0xa1)), false).await.unwrap();
+            assert!(!first.text.contains("was:"), "{}", first.text);
+        });
+    }
+
+    /// A unit added to an open bolt whose policy is `manual`: the bolt waits
+    /// for the person, and does not go to main by itself.
+    #[test]
+    fn a_sheet_of_a_manual_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": AT});
+            support::write(&host, "v2.BoltPolicySet", policy).await;
+            let second = [unit(&id(0xc2), Some(&bolt), "second", &[])];
+            support::made(&host, &id(0xa2), &[], &second).await;
+            for full in [false, true] {
+                let text = show(&mut host, None, full).await.unwrap().text;
+                assert!(text.contains("\n    Waits for your send.\n"), "{text}");
+                assert!(!text.contains(sheet::BY_ITSELF), "{text}");
+            }
         });
     }
 
@@ -338,6 +406,7 @@ mod tests {
                 "{ROLLWAY}\n\
                  \x20 The goal of bolt-b.\n\
                  \x20   bolt: bolt-b, new, {b}\n\
+                 \x20   Goes to main by itself once its checks pass.\n\
                  \x20   > the moved unit   change, 3 points   moved\n\
                  \x20       unit: the-moved-unit, {moved}\n\
                  \x20       The words of the-moved-unit.\n\
@@ -399,12 +468,14 @@ mod tests {
                  \x20 The goal of the-new-bolt.\n\
                  \x20   bolt: the-new-bolt, new, {made_id}\n\
                  \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
+                 \x20   Goes to main by itself once its checks pass.\n\
                  \x20   + second   change, 3 points\n\
                  \x20       unit: second, {}\n\
                  \x20       The words of second.\n\
                  \x20       rule: {claim}\n\
                  \x20 The goal of the-open-bolt.\n\
                  \x20   bolt: the-open-bolt, open, {open}\n\
+                 \x20   Goes to main by itself once its checks pass.\n\
                  \x20   + third    change, 3 points\n\
                  \x20       unit: third, {}\n\
                  \x20       The words of third.\n\

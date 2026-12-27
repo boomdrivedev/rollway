@@ -40,12 +40,12 @@ Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL h
 
 ### Requirement: One touch of the key is the whole yes
 
-A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. Before the key signs, it SHALL say in one line the kind, the repository, the bolt if any and the words. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
+A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. Before the key signs, it SHALL say in one line the kind, the repository, the bolt if any and the words, and for a piece with no bolt, in a line of its own, that it goes to main by itself once its checks pass. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
 
 #### Scenario: One touch
 
 - **WHEN** a person starts a piece
-- **THEN** the key signs once, what it was told holds the kind, the repository and the words and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the piece's start
+- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the piece goes to main by itself, and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the piece's start
 
 #### Scenario: No touch
 
