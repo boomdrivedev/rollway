@@ -296,7 +296,14 @@ async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) ->
     match proposal {
         Some(proposal) => {
             let mut sheet = show(host, Some(&proposal), false).await?;
-            if let Some(planned) = folder.and_then(planned) {
+            if let Some(mut planned) = folder.and_then(planned) {
+                // The sheet gives what the proposal's reasons keep.
+                let kept = sheet.json["reasons"].to_string();
+                let is_kept = |says: &str| {
+                    let says = json!(says).to_string();
+                    kept.contains(says.trim_matches('"'))
+                };
+                planned.untold.retain(|one| !is_kept(&one.says));
                 let words = planned.words(host.width);
                 if !words.is_empty() {
                     sheet.text.insert_str(0, &format!("{words}\n"));

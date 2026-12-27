@@ -230,6 +230,9 @@ pub struct Work {
     pub named: Vec<Named>,
     /// Each due rule that needs no work, as a session's plan says.
     pub none: Vec<String>,
+    /// What each piece that has started lacks, as a session's plan says, in
+    /// the words of the proposal's reason.
+    pub lacks: Vec<String>,
 }
 
 impl Work {
@@ -946,5 +949,6 @@ fn resolved(
         cancelled: work.cancelled.clone(),
         named: Vec::new(),
         none: Vec::new(),
+        lacks: Vec::new(),
     }
 }

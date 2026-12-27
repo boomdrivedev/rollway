@@ -165,6 +165,15 @@ Where a unit's words open with lines that begin `Missing: `, a sheet SHALL give 
 - **WHEN** a proposal is shown that adds a unit whose words open with `Missing: Which tax a price shows.`
 - **THEN** the sheet gives `! missing: Which tax a price shows.` on the line above the unit's title, and the unit's `missing` in the JSON holds that sentence
 
+### Requirement: What a started unit lacks stands under the question
+
+Where a proposal's reason has a link that begins `Missing for `, a sheet SHALL give it on a line of its own above the repositories, as `! missing for` with the unit's title and the sentence, and not among the words of why the plan is asked for.
+
+#### Scenario: A kept proposal after its run is gone
+
+- **WHEN** a proposal whose reasons and whose units' words say what is missing is shown, with `--full` and without it, and the run that made it has no files left
+- **THEN** both sheets give each missing thing, and the JSON holds it
+
 ### Requirement: A changed unit says what changes
 
 For a unit that a proposal changes, a sheet SHALL say what differs from the unit as the plan holds it: the rules that it keeps more, no more or at a new version, its words, what is missing, its kind, its points and what it comes after. The sheet's JSON SHALL give the same as the unit's `changed`.

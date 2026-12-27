@@ -21,6 +21,7 @@ use super::find::{Found, Is};
 use super::given::unit_name;
 use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
 use super::paths::shares;
+use crate::sheet::{title_of, MISSING_FOR};
 
 /// The most characters that a piece's words have, beside what they say is
 /// missing.
@@ -339,8 +340,8 @@ impl<'a> One<'a> {
             claims: piece.rules.clone(),
             questions: Vec::new(),
         });
-        // Nothing changes a piece that has started: the sheet says that it
-        // makes the rule hold, and what it lacks.
+        // Nothing changes a piece that has started: the run says that it makes
+        // the rule hold, and the proposal's reasons what it lacks.
         let mut named: Vec<Named> = Vec::new();
         for held in self.plan.units.iter().filter(|held| held.is_waiting()) {
             let name = &held.unit.name;
@@ -360,6 +361,7 @@ impl<'a> One<'a> {
             units: units.collect(),
             named,
             none: self.none.iter().map(|none| none.rule.clone()).collect(),
+            lacks: self.begun_lacks(),
             ..Work::default()
         }
     }
@@ -369,6 +371,18 @@ impl<'a> One<'a> {
         let of_piece = |one: &&&Missing| one.pieces.iter().any(|named| named == piece);
         let of_piece = self.missing.iter().filter(of_piece);
         of_piece.map(|one| one.missing.trim().to_owned()).collect()
+    }
+
+    /// What each piece that has started lacks, in words.
+    fn begun_lacks(&self) -> Vec<String> {
+        let units = self.plan.units.iter();
+        let begun = units.filter(|held| held.covers() && !held.is_waiting());
+        let said = begun.flat_map(|held| {
+            let title = title_of(&held.unit.words, &held.unit.name);
+            let lacks = self.lacks(&held.unit.name).into_iter();
+            lacks.map(move |lacks| format!("{MISSING_FOR}{title}, which has begun: {lacks}"))
+        });
+        said.collect()
     }
 
     fn placement(&self, piece: &str) -> Placement {

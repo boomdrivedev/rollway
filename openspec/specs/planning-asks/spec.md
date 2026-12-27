@@ -207,11 +207,11 @@ The reasons of an ask's sheet SHALL name each bolt by its goal and each piece by
 
 ### Requirement: An ask says what a started piece lacks
 
-Where the run's plan says that a piece which has started lacks something, the sheet that an ask prints SHALL give the piece and what is missing, and SHALL say that its agent is not told.
+Where the run's plan says that a piece which has started lacks something, and the proposal's reasons do not hold it, since the proposal waited before the run, the sheet that an ask prints SHALL give the piece and what is missing, and SHALL say that its agent is not told.
 
 #### Scenario: A piece that has started
 
-- **WHEN** the plan's `missing` names a started piece
+- **WHEN** the plan's `missing` names a started piece, and the work joins a proposal that waited already
 - **THEN** the words before the sheet give the piece's title with the sentence, and the proposal changes nothing of the piece
 
 ### Requirement: An ask plans with the kinds that can run

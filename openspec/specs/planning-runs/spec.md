@@ -407,12 +407,17 @@ Each entry of `missing` in `plan.json` SHALL give one line that says what is mis
 
 ### Requirement: What is missing opens the words of its pieces
 
-`rollway planning change` SHALL write each entry of `missing` as a line `Missing: <sentence>` at the head of the words of each new piece and of each waiting piece that it names, once, and SHALL change no other word of a waiting piece. It SHALL change nothing of a piece that has started, and `planned.json` SHALL give what such a piece lacks.
+`rollway planning change` SHALL write each entry of `missing` as a line `Missing: <sentence>` at the head of the words of each new piece and of each waiting piece that it names, once, and SHALL change no other word of a waiting piece. It SHALL change nothing of a piece that has started. `planned.json` SHALL give what such a piece lacks, and so SHALL a new proposal, as a reason `signal` whose link is `Missing for <the piece's title>, which has begun: <sentence>`.
 
 #### Scenario: A new piece and a waiting one
 
 - **WHEN** one entry names a new piece and a queued piece
 - **THEN** the proposal adds the first and changes the second, and the words of both open with the same line
+
+#### Scenario: A started piece in a new proposal
+
+- **WHEN** an entry names a started piece, and the run makes a new proposal
+- **THEN** the proposal's reasons as the store keeps them hold the sentence, and the proposal touches the piece in nothing
 
 ### Requirement: The session's file says where each piece goes and why
 

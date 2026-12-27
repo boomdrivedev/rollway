@@ -511,6 +511,10 @@ pub fn composed(
                 }));
             }
         }
+        // An event's reason is one of a few words, and only a signal's link
+        // is free text.
+        let lacks = free.iter().flat_map(|work| &work.lacks);
+        let lacks = lacks.map(|lacks| json!({"why": "signal", "link": lacks}));
         let reasons: Vec<Value> = free
             .iter()
             .flat_map(|work| {
@@ -521,6 +525,7 @@ pub fn composed(
                     .flat_map(|given| given.reasons.iter())
             })
             .map(|reason| json!({"why": reason.why, "link": reason.link}))
+            .chain(lacks)
             .collect();
         let repositories: Vec<&str> = free.iter().map(|work| work.repository.as_str()).collect();
         let proposal = ids().map_err(Failed::Words)?;

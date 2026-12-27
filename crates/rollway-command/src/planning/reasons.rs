@@ -28,7 +28,8 @@ pub struct Planned {
     #[serde(default)]
     pub titles: Vec<Says>,
     /// What is missing for each piece that has started, which no plan
-    /// changes, so its agent is not told.
+    /// changes, so its agent is not told. A new proposal keeps it in its
+    /// reasons, and one that waited already can't take it.
     #[serde(default)]
     pub untold: Vec<Says>,
 }

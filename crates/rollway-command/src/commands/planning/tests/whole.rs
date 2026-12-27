@@ -326,12 +326,25 @@ fn four_rules_four_ways() {
         let planned = run_file(&run.folder, "planned.json");
         assert_eq!(planned["new"]["plan"], four_ways()["plan"]);
 
+        // The kept proposal alone gives it: the run's files are gone.
+        std::fs::remove_dir_all(run.folder.join(".rollway-planning")).unwrap();
         let mut host = support::host(&kit, "");
+        let full = crate::commands::show::show(&mut host, Some(&waiting[0].proposal), true);
+        let full = full.await.unwrap();
         let sheet = crate::commands::show::show(&mut host, None, false);
         let sheet = sheet.await.unwrap();
+        assert_eq!(full.json, sheet.json);
         for says in [
             "    ! missing: Which tax a price shows.\n    + show the tax ",
             "    ! missing: Which tax a price shows.\n    ~ name the reader ",
+            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
+        ] {
+            assert!(full.text.contains(says), "{says}: {}", full.text);
+        }
+        for says in [
+            "    ! missing: Which tax a price shows.\n    + show the tax ",
+            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
+            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
             "        changed: one rule more is kept by it, a-greeting-is-stored-once; its agent asks",
         ] {
             assert!(sheet.text.contains(says), "{says}: {}", sheet.text);
@@ -342,6 +355,12 @@ fn four_rules_four_ways() {
             .flat_map(|bolt| bolt["units"].as_array().unwrap());
         let tax = units.find(|unit| unit["name"] == "show-the-tax").unwrap();
         assert_eq!(tax["missing"], json!(["Which tax a price shows."]));
+        let of_mail = "Missing for send a mail, which has begun: Where a mail's address stands.";
+        let reasons = sheet.json["reasons"].as_array().unwrap();
+        assert_eq!(
+            reasons.last().unwrap(),
+            &json!({"why": "signal", "link": of_mail})
+        );
     });
 }
 

@@ -236,6 +236,15 @@ fn unversioned(claim: &str) -> &str {
     }
 }
 
+/// What the link of a reason begins with that says what a unit lacks which
+/// has started, and whose words no proposal changes.
+pub(crate) const MISSING_FOR: &str = "Missing for ";
+
+/// What `reason` says that a started unit lacks, or none.
+fn lacks(reason: &Reason) -> Option<&str> {
+    reason.link.as_deref()?.strip_prefix(MISSING_FOR)
+}
+
 /// Why the plan is asked for, in plain words, on the sheet's one line; none
 /// where no reason is given. A claim stands by its name, with its version
 /// where `full`.
@@ -255,7 +264,8 @@ fn why(reasons: &[Reason], full: bool) -> Option<String> {
             None => words,
         }
     };
-    let said: Vec<String> = reasons.iter().map(said).collect();
+    let reasons = reasons.iter().filter(|reason| lacks(reason).is_none());
+    let said: Vec<String> = reasons.map(said).collect();
     (!said.is_empty()).then(|| said.join("; "))
 }
 
@@ -310,6 +320,9 @@ pub fn drawn(
     }
     if let Some(why) = why(&columns.reasons, look.full) {
         text.push_str(&under("why: ", &shown(&why), look.width));
+    }
+    for lacks in columns.reasons.iter().filter_map(lacks) {
+        text.push_str(&under("! missing for ", &shown(lacks), look.width));
     }
     let drawing = Drawing {
         proposed: &proposed,
