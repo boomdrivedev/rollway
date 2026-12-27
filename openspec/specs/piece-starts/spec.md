@@ -54,12 +54,17 @@ A start SHALL ask the person's key for one signature, by the key and the form of
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its three events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
 
 #### Scenario: Each start that cannot stand
 
 - **WHEN** a person starts a piece with words of spaces alone, with a bolt that the repository does not have, and in a repository that a waiting proposal covers
 - **THEN** each is refused with words that say why, the last under `repository-waits` with `rollway proposals` as the command that helps, no key is asked, and the store holds what it held
+
+#### Scenario: Words that the store refuses
+
+- **WHEN** a person starts a piece whose words hold a secret, and one whose words hold a path of the computer
+- **THEN** each is refused with words that say which it is and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
 
 ### Requirement: A signed piece starts at once and is followed
 

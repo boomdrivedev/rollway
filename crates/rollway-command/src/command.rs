@@ -361,14 +361,18 @@ fn run(
                 return Ok(answer);
             }
             say(&mut std::io::stdout(), &answer, false);
-            let mut host = host(build, offset, drive);
+            let mut host = host(build, offset, drive, json);
             return runtime()?.block_on(async {
                 commands::ask::wait(&mut host, &mut screen(false), &planning).await
             });
         }
         command => command,
     };
-    runtime()?.block_on(dispatch(&mut host(build, offset, drive), json, command))
+    runtime()?.block_on(dispatch(
+        &mut host(build, offset, drive, json),
+        json,
+        command,
+    ))
 }
 
 /// Prints `answer` to `out` at once, as text or as one line of JSON.
@@ -410,7 +414,7 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
 }
 
 /// Whether a command draws a last line: where it prints text to a terminal
-/// that can draw a line in place.
+/// that obeys more than plain text.
 fn has_last_line(json: bool, is_terminal: bool, term: Option<&OsStr>) -> bool {
     !json && is_terminal && term != Some(OsStr::new("dumb"))
 }
@@ -457,8 +461,30 @@ fn runtime() -> Result<tokio::runtime::Runtime, Refused> {
         .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))
 }
 
-/// What a command reads of this host, with the store of `drive`.
-fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
+/// Prints `words` to standard output as one line, in yellow in a terminal
+/// that shows colors.
+fn warn(words: &str) {
+    let mut out = std::io::stdout();
+    let var = |name: &str| std::env::var_os(name);
+    let has_color = has_last_line(false, out.is_terminal(), var("TERM").as_deref())
+        && var("NO_COLOR").is_none_or(|value| value.is_empty());
+    let _ = out.write_all(warning(words, has_color).as_bytes());
+    let _ = out.flush();
+}
+
+/// The line of `words`, in yellow where `has_color` holds.
+fn warning(words: &str, has_color: bool) -> String {
+    let words = crate::sheet::shown(words);
+    if has_color {
+        format!("\u{1b}[33m{words}\u{1b}[0m\n")
+    } else {
+        format!("{words}\n")
+    }
+}
+
+/// What a command reads of this host, with the store of `drive`. With
+/// `json` it warns a person of nothing.
+fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId, json: bool) -> Host {
     let program = std::env::current_exe();
     let store = DriveStore::of_host(drive.clone(), build.of_store());
     let folder = store.run();
@@ -480,6 +506,11 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
             let unknown = |error| format!("this program's own file is unknown: {error}");
             let program = program.as_ref().map_err(unknown)?;
             background::begin(program, &drive, folder.as_ref()?, yes)
+        }),
+        warn: Box::new(move |words| {
+            if !json {
+                warn(words);
+            }
         }),
         width: commands::width(),
     }
@@ -722,6 +753,15 @@ mod tests {
             help.contains("--follow") && !help.contains("for-yes"),
             "{help}"
         );
+    }
+
+    /// A warning in yellow and in plain text, each with nothing of its own
+    /// words that a terminal obeys.
+    #[test]
+    fn a_warning_in_yellow() {
+        let words = "Nothing\u{1b}[2K runs";
+        assert_eq!(warning(words, true), "\u{1b}[33mNothing[2K runs\u{1b}[0m\n");
+        assert_eq!(warning(words, false), "Nothing[2K runs\n");
     }
 
     /// The bytes of the last line in a terminal: a line, the next in its

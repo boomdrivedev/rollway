@@ -26,15 +26,17 @@ use serde_json::{Map, Value};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use weir_resident::check;
 use weir_resident::health::SyncHealth;
-use weir_resident::store::{DriveId, OpenError, OpenStore};
+use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::open::{self, Accounts, Build, Folders};
-use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use super::{fields, query, spoken};
 use crate::background::Folder;
 use crate::events::{v1, v2, Event};
+use crate::sign::{self, PublicKey};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -105,6 +107,94 @@ pub enum WriteError {
     Failed(String),
 }
 
+/// The act of each of `events`, or why one is no act that the rules judge.
+fn acts_of(events: &[Event]) -> Result<Vec<Act>, WriteError> {
+    let act = |event: &Event| {
+        Act::from_event(event.name(), event.args()).map_err(|unreadable| {
+            WriteError::Failed(match unreadable {
+                Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
+                Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
+            })
+        })
+    };
+    events.iter().map(act).collect()
+}
+
+/// Judges each of `acts`, those of one write in their order, against what
+/// the acts before it leave of `standing`: the first refusal of the rules.
+fn judged(standing: &mut Standing, acts: &[Act]) -> Result<(), WriteError> {
+    for (event, act) in acts.iter().enumerate() {
+        judge(standing, act).map_err(|refusal| WriteError::Refused { event, refusal })?;
+    }
+    Ok(())
+}
+
+/// Holds each signed act of `events`, those of one write in their order, to
+/// `holds`, after the events before it are taken into `acts`.
+fn signed_held(
+    acts: &mut Acts,
+    events: &[Event],
+    holds: impl Fn(&mut Acts, &str, &Value) -> Result<(), String>,
+) -> Result<(), WriteError> {
+    for event in events {
+        let args = event.args();
+        if signed::is_signed(&args) {
+            holds(acts, event.name(), &args).map_err(|why| {
+                WriteError::Failed(format!(
+                    "{} is not written, so run the command again if the store changed meanwhile: {why}",
+                    event.name()
+                ))
+            })?;
+        }
+        acts.judge(event.name(), &args);
+    }
+    Ok(())
+}
+
+/// The head of the host's copy as one read reads it, by which a command
+/// checks what a key is to sign once the store is shut
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+pub struct Head {
+    /// The store's id.
+    store: String,
+    /// The client id of the copy.
+    client: String,
+    pub standing: Standing,
+    pub acts: Acts,
+}
+
+impl Head {
+    /// Checks `events`, whose signed acts `signer` is yet to sign, as a write
+    /// of them at this head does, all but the signature: by the rules, by
+    /// the form of a signed act, and by weir's check of each event at a
+    /// commit, which refuses what the event's schema refuses, a secret and a
+    /// path of the computer.
+    pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
+        judged(&mut self.standing.clone(), &acts_of(events)?)?;
+        signed_held(&mut self.acts.clone(), events, |acts, name, args| {
+            acts.follows(name, args, sign::fingerprint(signer))
+        })?;
+        let (spoken, fields) = (spoken(), fields());
+        for (at, event) in events.iter().enumerate() {
+            let (name, args) = (event.name(), event.args());
+            // No event that a key signs names its maker, so none is held to
+            // the principal that the store syncs as.
+            check::check(&spoken, &fields, None, &self.client, None, name, &args).map_err(
+                |why| {
+                    let unfit = CommitError::Unfit {
+                        store: self.store.clone(),
+                        at: at + 1,
+                        event: name.to_owned(),
+                        why,
+                    };
+                    WriteError::Failed(unfit.to_string())
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
 /// The store of one drive: in Rollway's data folder or its state folder,
 /// whichever holds it, synced through the account whose `host.toml` names
 /// the drive.
@@ -157,6 +247,16 @@ impl Reading<'_> {
     /// The plan and its proposals that the host's copy holds.
     pub fn standing(&self) -> Result<Standing, String> {
         tables::standing(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The head that a write is checked at before a key signs it.
+    pub fn head(&self) -> Result<Head, String> {
+        Ok(Head {
+            store: self.store.id().to_owned(),
+            client: self.client().to_owned(),
+            standing: self.standing()?,
+            acts: self.acts()?,
+        })
     }
 
     /// Each proposal's own columns, in the order of their ids.
@@ -523,43 +623,20 @@ impl DriveStore {
         if events.is_empty() {
             return Ok(());
         }
-        let mut acts = Vec::with_capacity(events.len());
-        for event in events {
-            acts.push(
-                Act::from_event(event.name(), event.args()).map_err(|unreadable| {
-                    WriteError::Failed(match unreadable {
-                        Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
-                        Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
-                    })
-                })?,
-            );
-        }
+        let acts = acts_of(events)?;
         let holding = self.opened().await.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
-            for (event, act) in acts.iter().enumerate() {
-                judge(&mut standing, act)
-                    .map_err(|refusal| WriteError::Refused { event, refusal })?;
-            }
+            judged(&mut standing, &acts)?;
             if events.iter().any(|event| signed::is_signed(&event.args())) {
                 let drive = &self.drive;
                 let acts = Reading { store, drive }.acts();
                 let mut acts = acts.map_err(WriteError::Failed)?;
-                for event in events {
-                    let args = event.args();
-                    if signed::is_signed(&args) {
-                        let checked = acts.check(event.name(), &args).verifies;
-                        checked.map_err(|why| {
-                            WriteError::Failed(format!(
-                                "{} is not written, so run the command again if the store changed meanwhile: {why}",
-                                event.name()
-                            ))
-                        })?;
-                    }
-                    acts.judge(event.name(), &args);
-                }
+                signed_held(&mut acts, events, |acts, name, args| {
+                    acts.check(name, args).verifies
+                })?;
             }
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store

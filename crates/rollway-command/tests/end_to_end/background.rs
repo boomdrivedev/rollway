@@ -22,6 +22,7 @@ use crate::binary::{approved_plan, example, printed, program, rollway, stand_in,
 const FLUME: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" | head -n 1 >> "$here/asked"
+env | grep -E '^(FLUME_|HERDR_)' >> "$here/window"
 records="$here/records"
 touch "$records"
 next() { echo $(($(wc -l < "$records") + 1)); }
@@ -46,6 +47,7 @@ launch)
     --kind) kind=$2 ;;
     --name) name=$2 ;;
     --base) base=$2 ;;
+    --recipient) echo "$2" >> "$here/recipients" ;;
     esac
     shift
   done
@@ -156,6 +158,11 @@ impl Runs {
         let state = self.home.path().join("state/rollway");
         let mut begins = self.command(&example("begins"));
         begins.arg(self.bin("rollway")).arg("local").arg(state);
+        // The window that it starts in.
+        begins
+            .env("FLUME_PLACE", self.home.path())
+            .env("FLUME_RECIPIENT", "a-window")
+            .env("HERDR_PANE_ID", "w1:p1");
         std::os::unix::process::CommandExt::process_group(&mut begins, 0);
         let mut begins = begins.arg(yes.to_string()).spawn().unwrap();
         let group = Pid::from_child(&begins);
@@ -278,7 +285,8 @@ fn second_yes(home: &Path) {
 
 /// The program that started the run has ended, and its process group is
 /// killed: the run is in another session, takes the unit and its bolt to
-/// main, and ends.
+/// main, and ends. flume gets nothing of the window, and the drive as the
+/// recipient of each place.
 #[test]
 fn a_closed_window_ends_no_run() {
     let runs = Runs::new();
@@ -290,6 +298,10 @@ fn a_closed_window_ends_no_run() {
     assert_eq!(runs.ended(), json!({"done": true}));
     assert_eq!(runs.merged(), "the-bolt");
     assert_eq!(runs.launched(), ["the-bolt", "first"]);
+    let window = std::fs::read_to_string(runs.bin("window")).unwrap();
+    assert_eq!(window, "", "flume has the variables of the window");
+    let recipients = std::fs::read_to_string(runs.bin("recipients")).unwrap();
+    assert_eq!(recipients, "local\nlocal\n");
     until("the process ends", || (!is_alive(run)).then_some(()));
 }
 
@@ -307,8 +319,13 @@ fn a_killed_run_loses_nothing() {
     });
     let plan = rollway(runs.home.path(), &["plan"], "");
     let text = String::from_utf8(plan.stdout).unwrap();
-    let line = "Nothing takes the plan's work further: rollway run --follow\n";
-    assert!(text.starts_with(line), "{text}");
+    let line = text.lines().next().unwrap();
+    assert!(
+        line.starts_with("Nothing runs on this drive since "),
+        "{text}"
+    );
+    let rest = "M, and 1 piece waits for it. Start it: rollway run --follow";
+    assert!(line.replace(" UTC", "").ends_with(rest), "{text}");
 
     runs.lands("first");
     let mut again = runs.command(&runs.bin("rollway"));

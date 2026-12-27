@@ -17,7 +17,7 @@ use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, UnitState};
 use serde_json::json;
 use weir_resident::children::Run;
 
-use super::follow::{changes, quoted, Change, Piece, Told, What};
+use super::follow::{changes, quoted, waits, Change, Piece, Told, What};
 use super::run::Clones;
 use super::{next_command, Host};
 use crate::flume::{self, Launch, Place, Queued};
@@ -269,21 +269,29 @@ pub(super) fn approval_awaited(
 }
 
 /// Where the merge of each open bolt of `standing` whose units have ended
-/// stands, as flume's status of its place gives it, or why flume gives none,
-/// by the bolt's id.
-pub(super) fn merges(host: &Host, standing: &Standing) -> BTreeMap<String, Vec<Change>> {
-    let mut clones = Clones::default();
+/// stands, as flume's status of its place gives it, with what each live fix
+/// of it waits for from a person, or why flume gives none, by the bolt's id.
+pub(super) fn merges(
+    host: &Host,
+    standing: &Standing,
+    clones: &mut Clones,
+) -> BTreeMap<String, Vec<Change>> {
     let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
     open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt))
         .map(|bolt| {
             let run = &*host.run;
-            let read = piece(bolt, run, &mut clones).and_then(|piece| {
+            let read = piece(bolt, run, clones).and_then(|piece| {
                 let place = flume::status(run, &piece.folder, &piece.place)?;
                 Ok((piece, place))
             });
             let said = match read {
                 Ok((piece, Some(place))) => {
-                    changes(&mut Told::default(), &piece, &place, &[], (host.clock)())
+                    let now = (host.clock)();
+                    let mut said = changes(&mut Told::default(), &piece, &place, &[], now);
+                    for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
+                        said.extend(asked(run, &piece.fix(fix)));
+                    }
+                    said
                 }
                 Ok((_, None)) => Vec::new(),
                 Err(why) => vec![change_of(bolt, What::NotRecorded).with_words(why)],
@@ -291,6 +299,18 @@ pub(super) fn merges(host: &Host, standing: &Standing) -> BTreeMap<String, Vec<C
             (bolt.bolt.clone(), said)
         })
         .collect()
+}
+
+/// What the place of `piece` waits for from a person, or why flume does not
+/// say it; none where it waits for nobody.
+pub(super) fn asked(run: &dyn Run, piece: &Piece) -> Option<Change> {
+    match flume::status(run, &piece.folder, &piece.place) {
+        Ok(place) => waits(piece, &place?),
+        Err(why) => {
+            let change = Change::of(&piece.repository, &piece.name, What::NotRecorded);
+            Some(change.with_words(why))
+        }
+    }
 }
 
 #[cfg(test)]

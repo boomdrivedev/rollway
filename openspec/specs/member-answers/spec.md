@@ -101,6 +101,15 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 - **WHEN** a member approves a proposal that a member already dropped
 - **THEN** the command is refused under `proposal-not-waiting`, no key is asked to sign, and the store holds the events that it held before
 
+### Requirement: An answer that the store would refuse is refused before the key is asked
+
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or a path of the computer, or are too long, the command SHALL be refused.
+
+#### Scenario: Notes that the store refuses
+
+- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
+- **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
+
 ### Requirement: The member's security key signs the answer
 
 The answer's `signature` SHALL be an armored SSH signature in the namespace `rollway`, made by `ssh-keygen -Y sign` with the member's key through weir's signing crate, `weir-sign`, over the RFC 8785 canonical JSON of the event's arguments without `signature`. Rollway SHALL hold no store while the key waits for its touch.

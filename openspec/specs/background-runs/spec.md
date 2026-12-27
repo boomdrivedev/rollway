@@ -29,6 +29,15 @@ On a drive with no cloud, an approval of a proposal or of a bolt that leaves wor
 - **WHEN** the run's program does not start after a yes is written
 - **THEN** the answer exits 0, says why nothing started, and ends with `Start it: rollway run --follow`
 
+### Requirement: A run belongs to its drive and not to the window that started it
+
+A run that a yes starts SHALL take no variable that names the window of the yes: none of flume's (`FLUME_*`), and none of a terminal multiplexer's session or pane (`HERDR_*`, `REX_*`, `ZELLIJ*`, `TMUX`, `TMUX_PANE`). Each launch that it asks for SHALL name the drive as the recipient of the place's ends, so that a question of an agent goes to no pane, and `rollway plan` gives it.
+
+#### Scenario: A yes in an agent's window
+
+- **WHEN** a yes is given in a session with `FLUME_PLACE`, `FLUME_RECIPIENT` and `HERDR_PANE_ID` set, on the drive `local`
+- **THEN** flume gets none of the three from the run, and each launch has `--recipient local`
+
 ### Requirement: One run of a drive makes passes at a time
 
 Whatever makes passes over a drive SHALL hold the drive's one lock, which the system frees when its process ends in whatever way. A `rollway run` that finds the lock held SHALL say that a run is at work, SHALL ask flume nothing and write nothing, and SHALL exit 0. A `rollway run --follow` that finds it held SHALL only watch that run.
@@ -139,7 +148,7 @@ A yes that is written while anything holds the drive's lock SHALL be taken up by
 
 ### Requirement: A run that dies loses nothing
 
-Where a run ends with no last value, a window that watches it SHALL say that the run ended before its work was done, SHALL give `rollway run --follow`, and that command SHALL exit 1. A run started after it SHALL go on from Rollway's position in flume's store, and SHALL ask for no launch that flume holds.
+Where a run ends with no last value, a window that watches it SHALL say that the run ended before its work was done, SHALL give `rollway run --follow`, and that command SHALL exit 1. Each command that reads the drive SHALL then say since when nothing runs, by the moment at which the run last looked at its work. A run started after it, by a person or by the computer's service manager, SHALL go on from Rollway's position in flume's store, and SHALL ask for no launch that flume holds.
 
 #### Scenario: A run that is killed
 
