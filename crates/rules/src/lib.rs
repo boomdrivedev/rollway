@@ -32,6 +32,7 @@ pub mod events;
 pub mod generate;
 mod json;
 mod judge;
+mod missing;
 mod parts;
 pub mod plan;
 pub mod proposal;
@@ -51,6 +52,7 @@ pub use json::{
     unit_brief_json,
 };
 pub use judge::{judge, verdict};
+pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
     Policy, Standing, Unit, UnitState,
