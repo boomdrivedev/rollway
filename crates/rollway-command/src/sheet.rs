@@ -863,7 +863,7 @@ fn opened(words: &str) -> (Option<&str>, &str) {
 }
 
 /// The title of a unit by its words, else by its name in plain words.
-fn title_of(words: &str, name: &str) -> String {
+pub(crate) fn title_of(words: &str, name: &str) -> String {
     let words = shown(words);
     opened(&words).0.map_or_else(|| title(name), str::to_owned)
 }
@@ -886,7 +886,7 @@ fn title_by_id(proposed: &Proposed, plan: &Plan, id: &str) -> String {
 /// `words` after `lead`, broken between two words where a line would pass
 /// `width` columns, each line under the start of the first and its own
 /// indent. A word longer than a line stands whole on its own.
-fn under(lead: &str, words: &str, width: usize) -> String {
+pub(crate) fn under(lead: &str, words: &str, width: usize) -> String {
     let indent = " ".repeat(lead.chars().count());
     let mut lead = lead;
     let mut text = String::new();

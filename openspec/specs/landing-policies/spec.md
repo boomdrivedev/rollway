@@ -82,6 +82,15 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 - **WHEN** an approver approves a bolt whose policy is auto
 - **THEN** the command is refused under `bolt-auto`, no key is asked to sign, and the store holds the events that it held before
 
+### Requirement: The approver reads which earlier pieces start with the approval
+
+Before the key signs, Rollway SHALL name to its holder each piece that was approved before and that starts with the approval, in the line with which an answer does. The JSON's `from_before` SHALL give them.
+
+#### Scenario: Pieces from before
+
+- **WHEN** nothing runs the plan, whose bolt holds two approved units that never started, and an approver approves a head of the bolt
+- **THEN** the words told before the signature open with the line that names both units
+
 ### Requirement: The approver's key signs and Rollway checks the approval as it does an answer
 
 The approval's `signature` SHALL be made and checked as a member's answer's is: by the security key of `--key`, else of Rollway's settings, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`, with no store held while the key waits. Before the key signs, Rollway SHALL check the event as an answer's, and tell its holder the bolt, its repository, the artifact and the member. Rollway SHALL write it only where weir-sign's check takes it.

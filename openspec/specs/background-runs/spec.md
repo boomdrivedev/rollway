@@ -27,7 +27,7 @@ On a drive with no cloud, an approval of a proposal or of a bolt that leaves wor
 #### Scenario: A run that does not start
 
 - **WHEN** the run's program does not start after a yes is written
-- **THEN** the answer exits 0, says why nothing started, and gives `rollway run --follow`
+- **THEN** the answer exits 0, says why nothing started, and ends with `Start it: rollway run --follow`
 
 ### Requirement: A run belongs to its drive and not to the window that started it
 
@@ -78,7 +78,7 @@ A run SHALL write each of its records, and its last value, as the JSON of `--jso
 
 ### Requirement: After a yes the same window shows the work
 
-Where `rollway approve` prints text to a terminal and has started a run, it SHALL go on with the run's lines from its own yes on, until the run ends or the person stops watching, and SHALL exit 0 whatever the run ends with. With `--json`, or with no terminal, it SHALL answer and return.
+Where `rollway approve` prints text to a terminal and has started a run, it SHALL go on with the run's lines from its own yes on, until the run ends or the person stops watching, and SHALL exit 0 whatever the run ends with. With `--json`, or with no terminal, it SHALL answer and return once a run has read the yes.
 
 #### Scenario: An approval in a terminal
 
@@ -89,6 +89,15 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 - **WHEN** the same is approved with `--json`, and then with no terminal
 - **THEN** each answers and returns while the run is at work, and gives `rollway run --follow`
+
+### Requirement: An approval with no window says where no run has read it
+
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no piece as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+
+#### Scenario: A run that has not read the yes
+
+- **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds, once with no run at work and once beside one
+- **THEN** each answer says that no run has read it yet, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
 
 ### Requirement: The end of a window ends the watching alone
 

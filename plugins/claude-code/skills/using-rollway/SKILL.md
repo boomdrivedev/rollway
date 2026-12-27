@@ -346,9 +346,11 @@ in the background after a yes. A run at work takes up a later yes by itself.
 
 In a terminal the approval stays open as a window: it prints each change of
 a piece on a line until the run ends. Ctrl-C ends the window alone, and the
-work goes on. With `--json`, or with no terminal, the approval returns at
-once: `starts` counts the pieces that start now, `not_begun` says why
-the run did not start, and `next` names the command that shows the work.
+work goes on. With `--json`, or with no terminal, the approval returns once
+a run has read the yes, or after 30 seconds: `starts` counts the pieces that
+start now, `from_before` names those of them that an earlier yes approved,
+`not_begun` says why nothing started or that no run has read the yes yet,
+and `next` names the command that shows the work or starts it.
 
 `rollway run --follow` shows the run again, with `--json` as one object on a
 line. It says what waits for a person with the command that answers it.

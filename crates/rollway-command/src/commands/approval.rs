@@ -29,6 +29,7 @@ use rollway_rules::{judge, Act};
 use serde_json::json;
 
 use super::idle::Idle;
+use super::starts::Starts;
 use super::watch::Written;
 use super::{bolt_named, moment, signing, time_of_day, Answer, Host, Refused};
 use crate::events::v2;
@@ -116,8 +117,10 @@ pub async fn approve(
         "at": moment(now),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
+    let starts = Starts::of(host, (standing, standing), &head.acts, None);
     let words = format!(
-        "This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
+        "{}This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
+        starts.asked(host.width),
         bolt.name, bolt.bolt, bolt.repository
     );
     let approved = (v2::BoltApproved::NAME, args);
@@ -132,6 +135,7 @@ pub async fn approve(
     host.store.write(&event).await?;
     let mut args = event.args();
     args["key"] = json!(fingerprint);
+    args["from_before"] = starts.json();
     let answer = Answer {
         text: format!(
             "Yes, signed at {}. The bolt {} can land at {}.\n",
@@ -147,6 +151,7 @@ pub async fn approve(
             answer,
             run: None,
             see: None,
+            unread: String::new(),
         });
     }
     Ok(Written::begun(host, answer).await)
@@ -343,6 +348,22 @@ mod tests {
                 assert_eq!(text.contains("rollway run --follow"), !has_cloud, "{text}");
             });
         }
+    }
+
+    /// The key's holder reads each piece that was approved before and never
+    /// started, as the run that the approval starts takes it up.
+    #[test]
+    fn an_approval_names_the_earlier_pieces_that_it_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            let approved = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
+            let approved = approved.await.unwrap();
+            let told = keys.told();
+            let also = "Your yes also starts 2 pieces that you approved before: first, second.\n";
+            assert!(told.starts_with(&format!("{also}This approves")), "{told}");
+            assert_eq!(approved.json["from_before"][0]["name"], "first");
+        });
     }
 
     /// No `--artifact`, and two units of the bolt merged one after the
