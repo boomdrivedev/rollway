@@ -60,11 +60,21 @@ pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
 /// is `unit`, of the plan of the standing whose JSON text is `standing`: the
 /// Markdown that the launch carries, with the unit's words, its claims, its
 /// bolt's name and the path to the rest
-/// (a-units-launch-carries-only-its-unit). Throws an `Error` whose words say
-/// why where the standing cannot be read or holds no such unit.
+/// (a-units-launch-carries-only-its-unit). `serves`, which a host can leave
+/// out, is the JSON text of the intents of the unit's claims as Boom holds
+/// them, a list of `{ "intent", "words" }`. Without it the brief names the
+/// intents of the unit's part of its proposal, by their versions. Throws an
+/// `Error` whose words say why where the standing or the intents cannot be
+/// read, or the standing holds no such unit.
 #[wasm_bindgen]
-pub fn unit_brief(standing: &str, unit: &str, drive: &str) -> Result<String, JsError> {
-    crate::unit_brief_json(standing, unit, drive).map_err(|words| JsError::new(&words))
+pub fn unit_brief(
+    standing: &str,
+    unit: &str,
+    drive: &str,
+    serves: Option<String>,
+) -> Result<String, JsError> {
+    crate::unit_brief_json(standing, unit, drive, serves.as_deref())
+        .map_err(|words| JsError::new(&words))
 }
 
 /// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over

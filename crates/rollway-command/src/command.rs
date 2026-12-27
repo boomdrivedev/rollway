@@ -79,8 +79,8 @@ enum Command {
         /// flume knows
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// A kind that a unit may name, given again for each, else `change`
-        /// and `chore`
+        /// A kind that a unit may name, given again for each, else each that
+        /// flume can run in the repository and land
         #[arg(long = "kind")]
         kinds: Vec<String>,
         /// The recipient of the planning run's ends, a terminal's session or
@@ -125,8 +125,8 @@ enum Command {
         /// id, its name or a prefix of its id, else the proposal that waits
         #[arg(value_name = "PROPOSAL OR UNIT")]
         named: Option<String>,
-        /// Every word of a proposal, with each version, id, owner, part and
-        /// change. A unit's answer always gives every word
+        /// Each version, id, owner, part and change of a proposal too. A
+        /// unit's answer always gives them
         #[arg(long)]
         full: bool,
     },
@@ -215,6 +215,18 @@ enum Step {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
+    /// Find what is due over the whole plan, write it for the run's models,
+    /// and say by the exit which stage runs next
+    Find {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Check the session's new work and the answers to the packets, and
+    /// propose both
+    Change {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
     /// Propose from the answers, or commit the answers that clash
     Propose {
         /// The brief's file: the launch's parameters
@@ -237,7 +249,7 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with each version and id, before the key signs
     #[arg(long, conflicts_with = "bolt")]
     full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
@@ -269,7 +281,7 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with each version and id, before the key signs
     #[arg(long)]
     full: bool,
     /// Your security key's private key file, else the key of Rollway's
@@ -506,6 +518,8 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
 fn planning(build: Build, step: Step) -> Outcome {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
@@ -515,10 +529,13 @@ fn planning(build: Build, step: Step) -> Outcome {
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
+        run: Box::new(Programs::new(state)),
     };
     runtime()?.block_on(async {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
+            Step::Find { brief } => commands::planning::find(&mut planning, &brief).await,
+            Step::Change { brief } => commands::planning::change(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
         }
     })

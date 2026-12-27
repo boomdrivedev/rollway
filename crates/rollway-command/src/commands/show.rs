@@ -34,7 +34,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let over = reading.passed_over()?;
             let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
-                Err(refused) => return Ok(Err(unit::or_unit(reading, &standing, given, refused)?)),
+                Err(refused) => {
+                    let found = unit::or_unit(reading, &standing, given, refused)?;
+                    return Ok(Err((standing, found)));
+                }
             };
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
@@ -46,7 +49,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         .map_err(Refused::Words)?;
     let (standing, id, columns, acts, over, client) = match read {
         Ok(proposal) => proposal,
-        Err(outcome) => return outcome,
+        Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
@@ -60,7 +63,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         &acts.answers(&id),
         &over,
         &client,
-        &Look::of(host, &id, full),
+        &Look::of(host, full),
     )
     .ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
@@ -181,10 +184,9 @@ mod tests {
         });
     }
 
-    /// A unit whose words are longer than two lines: the sheet gives two,
-    /// the second ending with `...`, and at its end the command that prints
-    /// every word, which the full sheet does. Each line breaks between words
-    /// at 100 columns, or at the 60 of a narrow terminal.
+    /// A unit whose words are longer than two lines: each sheet gives them
+    /// whole. Each line breaks between words at 100 columns, or at the 60 of
+    /// a narrow terminal.
     #[test]
     fn a_sheet_of_words_longer_than_a_line() {
         kit::run(Setup::default(), |kit| async move {
@@ -202,12 +204,7 @@ mod tests {
             for (width, full) in [(100, false), (100, true), (60, false)] {
                 host.width = width;
                 let text = show(&mut host, None, full).await.unwrap().text;
-                let command = |line: &str| line.starts_with("  rollway show");
-                assert!(
-                    text.lines()
-                        .all(|line| line.len() <= width || command(line)),
-                    "{text}"
-                );
+                assert!(text.lines().all(|line| line.len() <= width), "{text}");
                 sheets.push_str(&format!("== {width} columns, full: {full}\n{text}\n"));
             }
             insta::assert_snapshot!("a-sheet-of-long-words", sheets);

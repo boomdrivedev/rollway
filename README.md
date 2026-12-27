@@ -29,14 +29,14 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
-| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with two lines of its words, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
+| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with its words, what is missing above it and what the proposal changes of it, and with several owners each part and its answer. `--full` gives each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it |
-| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
+| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` the full one. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece; where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
+| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@3`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they
@@ -71,24 +71,27 @@ decision or invariant that it is given at the version that `boom`
 accepts for the repository, composes the brief, and asks `flume` to
 launch the kind `rollway/plan` in the host's clone of the repository, or
 in the folder that `--folder` names. `--kind`, given once for each, names
-the kinds that a unit may name, else `change` and `chore`. It runs the
+the kinds that a unit may name, else they are each kind that `flume` says
+can run in the repository and land. Where a kind can't, the ask gives
+`flume`'s words and launches nothing. It runs the
 `boom` and the `flume` on `PATH`. On the drive `local` it names no drive
 to `boom`, which answers from the drive that it reads by default. It then waits, with a line for each
 stage of the planning run, until the run's proposal stands, and prints
-its sheet. `--no-wait` and `--json` answer with the place that flume made,
+its sheet, with why each piece goes where it goes, each rule that needs no
+work, and what Boom doesn't say yet. `--no-wait` and `--json` answer with the place that flume made,
 and open no store of Rollway's:
 
 ```console
 $ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
 asked for work in boomdrivedev/trial-repo, to make hold:
   the-greeting-names-its-reader@3a91c0d2e8f4
-launched rollway/plan@2 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
+launched rollway/plan@3 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
 ```
 
 flume launches the kind at the version that the repository's lock or the
 host's records. Where neither does, the ask is refused and gives the
 command that locks it and the kind of a bolt's place,
-`flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
+`flume kinds lock --host rollway/plan@3 rollway/bolt@1`.
 
 **From an ask to main, by hand.** On a drive with no cloud, two commands
 take an ask to main, with no id to copy:

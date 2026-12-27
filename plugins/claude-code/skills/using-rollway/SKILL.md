@@ -34,9 +34,9 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its pieces with no bolt | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal: what it asks of a member, and its units | `rollway show <id or prefix>` |
+| The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
-| What one unit is part of: its outcome, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
+| What one unit is part of: its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
 
 Add `--json` to any command for one JSON object that a program reads.
 The JSON of `rollway plan` and `rollway show` gives a repository's pieces
@@ -71,7 +71,11 @@ The draft's fields:
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
-    the unit's name, and the first two lines of the words after it.
+    the unit's name, and the words after it whole. Where the unit's
+    agent needs to know something that nobody has said, open the words
+    with a line `Missing: <one sentence>` for each such thing. The sheet
+    shows it above the unit, and the unit's first stage asks for it
+    before it plans or writes.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
@@ -167,7 +171,14 @@ rollway ask --no-wait <owner/name> <claim>...
 ```
 
 Without `--no-wait` and `--json`, the command stays until the run's
-proposal stands and prints its sheet, which can take minutes.
+proposal stands and prints its sheet, which can take minutes. The sheet
+says why each piece goes where it goes, each rule that needs no work, what
+the member decides, and what Boom doesn't say yet.
+
+One session on the larger model plans all new work of the run together,
+over the whole plan: a piece goes into a bolt that waits, one in progress
+or a new one. Where only the rule of a planned piece changed, a small
+model says what becomes of the piece.
 
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
@@ -175,14 +186,19 @@ proposal stands and prints its sheet, which can take minutes.
 - `--folder <dir>` names the folder of the repository. Without it, the
   run's place is made in the host's clone that flume knows.
 - `--kind <kind>` names a kind that a unit may name. Give it again for
-  each kind. Without it, the kinds are `change` and `chore`.
-
+  each kind. Without it, the kinds are those that flume says can run in
+  the repository and land. Where flume would refuse one, the ask gives
+  flume's words and launches nothing.
 - `--recipient <recipient>` names who flume wakes for the run's ends.
   Without it, flume finds one, and else the launch names `rollway`.
 
 Rollway answers with each claim at its version and the run's place. Tell
 the member both. The plan does not change until a member answers the
 proposal that the run makes.
+
+The run plans for the intents that the claims name in Boom, and the
+proposal keeps them by version. Where every claim's intents are done or
+canceled, or only proposed, Rollway launches nothing and says why.
 
 Rollway refuses an ask that names a version that Boom does not accept, a
 claim that does not stand for the repository, or a repository that Boom
@@ -279,7 +295,8 @@ for the part of no owner, where the proposal has several parts,
 key file. The member's security key signs each answer, with a touch.
 `rollway proposals` gives each proposal's parts, and `rollway show
 --full` gives each part with its answer. With `--full` each command
-prints every word of the proposal before the key signs.
+prints the full sheet before the key signs: each claim by its version, the
+ids and the changes.
 
 `rollway approve --bolt <bolt>` approves one head of a bolt whose
 policy is not `auto`. `--artifact <commit>` names the head by its full
@@ -365,7 +382,7 @@ unit that flume did not start, with flume's words, and the next pass asks
 for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@3 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -377,8 +394,9 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 
 ## What a kind runs
 
-`rollway planning walk <brief>` and `rollway planning propose <brief>`
-are the stages of the flume kind `rollway/plan`. Each takes its drive
+`rollway planning find <brief>` and `rollway planning change <brief>`
+are the command stages of the flume kind `rollway/plan@3`, as `walk` and
+`propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
 

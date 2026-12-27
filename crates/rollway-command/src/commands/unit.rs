@@ -1,5 +1,6 @@
 //! `rollway show <unit>`: what a unit of the plan is part of, for the agent
-//! that builds it and for a person: its outcome, its claims, its bolt with
+//! that builds it and for a person: its outcome, the intents that it serves
+//! with how to read each whole, its claims, its bolt with
 //! the goal, the units beside it with their state, what merged before it
 //! and what waits for it, then the acts on it or on its bolt that the store
 //! passed over
@@ -9,37 +10,101 @@ use rollway_rules::{BoltState, Plan, Standing, Unit};
 use serde_json::{json, Value};
 
 use super::plan::{columns, name_in, state_words, unit_row};
-use super::{Answer, Outcome, Refused, PLAN};
+use super::{Answer, Host, Refused, PLAN};
+use crate::boom;
+use crate::intents::{Intents, Purpose, Served};
 use crate::passed;
+use crate::sheet;
 use crate::store::drive_store::{MergedUnit, Reading};
 use crate::store::tables::PassedOver;
 
-/// The answer of the unit that `given` names, where `refused` says that it
-/// names no proposal; else `refused`.
+/// A unit that a word names, with what the store holds about it.
+#[derive(Debug)]
+pub(super) struct Found {
+    unit: String,
+    merges: Vec<MergedUnit>,
+    over: Vec<PassedOver>,
+    client: String,
+}
+
+/// The unit that `given` names, where `refused` says that it names no
+/// proposal; else `refused`.
 pub(super) fn or_unit(
     reading: &Reading<'_>,
     standing: &Standing,
     given: Option<&str>,
     refused: Refused,
-) -> Result<Outcome, String> {
+) -> Result<Result<Found, Refused>, String> {
     let (Some(given), Refused::NotFound { next, .. }) = (given, &refused) else {
         return Ok(Err(refused));
     };
-    let plan = &standing.plan;
-    Ok(match named(plan, given) {
-        Ok(Some(unit)) => Ok(drawn(
-            plan,
-            unit,
-            &reading.merged_units()?,
-            &reading.passed_over()?,
-            reading.client(),
-        )),
+    Ok(match named(&standing.plan, given) {
+        Ok(Some(unit)) => Ok(Found {
+            unit: unit.id.clone(),
+            merges: reading.merged_units()?,
+            over: reading.passed_over()?,
+            client: reading.client().to_owned(),
+        }),
         Ok(None) => Err(Refused::NotFound {
             words: format!("{given:?} names no proposal and no unit of the drive"),
             next: next.clone(),
         }),
         Err(several) => Err(several),
     })
+}
+
+/// The answer of `found`, a unit of `standing`, with the intents of its
+/// claims as the host's `boom` gives them.
+pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
+    let plan = &standing.plan;
+    let mut units = plan.units.iter();
+    let unit = units.find(|unit| unit.id == found.unit);
+    let unit = unit.expect("the store found it in this plan");
+    let drive = host.store.drive();
+    let mut intents = Intents::default();
+    intents.ask(&*host.run, &unit.claims, drive.as_str());
+    let purpose = intents.of_unit(standing, &unit.id, &unit.claims);
+    let serves = Serves {
+        purpose: &purpose,
+        drive: drive.as_str(),
+    };
+    drawn(
+        plan,
+        unit,
+        &serves,
+        &found.merges,
+        &found.over,
+        &found.client,
+    )
+}
+
+/// What a unit is for, and the drive on which its intents are read.
+struct Serves<'a> {
+    purpose: &'a Purpose,
+    drive: &'a str,
+}
+
+impl Serves<'_> {
+    /// The section's heading, and each intent by its words, its version, its
+    /// state and the command that gives it whole.
+    fn section(&self) -> (&'static str, String) {
+        let heading = if self.purpose.of_its_part {
+            "for, as its part of the plan names it"
+        } else {
+            "for"
+        };
+        let each = self.purpose.intents.iter().map(|intent| {
+            let words = intent.words.iter();
+            let words = words.map(|words| format!("  {}\n", sheet::shown(words.trim())));
+            let whole = boom::intent_command(&intent.intent, self.drive);
+            format!(
+                "{}  {}\n  read it whole: {whole}\n",
+                words.collect::<String>(),
+                intent.cited()
+            )
+        });
+        (heading, each.collect())
+    }
 }
 
 /// The unit of `plan` that `given` names: by its id; else by its name, a
@@ -105,12 +170,13 @@ fn merged_before<'a>(
         .collect()
 }
 
-/// The answer of `unit` of `plan`, whose units merged as `merges`, the
+/// The answer of `unit` of `plan`, which `serves` its intents, whose units merged as `merges`, the
 /// newest last, with the acts of `over` on the unit or on its bolt, as read
 /// by the copy whose client id is `client`.
 fn drawn(
     plan: &Plan,
     unit: &Unit,
+    serves: &Serves<'_>,
     merges: &[MergedUnit],
     over: &[PassedOver],
     client: &str,
@@ -137,6 +203,8 @@ fn drawn(
     let rows = |units: &[&Unit]| units.iter().map(|unit| unit_row(plan, unit)).collect();
     let table = |rows: Vec<Vec<String>>| columns(&rows, "  ");
     section("outcome", lines(&words));
+    let (heading, intents) = serves.section();
+    section(heading, intents);
     let claims: Vec<String> = unit.claims.iter().map(|each| format!("  {each}")).collect();
     section("claims", lines(&claims));
     match bolt {
@@ -179,6 +247,8 @@ fn drawn(
     shown["repository"] = json!(unit.repository);
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
+    let intents = serves.purpose.intents.iter();
+    shown["intents"] = intents.map(Served::json).collect();
     Answer {
         text,
         json: json!({
@@ -256,6 +326,18 @@ mod tests {
         plan(bolts, units).standing.plan
     }
 
+    /// What a unit of no intent is for.
+    fn nothing() -> Serves<'static> {
+        static NOTHING: Purpose = Purpose {
+            intents: Vec::new(),
+            of_its_part: false,
+        };
+        Serves {
+            purpose: &NOTHING,
+            drive: "local",
+        }
+    }
+
     fn merges(units: &[u8]) -> Vec<MergedUnit> {
         let merge = |n: &u8| MergedUnit {
             unit: id(0xc0 + n),
@@ -270,7 +352,7 @@ mod tests {
     #[test]
     fn a_unit_of_a_bolt() {
         let plan = a_plan();
-        let answer = drawn(&plan, &plan.units[1], &merges(&[6, 1]), &[], "");
+        let answer = drawn(&plan, &plan.units[1], &nothing(), &merges(&[6, 1]), &[], "");
         assert_eq!(
             answer.text,
             format!(
@@ -315,11 +397,11 @@ mod tests {
     fn a_merged_unit_and_a_piece_with_no_bolt() {
         let mut plan = a_plan();
         plan.units[1].state = UnitState::Merged;
-        let answer = drawn(&plan, &plan.units[0], &merges(&[1, 2]), &[], "");
+        let answer = drawn(&plan, &plan.units[0], &nothing(), &merges(&[1, 2]), &[], "");
         assert_eq!(answer.json["merged_before"], json!([]));
         assert!(!answer.text.contains("merged before it"), "{}", answer.text);
 
-        let answer = drawn(&plan, &plan.units[4], &merges(&[6, 1]), &[], "");
+        let answer = drawn(&plan, &plan.units[4], &nothing(), &merges(&[6, 1]), &[], "");
         assert_eq!(answer.json["bolt"], Value::Null);
         assert_eq!(answer.json["beside"], json!([]));
         assert_eq!(answer.json["merged_before"], json!([]));
@@ -344,7 +426,7 @@ mod tests {
             act(5, None, None),
         ];
         let numbers = |unit: &Unit| -> Vec<i64> {
-            let json = drawn(&plan, unit, &[], &over, "").json;
+            let json = drawn(&plan, unit, &nothing(), &[], &over, "").json;
             let acts = json["passed_over"].as_array().unwrap().iter();
             acts.map(|act| act["number"].as_i64().unwrap()).collect()
         };

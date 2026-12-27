@@ -9,7 +9,8 @@
 //! `--json`, the one form of the family's tools
 //! (every-tool-prints-an-error-in-one-json-form), with exit 1. A planning
 //! run whose answers clash commits the clashes, prints an error too, and
-//! exits 3, so that the run reaches its larger model.
+//! exits 3, so that the run reaches its larger model. Each other exit of a
+//! planning run's command takes the run to its next stage.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -147,6 +148,9 @@ pub enum Refused {
     /// A planning run's answers clash: it committed the clashes, which
     /// this answer names, for the larger model: the kind `conflict`.
     Clashes(Answer),
+    /// A planning run's command committed what it found or refused, and its
+    /// exit, the number, says which stage runs next.
+    Goes(Answer, u8),
 }
 
 impl From<Refusal> for Refused {
@@ -241,6 +245,12 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
                 exit: 0,
             }
         }
+        Err(Refused::Goes(answer, exit)) => {
+            return Printed {
+                exit: *exit,
+                ..printed_on(&Ok(answer.clone()), json, drive)
+            }
+        }
         Err(refused) => refused,
     };
     let exit = match refused {
@@ -283,7 +293,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
-        Refused::Clashes(answer) => answer.text.clone(),
+        Refused::Clashes(answer) | Refused::Goes(answer, _) => answer.text.clone(),
     }
 }
 
@@ -315,6 +325,7 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
                 Vec::new(),
             )
         }
+        Refused::Goes(answer, _) => ("failed", answer.text.trim(), Vec::new()),
     };
     let next: Vec<String> = next
         .into_iter()

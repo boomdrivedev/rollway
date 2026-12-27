@@ -1,6 +1,7 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
-//! clone, the launch of a place and the end of one, and a place's status:
+//! clone, the kinds that can run there, the launch of a place and the end of
+//! one, and a place's status:
 //! its stages, the head of its branch, its tasks, and what its agent does.
 //! Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
@@ -124,7 +125,7 @@ pub fn is_slow(words: &str) -> bool {
 }
 
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@2", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@3", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with
@@ -163,6 +164,9 @@ pub struct Made {
 #[serde(default)]
 pub struct Place {
     pub store_id: Option<String>,
+    /// Its location, the folder of its tree.
+    #[serde(deserialize_with = "or_none")]
+    pub place: Option<PathBuf>,
     /// The head of its branch.
     #[serde(deserialize_with = "or_none")]
     pub head: Option<String>,
@@ -468,6 +472,78 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
         answer => answer?,
     };
     read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
+}
+
+/// The newest version of a kind that flume holds for a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    /// Its source and its name, `<source>/<name>`.
+    pub name: String,
+    pub version: u32,
+    /// Why flume would not run it there and land its branch, in flume's
+    /// words, or none where it would.
+    pub refused: Option<String>,
+}
+
+/// The kinds that flume holds for the repository in `folder`, each at its
+/// newest version, in the order that flume gives them.
+pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        status: Status,
+    }
+    #[derive(Deserialize)]
+    struct Status {
+        repositories: Vec<Bound>,
+    }
+    #[derive(Deserialize)]
+    struct Bound {
+        kinds: Vec<Lands>,
+    }
+    #[derive(Deserialize)]
+    struct Lands {
+        kind: String,
+        #[serde(default)]
+        lands: Option<bool>,
+        #[serde(default)]
+        refused: Option<String>,
+    }
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", "--binding", "--json", "--repository"])
+        .arg(folder);
+    let answer = asked(run, Call::new(STATUS, command, TRY_FOR))?;
+    let answer = read::<Answer>(STATUS, answer)?;
+    let mut newest: Vec<Kind> = Vec::new();
+    for held in answer
+        .status
+        .repositories
+        .into_iter()
+        .flat_map(|one| one.kinds)
+    {
+        let Some((name, version)) = held.kind.split_once('@') else {
+            continue;
+        };
+        let Ok(version) = version.parse::<u32>() else {
+            continue;
+        };
+        let refused = held.refused.or_else(|| match held.lands {
+            Some(true) => None,
+            Some(false) => Some("it does not land".to_owned()),
+            None => Some("flume did not read whether it lands".to_owned()),
+        });
+        let kind = Kind {
+            name: name.to_owned(),
+            version,
+            refused,
+        };
+        match newest.iter_mut().find(|one| one.name == kind.name) {
+            Some(one) if one.version < version => *one = kind,
+            Some(_) => {}
+            None => newest.push(kind),
+        }
+    }
+    Ok(newest)
 }
 
 /// A place that `flume list` gives: every place on the host but those that

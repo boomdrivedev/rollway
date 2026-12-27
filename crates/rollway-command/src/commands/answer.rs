@@ -345,7 +345,7 @@ pub async fn answer(
     };
     let look = Look {
         answering: Some((answering.given(), judged.owner.as_deref())),
-        ..Look::of(host, &id, full)
+        ..Look::of(host, full)
     };
     let sheet = sheet::drawn(
         &standing,

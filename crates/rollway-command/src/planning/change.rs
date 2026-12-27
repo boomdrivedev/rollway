@@ -1,0 +1,821 @@
+//! What a planning run's session writes for the new work, `plan.json`, and
+//! its check. Its first part is the work: the pieces, in any number for any
+//! number of rules, and each rule that an open piece makes hold or that
+//! needs no work, with why. Its second part is the plan: the bolt that each
+//! piece goes into, one that waits, one in progress or a new one, and an
+//! answer for each open bolt that a new rule touches. Code refuses an order
+//! that Rollway can't keep, and gives the work that the run's acts are
+//! composed from
+//! (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets;
+//! a-claim-becomes-any-number-of-units-and-a-unit-makes-any-number-of-claims-hold;
+//! a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rollway_brief::Brief;
+use rollway_rules::{missing, with_missing, Change, Standing, MISSING};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use super::answers::{Checked, Named, NewBolt, NewUnit, Placement, Wait, Work};
+use super::find::{Found, Is};
+use super::given::unit_name;
+use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
+use super::paths::shares;
+use crate::sheet::{title_of, MISSING_FOR};
+
+/// The most characters that a piece's words have, beside what they say is
+/// missing.
+pub const LONGEST: usize = 400;
+
+/// How many characters `words` have beside what they say is missing, where
+/// they are over `longest`.
+pub fn over(words: &str, longest: usize) -> Option<usize> {
+    let count = missing(words).1.trim().chars().count();
+    (count > longest).then_some(count)
+}
+
+/// What `plan.json` holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanFile {
+    pub work: NewWork,
+    pub plan: Placed,
+}
+
+/// The new work: what makes each new rule hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NewWork {
+    pub pieces: Vec<Piece>,
+    pub made: Vec<MadeBy>,
+    pub none: Vec<NoWork>,
+    pub missing: Vec<Missing>,
+}
+
+/// Where the new work goes in the plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Placed {
+    pub new_bolts: Vec<MadeBolt>,
+    pub places: Vec<Place>,
+    pub bolts: Vec<BoltAnswer>,
+    pub beside: Vec<Beside>,
+}
+
+/// A new piece of work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Piece {
+    pub repository: String,
+    pub piece: String,
+    pub outcome: String,
+    pub kind: String,
+    pub points: u32,
+    /// Each new rule that it helps to hold.
+    pub rules: Vec<String>,
+    /// The paths that it will change, as far as can be told.
+    pub paths: Vec<String>,
+    /// Each piece that it needs first, of this file or of the plan.
+    #[serde(default)]
+    pub waits: Vec<String>,
+}
+
+/// A new rule that an open piece makes hold already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MadeBy {
+    pub repository: String,
+    pub rule: String,
+    /// The piece of the plan.
+    pub by: String,
+    pub why: String,
+}
+
+/// A new rule that needs no work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoWork {
+    pub repository: String,
+    pub rule: String,
+    pub why: String,
+}
+
+/// What the builder of a piece, or of several, needs to know and nobody has
+/// said yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Missing {
+    pub repository: String,
+    /// Each piece that needs it, of this file or of the plan.
+    pub pieces: Vec<String>,
+    /// The due rule that leaves it open, or none where no rule asks for it.
+    #[serde(default)]
+    pub rule: Option<String>,
+    /// One sentence.
+    pub missing: String,
+}
+
+/// A new bolt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MadeBolt {
+    pub repository: String,
+    pub bolt: String,
+    pub goal: String,
+    pub why: String,
+}
+
+/// The bolt that a new piece goes into, by its name, or none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub repository: String,
+    pub piece: String,
+    #[serde(deserialize_with = "present")]
+    pub bolt: Option<String>,
+    pub why: String,
+}
+
+/// What becomes of an open bolt that a new rule or a new piece touches.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoltAnswer {
+    pub repository: String,
+    pub bolt: String,
+    pub answer: Becomes,
+    /// The paths that its open pieces will change, as far as can be told.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// None is needed where it takes work: the reasons of that work say it.
+    #[serde(default)]
+    pub why: String,
+}
+
+/// An answer for an open bolt. A split and a cancel change nothing: they
+/// are put to a member, with why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Becomes {
+    Keep,
+    /// A new piece goes into it, or a new rule is named on a piece of it.
+    Amend,
+    Split,
+    Cancel,
+}
+
+/// Why two bolts that touch the same paths do each other no harm.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Beside {
+    pub repository: String,
+    pub bolts: Vec<String>,
+    pub paths: Vec<String>,
+    pub why: String,
+}
+
+/// Reads a field that may be null but must be there.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(deserializer)
+}
+
+/// What code refuses of the session's file, which `refused.json` holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusals {
+    /// The file that was refused.
+    pub file: String,
+    pub refusals: Vec<String>,
+}
+
+/// What the file is checked against.
+pub struct Against<'a> {
+    pub brief: &'a Brief,
+    pub standing: &'a Standing,
+    pub found: &'a Found,
+    pub plans: &'a [OpenPlan],
+    pub members: &'a [MembersChange],
+}
+
+/// Reads `text`, the session's file, and checks it: the new work of each due
+/// repository, with the file, or each refusal.
+pub fn checked(text: &str, against: &Against<'_>) -> Result<(Checked, PlanFile), Vec<String>> {
+    let file: PlanFile = serde_json::from_str(text)
+        .map_err(|error| vec![format!("the file does not read: {error}")])?;
+    let mut refused = Vec::new();
+    let PlanFile { work, plan } = &file;
+    let named = [
+        work.pieces
+            .iter()
+            .map(|one| &one.repository)
+            .collect::<Vec<_>>(),
+        work.made.iter().map(|one| &one.repository).collect(),
+        work.none.iter().map(|one| &one.repository).collect(),
+        work.missing.iter().map(|one| &one.repository).collect(),
+        plan.new_bolts.iter().map(|one| &one.repository).collect(),
+        plan.places.iter().map(|one| &one.repository).collect(),
+        plan.bolts.iter().map(|one| &one.repository).collect(),
+        plan.beside.iter().map(|one| &one.repository).collect(),
+    ];
+    for repository in named.into_iter().flatten().collect::<BTreeSet<_>>() {
+        if !against
+            .plans
+            .iter()
+            .any(|plan| plan.repository == *repository)
+        {
+            refused.push(format!(
+                "nothing is due in {repository}, which the file names"
+            ));
+        }
+    }
+    let mut checked = Checked::default();
+    for plan in against.plans {
+        let mut one = One::of(against, &file, plan);
+        checked.work.push(one.work());
+        refused.append(&mut one.refused);
+    }
+    if refused.is_empty() {
+        Ok((checked, file))
+    } else {
+        Err(refused)
+    }
+}
+
+/// Whether `name` is in kebab case.
+fn is_name(name: &str) -> bool {
+    let is_word = |word: &str| {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        !word.is_empty() && word.chars().all(plain)
+    };
+    name.split('-').all(is_word)
+}
+
+/// The words of `text` alone, in lower case, with one space around each.
+fn bare(text: &str) -> String {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words = words.filter(|word| !word.is_empty());
+    let words: Vec<String> = words.map(str::to_lowercase).collect();
+    format!(" {} ", words.join(" "))
+}
+
+/// The part of the file that is of one repository, and its check.
+struct One<'a> {
+    against: &'a Against<'a>,
+    plan: &'a OpenPlan,
+    pieces: Vec<&'a Piece>,
+    made: Vec<&'a MadeBy>,
+    none: Vec<&'a NoWork>,
+    missing: Vec<&'a Missing>,
+    new_bolts: Vec<&'a MadeBolt>,
+    /// The bolt of each new piece, by the piece's name.
+    places: BTreeMap<&'a str, Option<&'a str>>,
+    given_places: Vec<&'a Place>,
+    bolts: Vec<&'a BoltAnswer>,
+    beside: Vec<&'a Beside>,
+    refused: Vec<String>,
+}
+
+impl<'a> One<'a> {
+    fn of(against: &'a Against<'a>, file: &'a PlanFile, plan: &'a OpenPlan) -> One<'a> {
+        fn mine<'a, T>(all: &'a [T], of: fn(&T) -> &String, repository: &str) -> Vec<&'a T> {
+            all.iter().filter(|one| of(one) == repository).collect()
+        }
+        let name = plan.repository.as_str();
+        let PlanFile { work, plan: placed } = file;
+        let given_places = mine(&placed.places, |one| &one.repository, name);
+        One {
+            against,
+            plan,
+            pieces: mine(&work.pieces, |one| &one.repository, name),
+            made: mine(&work.made, |one| &one.repository, name),
+            none: mine(&work.none, |one| &one.repository, name),
+            missing: mine(&work.missing, |one| &one.repository, name),
+            new_bolts: mine(&placed.new_bolts, |one| &one.repository, name),
+            places: given_places
+                .iter()
+                .map(|place| (place.piece.as_str(), place.bolt.as_deref()))
+                .collect(),
+            given_places,
+            bolts: mine(&placed.bolts, |one| &one.repository, name),
+            beside: mine(&placed.beside, |one| &one.repository, name),
+            refused: Vec::new(),
+        }
+    }
+
+    fn say(&mut self, words: impl Into<String>) {
+        self.refused.push(words.into());
+    }
+
+    /// Refuses a reason that is none, or that is more than one line; `of`
+    /// names what it is the reason of.
+    fn reason(&mut self, of: &str, reason: &str) {
+        if reason.trim().is_empty() {
+            self.say(format!("{of} has no reason: give one line in `why`"));
+        } else if reason.trim().contains('\n') {
+            self.say(format!("the reason of {of} is more than one line"));
+        }
+    }
+
+    /// The new work here, each refusal said.
+    fn work(&mut self) -> Work {
+        self.new_bolts();
+        self.pieces();
+        self.places();
+        self.waits();
+        self.rules();
+        self.missing();
+        self.answers();
+        self.side_by_side();
+
+        let new_bolts = self.new_bolts.iter().map(|bolt| NewBolt {
+            name: bolt.bolt.clone(),
+            goal: bolt.goal.trim().to_owned(),
+            questions: Vec::new(),
+        });
+        let units = self.pieces.iter().map(|piece| NewUnit {
+            name: piece.piece.clone(),
+            placement: self.placement(&piece.piece),
+            kind: piece.kind.clone(),
+            words: with_missing(&self.lacks(&piece.piece), piece.outcome.trim()),
+            points: piece.points,
+            waits: self.resolved(&piece.waits),
+            claims: piece.rules.clone(),
+            questions: Vec::new(),
+        });
+        // Nothing changes a piece that has started: the run says that it makes
+        // the rule hold, and the proposal's reasons what it lacks.
+        let mut named: Vec<Named> = Vec::new();
+        for held in self.plan.units.iter().filter(|held| held.is_waiting()) {
+            let name = &held.unit.name;
+            let made = self.made.iter().filter(|made| made.by == *name);
+            let one = Named {
+                unit: held.unit.id.clone(),
+                claims: made.map(|made| made.rule.clone()).collect(),
+                missing: self.lacks(name),
+            };
+            if !one.claims.is_empty() || !one.missing.is_empty() {
+                named.push(one);
+            }
+        }
+        Work {
+            repository: self.plan.repository.clone(),
+            bolts: new_bolts.collect(),
+            units: units.collect(),
+            named,
+            none: self.none.iter().map(|none| none.rule.clone()).collect(),
+            lacks: self.begun_lacks(),
+            ..Work::default()
+        }
+    }
+
+    /// What the file says that the piece `piece` lacks.
+    fn lacks(&self, piece: &str) -> Vec<String> {
+        let of_piece = |one: &&&Missing| one.pieces.iter().any(|named| named == piece);
+        let of_piece = self.missing.iter().filter(of_piece);
+        of_piece.map(|one| one.missing.trim().to_owned()).collect()
+    }
+
+    /// What each piece that has started lacks, in words.
+    fn begun_lacks(&self) -> Vec<String> {
+        let units = self.plan.units.iter();
+        let begun = units.filter(|held| held.covers() && !held.is_waiting());
+        let said = begun.flat_map(|held| {
+            let title = title_of(&held.unit.words, &held.unit.name);
+            let lacks = self.lacks(&held.unit.name).into_iter();
+            lacks.map(move |lacks| format!("{MISSING_FOR}{title}, which has begun: {lacks}"))
+        });
+        said.collect()
+    }
+
+    fn placement(&self, piece: &str) -> Placement {
+        match self.places.get(piece).copied().flatten() {
+            None => Placement::NoBolt,
+            Some(name) => match self.plan.bolt_named(name) {
+                Some(open) => Placement::Open(open.id.clone()),
+                None => Placement::New(name.to_owned()),
+            },
+        }
+    }
+
+    /// `waits`, each a new piece or one of the plan, by name.
+    fn resolved(&self, waits: &[String]) -> Vec<Wait> {
+        let mut resolved = Vec::new();
+        for wait in waits {
+            let one = if self.pieces.iter().any(|piece| piece.piece == *wait) {
+                Wait::New(wait.clone())
+            } else if let Some(held) = self.plan.unit_named(wait) {
+                Wait::Plan(held.unit.id.clone())
+            } else {
+                continue;
+            };
+            if !resolved.contains(&one) {
+                resolved.push(one);
+            }
+        }
+        resolved
+    }
+
+    fn new_bolts(&mut self) {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for bolt in self.new_bolts.clone() {
+            let name = bolt.bolt.as_str();
+            if !is_name(name) {
+                self.say(format!("the new bolt {name:?} is not named in kebab case"));
+            }
+            if self.plan.bolt_named(name).is_some() || !seen.insert(name) {
+                self.say(format!("a bolt {name} is there already"));
+            }
+            if bolt.goal.trim().is_empty() {
+                self.say(format!("the new bolt {name} has no goal"));
+            }
+            self.reason(&format!("the new bolt {name}"), &bolt.why);
+            if !self.places.values().any(|into| *into == Some(name)) {
+                self.say(format!("the new bolt {name} holds no piece"));
+            }
+        }
+    }
+
+    fn pieces(&mut self) {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for piece in self.pieces.clone() {
+            let name = piece.piece.as_str();
+            let what = format!("the piece {name}");
+            if !is_name(name) {
+                self.say(format!("the piece {name:?} is not named in kebab case"));
+            }
+            if !seen.insert(name) {
+                self.say(format!("two new pieces are named {name}"));
+            }
+            if self.plan.unit_named(name).is_some_and(|held| held.covers()) {
+                self.say(format!(
+                    "the plan has a piece {name} already: say in `made` that it makes the rule hold, or name the new one another"
+                ));
+            }
+            if piece.outcome.trim().is_empty() {
+                self.say(format!("{what} has no outcome"));
+            } else if self.is_only_its_rules(piece) {
+                self.say(format!(
+                    "the outcome of {name} is only its rules said again: say what is so in this repository once the piece is done"
+                ));
+            }
+            if !missing(piece.outcome.trim()).0.is_empty() {
+                self.say(format!(
+                    "the outcome of {name} opens with `{}`: say what is missing in `missing`",
+                    MISSING.trim()
+                ));
+            }
+            if let Some(count) = over(&piece.outcome, LONGEST) {
+                self.say(format!(
+                    "the outcome of {name} has {count} characters: a piece's words are at most {LONGEST}, so say only what is so once it is done"
+                ));
+            }
+            if !self.against.brief.kinds.contains(&piece.kind) {
+                self.say(format!(
+                    "{what} has the kind {:?}: the kinds are {}",
+                    piece.kind,
+                    self.against.brief.kinds.join(", ")
+                ));
+            }
+            if !rollway_rules::plan::on_scale(piece.points) {
+                self.say(format!(
+                    "{what} has {} points: a piece has 1, 2, 3, 5, 8, 13, 21, 34, 55 or 89",
+                    piece.points
+                ));
+            }
+            if piece.rules.is_empty() {
+                self.say(format!("{what} names no rule"));
+            }
+            for rule in &piece.rules {
+                self.is_new(&what, rule);
+            }
+            if self.is_dropped_by_a_member(name) {
+                self.say(format!(
+                    "a member dropped {name} from the waiting proposal, and the file brings it back: leave it as the member made it"
+                ));
+            }
+        }
+    }
+
+    /// Whether the outcome of `piece` holds nothing but the statements of
+    /// its rules.
+    fn is_only_its_rules(&self, piece: &Piece) -> bool {
+        let mut left = bare(&piece.outcome);
+        let mut due = self.against.brief.repositories.iter();
+        let due = due.find(|due| due.repository == self.plan.repository);
+        for claim in due.into_iter().flat_map(|due| &due.claims) {
+            if piece.rules.contains(&claim.claim) {
+                left = left.replace(&bare(&claim.statement), " ");
+            }
+        }
+        left.trim().is_empty()
+    }
+
+    fn is_dropped_by_a_member(&self, name: &str) -> bool {
+        let mut members = self.against.members.iter();
+        members.any(|made| {
+            let is_here = self.plan.proposal.as_ref() == Some(&made.proposal);
+            let standing = self.against.standing;
+            let named = |id: &str| unit_name(standing, self.plan, &made.proposal, id);
+            is_here && matches!(&made.change, Change::Drop { unit } if named(unit) == name)
+        })
+    }
+
+    /// Refuses `rule` where it is not new here, `what` naming who names it.
+    fn is_new(&mut self, what: &str, rule: &str) {
+        let mut due = self.against.found.due.iter();
+        let due = due.find(|due| due.repository == self.plan.repository && due.rule == rule);
+        match due.map(|due| due.is) {
+            Some(Is::New) => {}
+            Some(Is::Changed) => self.say(format!(
+                "{what} names {rule}, which planned work covers at another version: a packet asks what becomes of that work, so leave the rule out"
+            )),
+            None => self.say(format!(
+                "{what} names {rule}, which is not due in {}: name a due rule by its version, as given.md gives it",
+                self.plan.repository
+            )),
+        }
+    }
+
+    /// Each new piece goes into one bolt that takes it, or into none.
+    fn places(&mut self) {
+        for piece in self.pieces.clone() {
+            let name = piece.piece.as_str();
+            let of = self.given_places.iter().filter(|place| place.piece == name);
+            match of.count() {
+                1 => {}
+                0 => self.say(format!(
+                    "the piece {name} has no place: name its bolt, or null, in `places`"
+                )),
+                _ => self.say(format!("the piece {name} has two places")),
+            }
+        }
+        for place in self.given_places.clone() {
+            let name = place.piece.as_str();
+            let what = format!("the place of {name}");
+            if !self.pieces.iter().any(|piece| piece.piece == name) {
+                self.say(format!("`places` names {name}, which is no new piece"));
+            }
+            self.reason(&what, &place.why);
+            let Some(bolt) = place.bolt.as_deref() else {
+                continue;
+            };
+            let is_new = self.new_bolts.iter().any(|one| one.bolt == bolt);
+            match self.plan.bolt_named(bolt) {
+                None if !is_new => self.say(format!(
+                    "the piece {name} goes into the bolt {bolt}, which is no open bolt of {} and no new bolt of the file",
+                    self.plan.repository
+                )),
+                Some(open) if open.stands == BoltStands::MergeAskedFor => self.say(format!(
+                    "the piece {name} goes into the bolt {bolt}, whose merge is asked for, so it takes no new piece"
+                )),
+                _ => {}
+            }
+        }
+    }
+
+    /// Each wait is on a piece of the same bolt, or on one that has merged.
+    fn waits(&mut self) {
+        for piece in self.pieces.clone() {
+            let name = piece.piece.as_str();
+            let bolt = self.places.get(name).copied().flatten();
+            for wait in &piece.waits {
+                let is_new = self.pieces.iter().any(|one| one.piece == *wait);
+                let held = self.plan.unit_named(wait);
+                let of: Option<String> = if is_new {
+                    self.places
+                        .get(wait.as_str())
+                        .copied()
+                        .flatten()
+                        .map(str::to_owned)
+                } else if let Some(held) = held.filter(|held| held.stands != UnitStands::SentBack) {
+                    if held.stands == UnitStands::Merged {
+                        continue;
+                    }
+                    held.unit
+                        .bolt
+                        .as_ref()
+                        .map(|bolt| self.plan.bolt_name(bolt))
+                } else {
+                    self.say(format!(
+                        "the piece {name} waits for {wait}, which is no new piece and no open piece of the plan of {}",
+                        self.plan.repository
+                    ));
+                    continue;
+                };
+                if of.is_none() || of.as_deref() != bolt {
+                    let stands = of.map_or_else(
+                        || "stands in no bolt".to_owned(),
+                        |of| format!("is of the bolt {of}"),
+                    );
+                    self.say(format!(
+                        "the piece {name} waits for {wait}, which {stands} and has not merged: a piece waits only for one of its own bolt, so put {name} into that bolt"
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Each new rule has a piece, an open piece that makes it hold, or a
+    /// reason why it needs no work, and one of these alone.
+    fn rules(&mut self) {
+        for made in self.made.clone() {
+            self.is_new("`made`", &made.rule);
+            self.reason(&made.rule, &made.why);
+            let by = self.plan.unit_named(&made.by);
+            if !by.is_some_and(|held| held.covers()) {
+                self.say(format!(
+                    "{} is made by {}, which is no open piece of {}",
+                    made.rule, made.by, self.plan.repository
+                ));
+            }
+        }
+        for none in self.none.clone() {
+            self.is_new("`none`", &none.rule);
+            self.reason(&none.rule, &none.why);
+        }
+        for due in &self.against.found.due {
+            if due.repository != self.plan.repository || due.is != Is::New {
+                continue;
+            }
+            let rule = &due.rule;
+            let answers = [
+                self.pieces.iter().any(|piece| piece.rules.contains(rule)),
+                self.made.iter().any(|made| made.rule == *rule),
+                self.none.iter().any(|none| none.rule == *rule),
+            ];
+            match answers.iter().filter(|given| **given).count() {
+                1 => {}
+                0 => self.refused.push(format!(
+                    "{rule} has no work in {}, and no reason",
+                    due.repository
+                )),
+                _ => self.refused.push(format!(
+                    "{rule} has more than one answer in {}: a piece, an open piece that makes it hold, or a reason",
+                    due.repository
+                )),
+            }
+        }
+    }
+
+    /// Each missing thing is one line, names each piece that needs it, and
+    /// names a due rule or none.
+    fn missing(&mut self) {
+        for one in self.missing.clone() {
+            let what = one.missing.trim();
+            if what.is_empty() {
+                self.say("an entry of `missing` does not say what is missing");
+            } else if what.contains('\n') {
+                self.say(format!(
+                    "`missing` says {what:?}, which is more than one line"
+                ));
+            }
+            if one.pieces.is_empty() {
+                self.say(format!(
+                    "`missing` says {what:?} and names no piece that needs it"
+                ));
+            }
+            for piece in &one.pieces {
+                let is_new = self.pieces.iter().any(|each| each.piece == *piece);
+                let held = self.plan.unit_named(piece);
+                if !is_new && !held.is_some_and(|held| held.covers()) {
+                    self.say(format!(
+                        "`missing` names {piece}, which is no new piece and no open piece of the plan of {}",
+                        self.plan.repository
+                    ));
+                }
+            }
+            let mut due = self.against.found.due.iter();
+            if let Some(rule) = &one.rule {
+                if !due.any(|due| due.repository == one.repository && due.rule == *rule) {
+                    self.say(format!(
+                        "`missing` names {rule}, which is not due in {}: leave `rule` out where no due rule leaves it open",
+                        one.repository
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Each open bolt that a new rule or a new piece touches has one answer,
+    /// which the file bears out.
+    fn answers(&mut self) {
+        let into: BTreeSet<&str> = self.places.values().copied().flatten().collect();
+        let mut named: BTreeSet<String> = BTreeSet::new();
+        for made in &self.made {
+            let by = self.plan.unit_named(&made.by);
+            let bolt = by.and_then(|by| by.unit.bolt.as_ref());
+            named.extend(bolt.map(|bolt| self.plan.bolt_name(bolt)));
+        }
+        for piece in self.missing.iter().flat_map(|one| &one.pieces) {
+            let held = self.plan.unit_named(piece).filter(|held| held.is_waiting());
+            let bolt = held.and_then(|held| held.unit.bolt.as_ref());
+            named.extend(bolt.map(|bolt| self.plan.bolt_name(bolt)));
+        }
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for answer in self.bolts.clone() {
+            let bolt = answer.bolt.as_str();
+            let what = format!("the bolt {bolt}");
+            if answer.answer != Becomes::Amend || !answer.why.trim().is_empty() {
+                self.reason(&what, &answer.why);
+            }
+            if !seen.insert(bolt) {
+                self.say(format!("{what} has two answers"));
+            }
+            if self.plan.bolt_named(bolt).is_none() {
+                self.say(format!(
+                    "{what} has an answer, and is no open bolt of {}",
+                    self.plan.repository
+                ));
+                continue;
+            }
+            let (takes, is_named) = (into.contains(bolt), named.contains(bolt));
+            match answer.answer {
+                Becomes::Keep if takes => self.say(format!(
+                    "the answer of {what} is keep, and a new piece goes into it: answer amend"
+                )),
+                Becomes::Amend if !takes && !is_named => self.say(format!(
+                    "the answer of {what} is amend, and the file changes nothing of it: answer keep"
+                )),
+                Becomes::Split | Becomes::Cancel if takes => self.say(format!(
+                    "a member decides whether {what} is split or cancelled, and a new piece goes into it: put the piece into another bolt, or answer amend"
+                )),
+                _ => {}
+            }
+        }
+        let marked = self.against.found.marked.iter();
+        let marked = marked.filter(|marked| marked.repository == self.plan.repository);
+        let need: BTreeSet<&str> = marked
+            .map(|marked| marked.bolt.as_str())
+            .chain(into)
+            .collect();
+        for bolt in need {
+            if self.plan.bolt_named(bolt).is_some() && !seen.contains(bolt) {
+                self.say(format!(
+                    "the bolt {bolt} has no answer: say keep, amend, split or cancel in `bolts`, with why"
+                ));
+            }
+        }
+    }
+
+    /// No two open bolts touch one path, but where `beside` says why it
+    /// does no harm.
+    fn side_by_side(&mut self) {
+        let mut touch: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+        let mut take = |bolt: Option<&str>, piece: &str, paths: &'a [String]| {
+            let bolt = bolt.map_or_else(|| format!("the piece {piece}"), str::to_owned);
+            let held = touch.entry(bolt).or_default();
+            held.extend(paths.iter().map(String::as_str));
+        };
+        for piece in &self.pieces {
+            let bolt = self.places.get(piece.piece.as_str()).copied().flatten();
+            take(bolt, &piece.piece, &piece.paths);
+        }
+        for answer in &self.bolts {
+            take(Some(&answer.bolt), "", &answer.paths);
+        }
+        for changed in &self.against.found.changed {
+            if changed.repository == self.plan.repository {
+                take(Some(&changed.bolt), "", &changed.paths);
+            }
+        }
+        let new: BTreeSet<String> = self
+            .pieces
+            .iter()
+            .map(|piece| {
+                let bolt = self.places.get(piece.piece.as_str()).copied().flatten();
+                bolt.map_or_else(|| format!("the piece {}", piece.piece), str::to_owned)
+            })
+            .collect();
+        for one in self.beside.clone() {
+            self.reason(
+                &format!("`beside` of {}", one.bolts.join(" and ")),
+                &one.why,
+            );
+        }
+        let bolts: Vec<(&String, &BTreeSet<&str>)> = touch.iter().collect();
+        for (at, (one, paths)) in bolts.iter().enumerate() {
+            for (other, others) in &bolts[at + 1..] {
+                // Two bolts that take nothing new stand as they stood.
+                if !new.contains(*one) && !new.contains(*other) {
+                    continue;
+                }
+                for path in *paths {
+                    let Some(shared) = others.iter().find(|other| shares(path, other)) else {
+                        continue;
+                    };
+                    let is_said = self.beside.iter().any(|said| {
+                        let names = |bolt: &str| {
+                            let bolt = bolt.strip_prefix("the piece ").unwrap_or(bolt);
+                            said.bolts.iter().any(|named| named == bolt)
+                        };
+                        let covers = |path: &str| said.paths.iter().any(|one| shares(one, path));
+                        names(one) && names(other) && covers(path) && covers(shared)
+                    });
+                    if !is_said {
+                        self.refused.push(format!(
+                            "{one} and {other} can run side by side, and both touch {shared}: put the work into one bolt, or say in `beside` why it does no harm"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}

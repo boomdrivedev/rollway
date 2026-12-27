@@ -85,6 +85,33 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 - **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
 - **THEN** each gives the text that the case's snapshot holds
 
+### Requirement: A launch's brief says what is missing
+
+Where a unit's words say that something is missing, the brief of its launch SHALL open with each such thing. It SHALL say that the first stage of the work, the propose stage of a change or the one stage of a fix or a chore, stops short there and asks for it before it plans or writes, and never guesses it, and that a stage which has the answer goes on.
+
+#### Scenario: A unit that lacks two things
+
+- **WHEN** the brief is composed of a unit whose words open with two lines that begin `Missing: `
+- **THEN** the brief opens with both, then says which stage stops short and asks, and then gives the unit's other words
+
+### Requirement: A launch's brief names the intents that its unit serves
+
+The brief of a unit's launch SHALL name each intent that the unit's claims name in Boom, by its words and its version, with the command that gives it whole, `boom intent show <name>`, on the launch's drive. It SHALL ask the agent to read the intent before it begins, and again whenever it is unsure what its work is for. The brief of a unit of no intent SHALL say nothing of one.
+
+#### Scenario: A claim under an intent
+
+- **WHEN** a pass asks flume to run a unit whose claim names an intent in Boom
+- **THEN** the brief holds the intent's words, its version and `boom intent show` with its name
+
+### Requirement: A brief with no answer from Boom names the intents of its part
+
+Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its proposal, by their versions, and SHALL say that they are the part's.
+
+#### Scenario: A Boom that does not answer
+
+- **WHEN** the brief is composed of a unit whose part of an approved proposal names an intent, and nobody read its claims in Boom
+- **THEN** the brief names the intent by its version as one of the part's, with `boom intent show` and its name
+
 ### Requirement: A launch's brief gives the path to the unit's context
 
 The brief of a unit's launch SHALL end with the path by which its agent learns the rest, the same lines for each unit and each kind, from the command line and from the cloud: `rollway show` of the unit by its id, `boom show` of each claim at its version, `boom query`, and the code.
