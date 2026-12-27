@@ -10,23 +10,35 @@
 //! (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A write
 //! to a store with a backend waits, within its own bound, for its events
 //! to reach the cloud before it shuts the store; an event still waiting stays
-//! on the host's copy, and a read never waits for the cloud.
+//! on the host's copy.
+//!
+//! A read and a write of a store with a backend each begin from what the
+//! cloud holds: the opening waits, for up to [`PULL_FOR`], until the host's
+//! copy holds what its object held when the sync connected
+//! (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up). Where
+//! it does not in that time, the store goes on from the host's copy as it was
+//! last read, and [`DriveStore::behind`] says so, with since when. A planning
+//! run acts on what it reads, so its store is [`DriveStore::from_source`],
+//! and is refused there instead, as millpond's tick is.
 //!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::records::Started;
 use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_resident::health::SyncHealth;
+use weir_resident::health::{CaughtUp, SyncHealth};
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
@@ -34,11 +46,22 @@ use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use crate::background::Folder;
+use crate::commands::{moment, now};
 use crate::events::{v1, v2, v5, Event};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
 pub const PUSH_FOR: Duration = Duration::from_secs(30);
+
+/// How long an opening of a store with a backend waits for the host's copy
+/// to hold what the cloud holds: long enough for a sync token, a connection
+/// and a pull, and short enough for a person whose cloud does not answer.
+pub const PULL_FOR: Duration = Duration::from_secs(10);
+
+/// The folder of Rollway's state that holds when each store was last read
+/// from its source, as timber's holds its own, beside weir's `stores/` and
+/// not in it.
+const READ: &str = "read";
 
 /// How often an opening of a held store, and a write's wait for its push,
 /// look again.
@@ -134,6 +157,19 @@ pub enum WriteError {
     Failed(String),
 }
 
+/// The host's copy as last read: a copy that did not catch up with the cloud
+/// in the time that an opening waited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Behind {
+    /// How long the opening waited.
+    pub within: Duration,
+    /// When the copy last held what the cloud held, in RFC 3339, or none
+    /// where no opening on this host found that it did.
+    pub since: Option<String>,
+    /// Why it did not catch up, in weir's words.
+    pub why: String,
+}
+
 /// The store of one drive: in Rollway's data folder or its state folder,
 /// whichever holds it, synced through the account whose `host.toml` names
 /// the drive.
@@ -150,6 +186,13 @@ pub struct DriveStore {
     held_for: Duration,
     /// How long a write waits for its push.
     push_for: Duration,
+    /// How long an opening waits for the copy to catch up with the cloud.
+    pull_for: Duration,
+    /// Where an opening found that the copy did not catch up, which each
+    /// clone of the store shares: a command waits for that once.
+    behind: Arc<Mutex<Option<Behind>>>,
+    /// Whether an opening whose copy did not catch up is refused.
+    needs_source: bool,
 }
 
 /// An open store, with the tasks that its opening runs on and their stop.
@@ -450,6 +493,9 @@ impl DriveStore {
             build,
             held_for: weir_bounded::TRY_FOR,
             push_for: PUSH_FOR,
+            pull_for: PULL_FOR,
+            behind: Arc::default(),
+            needs_source: false,
         }
     }
 
@@ -490,6 +536,31 @@ impl DriveStore {
         }
     }
 
+    /// The same store, whose openings wait `pull_for` for the copy to catch
+    /// up with the cloud: another wait for a test.
+    #[cfg(test)]
+    pub(crate) fn pulling(self, pull_for: Duration) -> DriveStore {
+        DriveStore { pull_for, ..self }
+    }
+
+    /// The same store, each read and write of which is refused where the copy
+    /// does not catch up with the cloud, for a command that acts on what it
+    /// reads (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+    pub fn from_source(self) -> DriveStore {
+        DriveStore {
+            needs_source: true,
+            ..self
+        }
+    }
+
+    /// The copy that this store's reads and writes went on from, where it
+    /// did not catch up with the cloud; none where each began from what the
+    /// cloud held, and where the drive has no cloud.
+    pub fn behind(&self) -> Option<Behind> {
+        let behind = self.behind.lock();
+        behind.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Rollway's state folder, or none where it or the data folder is
     /// unknown.
     pub fn state(&self) -> Option<&Path> {
@@ -520,8 +591,9 @@ impl DriveStore {
     }
 
     /// Opens the store on the current runtime, with its build, trying
-    /// again while another process holds it, for up to `held_for`; why
-    /// where it does not open.
+    /// again while another process holds it, for up to `held_for`, and
+    /// waits for its copy to catch up with the cloud; why where it does not
+    /// open, or where it needs its source and did not catch up.
     async fn opened(&self) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
@@ -558,7 +630,17 @@ impl DriveStore {
             }
         };
         match opened {
-            Ok(store) => Ok(Holding { store, tasks, stop }),
+            Ok(store) => {
+                self.catch_up(&store).await;
+                let holding = Holding { store, tasks, stop };
+                match self.behind().filter(|_| self.needs_source) {
+                    Some(behind) => {
+                        holding.shut().await;
+                        Err(behind.why)
+                    }
+                    None => Ok(holding),
+                }
+            }
             Err(why) => {
                 stop.cancel();
                 tasks.close();
@@ -568,13 +650,68 @@ impl DriveStore {
         }
     }
 
+    /// Waits up to `pull_for` for the host's copy to hold what the cloud
+    /// holds, and keeps when it did. Where it does not in time, the store is
+    /// [`DriveStore::behind`], and no later opening of it waits again. A
+    /// store with no backend is its own source and waits for nothing.
+    async fn catch_up(&self, store: &OpenStore) {
+        if self.behind().is_some() {
+            return;
+        }
+        match store.caught_up(self.pull_for).await {
+            Ok(CaughtUp::NoBackend) => {}
+            // A moment that is not kept leaves the one before it, so a later
+            // read says less than it could and nothing untrue.
+            Ok(CaughtUp::At(_)) => {
+                let _ = self.keep_read(now());
+            }
+            Err(not) => {
+                let mut behind = self.behind.lock().unwrap_or_else(PoisonError::into_inner);
+                *behind = Some(Behind {
+                    within: self.pull_for,
+                    since: self.last_read(),
+                    why: not.to_string(),
+                });
+            }
+        }
+    }
+
+    /// The file that holds when the copy last held what the cloud held.
+    fn read_at(&self) -> Option<PathBuf> {
+        Some(self.state()?.join(READ).join(self.id()))
+    }
+
+    /// When the copy last held what the cloud held, or none where no opening
+    /// kept it.
+    fn last_read(&self) -> Option<String> {
+        let kept = std::fs::read_to_string(self.read_at()?).ok()?;
+        let at = OffsetDateTime::parse(kept.trim(), &Rfc3339).ok()?;
+        Some(moment(at))
+    }
+
+    /// Keeps `at` as the moment at which the copy held what the cloud held,
+    /// written beside its file first and renamed, so that no reader sees half
+    /// of it.
+    fn keep_read(&self, at: OffsetDateTime) -> std::io::Result<()> {
+        let Some(file) = self.read_at() else {
+            return Ok(());
+        };
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let beside = file.with_extension("new");
+        std::fs::write(&beside, format!("{}\n", moment(at)))?;
+        std::fs::rename(&beside, &file)
+    }
+
     /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
     /// event.
     pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
         self.write_all(std::slice::from_ref(event)).await
     }
 
-    /// Writes `events` together: it opens the store, reads the plan and its
+    /// Writes `events` together: it opens the store, whose copy catches up
+    /// with the cloud first, reads the plan and its
     /// proposals at the head of the host's copy once, and judges each
     /// event's act in order against what the acts before it in the write
     /// leave. Where the rules refuse one, or a signed act does not verify

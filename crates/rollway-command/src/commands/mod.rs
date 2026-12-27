@@ -167,6 +167,46 @@ impl From<WriteError> for Refused {
 /// What a command gives.
 pub type Outcome = Result<Answer, Refused>;
 
+/// `outcome` as the command that used `store` gives it: where the host's copy
+/// did not catch up with the cloud, its first line says so, with since when,
+/// and its JSON has `as_last_read`; and a refusal says it after its words,
+/// since what it did not find can be in the cloud
+/// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    let Some(behind) = store.behind() else {
+        return outcome;
+    };
+    let last = behind.since.as_ref().map_or_else(
+        || "This host has never read all that the cloud holds".to_owned(),
+        |since| format!("It last held all that the cloud holds at {since}"),
+    );
+    let line = format!(
+        "As last read: this host's copy of the plan did not catch up with the cloud within {} seconds. {last}.",
+        behind.within.as_secs()
+    );
+    let mut refused = match outcome {
+        Ok(mut answer) => {
+            answer.text.insert_str(0, &format!("{line}\n"));
+            if let Some(members) = answer.json.as_object_mut() {
+                let read = json!({"since": behind.since, "why": behind.why});
+                members.insert("as_last_read".to_owned(), read);
+            }
+            return Ok(answer);
+        }
+        Err(refused) => refused,
+    };
+    match &mut refused {
+        Refused::Rules(Refusal { words, .. })
+        | Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }
+        | Refused::Words(words) => words.push_str(&format!(". {line}")),
+        // A planning run's own, whose store is read from its source alone.
+        _ => {}
+    }
+    Err(refused)
+}
+
 /// What a command prints, and its exit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Printed {

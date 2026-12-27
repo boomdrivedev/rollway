@@ -365,7 +365,8 @@ fn run(
             say(&mut std::io::stdout(), &answer, false);
             let mut host = host(build, offset, drive);
             return runtime()?.block_on(async {
-                commands::ask::wait(&mut host, &mut screen(false), &planning).await
+                let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
+                commands::as_last_read(&host.store, outcome)
             });
         }
         command => command,
@@ -509,7 +510,7 @@ fn planning(build: Build, step: Step) -> Outcome {
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
         folder,
-        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
+        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store()).from_source()),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
@@ -528,8 +529,15 @@ fn variable(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
-/// Runs `command` with `host`.
+/// Runs `command` with `host`, and says where it read the host's copy of the
+/// plan as last read.
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
+    let outcome = dispatched(host, json, command).await;
+    commands::as_last_read(&host.store, outcome)
+}
+
+/// Runs `command` with `host`.
+async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
@@ -652,7 +660,136 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<W
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use serde_json::{json, Value};
+    use weir_resident::kit::cloud::TOKEN;
+    use weir_resident::kit::{self, Setup};
+
     use super::*;
+    use crate::commands::support::{self, id, no_bolt, AT, PLACE};
+    use crate::store::drive_store::PULL_FOR;
+
+    /// The `v2.UnitStarted` of the unit `unit`, as the cloud's broker writes
+    /// it.
+    fn started(unit: &str, seq: i64) -> Value {
+        json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
+    }
+
+    /// `rollway show <unit>`, or `rollway plan` where none is given, on the
+    /// store of `host`, as the program runs it.
+    async fn looked(host: &mut Host, unit: Option<&str>) -> Answer {
+        let command = unit.map_or(Command::Plan, |unit| Command::Show {
+            named: Some(unit.to_owned()),
+            full: false,
+        });
+        dispatch(host, false, command).await.unwrap()
+    }
+
+    /// The host's copy holds two queued pieces, and the cloud's broker starts
+    /// each after: `plan` shows the first as started at its first call, and
+    /// `show` the second at its own; neither is as last read (drive-store, "A
+    /// piece that the cloud started").
+    #[test]
+    fn a_read_begins_from_what_the_cloud_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (store, cloud) = support::synced(&kit).await;
+            host.store = store;
+            let (first, second) = (id(0xc1), id(0xc2));
+            let pieces = [no_bolt(&first, "tidy"), no_bolt(&second, "sweep")];
+            support::approved(&host, id(0xa1), &[], &pieces).await;
+            let before = looked(&mut host, None).await;
+            assert!(!before.text.contains("started"), "{}", before.text);
+
+            cloud.write("v2.UnitStarted", started(&first, 1));
+            let plan = looked(&mut host, None).await;
+            assert_eq!(plan.text.matches("started").count(), 1, "{}", plan.text);
+            assert_eq!(plan.json.get("as_last_read"), None);
+
+            cloud.write("v2.UnitStarted", started(&second, 2));
+            let shown = looked(&mut host, Some(&second)).await;
+            assert!(shown.text.contains("started"), "{}", shown.text);
+            assert_eq!(shown.json.get("as_last_read"), None);
+        });
+    }
+
+    /// A cloud that takes the connection and never answers a pull: each read
+    /// ends within its bound, answers from the host's copy, and says so in
+    /// its first line and its JSON, with since when; so does a refusal, and
+    /// a command waits once (drive-store, "A read while the cloud does not
+    /// answer").
+    #[test]
+    fn a_read_while_the_cloud_does_not_answer() {
+        assert_eq!(PULL_FOR, Duration::from_secs(10));
+        kit::run(Setup::default(), |kit| async move {
+            let bound = Duration::from_secs(1);
+            let mut host = support::host(&kit, "");
+            let (store, cloud) = support::synced(&kit).await;
+            host.store = store.clone();
+            let piece = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&piece, "tidy")]).await;
+            let since = std::fs::read_to_string(kit.state().join("read/rollway_local")).unwrap();
+            cloud.hold_pulls_of(TOKEN);
+            cloud.write("v2.UnitStarted", started(&piece, 1));
+
+            host.store = store.pulling(bound);
+            let begun = Instant::now();
+            let plan = looked(&mut host, None).await;
+            let took = begun.elapsed();
+            assert!(took >= bound && took < bound * 5, "{took:?}");
+            let line = format!(
+                "As last read: this host's copy of the plan did not catch up with the cloud \
+                 within 1 seconds. It last held all that the cloud holds at {}.",
+                since.trim()
+            );
+            assert_eq!(plan.text.lines().next(), Some(line.as_str()));
+            assert!(plan.text.contains("tidy"), "{}", plan.text);
+            let read = &plan.json["as_last_read"];
+            assert_eq!(read["since"], since.trim());
+            let why = read["why"].as_str().unwrap();
+            assert!(why.contains("rollway_local has not caught up"), "{why}");
+
+            let begun = Instant::now();
+            let named = Some("nothing-of-it".to_owned());
+            let command = Command::Show { named, full: false };
+            match dispatch(&mut host, false, command).await {
+                Err(Refused::NotFound { words, .. }) => {
+                    assert!(words.ends_with(&line), "{words}");
+                }
+                other => panic!("the show answered {other:?}"),
+            }
+            assert!(begun.elapsed() < bound, "{:?}", begun.elapsed());
+        });
+    }
+
+    /// A copy that never caught up on this host says that it did not.
+    #[test]
+    fn a_first_read_while_the_cloud_does_not_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::with_the_cloud(&kit, &mut host);
+            let plan = looked(&mut host, None).await;
+            let line = plan.text.lines().next().unwrap_or_default();
+            assert!(line.contains("within 10 seconds"), "{line}");
+            assert!(line.ends_with("never read all that the cloud holds."));
+            assert_eq!(plan.json["as_last_read"]["since"], Value::Null);
+        });
+    }
+
+    /// A drive with no cloud waits for no pull, says nothing of one and keeps
+    /// no moment (drive-store, "A read of a drive with no cloud").
+    #[test]
+    fn a_read_of_a_drive_with_no_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let begun = tokio::time::Instant::now();
+            let plan = looked(&mut host, None).await;
+            assert!(begun.elapsed() < PULL_FOR, "{:?}", begun.elapsed());
+            assert_eq!(plan.json.get("as_last_read"), None);
+            assert!(!kit.state().join("read").exists());
+        });
+    }
 
     /// Whether `args`, after `rollway`, parse as a command line.
     fn parses(args: &[&str]) -> bool {

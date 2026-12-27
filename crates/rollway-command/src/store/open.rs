@@ -137,6 +137,10 @@ type Read<'a> = Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> +
 pub struct Accounts {
     folder: PathBuf,
     keys: Arc<dyn KeyStore + Send + Sync>,
+    /// The source of each store's sync tokens in place of the host's own ask
+    /// of the cloud, where a unit test gives one.
+    #[cfg(test)]
+    tokens: Option<Arc<dyn weir_resident::sync::Tokens>>,
 }
 
 impl Accounts {
@@ -147,6 +151,8 @@ impl Accounts {
         Accounts {
             folder: folder.to_path_buf(),
             keys: Arc::new(HostCredentials(state.to_path_buf())),
+            #[cfg(test)]
+            tokens: None,
         }
     }
 
@@ -156,7 +162,18 @@ impl Accounts {
         Accounts {
             folder: folder.to_path_buf(),
             keys,
+            #[cfg(test)]
+            tokens: None,
         }
+    }
+
+    /// The same accounts, whose stores sync with the tokens that `tokens`
+    /// gives: a stand-in for the cloud takes them, and answers no ask for
+    /// one.
+    #[cfg(test)]
+    pub(crate) fn given(mut self, tokens: Arc<dyn weir_resident::sync::Tokens>) -> Accounts {
+        self.tokens = Some(tokens);
+        self
     }
 
     /// The accounts folder.
@@ -197,6 +214,10 @@ impl Accounts {
     /// store has no backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
         let host_toml = self.naming(drive)?;
+        #[cfg(test)]
+        if let Some(tokens) = self.tokens.clone() {
+            return Some(Attached { host_toml, tokens });
+        }
         let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
             .expect("the host's calls' labels are labels");
         let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
@@ -290,12 +311,23 @@ pub(crate) mod tests {
     /// the host for `drives`, each with its stores, to the cloud at an
     /// origin that refuses every connection.
     pub(crate) fn attach(accounts: &Path, account: &str, drives: &[(&str, &[&str])]) {
+        attach_at("http://127.0.0.1:9", accounts, account, drives);
+    }
+
+    /// Writes the account's `host.toml` as [`attach`] does, attaching the
+    /// host to the cloud at `origin`.
+    pub(crate) fn attach_at(
+        origin: &str,
+        accounts: &Path,
+        account: &str,
+        drives: &[(&str, &[&str])],
+    ) {
         let folder = accounts.join(account);
         std::fs::create_dir_all(&folder).unwrap();
         let attachment = weir_attach::Attachment {
             host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
             account_id: account.into(),
-            cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+            cloud_origin: weir_attach::Origin::of_address(origin).unwrap(),
             drives: drives
                 .iter()
                 .map(|(id, stores)| weir_attach::Drive {

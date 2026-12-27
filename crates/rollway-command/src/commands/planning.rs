@@ -783,6 +783,60 @@ mod tests {
         });
     }
 
+    /// The host's copy holds a queued unit that names a claim of the brief at
+    /// another version, and the cloud's broker starts it after: the walk
+    /// takes it as in flight, and asks nothing of it (drive-store, "A
+    /// planning run's look").
+    #[test]
+    fn a_walk_begins_from_what_the_cloud_holds() {
+        const BEFORE: &str = "members-sign-every-act@9f8e7d6c5b4a";
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::default());
+            let mut by_hand = support::host(&kit, "");
+            let (store, cloud) = support::synced(&kit).await;
+            by_hand.store = store.clone();
+            host.stores = Box::new(move |_| store.clone().from_source());
+            let unit = support::id(0xc1);
+            let mut piece = support::no_bolt(&unit, "sign-acts");
+            piece["claims"] = json!([BEFORE]);
+            support::approved(&by_hand, support::id(0xa1), &[], &[piece]).await;
+            cloud.write(
+                "v2.UnitStarted",
+                json!({
+                    "unit": unit, "place": support::PLACE, "branch": "main", "at": support::AT, "seq": 1,
+                }),
+            );
+            let walked = walk(&mut host, &params(&kit, &brief())).await.unwrap();
+            assert_eq!(
+                walked.json["in_flight"][0]["unit"], "sign-acts",
+                "{walked:?}"
+            );
+        });
+    }
+
+    /// The cloud answers no pull: the walk is refused saying why, and commits
+    /// nothing, so that no later stage plans from an older plan (drive-store,
+    /// "A planning run while the cloud does not answer").
+    #[test]
+    fn a_walk_while_the_cloud_does_not_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::default());
+            let (store, cloud) = support::synced(&kit).await;
+            cloud.hold_pulls_of(weir_resident::kit::cloud::TOKEN);
+            let store = store.pulling(std::time::Duration::from_millis(500));
+            host.stores = Box::new(move |_| store.clone().from_source());
+            match walk(&mut host, &params(&kit, &brief())).await {
+                Err(Refused::Words(why)) => {
+                    assert!(why.contains("rollway_local has not caught up"), "{why}");
+                }
+                other => panic!("the walk answered {other:?}"),
+            }
+            assert_eq!(commits(&folder), 1);
+        });
+    }
+
     /// `FLUME_PLACE_ID` set to `a/b`: exit 1 naming the variable, no store
     /// made and no new commit; and an empty one is passed over.
     #[test]
