@@ -265,12 +265,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::commands::support::{chore, id, proposal_made, signed_by, AT};
+    use crate::commands::support::{id, no_bolt, proposal_made, signed_by, AT};
     use crate::sign::soft::{Made, SoftKey};
 
-    /// A log of one proposal of a chore, with its acts.
+    /// A log of one proposal of a piece with no bolt, with its acts.
     fn proposed() -> (Vec<weir_tree::Event>, Acts) {
-        let args = proposal_made(&id(0xa1), &[], &[chore(&id(0xc1), "tidy")]);
+        let args = proposal_made(&id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]);
         let log = vec![event(1, "v1.ProposalMade", args)];
         let acts = Acts::of("local", log.clone());
         (log, acts)
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn a_field_changed_after_its_signature() {
         let (_, mut acts) = proposed();
-        let yes = answered(&acts, &SoftKey::new(Made::SecurityKey), "approved");
+        let yes = answered(&acts, &SoftKey::new(Made::Ed25519Sk, 1), "approved");
         for field in yes
             .as_object()
             .unwrap()
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn a_unit_changed_by_a_later_yes() {
         let (mut log, acts) = proposed();
-        let key = SoftKey::new(Made::SecurityKey);
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
         log.push(event(
             2,
             "v5.ProposalAnswered",
@@ -341,7 +341,7 @@ mod tests {
             None
         );
         for (n, verifies) in [(0xa2, false), (0xa3, true)] {
-            let mut unit = chore(&id(0xc1), "tidy");
+            let mut unit = no_bolt(&id(0xc1), "tidy");
             unit["does"] = json!("change");
             unit["words"] = json!(format!("The words of {n}."));
             let number = log.len() as u64 + 1;
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn an_act_of_another_log() {
         let (mut log, acts) = proposed();
-        let key = SoftKey::new(Made::SecurityKey);
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
         let yes = answered(&acts, &key, "approved");
         log[0].session = "another".to_owned();
         let checked = Acts::of("local", log.clone()).check("v5.ProposalAnswered", &yes);

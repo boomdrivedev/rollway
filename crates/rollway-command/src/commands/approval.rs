@@ -27,10 +27,8 @@ use rollway_rules::act::Approve;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
-use super::watch::{self, Written};
-use super::{
-    bolt_named, moment, next_command, signing, time_of_day, Answer, Host, Refused, FOLLOW,
-};
+use super::watch::Written;
+use super::{bolt_named, moment, signing, time_of_day, Answer, Host, Refused};
 use crate::events::{v2, Event};
 use crate::ledger;
 use crate::sign;
@@ -118,7 +116,7 @@ pub async fn approve(
     );
     let signature = signing::signed(signer.as_ref(), &args, &words, "the approval")?;
     args["signature"] = json!(signature);
-    let event = Event::read(v2::BoltApproved::NAME, args.clone())
+    let event = Event::write(v2::BoltApproved::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the approval is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -128,31 +126,24 @@ pub async fn approve(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     args["key"] = json!(fingerprint);
-    let mut words = format!(
-        "Yes, signed at {}. The bolt {} can land at {}.\n",
-        time_of_day(now, host.offset),
-        bolt.name,
-        &artifact[..7]
-    );
-    let (mut run, mut see) = (None, None);
-    // On a drive with the cloud the broker asks for the merge.
-    if host.store.syncing().is_none() {
-        let command = next_command(host, FOLLOW);
-        args["next"] = json!([command]);
-        see = Some(command);
-        match watch::begun(host).await {
-            Ok(yes) => run = Some(yes),
-            Err(why) => {
-                words.push_str(&format!("Nothing started: {why}.\n"));
-                args["not_begun"] = json!(why);
-            }
-        }
-    }
     let answer = Answer {
-        text: words,
+        text: format!(
+            "Yes, signed at {}. The bolt {} can land at {}.\n",
+            time_of_day(now, host.offset),
+            bolt.name,
+            &artifact[..7]
+        ),
         json: args,
     };
-    Ok(Written { answer, run, see })
+    // On a drive with the cloud the broker asks for the merge.
+    if host.store.syncing().is_some() {
+        return Ok(Written {
+            answer,
+            run: None,
+            see: None,
+        });
+    }
+    Ok(Written::begun(host, answer).await)
 }
 
 /// Whether `text` is a full commit id: 40 or 64 lowercase hexadecimal
@@ -200,7 +191,7 @@ mod tests {
         let mut host = support::host(kit, "");
         let keys = SoftKeys::default();
         let path = kit.state().join("id_ed25519_sk");
-        let key = keys.make(&path, Made::SecurityKey);
+        let key = keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
         host.ledger = support::ledger(&[(key.clone(), "member-7f3a")]);
         (host, keys, path, key)

@@ -32,7 +32,6 @@ pub enum Answer {
 }
 ///A unit that a proposal's yes makes or changes, with the claims it makes hold, each by its version.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct AnsweredUnit {
     ///The claims the unit makes hold, each by its version.
     pub claims: ::std::vec::Vec<Record>,
@@ -67,7 +66,6 @@ impl ::std::convert::From<i64> for Attempt {
     Debug
 )]
 #[event(name = "v5.BoltBranchCreated")]
-#[serde(deny_unknown_fields)]
 pub struct BoltBranchCreated {
     ///When the branch was created.
     pub at: Time,
@@ -89,7 +87,6 @@ pub struct BoltBranchCreated {
     Debug
 )]
 #[event(name = "v5.BoltMergeCancelRequested")]
-#[serde(deny_unknown_fields)]
 pub struct BoltMergeCancelRequested {
     ///When the cancel was requested.
     pub at: Time,
@@ -109,7 +106,6 @@ pub struct BoltMergeCancelRequested {
     Debug
 )]
 #[event(name = "v5.BoltMergeRequested")]
-#[serde(deny_unknown_fields)]
 pub struct BoltMergeRequested {
     ///When it was requested.
     pub at: Time,
@@ -130,7 +126,6 @@ pub struct BoltMergeRequested {
     Debug
 )]
 #[event(name = "v5.BoltMergeStatusChanged")]
-#[serde(deny_unknown_fields)]
 pub struct BoltMergeStatusChanged {
     ///When the status changed.
     pub at: Time,
@@ -155,7 +150,6 @@ pub struct BoltMergeStatusChanged {
     Debug
 )]
 #[event(name = "v5.BoltOwnerRemoved")]
-#[serde(deny_unknown_fields)]
 pub struct BoltOwnerRemoved {
     ///When Rollway took the owner.
     pub at: Time,
@@ -180,7 +174,6 @@ pub struct BoltOwnerRemoved {
     Debug
 )]
 #[event(name = "v5.BoltOwnerSet")]
-#[serde(deny_unknown_fields)]
 pub struct BoltOwnerSet {
     ///When Rollway set it.
     pub at: Time,
@@ -206,7 +199,6 @@ pub struct BoltOwnerSet {
     Debug
 )]
 #[event(name = "v5.BoltUnowned")]
-#[serde(deny_unknown_fields)]
 pub struct BoltUnowned {
     ///When Rollway took the owner.
     pub at: Time,
@@ -244,7 +236,7 @@ impl ::std::convert::From<::std::string::String> for Branch {
 }
 ///One member's or agent's act on a waiting proposal: move a unit to a bolt of its repository or make it a chore, make a new bolt, rename a unit or a bolt, change a unit's kind, points or waits, drop a unit, or add new work that joins the proposal.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(tag = "act", deny_unknown_fields)]
+#[serde(tag = "act")]
 pub enum Change {
     #[serde(rename = "move")]
     Move {
@@ -443,7 +435,6 @@ pub enum OwnerSource {
 }
 ///One part of a proposal: the work of one owner's intents, which takes its own yes. Each unit is in the part of the owner of the intent it comes from.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Part {
     ///Each bolt it touches. A bolt that holds units of two parts is in each.
     pub bolts: ::std::vec::Vec<Id>,
@@ -464,7 +455,6 @@ pub struct Part {
     Debug
 )]
 #[event(name = "v5.PartAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct PartAnswered {
     pub answer: Answer,
     ///When it was answered.
@@ -530,7 +520,6 @@ impl ::std::convert::From<i64> for Points {
     Debug
 )]
 #[event(name = "v5.ProposalAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalAnswered {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
     pub act: ProposalAnsweredAct,
@@ -575,7 +564,6 @@ pub enum ProposalAnsweredFormat {
     Debug
 )]
 #[event(name = "v5.ProposalChanged")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalChanged {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
     pub act: ProposalChangedAct,
@@ -641,7 +629,6 @@ impl ::std::convert::From<::std::string::String> for ProposalHash {
     Debug
 )]
 #[event(name = "v5.ProposalPartAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalPartAnswered {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
     pub act: ProposalPartAnsweredAct,
@@ -690,7 +677,6 @@ pub enum ProposalPartAnsweredFormat {
     Debug
 )]
 #[event(name = "v5.ProposalPartsSet")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalPartsSet {
     ///When Rollway set them.
     pub at: Time,
@@ -702,7 +688,6 @@ pub struct ProposalPartsSet {
 }
 ///How far the signer had read this store when they signed: the number of the newest event they had read, and the head of the store's hash tree there.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct ReadUpTo {
     ///The root of the store's hash tree over the events up to that number: 64 lowercase hexadecimal digits.
     pub head: ::std::string::String,
@@ -851,7 +836,6 @@ impl ::std::convert::From<::std::string::String> for Time {
 }
 ///A unit: its id, its repository, its bolt or null for a chore, its name, its kind, its words, its points, the claims it makes hold, and the units it waits for.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Unit {
     ///The bolt of its repository that it is in, or null for a chore.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -869,7 +853,6 @@ pub struct Unit {
 }
 ///An open unit of a bolt left with no owner: its id and its name.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct UnownedUnit {
     pub name: Name,
     pub unit: Id,
@@ -896,7 +879,6 @@ impl ::std::convert::From<::std::string::String> for Words {
 }
 ///A piece of work of the plan: a unit or a bolt, by its type and the id Rollway gives it. A chore is a unit.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Work {
     pub id: ::std::string::String,
     #[serde(rename = "type")]
@@ -911,7 +893,6 @@ pub struct Work {
     Debug
 )]
 #[event(name = "v5.WorkAttemptFinished")]
-#[serde(deny_unknown_fields)]
 pub struct WorkAttemptFinished {
     ///When it ended.
     pub at: Time,
@@ -960,7 +941,6 @@ pub enum WorkAttemptFinishedOutcome {
     Debug
 )]
 #[event(name = "v5.WorkAttemptStarted")]
-#[serde(deny_unknown_fields)]
 pub struct WorkAttemptStarted {
     ///When it started.
     pub at: Time,
@@ -1001,7 +981,6 @@ impl ::std::convert::From<::std::string::String> for WorkHash {
     Debug
 )]
 #[event(name = "v5.WorkRemoved")]
-#[serde(deny_unknown_fields)]
 pub struct WorkRemoved {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
     pub act: WorkRemovedAct,
@@ -1044,7 +1023,6 @@ pub enum WorkRemovedFormat {
     Debug
 )]
 #[event(name = "v5.WorkRetryRequested")]
-#[serde(deny_unknown_fields)]
 pub struct WorkRetryRequested {
     ///When it was asked.
     pub at: Time,

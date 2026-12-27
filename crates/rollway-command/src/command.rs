@@ -23,6 +23,7 @@ use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::follow::{Last, Piece, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
+use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
 use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
@@ -56,7 +57,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Propose the bolts, units and chores of a draft, from a file or
+    /// Propose the bolts and pieces of a draft, from a file or
     /// standard input
     Propose {
         /// The place that proposes, by its id
@@ -78,8 +79,8 @@ enum Command {
         /// flume knows
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// A kind that a unit may name, given again for each, else change
-        /// and chore
+        /// A kind that a unit may name, given again for each, else `change`
+        /// and `chore`
         #[arg(long = "kind")]
         kinds: Vec<String>,
         /// The recipient of the planning run's ends, a terminal's session or
@@ -89,6 +90,28 @@ enum Command {
         /// Answer once the planning run is launched, as --json does
         #[arg(long)]
         no_wait: bool,
+    },
+    /// Start one piece of work of any kind from words: one touch of your
+    /// security key signs it, and the command follows it. In a session with
+    /// a place, an agent's, it only proposes the piece
+    Start {
+        /// The kind, by the name that flume knows
+        kind: String,
+        /// The repository, as owner/name
+        repository: String,
+        /// What the piece does, in one argument
+        words: String,
+        /// The open bolt of the repository that the piece is in, by its name
+        /// or its id, else no bolt
+        #[arg(long)]
+        bolt: Option<String>,
+        /// Your security key's private key file, else the key of Rollway's
+        /// settings
+        #[arg(long)]
+        key: Option<PathBuf>,
+        /// The place that proposes the piece, by its id
+        #[arg(long)]
+        place: Option<String>,
     },
     /// The proposals that wait
     Proposals {
@@ -101,9 +124,12 @@ enum Command {
         /// The proposal, by its id or a prefix of it, else the one that
         /// waits
         proposal: Option<String>,
+        /// Every word, with each version, id, owner, part and change
+        #[arg(long)]
+        full: bool,
     },
     /// Each repository's line of open bolts, with their units, and its
-    /// chores
+    /// pieces with no bolt
     Plan,
     /// Approve one part of a waiting proposal, or with --bolt one head of a
     /// bolt, signed by your security key
@@ -209,6 +235,9 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long, conflicts_with = "bolt")]
+    full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
     /// approval lets through
     #[arg(long)]
@@ -238,6 +267,9 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
+    /// Print every word of the proposal before the key signs
+    #[arg(long)]
+    full: bool,
     /// Your security key's private key file, else the key of Rollway's
     /// settings
     #[arg(long)]
@@ -253,7 +285,11 @@ pub fn main(build: Build) -> ExitCode {
         .ok()
         .and_then(|executable| version::installed(&executable));
     let cli = arguments(version::line(build, installed.as_ref()));
-    let lines = cli.json && matches!(cli.command, Command::Run { follow: true, .. });
+    let follows = matches!(
+        cli.command,
+        Command::Run { follow: true, .. } | Command::Start { .. }
+    );
+    let lines = cli.json && follows;
     let is_background = matches!(
         cli.command,
         Command::Run {
@@ -340,7 +376,7 @@ fn say(out: &mut impl Write, answer: &Answer, json: bool) {
     let _ = if json {
         writeln!(out, "{}", answer.json)
     } else {
-        out.write_all(answer.text.as_bytes())
+        out.write_all(crate::sheet::shown(&answer.text).as_bytes())
     };
     let _ = out.flush();
 }
@@ -435,7 +471,7 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
         }),
         vars: Vars::of_process(),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
         run: Box::new(programs),
@@ -445,6 +481,7 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
             let program = program.as_ref().map_err(unknown)?;
             background::begin(program, &drive, folder.as_ref()?, yes)
         }),
+        width: commands::width(),
     }
 }
 
@@ -457,7 +494,7 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
     let mut asking = Asking {
         drive,
         run: Box::new(Programs::new(state)),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
     };
     commands::ask::ask(&mut asking, asked)
 }
@@ -472,9 +509,9 @@ fn planning(build: Build, step: Step) -> Outcome {
         folder,
         stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
         clock: Box::new(commands::now),
-        ids: Box::new(commands::random_id),
+        ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
-        place: std::env::var_os(FLUME_PLACE_ID).map(|place| place.to_string_lossy().into_owned()),
+        place: variable(FLUME_PLACE_ID),
     };
     runtime()?.block_on(async {
         match step {
@@ -484,14 +521,39 @@ fn planning(build: Build, step: Step) -> Outcome {
     })
 }
 
+/// The variable `name` of this process, or none where it is not set.
+fn variable(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+}
+
 /// Runs `command` with `host`.
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
         }
+        Command::Start {
+            kind,
+            repository,
+            words,
+            bolt,
+            key,
+            place,
+        } => {
+            let session = Session::of(place, variable(FLUME_PLACE_ID), variable(FLUME_PLACE));
+            let starting = Starting {
+                kind,
+                repository,
+                words,
+                bolt,
+                key,
+            };
+            commands::start::start(host, &session, &starting, &mut screen(json)).await
+        }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal } => commands::show::show(host, proposal.as_deref()).await,
+        Command::Show { proposal, full } => {
+            commands::show::show(host, proposal.as_deref(), full).await
+        }
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
@@ -514,6 +576,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             proposal,
             part,
             notes,
+            full,
             key,
             ..
         }) => {
@@ -521,6 +584,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
                 proposal,
                 part,
                 notes,
+                full,
                 key,
             };
             let approved = answer(host, Given::Approve, answering).await?;
@@ -581,6 +645,7 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<W
         answering.part.as_deref(),
         answering.notes.as_deref(),
         answering.key.as_deref(),
+        answering.full,
     )
     .await
 }
@@ -612,6 +677,8 @@ mod tests {
             &["send-back"],
             &["drop"],
             &["show"],
+            &["show", "0a1b", "--full"],
+            &["approve", "--full"],
             &["run", "--follow", "--recipient", "a/role"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
@@ -627,6 +694,7 @@ mod tests {
             &["approve", "--repository", "boomdrivedev/rollway"],
             &["approve", "0a1b", "--repository", "boomdrivedev/rollway"],
             &["approve", "--bolt", "the-bolt", "--notes", "Yes."],
+            &["approve", "--bolt", "the-bolt", "--full"],
             &["approve", "--bolt", "the-bolt", "--part", "mbr-ada"],
             &[
                 "bolt",
@@ -744,5 +812,27 @@ mod tests {
         ] {
             assert!(!parses(args), "{args:?} parses");
         }
+    }
+
+    /// `start` takes a kind, a repository and the words in one argument,
+    /// with a bolt, a key and a place; it refuses a start that leaves one
+    /// of the three out, and words that are not in one argument.
+    #[test]
+    fn start_takes_a_kind_a_repository_and_words() {
+        let place = "0af7651916cd43dd8448eb211c80319c";
+        let given = ["start", "acme/polish", "boomdrivedev/rollway", "Fix it"];
+        for more in [
+            &[][..],
+            &["--bolt", "the-bolt"],
+            &["--key", "/h/.ssh/id_ed25519_sk"],
+            &["--place", place, "--json", "--drive", "d1"],
+        ] {
+            let args = [&given[..], more].concat();
+            assert!(parses(&args), "{args:?} does not parse");
+        }
+        for args in [&given[..1], &given[..2], &given[..3]] {
+            assert!(!parses(args), "{args:?} parses");
+        }
+        assert!(!parses(&[&given[..], &["now"]].concat()));
     }
 }

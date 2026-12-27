@@ -60,7 +60,7 @@ impl Plan {
 
 /// What is due of `standing` now, where `places` is what is known of its
 /// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its chores.
+/// in the order of its line and then its pieces with no bolt.
 ///
 /// A bolt's place is due before its first unit, and its units once its
 /// branch stands and while no request for its merge does. Its merge is due
@@ -88,23 +88,21 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
                         due.push(Due::StartBolt(id.clone()));
                     }
                 }
-                Some(stage @ (BoltStage::BranchCreated | BoltStage::MergeFailed)) => {
+                Some(BoltStage::BranchCreated | BoltStage::MergeFailed) => {
                     due.extend(turns.iter().filter(|unit| is_in(unit, id)).map(start));
-                    let head = place.and_then(|place| place.head_commit.as_deref());
-                    if stage == BoltStage::BranchCreated
-                        && plan.has_ended_units(id)
-                        && is_let_through(bolt, head)
-                    {
+                    if place.is_some_and(|place| {
+                        is_ready(plan, bolt, place) && is_let_through(bolt, place)
+                    }) {
                         due.push(Due::RequestMerge(id.clone()));
                     }
                 }
                 Some(BoltStage::MergeRequested | BoltStage::Merged | BoltStage::Dropped) => {}
             }
         }
-        let chores = turns
+        let with_no_bolt = turns
             .iter()
             .filter(|unit| unit.repository == repository && unit.bolt.is_none());
-        due.extend(chores.map(start));
+        due.extend(with_no_bolt.map(start));
     }
     due
 }
@@ -113,12 +111,28 @@ fn is_in(unit: &Unit, bolt: &str) -> bool {
     unit.bolt.as_deref() == Some(bolt)
 }
 
-/// Whether the merge of `bolt` at `head` waits for no approval
+/// Whether `bolt` of `plan`, whose place is `place`, waits for nothing but an
+/// approval of its head: its merge is due once one names it.
+pub fn waits_for_approval(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
+    is_ready(plan, bolt, place) && !is_let_through(bolt, place)
+}
+
+/// Whether the merge of `bolt` at `place` waits for nothing, or for an
+/// approval alone: the bolt is open and not held, its units have ended, and
+/// nobody has asked for its merge.
+fn is_ready(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
+    bolt.is_open()
+        && !bolt.held
+        && place.stage == BoltStage::BranchCreated
+        && plan.has_ended_units(&bolt.bolt)
+}
+
+/// Whether the merge of `bolt` at the head of `place` waits for no approval
 /// (an-approval-lets-through-only-the-artifact-it-names).
-fn is_let_through(bolt: &Bolt, head: Option<&str>) -> bool {
+fn is_let_through(bolt: &Bolt, place: &BoltPlace) -> bool {
     bolt.policy != Some(Policy::Manual)
         || bolt
             .approvals
             .iter()
-            .any(|approval| Some(approval.artifact.as_str()) == head)
+            .any(|approval| Some(&approval.artifact) == place.head_commit.as_ref())
 }

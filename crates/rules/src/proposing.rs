@@ -483,7 +483,7 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
     Ok(())
 }
 
-/// That `unit` is a chore, or is in a bolt of its own repository that the
+/// That `unit` has no bolt, or is in a bolt of its own repository that the
 /// proposal makes or names, or that is open.
 fn placed(plan: &Plan, view: &View, unit: &ProposedUnit) -> Result<(), Refusal> {
     let Some(target) = &unit.bolt else {

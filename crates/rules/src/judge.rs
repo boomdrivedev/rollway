@@ -312,7 +312,7 @@ fn add_unit(plan: &mut Plan, unit: &NewUnit) -> Result<(), Refusal> {
     let Some(bolt) = &unit.bolt else {
         return Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{named} is in no bolt: a unit is added to an open bolt, and a chore comes in a proposal"),
+            format!("{named} is in no bolt: a unit is added to an open bolt, and a piece with no bolt comes in a proposal"),
         ));
     };
     let bolt = bolt_open(plan, bolt)?;
@@ -436,7 +436,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A queued unit started, where its bolt is open or it is a chore, once
+/// A queued unit started, where its bolt is open or it has no bolt, once
 /// each unit that it waits for has merged.
 fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     let queued = known_unit(plan, unit)?;
@@ -580,14 +580,14 @@ pub(crate) fn circles(plan: &Plan, unit: &Unit) -> bool {
 /// The refusal of a wait of `unit` on `waited`, which is neither in its
 /// bolt nor merged.
 pub(crate) fn across(unit: &Unit, waited: &Unit) -> Refusal {
-    let bolt = unit
-        .bolt
-        .as_ref()
-        .map_or_else(|| "its chores".to_owned(), |bolt| format!("bolt {bolt}"));
+    let beside = unit.bolt.as_ref().map_or_else(
+        || "one of its repository's pieces with no bolt".to_owned(),
+        |bolt| format!("in bolt {bolt}"),
+    );
     Refusal::new(
         Rule::WaitAcrossBolts,
         format!(
-            "{} waits for {}, which is neither in {bolt} nor merged",
+            "{} waits for {}, which is neither {beside} nor merged",
             unit_words(unit),
             unit_words(waited)
         ),

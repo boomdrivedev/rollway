@@ -1,7 +1,8 @@
 //! `rollway plan`: each repository's line of open bolts, each with its
-//! owner and its units, its chores, and the bolts that merged last, as the
+//! owner and its units, its pieces with no bolt, and the bolts that merged last, as the
 //! host's copy holds them, then each act on no proposal that the store passed over. A
-//! unit takes its bolt's owner, and Rollway records no owner of a chore
+//! unit takes its bolt's owner, and Rollway records no owner of a
+//! piece with no bolt
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
 //! `auto`, `manual` or its branch's, and the artifact of its newest
@@ -19,7 +20,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{turns, Bolt, OwnerSource, Plan, Policy, Standing, Unit, UnitState};
+use rollway_rules::{
+    turns, Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+};
 use serde_json::{json, Value};
 
 use super::bolts;
@@ -34,10 +37,11 @@ use crate::store::tables::{ApprovalColumns, PassedOver};
 /// newest.
 const MERGED: usize = 5;
 
-/// The plan of the host's store: each repository with an open bolt, a chore
-/// in work or a merged bolt, by its name; its open bolts in the order of its line,
-/// each with its policy, its approved artifact and its units; and its
-/// queued and started chores; then each act on no proposal that the store
+/// The plan of the host's store: each repository with an open bolt, a
+/// piece with no bolt in work or a merged bolt, in the order in which the
+/// approved proposals name them, then by name; its open bolts in
+/// the order of its line, each with its policy, its approved artifact and its units; and its
+/// queued and started pieces with no bolt; then each act on no proposal that the store
 /// passed over, in the store's order.
 ///
 /// Its first line says where nothing runs the plan's work, on a drive with
@@ -162,7 +166,7 @@ pub fn drawn(
         .map(|(repository, _)| repository.as_str())
         .collect();
     repositories.extend(
-        chores(plan, None)
+        with_no_bolt(plan, None)
             .into_iter()
             .map(|unit| unit.repository.as_str()),
     );
@@ -176,9 +180,20 @@ pub fn drawn(
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
     repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
+    let mut ordered: Vec<&str> = Vec::new();
+    let approved_first = standing
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.state == ProposalState::Approved)
+        .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
+    for repository in approved_first.chain(repositories.iter().copied()) {
+        if repositories.contains(repository) && !ordered.contains(&repository) {
+            ordered.push(repository);
+        }
+    }
     let mut text = String::new();
     let mut listed = Vec::new();
-    for repository in repositories {
+    for repository in ordered {
         text.push_str(&format!("{repository}\n"));
         let mut bolts = Vec::new();
         for bolt in line(plan, repository) {
@@ -239,10 +254,10 @@ pub fn drawn(
                     .collect::<Vec<_>>(),
             }));
         }
-        let chores = chores(plan, Some(repository));
-        if !chores.is_empty() {
-            text.push_str("  chores\n");
-            let rows: Vec<Vec<String>> = chores.iter().map(|unit| unit_row(plan, unit)).collect();
+        let no_bolt = with_no_bolt(plan, Some(repository));
+        if !no_bolt.is_empty() {
+            text.push_str("  no bolt\n");
+            let rows: Vec<Vec<String>> = no_bolt.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
         }
         let merged = merged_of(repository);
@@ -267,14 +282,14 @@ pub fn drawn(
                     "at": merge.at,
                 }))
                 .collect::<Vec<_>>(),
-            "chores": chores
+            "no_bolt": no_bolt
                 .iter()
                 .map(|unit| unit_json(plan, unit, &Value::Null))
                 .collect::<Vec<_>>(),
         }));
     }
     if listed.is_empty() {
-        text.push_str("the plan holds no open bolt and no chore in work\n");
+        text.push_str("the plan holds no open bolt and no piece in work\n");
     }
     let section = passed::section(
         over.iter().filter(|act| !passed::on_a_proposal(act)),
@@ -323,31 +338,25 @@ fn line<'a>(plan: &'a Plan, repository: &str) -> Vec<&'a rollway_rules::Bolt> {
         .unwrap_or_default()
 }
 
-/// The units of the bolt `bolt`, by name.
+/// The units of the bolt `bolt`, in the plan's order.
 fn units_of<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
-    let mut units: Vec<&Unit> = plan
-        .units
+    plan.units
         .iter()
         .filter(|unit| unit.bolt.as_deref() == Some(bolt))
-        .collect();
-    units.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-    units
+        .collect()
 }
 
-/// The queued and started chores of `repository`, or of every repository,
-/// by name.
-fn chores<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
-    let mut chores: Vec<&Unit> = plan
-        .units
+/// The queued and started pieces with no bolt of `repository`, or of every
+/// repository, in the plan's order.
+fn with_no_bolt<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
+    plan.units
         .iter()
         .filter(|unit| {
             unit.bolt.is_none()
                 && unit.in_work()
                 && repository.is_none_or(|repository| unit.repository == repository)
         })
-        .collect();
-    chores.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-    chores
+        .collect()
 }
 
 /// A unit's state, in words.
@@ -399,7 +408,7 @@ fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
 }
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
-/// name, with `owner`, its bolt's, or null for a chore.
+/// name, with `owner`, its bolt's, or null where it has no bolt.
 fn unit_json(plan: &Plan, unit: &Unit, owner: &Value) -> Value {
     let waits: Vec<Value> = unit
         .waits
@@ -461,7 +470,7 @@ mod tests {
     use super::*;
     use crate::commands::follow::world::World;
     use crate::commands::printed;
-    use crate::commands::support::{self, chore, id, made_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -490,12 +499,12 @@ mod tests {
 
     /// The repository's line holds the open bolts A and B in that order, B
     /// held, though B's id comes first, A owned by a member as the drive's
-    /// member for the repository, and a chore of the repository is queued:
+    /// member for the repository, and a piece of it with no bolt is queued:
     /// the plan gives A with its owner, then B marked held with no owner
     /// recorded, each under its branch's policy and with its units, and the
-    /// chore under the repository's chores.
+    /// piece under the repository's pieces with no bolt.
     #[test]
-    fn two_open_bolts_and_a_chore() {
+    fn two_open_bolts_and_a_piece_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let (a, b) = (id(0xbb), id(0xba));
@@ -508,7 +517,7 @@ mod tests {
                     unit(&first, Some(&a), "first", &[]),
                     unit(&second, Some(&a), "second", &[&first]),
                     unit(&third, Some(&b), "third", &[]),
-                    chore(&task, "tidy-up"),
+                    no_bolt(&task, "tidy-up"),
                 ],
             )
             .await;
@@ -540,8 +549,9 @@ mod tests {
                      \x20   goal: The goal of bolt-b.\n\
                      \x20   owner: not recorded\n\
                      \x20   third   change   3 pts   queued\n\
-                     \x20 chores\n\
-                     \x20   tidy-up   chore   1 pt   queued\n"
+                     \x20 no bolt\n\
+                     \x20   tidy-up   {kind}   1 pt   queued\n",
+                    kind = "chore"
                 )
             );
             let repository = &answer.json["repositories"][0];
@@ -553,8 +563,8 @@ mod tests {
             assert_eq!(repository["bolts"][1]["name"], "bolt-b");
             assert_eq!(repository["bolts"][1]["held"], true);
             assert_eq!(repository["bolts"][1]["owner"], Value::Null);
-            assert_eq!(repository["chores"][0]["name"], "tidy-up");
-            assert_eq!(repository["chores"][0]["owner"], Value::Null);
+            assert_eq!(repository["no_bolt"][0]["name"], "tidy-up");
+            assert_eq!(repository["no_bolt"][0]["owner"], Value::Null);
         });
     }
 
@@ -604,7 +614,7 @@ mod tests {
                         }],
                     }],
                     "merged": [],
-                        "chores": [],
+                        "no_bolt": [],
                 }], "passed_over": [], "run": {
                     "at_work": false, "with_turn": 1, "next": ["rollway run --follow"],
                 }})
@@ -951,7 +961,7 @@ mod tests {
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
                 answer.text,
-                "the plan holds no open bolt and no chore in work\n"
+                "the plan holds no open bolt and no piece in work\n"
             );
             let run = json!({"at_work": false, "with_turn": 0, "next": []});
             let plan = json!({"repositories": [], "passed_over": [], "run": run});
@@ -970,7 +980,7 @@ mod tests {
         json!({"at_work": false, "with_turn": with_turn, "next": ["rollway run --follow"]})
     }
 
-    /// Chores that have their turn, with no run at work, with one, and on a
+    /// Pieces that have their turn, with no run at work, with one, and on a
     /// drive with the cloud.
     #[test]
     fn nothing_runs_the_plan_of_queued_units() {
@@ -986,10 +996,10 @@ mod tests {
         ] {
             kit::run(Setup::default(), move |kit| async move {
                 let mut host = support::host(&kit, "");
-                let chores: Vec<Value> = (0..count)
-                    .map(|n| chore(&id(0xc1 + n), &format!("tidy-{n}")))
+                let pieces: Vec<Value> = (0..count)
+                    .map(|n| no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
                     .collect();
-                support::approved(&host, id(0xa1), &[], &chores).await;
+                support::approved(&host, id(0xa1), &[], &pieces).await;
                 let count = usize::from(count);
                 assert_eq!(first(&mut host).await, (words.to_owned(), idle(count)));
 
@@ -1069,7 +1079,7 @@ mod tests {
             let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
             support::write(&host, "v1.BoltHeld", hold).await;
             let forged = id(0xa2);
-            support::made(&host, &forged, &[], &[chore(&id(0xc2), "tidy")]).await;
+            support::made(&host, &forged, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
             let yes = json!({
                 "proposal": forged, "answer": "approved", "changes": 0,
                 "units": [{"unit": id(0xc2), "claims": []}], "notes": "",

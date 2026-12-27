@@ -5,7 +5,7 @@
 use std::process::Command;
 
 use serde_json::Value;
-use weir_bounded::TRY_FOR;
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 
 use crate::drive::LOCAL;
@@ -40,7 +40,7 @@ pub fn statement(run: &dyn Run, claim: &str, drive: &str) -> Result<String, Unsa
         .args(drive_options(drive))
         .arg("--json");
     let ended = run
-        .output(Call::new("boom show", command).with_limit(TRY_FOR))
+        .output(Call::new("boom show", command, TRY_FOR), &Halt::default())
         .map_err(|error| Unsaid::NoAnswer(format!("boom does not run: {error}")))?;
     if ended.stopped.is_some() {
         let words = format!("`boom show {claim}` did not answer in time");

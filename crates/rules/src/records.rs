@@ -1,0 +1,377 @@
+//! Which record of flume's store belongs to which piece of the plan: the
+//! unit that a launch starts, the unit that an end ends and how, and a
+//! bolt's places. It reads the plan and flume's records as its caller gives
+//! them, and calls nothing. The caller words each answer.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Deserialize;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+
+use crate::plan::{Bolt, Standing, Unit, UnitState};
+
+/// One launch or end, by its number in flume's store of the drive, with the
+/// place that it is of.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Record {
+    pub number: i64,
+    pub place: String,
+    #[serde(flatten)]
+    pub fact: Fact,
+}
+
+/// What a record says of its place.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fact {
+    Launch(Launched),
+    End(End),
+    /// A record of a form that Rollway does not read, with the name that a
+    /// launch gives and why.
+    #[serde(skip)]
+    Unread {
+        name: Option<String>,
+        why: String,
+    },
+}
+
+/// A place's launch, as flume's store holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Launched {
+    pub name: String,
+    /// The kind, `<source>/<name>@<version>`.
+    pub kind: String,
+    /// The repository, `<owner>/<name>`, or none where its clone's origin
+    /// is no such address, such as a folder.
+    pub repository: Option<String>,
+    /// The branch that the place was cut from.
+    pub base: String,
+    /// When it was launched, in RFC 3339.
+    pub launched_at: String,
+}
+
+/// A place's end, as flume's store holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct End {
+    /// `landed`, `dropped`, `done` or `refused`.
+    pub outcome: String,
+    /// The commit that landed, or none.
+    pub commit: Option<String>,
+    /// When it ended, in RFC 3339.
+    pub ended_at: String,
+}
+
+/// Where a started unit runs, as its start names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    /// flume's place, by its id.
+    pub place: String,
+    /// The branch that it started from.
+    pub branch: String,
+}
+
+/// How a place's end ends the unit that runs in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitEnd<'a> {
+    /// It merged into `branch` as `commit`.
+    Merged {
+        branch: &'a str,
+        commit: &'a str,
+    },
+    Dropped,
+    /// The place landed, and its end names no commit.
+    NoCommit,
+    /// The place ended with this outcome, which is no unit's end.
+    Other(&'a str),
+}
+
+/// The branch of the bolt named `name`.
+pub fn branch(name: &str) -> String {
+    format!("bolt/{name}")
+}
+
+/// The branch that `unit` starts from, its bolt's, or none where it has
+/// no bolt: flume starts it from its repository's default branch.
+pub fn base(standing: &Standing, unit: &Unit) -> Option<String> {
+    let bolt = standing.plan.bolt(unit.bolt.as_deref()?)?;
+    Some(branch(&bolt.name))
+}
+
+/// Whether the launch's kind `launched`, `<source>/<name>@<version>`, is the
+/// unit's kind `named`: of its name, of its source where `named` gives one,
+/// and at any version.
+fn is_kind(named: &str, launched: &str) -> bool {
+    fn unversioned(kind: &str) -> &str {
+        kind.split_once('@').map_or(kind, |(kind, _)| kind)
+    }
+    let (named, launched) = (unversioned(named), unversioned(launched));
+    if named.contains('/') {
+        named == launched
+    } else {
+        launched.rsplit('/').next() == Some(named)
+    }
+}
+
+/// Whether the moment `at` is before `entered`, each in RFC 3339. A moment
+/// that does not read is before none: the run that names it is then refused
+/// with words, and not passed over.
+fn is_before(at: &str, entered: &str) -> bool {
+    let read = |moment| OffsetDateTime::parse(moment, &Rfc3339).ok();
+    matches!((read(at), read(entered)), (Some(at), Some(entered)) if at < entered)
+}
+
+/// The places that `records`, those of one read, end as refused, so that
+/// their launches made none.
+pub fn refused(records: &[Record]) -> BTreeSet<&str> {
+    let refused = records
+        .iter()
+        .filter(|record| matches!(&record.fact, Fact::End(end) if end.outcome == "refused"));
+    refused.map(|record| record.place.as_str()).collect()
+}
+
+/// The queued unit whose launch `launch` is, by what Rollway asks of flume:
+/// its repository, its name, its kind at any version and its bolt's branch.
+/// A launch from before the unit entered the plan is an earlier unit's of
+/// the same name: `entered` says when each queued unit entered it.
+pub fn launched_unit<'a>(
+    standing: &'a Standing,
+    entered: &BTreeMap<String, String>,
+    launch: &Launched,
+) -> Option<&'a Unit> {
+    standing.plan.units.iter().find(|unit| {
+        unit.state == UnitState::Queued
+            && launch.repository.as_ref() == Some(&unit.repository)
+            && unit.name == launch.name
+            && is_kind(&unit.kind, &launch.kind)
+            && base(standing, unit).is_none_or(|base| base == launch.base)
+            && !entered
+                .get(&unit.id)
+                .is_some_and(|entered| is_before(&launch.launched_at, entered))
+    })
+}
+
+/// The unit of `started` that runs in `place`, with where it runs.
+fn in_place<'a>(
+    standing: &'a Standing,
+    started: &'a BTreeMap<String, Started>,
+    place: &str,
+) -> Option<(&'a Unit, &'a Started)> {
+    let (id, started) = started.iter().find(|(_, started)| started.place == place)?;
+    Some((standing.plan.unit(id)?, started))
+}
+
+/// The unit of `started` that `end`, the end of `place`, ends, and how;
+/// none where no unit runs in the place.
+pub fn ended_unit<'a>(
+    standing: &'a Standing,
+    started: &'a BTreeMap<String, Started>,
+    place: &str,
+    end: &'a End,
+) -> Option<(&'a Unit, UnitEnd<'a>)> {
+    let (unit, started) = in_place(standing, started, place)?;
+    let how = match (end.outcome.as_str(), &end.commit) {
+        ("landed", Some(commit)) => UnitEnd::Merged {
+            branch: &started.branch,
+            commit,
+        },
+        ("landed", None) => UnitEnd::NoCommit,
+        ("dropped", _) => UnitEnd::Dropped,
+        (outcome, _) => UnitEnd::Other(outcome),
+    };
+    Some((unit, how))
+}
+
+/// The unit that a record of `place` that does not read can be of: the one
+/// of `started` that runs in the place, or the queued one of the name `name`
+/// that its launch gives. Any other record is another place's.
+pub fn unread_unit<'a>(
+    standing: &'a Standing,
+    started: &'a BTreeMap<String, Started>,
+    place: &str,
+    name: Option<&str>,
+) -> Option<&'a Unit> {
+    if started.values().any(|started| started.place == place) {
+        return in_place(standing, started, place).map(|(unit, _)| unit);
+    }
+    let mut units = standing.plan.units.iter();
+    units.find(|unit| unit.state == UnitState::Queued && Some(&*unit.name) == name)
+}
+
+/// The name of each kind whose place is a bolt's: the kind of another
+/// source serves as Rollway's own does.
+const BOLT: &str = "bolt";
+
+/// The places of a drive as flume's records give them, of which some are the
+/// bolts'.
+#[derive(Default)]
+pub struct Places {
+    /// Each launch with its end, in flume's order.
+    places: Vec<(String, Launched, Option<End>)>,
+    /// Each record that is no launch, in flume's order: a started unit's
+    /// end that no run holds is taken again in each pass.
+    ends: Vec<Record>,
+}
+
+/// The newest place of a bolt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Newest<'a> {
+    None,
+    /// Its place, by its id in flume's store.
+    Live(&'a str),
+    /// The launch and the end that close the bolt.
+    Merged(&'a Launched, &'a End),
+    Dropped,
+}
+
+fn units_of<'a>(standing: &'a Standing, bolt: &'a Bolt) -> impl Iterator<Item = &'a Unit> {
+    let units = standing.plan.units.iter();
+    units.filter(|unit| unit.bolt.as_ref() == Some(&bolt.bolt))
+}
+
+/// Whether a unit of `bolt` is in `state`.
+pub fn has(standing: &Standing, bolt: &Bolt, state: UnitState) -> bool {
+    units_of(standing, bolt).any(|unit| unit.state == state)
+}
+
+/// Whether `launch` made a place of a bolt of the repository and the name
+/// of `bolt`.
+fn is_of(launch: &Launched, bolt: &Bolt) -> bool {
+    launch.name == bolt.name
+        && launch.repository.as_ref() == Some(&bolt.repository)
+        && is_kind(BOLT, &launch.kind)
+}
+
+impl Places {
+    /// Takes `records`, each once, however often it is read.
+    pub fn take(&mut self, records: &[Record]) {
+        for record in records {
+            let is_launch = matches!(record.fact, Fact::Launch(_));
+            let is_held = self.ends.iter().any(|held| held.number == record.number);
+            if !is_launch && !is_held {
+                self.ends.push(record.clone());
+            }
+            let held = self.places.iter().position(|each| each.0 == record.place);
+            match (&record.fact, held) {
+                (Fact::Launch(launch), None) => {
+                    self.places
+                        .push((record.place.clone(), launch.clone(), None));
+                }
+                (Fact::End(end), Some(at)) => {
+                    self.places[at].2.get_or_insert_with(|| end.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The ends up to the number `position` of the places in which the units
+    /// of `started` run: no run of the plan holds them.
+    pub fn unheld(&self, started: &BTreeMap<String, Started>, position: i64) -> Vec<Record> {
+        let runs = |place: &str| started.values().any(|started| started.place == place);
+        let ends = self.ends.iter();
+        ends.filter(|end| end.number <= position && runs(&end.place))
+            .cloned()
+            .collect()
+    }
+
+    /// The newest place of `bolt`. One that ended before the bolt was in
+    /// the plan was an earlier bolt's of the same name: `entered` says when
+    /// each queued unit entered it.
+    pub fn newest(
+        &self,
+        standing: &Standing,
+        entered: &BTreeMap<String, String>,
+        bolt: &Bolt,
+    ) -> Newest<'_> {
+        let newest = self.places.iter().rev().find(|(_, launch, end)| {
+            is_of(launch, bolt) && end.as_ref().is_none_or(|end| end.outcome != "refused")
+        });
+        let Some((place, launch, end)) = newest else {
+            return Newest::None;
+        };
+        let Some(end) = end else {
+            return Newest::Live(place);
+        };
+        let has_run =
+            has(standing, bolt, UnitState::Merged) || has(standing, bolt, UnitState::Started);
+        let first = units_of(standing, bolt)
+            .filter_map(|unit| entered.get(&unit.id))
+            .reduce(|first, next| if is_before(next, first) { next } else { first });
+        let is_earlier =
+            !has_run && first.is_none_or(|first| is_before(&launch.launched_at, first));
+        match end.outcome.as_str() {
+            "landed" if has(standing, bolt, UnitState::Merged) => Newest::Merged(launch, end),
+            "dropped" if !is_earlier => Newest::Dropped,
+            _ => Newest::None,
+        }
+    }
+
+    /// Each open bolt of `standing` that has merged, with the launch and the
+    /// end that close it.
+    pub fn closes<'a>(
+        &'a self,
+        standing: &'a Standing,
+        entered: &BTreeMap<String, String>,
+    ) -> Vec<(&'a Bolt, &'a Launched, &'a End)> {
+        let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
+        open.filter_map(|bolt| match self.newest(standing, entered, bolt) {
+            Newest::Merged(launch, end) => Some((bolt, launch, end)),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The id of the live place of `bolt` in flume's store.
+    pub fn live(
+        &self,
+        standing: &Standing,
+        entered: &BTreeMap<String, String>,
+        bolt: &Bolt,
+    ) -> Option<&str> {
+        match self.newest(standing, entered, bolt) {
+            Newest::Live(place) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// Each place of the kind `kind`, at any version, that has not ended, by
+    /// its id in flume's store, with its launch.
+    pub fn live_of<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = (&'a str, &'a Launched)> {
+        let live = self.places.iter().filter(|(_, _, end)| end.is_none());
+        live.filter(move |(_, launch, _)| is_kind(kind, &launch.kind))
+            .map(|(place, launch, _)| (place.as_str(), launch))
+    }
+
+    /// The head of the branch of `bolt`: the commit of the newest landing
+    /// on it.
+    pub fn head(&self, bolt: &Bolt) -> Option<&str> {
+        let landed = self.places.iter().filter(|(_, launch, _)| {
+            launch.base == branch(&bolt.name)
+                && launch.repository.as_ref() == Some(&bolt.repository)
+        });
+        landed
+            .filter_map(|(_, _, end)| end.as_ref())
+            .filter_map(|end| Some((&end.ended_at, end.commit.as_deref()?)))
+            .max()
+            .map(|(_, commit)| commit)
+    }
+
+    /// The end of the newest place named `name` on the branch `base` of
+    /// `repository`, or none while it is live.
+    pub fn end_on(&self, repository: &str, base: &str, name: &str) -> Option<&End> {
+        let newest = self.places.iter().rev().find(|(_, launch, _)| {
+            launch.name == name
+                && launch.base == base
+                && launch.repository.as_deref() == Some(repository)
+        })?;
+        newest.2.as_ref()
+    }
+
+    /// The branch that the place of `bolt` was made from.
+    pub fn base(&self, bolt: &Bolt) -> Option<&str> {
+        let mut places = self.places.iter().rev();
+        let place = places.find(|(_, launch, _)| is_of(launch, bolt))?;
+        Some(&place.1.base)
+    }
+}

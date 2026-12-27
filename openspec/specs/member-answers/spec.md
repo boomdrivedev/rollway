@@ -24,24 +24,46 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
 - **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
-### Requirement: The member reads the sheet and what a yes starts before the key signs
+### Requirement: An answered proposal's planning run waits on nobody
 
-Before the key is asked to sign, the command SHALL print the proposal's sheet, what the answer does, and each unit whose turn comes with it. Once a yes is written, its text SHALL say the time of day at which it was signed, on the host's clock, and how many pieces start now, or what the proposal still waits on. Where the answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next.
+Once a proposal is answered whole, approved, sent back or dropped, the place of the planning run that made it SHALL be over in flume, and nothing of it SHALL wait on a person. The answer SHALL declare the place done. Where flume does not take that, the answer SHALL stand, and the next `rollway run` SHALL ask again.
+
+#### Scenario: The place of an answered proposal's run
+
+- **WHEN** a member answers a proposal that a planning run made, once while flume answers and once while it does not
+- **THEN** the first answer declares the run's place done in flume, and the second is taken, says that the place is still open, and the next `rollway run` declares it done
+
+### Requirement: The member reads the sheet before the key signs
+
+Before the key is asked to sign, the command SHALL print the proposal's sheet, whose first line asks for the answer and whose units each name what they come after. Where the proposal then still waits on another part, it SHALL say so. With `--full` it SHALL also name each unit whose turn comes with the answer.
 
 #### Scenario: A yes that starts work
 
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
-- **THEN** the words told before the signature hold the sheet and that unit's name, and the answer, with no terminal, ends with `rollway run --follow`
+- **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
+
+### Requirement: An answer says when it was signed and what starts now
+
+After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many pieces start now with a yes that approves the proposal, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
 
 #### Scenario: The line after the touch
 
-- **WHEN** a member approves, at 15:51 on the host's clock, a proposal that gives three units their turn
-- **THEN** the first line after the signature is `Yes, signed at 3:51 PM. 3 pieces start now.`
+- **WHEN** a member approves without `--full`, at 15:51 on the host's clock, a proposal of one part that gives three units their turn
+- **THEN** the first line after the signature is `Yes, signed at 3:51 PM. 3 pieces start now.`, and the text names no id and no fingerprint
 
 #### Scenario: A yes that gives nothing its turn
 
 - **WHEN** a member approves a proposal whose one unit waits for a unit that runs, and then one part of a proposal of two
 - **THEN** the first says `No piece starts yet.` after the time, and the second names the part that the proposal waits on
+
+### Requirement: An answer that approves names the command that follows the work
+
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
+
+#### Scenario: A drop of the last part
+
+- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, and another then drops the other part
+- **THEN** no run is started, and the second answer says that the proposal is approved and ends with `Start it and watch: rollway run --follow`
 
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 
@@ -138,17 +160,17 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 
 ### Requirement: The sheet checks the signature of each answer that it gives
 
-The sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not.
+The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not. The sheet without `--full` SHALL give an answer that does not verify, and why.
 
 #### Scenario: An answer that verifies
 
-- **WHEN** a proposal whose one part a member approved with a security key is shown
+- **WHEN** a proposal whose one part a member approved with a security key is shown with `--full`
 - **THEN** the sheet gives the part approved, the key's fingerprint, and that the signature verifies
 
 #### Scenario: An answer that does not verify
 
 - **WHEN** a proposal is shown whose part's answer the store holds with a signature over other bytes
-- **THEN** the sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
+- **THEN** the full sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
 
 ### Requirement: A command names a part by its owner
 

@@ -149,7 +149,7 @@ pub enum BoltState {
 pub struct Unit {
     pub id: String,
     pub repository: String,
-    /// The bolt of its repository that it is in, or none for a chore.
+    /// The bolt of its repository that it is in, or none where it has no bolt.
     #[serde(deserialize_with = "present")]
     pub bolt: Option<String>,
     pub name: String,
@@ -176,7 +176,7 @@ pub enum UnitState {
 pub struct NewUnit {
     pub id: String,
     pub repository: String,
-    /// The bolt of its repository that it is in, or none for a chore.
+    /// The bolt of its repository that it is in, or none where it has no bolt.
     #[serde(deserialize_with = "present")]
     pub bolt: Option<String>,
     pub name: String,
@@ -229,8 +229,8 @@ impl Unit {
         matches!(self.state, UnitState::Queued | UnitState::Started)
     }
 
-    /// Whether `other` is in this unit's bolt, or is a chore of its
-    /// repository where this unit is a chore.
+    /// Whether `other` is in this unit's bolt, or, where this unit has
+    /// no bolt, is another piece of its repository with none.
     pub fn beside(&self, other: &Unit) -> bool {
         self.bolt == other.bolt && self.repository == other.repository
     }
@@ -350,13 +350,11 @@ impl Standing {
     }
 
     /// Puts each list in the order of its ids, and drops each line that
-    /// holds no bolt, so that one standing has one text.
+    /// holds no bolt, so that one standing has one text. A unit's waits stay
+    /// in the order that their act gives them.
     pub fn normalize(&mut self) {
         self.plan.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
         self.plan.units.sort_by(|a, b| a.id.cmp(&b.id));
-        for unit in &mut self.plan.units {
-            unit.waits.sort();
-        }
         self.plan.lines.retain(|_, line| !line.is_empty());
         self.proposals.sort_by(|a, b| a.proposal.cmp(&b.proposal));
         for proposal in &mut self.proposals {

@@ -27,6 +27,8 @@ sha2.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
+# The moments that say which launch is of which unit, read from RFC 3339.
+time.workspace = true
 # LiveStore's schema, which the generated events derive their LiveStore
 # event and its name from.
 livestore-schema.workspace = true

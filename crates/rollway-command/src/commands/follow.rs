@@ -37,14 +37,15 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-use rollway_rules::{Bolt, BoltStage, Due, Unit, UnitState};
+use rollway_rules::records::branch;
+use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::children::Run;
 
-use super::bolts::{branch, change_of, needs_approval, waits_for_approval, Bolts};
+use super::bolts::{approval_awaited, change_of, Bolts};
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
 use super::watch::{self, Beside};
@@ -1284,7 +1285,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 Ok(read) => {
                     silence.is_broken();
                     if !read.records.is_empty() {
-                        bolts.take(&read.records);
+                        bolts.places.take(&read.records);
                         break;
                     }
                     cursor = read.last;
@@ -1345,7 +1346,10 @@ struct LiveFix {
 fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
     let mut said = Vec::new();
     for fix in fixes.iter_mut().filter(|fix| !fix.is_over) {
-        let Some(end) = bolts.end_on(&fix.piece.repository, &fix.base, &fix.name) else {
+        let Some(end) = bolts
+            .places
+            .end_on(&fix.piece.repository, &fix.base, &fix.name)
+        else {
             continue;
         };
         fix.is_over = true;
@@ -1524,7 +1528,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         );
         let bolt = standing.plan.bolt(&place.bolt).filter(|_| asked);
         let Some(bolt) = bolt else { continue };
-        if let Some(at) = bolts.live(standing, &made.plan.runs.entered, bolt) {
+        if let Some(at) = bolts.places.live(standing, &made.plan.runs.entered, bolt) {
             let name = flume::place_name("bolt", &bolt.name);
             running.push(of(
                 &bolt.bolt,
@@ -1714,11 +1718,11 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     bolts.refused.values().for_each(&mut of_bolt);
     for place in &made.places {
         let bolt = standing.plan.bolt(&place.bolt);
-        if let Some(bolt) = bolt.filter(|bolt| needs_approval(standing, bolt, place)) {
+        if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place)) {
             let head = place.head_commit.as_deref();
             let refused = &made.plan.runs.refused_approvals;
             let is_refused = refused.contains_key(&bolt.bolt);
-            of_bolt(&waits_for_approval(host, bolt, head, is_refused));
+            of_bolt(&approval_awaited(host, bolt, head, is_refused));
         }
     }
     let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
@@ -1790,7 +1794,7 @@ pub(super) mod world {
     use std::process::ExitStatus;
     use std::sync::{Arc, Mutex};
 
-    use weir_bounded::Stopped;
+    use weir_bounded::{Halt, Stopped};
     use weir_resident::children::{Call, Ended};
 
     use super::*;
@@ -1839,6 +1843,8 @@ pub(super) mod world {
         pub(in crate::commands) nobody: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
+        /// A kind that flume does not know.
+        pub(in crate::commands) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
         /// number from 1.
         pub(in crate::commands) slow: Option<usize>,
@@ -1969,6 +1975,9 @@ pub(super) mod world {
                 }
                 "launch" => {
                     let kind = after("--kind").unwrap();
+                    if self.unknown == Some(&*kind) {
+                        return Err(format!("flume knows no kind {kind}"));
+                    }
                     if self.unlocked && kind.starts_with("rollway/") {
                         return Err(format!(
                             "the kind {kind}@1 is recorded in no lock: record it"
@@ -2064,7 +2073,7 @@ pub(super) mod world {
     }
 
     impl Run for World {
-        fn output(&self, call: Call) -> io::Result<Ended> {
+        fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
             let command = call.command();
             let arguments = command
                 .get_args()
@@ -2199,7 +2208,7 @@ mod tests {
     use super::*;
     use crate::background::{Line, Reader};
     use crate::commands::run;
-    use crate::commands::support::{self, approved, chore, id, made_bolt, unit};
+    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::flume::Launch;
     use crate::store::DriveStore;
 
@@ -2303,13 +2312,13 @@ mod tests {
         });
     }
 
-    /// A chore whose first submission fails is sent back with Sluice's
+    /// A piece whose first submission fails is sent back with Sluice's
     /// words, and lands on its second.
     #[test]
     fn a_piece_sent_back_that_lands() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let words = json!({"failed": {"words": "#1 failed on main: sh check.sh."}});
             let steps = [
                 works(1),
@@ -2343,7 +2352,7 @@ mod tests {
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, _) = screen(async {});
             let answer = follow(&mut host, None, &mut screen).await.unwrap();
@@ -2368,8 +2377,8 @@ mod tests {
     fn a_place_that_asks() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let chores = [chore(&id(0xc1), "asks"), chore(&id(0xc2), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "asks"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             let asks = Step::Is(json!({"waiting_on": {
                 "act": "retry", "stage": "code", "why": "answer", "words": "Which color is it?",
             }}));
@@ -2597,7 +2606,7 @@ mod tests {
     fn a_later_pass_that_cannot_read_flume() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[Step::Lands(A)]);
             world.0.lock().unwrap().slow = Some(1);
             let (said, outcome) = followed(&mut host).await;
@@ -2749,8 +2758,8 @@ mod tests {
     fn a_unit_whose_place_ended_done() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let chores = [chore(&id(0xc1), "asks"), chore(&id(0xc2), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "asks"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             world.goes("chore--asks", &[Step::Done]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let todo = "propose its work again under another name";
@@ -2798,7 +2807,7 @@ mod tests {
     fn a_proposal_that_still_waits() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _) = host(&kit);
-            support::made(&host, &id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, "");
             assert_eq!(outcome.unwrap().json["next"], json!(["rollway proposals"]));
@@ -2811,7 +2820,7 @@ mod tests {
     fn a_launch_that_finds_nobody() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.0.lock().unwrap().nobody = true;
             world.goes("chore--tidy", &[Step::Lands(A)]);
             done(followed(&mut host).await.1);
@@ -2829,7 +2838,7 @@ mod tests {
     fn launches_of_other_places() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let other = |number: i64, repository: serde_json::Value| {
                 json!({"number": number, "place": format!("{number:032x}"), "launch": {
                     "name": "other",
@@ -3045,7 +3054,7 @@ mod tests {
     fn an_agents_commits_between_two_looks() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "greeting")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "greeting")]).await;
             world.0.lock().unwrap().branch =
                 vec![(A, "test: greet a friend"), (B, "feat: say hello friend")];
             let steps = [
@@ -3078,7 +3087,7 @@ mod tests {
     fn an_agents_commits_that_the_clone_gives_later() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "greeting")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "greeting")]).await;
             {
                 let mut state = world.0.lock().unwrap();
                 state.branch = vec![(A, "test: greet a friend")];
@@ -3233,7 +3242,7 @@ mod tests {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
                 ticks(&mut host);
-                approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
                 let records = [
                     "started   tidy  from main\n",
@@ -3331,7 +3340,7 @@ mod tests {
 
     const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
 
-    /// A follow of the chore `tidy`, whose place goes by `steps`, where the
+    /// A follow of the piece `tidy`, whose place goes by `steps`, where the
     /// calls `stops` get no answer in time.
     async fn slowly(
         kit: &Kit,
@@ -3339,7 +3348,7 @@ mod tests {
         stops: Vec<(&'static str, std::ops::Range<usize>)>,
     ) -> (String, Outcome, World) {
         let (mut host, world) = host(kit);
-        approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+        approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
         world.goes("chore--tidy", steps);
         world.0.lock().unwrap().stops = stops;
         let (said, outcome) = followed(&mut host).await;
@@ -3372,7 +3381,7 @@ mod tests {
     fn a_slow_flume_in_a_terminal() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[Step::Slow, Step::Lands(A)]);
             let (mut screen, shown) = terminal(pending());
             done(follow(&mut host, None, &mut screen).await);
@@ -3392,8 +3401,8 @@ mod tests {
     fn a_slow_flume_at_one_of_two_pieces() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let chores = [chore(&id(0xc1), "slow"), chore(&id(0xc2), "tidy")];
-            approved(&host, id(0xa1), &[], &chores).await;
+            let pieces = [no_bolt(&id(0xc1), "slow"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
             world.goes("chore--slow", &[Step::Slow]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
@@ -3455,9 +3464,9 @@ mod tests {
         });
     }
 
-    /// The other yes of a test: the chore `later`, approved.
+    /// The other yes of a test: the piece `later`, approved.
     async fn later(host: &Host) {
-        approved(host, id(0xa2), &[], &[chore(&id(0xc2), "later")]).await;
+        approved(host, id(0xa2), &[], &[no_bolt(&id(0xc2), "later")]).await;
     }
 
     async fn count(host: &Host) -> u64 {
@@ -3484,7 +3493,7 @@ mod tests {
             let drive = weir_resident::store::DriveId::new("d1").unwrap();
             let build = crate::store::open::tests::build();
             theirs.store = DriveStore::new(Some(data), Some(state), drive, None, build);
-            approved(&first, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes(
                 "chore--tidy",
                 &[works(1), works(1), works(1), Step::Lands(A)],
@@ -3559,7 +3568,7 @@ mod tests {
         }
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
             let folder = host.store.run().unwrap();
             std::fs::create_dir_all(folder.path().join("lines.jsonl")).unwrap();
@@ -3582,7 +3591,7 @@ mod tests {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut follows, world) = host(&kit);
                 let (gives, _) = host(&kit);
-                approved(&follows, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                approved(&follows, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let mut steps = vec![works(1); 8];
                 if is_slow {
                     steps.insert(1, Step::Slow);
@@ -3621,7 +3630,7 @@ mod tests {
             let (gives, _) = host(&kit);
             let short = Duration::from_secs(1);
             follows.store = follows.store.clone().waiting(short, short);
-            approved(&follows, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&follows, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let mut steps = vec![works(1); 9];
             steps.push(Step::Lands(A));
             world.goes("chore--tidy", &steps);
@@ -3665,7 +3674,7 @@ mod tests {
                 };
                 support_now() + start.elapsed() + time::Duration::hours(slept)
             });
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let steps = [works(1), works(1), Step::Slow, works(1), Step::Lands(A)];
             world.goes("chore--tidy", &steps);
             let (said, outcome) = followed(&mut host).await;
@@ -3733,7 +3742,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut first, world) = host(&kit);
             let (mut second, others) = host(&kit);
-            approved(&first, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let mut steps = vec![works(1); 6];
             steps.push(Step::Lands(A));
             world.goes("chore--tidy", &steps);
@@ -3761,7 +3770,7 @@ mod tests {
             let (mut first, world) = host(&kit);
             let (mut second, _) = host(&kit);
             second.run = Box::new(world.clone());
-            approved(&first, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let one = newest(&first).await;
             later(&first).await;
             let two = newest(&first).await;

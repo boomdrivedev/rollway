@@ -39,17 +39,26 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives each repository's line of open bolts
 
-`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each chore of the repository that is queued or started.
+`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each piece of the repository with no bolt that is queued or started.
 
 #### Scenario: Two open bolts and a chore
 
-- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a chore of the repository is queued
-- **THEN** the plan gives A, then B marked held, each with its units, and the chore under the repository's chores
+- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a piece of the repository with no bolt is queued
+- **THEN** the plan gives A, then B marked held, each with its units, and the piece with no bolt under the repository's pieces with no bolt
 
 #### Scenario: A manual bolt approved at its head
 
 - **WHEN** the open bolt A is manual and approved at one head by `member-7f3a`, then at the same head by `member-91c2`, the open bolt B has no policy, and `rollway plan` is run, then `rollway --json plan`
 - **THEN** the text gives A manual, approved at the head's short id by `member-7f3a` and `member-91c2`, and B under its branch's policy; the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers, and B's `policy` and `approved` null
+
+### Requirement: The plan stands in the order in which it was made
+
+`rollway plan` SHALL give a bolt's units, and a repository's pieces with no bolt, in the order of their ids, which sort in the order in which Rollway made them. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+
+#### Scenario: An approved draft in the plan
+
+- **WHEN** a draft that names `boomdrivedev/rollway` before `boomdrivedev/flume`, and the unit `zinc` before the unit `iron` of one bolt, is proposed and approved, and `rollway plan` is run
+- **THEN** the plan gives `boomdrivedev/rollway` first, and `zinc` before `iron`
 
 ### Requirement: The plan gives where a bolt's merge stands
 
@@ -67,7 +76,7 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
-`rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each chore SHALL give that Rollway records no owner for it.
+`rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give that Rollway records no owner for it.
 
 #### Scenario: A bolt that a member owns
 

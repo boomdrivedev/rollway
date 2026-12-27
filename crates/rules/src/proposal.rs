@@ -126,7 +126,7 @@ pub struct ProposedUnit {
     pub does: Does,
     pub id: String,
     pub repository: String,
-    /// The bolt of its repository that it is in, or none for a chore.
+    /// The bolt of its repository that it is in, or none where it has no bolt.
     #[serde(deserialize_with = "present")]
     pub bolt: Option<String>,
     pub name: String,
@@ -171,7 +171,7 @@ pub struct NumberedChange {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "act", rename_all = "kebab-case")]
 pub enum Change {
-    /// Moves a unit to a bolt of its repository, or makes it a chore.
+    /// Moves a unit to a bolt of its repository, or out of any bolt.
     Move {
         unit: String,
         #[serde(deserialize_with = "present")]
@@ -249,15 +249,12 @@ impl Proposal {
         self.changes.last().map_or(0, |change| change.number)
     }
 
-    /// Puts each list in the order of its ids, and its changes in their
-    /// order.
+    /// Puts its bolts and its units in the order of their ids, and its
+    /// changes in their order. Its repositories, and each unit's waits, stay
+    /// in the order that the proposal gives them.
     pub fn normalize(&mut self) {
-        self.repositories.sort();
         self.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
         self.units.sort_by(|a, b| a.id.cmp(&b.id));
-        for unit in &mut self.units {
-            unit.waits.sort();
-        }
         self.changes.sort_by_key(|change| change.number);
         self.parts.sort_by_key(|set| set.change);
     }

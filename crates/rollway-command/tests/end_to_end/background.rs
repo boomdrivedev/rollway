@@ -236,7 +236,7 @@ fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Writes a second proposal, of the chore `second`, and its yes.
+/// Writes a second proposal, of the piece `second`, and its yes.
 fn second_yes(home: &Path) {
     let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
     let at = "2026-12-10T09:00:00Z";
