@@ -33,14 +33,23 @@ Once a proposal is answered whole, approved, sent back or dropped, the place of 
 - **WHEN** a member answers a proposal that a planning run made, once while flume answers and once while it does not
 - **THEN** the first answer declares the run's place done in flume, and the second is taken, says that the place is still open, and the next `rollway run` declares it done
 
-### Requirement: The member reads the sheet and what a yes starts before the key signs
+### Requirement: The member reads the sheet before the key signs
 
-Before the key is asked to sign, the command SHALL print the proposal's sheet, what the answer does, and each unit whose turn comes with it. Where the answer approves the proposal on a drive with no cloud, it SHALL give `rollway run --follow` as the command to run next.
+Before the key is asked to sign, the command SHALL print the proposal's sheet, whose first line asks for the answer and whose units each name what they come after. Where the proposal then still waits on another part, it SHALL say so. With `--full` it SHALL also name each unit whose turn comes with the answer.
 
 #### Scenario: A yes that starts work
 
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
-- **THEN** the words told before the signature hold the sheet and that unit's name, and the answer ends with `rollway run --follow`
+- **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer ends with `rollway run --follow`
+
+### Requirement: An answer says when it was signed and what starts the work
+
+After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. A yes alone starts nothing: where the answer approves the proposal on a drive with no cloud, the same line SHALL give `rollway run --follow` as the command that starts it. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
+
+#### Scenario: The last yes
+
+- **WHEN** a member approves a proposal of one part without `--full`, at 3:51 PM
+- **THEN** the text is `Yes, signed at 3:51 PM. Start it and watch: rollway run --follow`, and names no id and no fingerprint
 
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 
@@ -137,17 +146,17 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 
 ### Requirement: The sheet checks the signature of each answer that it gives
 
-The sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not.
+The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not. The sheet without `--full` SHALL give an answer that does not verify, and why.
 
 #### Scenario: An answer that verifies
 
-- **WHEN** a proposal whose one part a member approved with a security key is shown
+- **WHEN** a proposal whose one part a member approved with a security key is shown with `--full`
 - **THEN** the sheet gives the part approved, the key's fingerprint, and that the signature verifies
 
 #### Scenario: An answer that does not verify
 
 - **WHEN** a proposal is shown whose part's answer the store holds with a signature over other bytes
-- **THEN** the sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
+- **THEN** the full sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
 
 ### Requirement: A command names a part by its owner
 

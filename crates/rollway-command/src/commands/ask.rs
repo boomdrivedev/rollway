@@ -265,7 +265,7 @@ async fn made(host: &mut Host, run: &Piece, why: &str) -> Outcome {
         .map_err(Refused::Words)?;
     match proposal {
         Some(proposal) => {
-            let mut sheet = show(host, Some(&proposal)).await?;
+            let mut sheet = show(host, Some(&proposal), false).await?;
             sheet.text.insert_str(0, "the plan is here:\n\n");
             Ok(sheet)
         }
@@ -1290,7 +1290,7 @@ mod tests {
                      answer    planning  a Claude works\n\
                      propose   planning  Rollway works\n"
                 );
-                assert!(answer.text.starts_with("the plan is here:\n\nproposal "));
+                assert!(answer.text.starts_with("the plan is here:\n\n"));
                 let next = "approve it with your key: rollway approve\n";
                 assert!(answer.text.ends_with(next), "{}", answer.text);
             });

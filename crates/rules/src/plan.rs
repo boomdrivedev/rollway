@@ -350,13 +350,11 @@ impl Standing {
     }
 
     /// Puts each list in the order of its ids, and drops each line that
-    /// holds no bolt, so that one standing has one text.
+    /// holds no bolt, so that one standing has one text. A unit's waits stay
+    /// in the order that their act gives them.
     pub fn normalize(&mut self) {
         self.plan.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
         self.plan.units.sort_by(|a, b| a.id.cmp(&b.id));
-        for unit in &mut self.plan.units {
-            unit.waits.sort();
-        }
         self.plan.lines.retain(|_, line| !line.is_empty());
         self.proposals.sort_by(|a, b| a.proposal.cmp(&b.proposal));
         for proposal in &mut self.proposals {

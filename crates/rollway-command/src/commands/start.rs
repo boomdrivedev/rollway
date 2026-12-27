@@ -214,8 +214,9 @@ fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt,
 
 /// The name of a piece of the words `words`: their ASCII letters and
 /// digits in lower case, joined by hyphens and cut at a word's end to
-/// [`LONGEST`] characters, or `piece` where they have none, then 8 digits
-/// of `id`, since flume keeps the places and branches of ended work.
+/// [`LONGEST`] characters, or `piece` where they have none, then the last
+/// 8 digits of `id`, since flume keeps the places and branches of ended
+/// work. An id's last digits are random, and its first are its moment.
 fn name_of(words: &str, id: &str) -> String {
     let mut name = String::new();
     let words = words.split(|c: char| !c.is_ascii_alphanumeric());
@@ -233,7 +234,7 @@ fn name_of(words: &str, id: &str) -> String {
     if name.is_empty() {
         name.push_str("piece");
     }
-    let digits = id.get(..8).unwrap_or(id);
+    let digits = &id[id.len().saturating_sub(8)..];
     format!("{}-{digits}", name.to_ascii_lowercase())
 }
 
@@ -275,7 +276,7 @@ mod tests {
     ];
 
     /// A host with a flume of its own, a key made in software that its
-    /// caller names, and ids whose first 8 digits differ.
+    /// caller names, and ids whose last 8 digits differ.
     fn host(kit: &Kit) -> (Host, World, SoftKeys) {
         let mut host = support::host(kit, "");
         let world = World::default();
@@ -573,7 +574,7 @@ mod tests {
 
     #[test]
     fn a_name_from_words() {
-        let id = "7c1e09b47c1e09b47c1e09b47c1e09b4";
+        let id = "019b5d2ea4f07c1e09b47c1e09b47c1e";
         for (words, name) in [
             (WORDS, "fix-the-typo-in-the-readme"),
             ("  Bump `serde` to 1.0.2!  ", "bump-serde-to-1-0-2"),
@@ -591,7 +592,7 @@ mod tests {
             ),
             (&"a".repeat(60), &"a".repeat(40)),
         ] {
-            assert_eq!(name_of(words, id), format!("{name}-7c1e09b4"), "{words}");
+            assert_eq!(name_of(words, id), format!("{name}-09b47c1e"), "{words}");
         }
     }
 

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_resident::kit::{Answer, Kit, Scripted};
 
-use super::{printed, Host, Refused, Vars};
+use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::Ledger;
@@ -89,11 +89,12 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
         run: Box::new(empty_flume()),
+        width: WIDTH,
     }
 }
 
 /// A child call whose flume holds no launch, and nothing else scripted.
-fn empty_flume() -> Scripted {
+pub(crate) fn empty_flume() -> Scripted {
     let flume = Scripted::default();
     let read = ["launches", "--json", "--drive", "local", "--after", "0"];
     let none = json!({"launches": {"launches": [], "last": 0}});
