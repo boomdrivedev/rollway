@@ -24,12 +24,21 @@ In version 3, `main` SHALL start at the command stage `walk`, whose command is `
 
 ### Requirement: Version 3 says the work in one session and the plan in another
 
-In version 3, `work` and `plan` SHALL each be a stage of one agent of its own whose `model` is `opus`, with the deliverables `committed:.rollway-planning/work.json` and `committed:.rollway-planning/plan.json`. The pass of `work` SHALL go to the command stage `check`, `rollway planning pieces {{params}}`, whose pass goes to `plan` and whose failure goes back to `work`, once. The pass of `plan` SHALL go to the command stage `propose`, `rollway planning change {{params}}`, whose pass goes to `done` and whose failure goes back to `plan`, once.
+In version 3, `work` and `plan` SHALL each be a stage of one agent of its own whose `model` is `opus`, with the deliverables `committed:.rollway-planning/work.json` and `committed:.rollway-planning/plan.json`. The pass of `work` SHALL go to the command stage `check`, `rollway planning pieces {{params}}`, whose pass goes to `plan` and whose failure goes back to `work`, once.
 
 #### Scenario: A refusal goes back to its writer
 
 - **WHEN** the statechart of `rollway/plan@3` is read
-- **THEN** the failure of `main.check` goes to `work`, the failure of `main.propose` goes to `plan`, and each of the two holds `max_send_backs` 1
+- **THEN** the failure of `main.check` goes to `work`, and it holds `max_send_backs` 1
+
+### Requirement: Version 3 checks the plan and writes it in one stage
+
+In version 3, the pass of `plan` SHALL go to the command stage `propose`, `rollway planning change {{params}}`, whose pass goes to `done` and whose failure goes back to `plan`, once.
+
+#### Scenario: The propose stage of version 3
+
+- **WHEN** the statechart of `rollway/plan@3` is read
+- **THEN** `main.propose` runs that command, its pass goes to `done`, its failure goes to `plan`, and it holds `max_send_backs` 1
 
 ### Requirement: Version 3 answers changed work alone with a small model
 

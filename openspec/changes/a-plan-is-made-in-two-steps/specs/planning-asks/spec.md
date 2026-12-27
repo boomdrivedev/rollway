@@ -18,7 +18,7 @@ The brief of an ask SHALL give the repository the reason `asked` with no link, a
 
 ### Requirement: An ask waits for its proposal
 
-Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run left its reasons, the sheet SHALL say where each piece goes and why in a line, what changes in each bolt that was there, each rule that needs no work with its reason, each stop of work that runs which the person decides, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing. Where the run ends with no proposal, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.
+Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run ends with no proposal, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.
 
 #### Scenario: A run that proposes
 
@@ -35,12 +35,16 @@ Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a li
 - **WHEN** the person presses Ctrl-C while the ask waits
 - **THEN** the ask says that the planning run goes on, and ends nothing of it
 
+## ADDED Requirements
+
+### Requirement: The sheet of an ask says why
+
+Where the run left its reasons, the sheet that an ask prints SHALL say where each piece goes and why in a line, what changes in each bolt that was there, each rule that needs no work with its reason, each stop of work that runs which the person decides, and under `Not said in Boom yet` each rule that lacks what a builder needs, with what is missing.
+
 #### Scenario: A run that left its reasons
 
 - **WHEN** a run's place holds a `planned.json`
-- **THEN** the sheet gives each of its reasons under the piece, the bolt or the rule that it is of
-
-## ADDED Requirements
+- **THEN** the sheet gives each of its reasons by the piece, the bolt or the rule that it is of
 
 ### Requirement: An ask plans with the kinds that can run
 
