@@ -584,6 +584,12 @@ pub fn new_id() -> Result<String, String> {
     Ok(format!("{:032x}", *last))
 }
 
+/// The last 8 digits of `id`, which tell a name from another of the same
+/// minute: an id's last digits are random, and its first are its moment.
+fn last_digits(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
+}
+
 #[cfg(test)]
 mod tests {
     use weir_resident::kit::{self, Setup};

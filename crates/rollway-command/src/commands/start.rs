@@ -27,7 +27,9 @@ use super::follow::Screen;
 use super::propose::{self, Made};
 use super::starts::Starts;
 use super::watch::Written;
-use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
+use super::{
+    bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
+};
 use crate::sheet::shown;
 use crate::sign;
 
@@ -221,9 +223,9 @@ fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt,
 
 /// The name of a piece of the words `words`: their ASCII letters and
 /// digits in lower case, joined by hyphens and cut at a word's end to
-/// [`LONGEST`] characters, or `piece` where they have none, then the last
-/// 8 digits of `id`, since flume keeps the places and branches of ended
-/// work. An id's last digits are random, and its first are its moment.
+/// [`LONGEST`] characters, or `piece` where they have none, then the
+/// [`last_digits`] of `id`, since flume keeps the places and branches of
+/// ended work.
 fn name_of(words: &str, id: &str) -> String {
     let mut name = String::new();
     let words = words.split(|c: char| !c.is_ascii_alphanumeric());
@@ -241,7 +243,7 @@ fn name_of(words: &str, id: &str) -> String {
     if name.is_empty() {
         name.push_str("piece");
     }
-    let digits = &id[id.len().saturating_sub(8)..];
+    let digits = last_digits(id);
     format!("{}-{digits}", name.to_ascii_lowercase())
 }
 
