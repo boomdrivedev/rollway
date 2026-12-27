@@ -1,16 +1,21 @@
 //! The text that the session of a planning run is given, `given.md`: the
 //! drive's constitution and its context map, the rest of the drive, the
-//! whole plan of each due repository, and each due rule whole, the most
-//! stable first, so that one run's text starts as another's
+//! whole plan of each due repository, each intent that a due rule serves
+//! whole, and each due rule whole, the most stable first, so that one run's
+//! text starts as another's
 //! (a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work;
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again;
 //! design-and-planning-read-the-whole-context-map).
+
+use std::collections::BTreeMap;
 
 use rollway_brief::Brief;
 use rollway_rules::{Change, Standing};
 
-use super::find::{differing, same_rule, Found, Is, Read};
+use super::find::{differing, same_rule, Due, Found, Is, Read};
 use super::open::{MembersChange, OpenPlan, UnitStands};
 use super::walk::record_name;
+use crate::boom::{self, Intent, IntentVersion};
 
 /// What Boom gives of the drive and of the due rules.
 #[derive(Clone, Debug, Default)]
@@ -19,6 +24,9 @@ pub struct Drive {
     pub constitution: Vec<String>,
     /// The contexts and the relationships between them, in order.
     pub map: Vec<String>,
+    /// Each intent that a due rule serves, whole, by the version that the
+    /// brief gives.
+    pub intents: BTreeMap<String, Intent>,
     /// Each due rule with the narratives that go with it.
     pub narratives: Vec<(String, Vec<String>)>,
     /// Each version read.
@@ -45,8 +53,92 @@ pub fn text(giving: &Giving<'_>) -> String {
     for plan in giving.plans {
         whole_plan(&mut text, giving, plan);
     }
+    purpose(&mut text, giving);
     due(&mut text, giving);
     text
+}
+
+/// Each intent that `brief` gives for a rule of `due`, by its version, once,
+/// with the due rules that serve it.
+pub fn served<'a>(brief: &'a Brief, due: &'a [Due]) -> Vec<(&'a str, Vec<&'a str>)> {
+    let mut served: Vec<(&str, Vec<&str>)> = Vec::new();
+    for due in due {
+        for intent in intents_of(brief, due) {
+            let rule = due.rule.as_str();
+            match served.iter_mut().find(|(held, _)| *held == intent) {
+                Some((_, rules)) if rules.contains(&rule) => {}
+                Some((_, rules)) => rules.push(rule),
+                None => served.push((intent, vec![rule])),
+            }
+        }
+    }
+    served
+}
+
+/// The intents that `brief` gives for the rule `due`, by their versions.
+fn intents_of<'a>(brief: &'a Brief, due: &'a Due) -> impl Iterator<Item = &'a str> {
+    let mut given = brief.repositories.iter();
+    let given = given.find(|given| given.repository == due.repository);
+    let claims = given.into_iter().flat_map(|given| &given.claims);
+    claims
+        .filter(|claim| claim.claim == due.rule)
+        .flat_map(|claim| &claim.intents)
+        .map(|intent| intent.intent.as_str())
+}
+
+/// Each intent that a due rule serves, whole and in Boom's own words.
+fn purpose(text: &mut String, giving: &Giving<'_>) {
+    let served = served(giving.brief, &giving.found.due);
+    if served.is_empty() {
+        return;
+    }
+    text.push_str(
+        "\n## What the due rules are for\n\n\
+         Due rules below serve these intents. An intent says what has to become true for people, and a rule says one thing that has to hold on the way there.\n",
+    );
+    for (cited, rules) in served {
+        text.push_str(&format!("\n### {cited}\n"));
+        if let Some(intent) = giving.drive.intents.get(cited) {
+            let version = cited.split_once('@').map_or("", |(_, version)| version);
+            if let Some(held) = intent.version(version) {
+                words(text, held);
+            }
+            let newest = intent.words.as_ref();
+            let newest = newest.filter(|newest| newest.version != version);
+            if let Some(held) = newest.and_then(|newest| intent.version(&newest.version)) {
+                text.push_str(&format!(
+                    "\nIts words are newer now, at the version {}, and new work is for these:\n",
+                    held.version
+                ));
+                words(text, held);
+            }
+            text.push_str(&format!(
+                "\n- state: {}\n",
+                boom::state_words(&intent.state)
+            ));
+            text.push_str(&format!(
+                "- accepted under it: {}\n",
+                listed(&intent.accepted())
+            ));
+        }
+        text.push_str(&format!(
+            "- due rules that serve it: {}\n",
+            rules.join(", ")
+        ));
+        text.push_str(&format!(
+            "- to read it again: `{}`\n",
+            boom::intent_command(cited, &giving.brief.drive)
+        ));
+    }
+}
+
+/// The words of the version `held` of an intent, and the text under them.
+fn words(text: &mut String, held: &IntentVersion) {
+    text.push_str(&format!("\n{}\n", held.subject.trim()));
+    let body = held.body.as_deref().unwrap_or_default().trim();
+    if !body.is_empty() {
+        text.push_str(&format!("\n{}\n", under(body, 3)));
+    }
 }
 
 /// A claim whole, under a heading of `level`.
@@ -315,6 +407,10 @@ fn due(text: &mut String, giving: &Giving<'_>) {
             "\n### In {}: {}\n\n{is}.\n",
             due.repository, due.rule
         ));
+        let intents: Vec<&str> = intents_of(giving.brief, due).collect();
+        if !intents.is_empty() {
+            text.push_str(&format!("\nIt serves {}.\n", intents.join(" and ")));
+        }
         for on in &due.on {
             let bolt = on.bolt.as_deref().map_or_else(
                 || "in no bolt".to_owned(),

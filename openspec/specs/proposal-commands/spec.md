@@ -156,6 +156,20 @@ A sheet SHALL give each unit's words whole, broken between two words where a lin
 - **WHEN** a proposal is shown whose unit's words take four lines
 - **THEN** the sheet gives all four
 
+### Requirement: A sheet names the intents that the work serves
+
+A sheet SHALL give, above the repositories, each intent that the proposal's units serve, once, by its words and its version. A unit's intents SHALL be those that `boom show` gives for its claims, else those that the proposal's parts name for it, by their versions alone. Where the units do not all serve the same intents, each unit SHALL name its own. The sheet's JSON SHALL give each intent with its words and its state, and each unit's intents by version.
+
+#### Scenario: A plan for one intent
+
+- **WHEN** a proposal is shown whose units' claims name one intent in Boom
+- **THEN** the sheet gives the intent's words and its version once, above the repositories
+
+#### Scenario: A Boom that does not answer
+
+- **WHEN** a proposal whose parts name an intent is shown, and `boom` does not run
+- **THEN** the sheet names the intent by its version
+
 ### Requirement: What is missing stands above its unit
 
 Where a unit's words open with lines that begin `Missing: `, a sheet SHALL give each above the unit as `! missing:` with its words, and the unit's other words below. The sheet's JSON SHALL give them as the unit's `missing`.

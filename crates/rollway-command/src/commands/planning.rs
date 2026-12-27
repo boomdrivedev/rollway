@@ -643,6 +643,13 @@ fn from_boom(
         }
     }
 
+    for (cited, _) in given::served(brief, due) {
+        let whole = boom::intent(run, cited, of).map_err(|why| {
+            format!("the run stops, since Boom does not give the intent {cited} whole, which a due rule serves: {why}")
+        })?;
+        drive.intents.insert(cited.to_owned(), whole);
+    }
+
     let mut stands: Vec<boom::Stands> = Vec::new();
     for repository in &brief.repositories {
         let repository = &repository.repository;

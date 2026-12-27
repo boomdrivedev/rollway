@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::{
-    turns, Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+    turns, Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -133,6 +133,8 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         return "owner: not recorded".to_owned();
     };
     let intent = owner.intent.as_deref().unwrap_or("its intent");
+    let serves = |part: &Part| !part.intents.is_empty() && part.bolts.iter().any(|id| id == bolt);
+    let mut sets = standing.proposals.iter().flat_map(|each| &each.parts);
     match (&owner.owner, owner.from) {
         (Some(member), OwnerSource::Drive) => {
             format!("owner: {member}, the drive's member for {repository}")
@@ -142,7 +144,13 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         (None, OwnerSource::Drive) => {
             format!("owner: none, as the drive's choice for {repository}")
         }
-        (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
+        (None, OwnerSource::Intent) if owner.intent.is_some() => {
+            format!("owner: none, as {intent} names none")
+        }
+        (None, OwnerSource::Intent) if sets.any(|set| set.parts.iter().any(serves)) => {
+            "owner: none, as its intents have no one owner".to_owned()
+        }
+        (None, OwnerSource::Intent) => "owner: none, as its work comes from no intent".to_owned(),
         (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
         (_, OwnerSource::Left) => "owner: none, as its owner left the account".to_owned(),
     }

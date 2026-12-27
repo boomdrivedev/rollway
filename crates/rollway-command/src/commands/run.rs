@@ -34,8 +34,8 @@ use rollway_rules::records::{
     UnitEnd,
 };
 use rollway_rules::{
-    due, judge, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Standing, Unit,
-    UnitState,
+    due, judge, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Serves, Standing,
+    Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -45,6 +45,7 @@ use super::follow::{Change, What};
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
+use crate::intents::Intents;
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
 
 /// Why nothing starts a queued unit whose bolt has landed, and what a person
@@ -691,6 +692,7 @@ impl Plan {
         pass: &mut Pass,
     ) -> Asked {
         let mut asked = Asked::default();
+        let mut intents = Intents::default();
         let units = next.iter().filter_map(|next| match next {
             Due::StartUnit(unit) => self.standing.plan.unit(unit),
             _ => None,
@@ -699,7 +701,17 @@ impl Plan {
             let folder = clones.folder(&*host.run, &unit.repository);
             let taken = folder.and_then(|folder| {
                 asked.any = true;
-                let launch = launch_of(&self.standing, unit, drive, folder, recipient);
+                intents.ask(&*host.run, &unit.claims, drive);
+                let serves = intents.of_unit(&self.standing, &unit.id, &unit.claims);
+                let serves = serves.for_a_brief();
+                let launch = launch_of(
+                    &self.standing,
+                    unit,
+                    serves.as_deref(),
+                    drive,
+                    folder,
+                    recipient,
+                );
                 flume::launch(&*host.run, &launch)
             });
             match taken {
@@ -734,11 +746,13 @@ fn started(unit: &Unit, launch: &Launched, record: &Record) -> UnitRun {
     }
 }
 
-/// What Rollway asks of flume to run `unit` on `drive`, in its repository's
+/// What Rollway asks of flume to run `unit`, which `serves` its intents where
+/// Boom gave them, on `drive`, in its repository's
 /// clone at `folder`, whose place's ends go to `recipient`.
 fn launch_of(
     standing: &Standing,
     unit: &Unit,
+    serves: Option<&[Serves]>,
     drive: &str,
     folder: PathBuf,
     recipient: Option<&str>,
@@ -749,7 +763,7 @@ fn launch_of(
         kind: unit.kind.clone(),
         name: unit.name.clone(),
         base: base(standing, unit),
-        brief: unit_brief(standing, unit, drive),
+        brief: unit_brief(standing, unit, drive, serves),
         recipient: recipient.map(str::to_owned),
     }
 }
@@ -1033,7 +1047,7 @@ mod launches {
 
     fn launch(plan: &Plan, unit: &Unit) -> Launch {
         let folder = PathBuf::from("/clones/rollway");
-        launch_of(&plan.standing, unit, "d1", folder, None)
+        launch_of(&plan.standing, unit, None, "d1", folder, None)
     }
 
     /// A bolt's unit starts from the bolt's branch, and no field but that
@@ -1048,7 +1062,7 @@ mod launches {
         assert_eq!(asked.base.as_deref(), Some("bolt/the-bolt"));
         assert_eq!(
             asked.brief,
-            unit_brief(&plan.standing, &plan.standing.plan.units[0], "d1")
+            unit_brief(&plan.standing, &plan.standing.plan.units[0], "d1", None)
         );
         assert!(!format!("{asked:?}").contains(&id(0xb1)), "{asked:?}");
         let rest = Launch {
@@ -1362,7 +1376,7 @@ mod scripts {
     pub(super) fn brief_of(n: u8, name: &str, bolt: &str) -> String {
         let bolt = super::tests::bolt(1, bolt);
         let plan = super::tests::plan(vec![bolt], vec![super::tests::unit(n, Some(1), name, &[])]);
-        unit_brief(&plan.standing, &plan.standing.plan.units[0], "local")
+        unit_brief(&plan.standing, &plan.standing.plan.units[0], "local", None)
     }
 
     /// The brief of the piece `0xc0 + n` named `name`, as
@@ -1370,7 +1384,7 @@ mod scripts {
     pub(super) fn brief_of_no_bolt(n: u8, name: &str) -> String {
         let mut piece = super::tests::unit(n, None, name, &[]);
         piece.claims.clear();
-        unit_brief(&Standing::default(), &piece, "local")
+        unit_brief(&Standing::default(), &piece, "local", Some(&[]))
     }
 
     /// The host of a test over the kit's store, and flume's script.
@@ -1440,11 +1454,12 @@ mod scripts {
             self.0.script("flume", &asked, answer);
         }
 
-        /// Each call made, by its command and, of a read or a launch, the
+        /// Each call of flume made, by its command and, of a read or a launch, the
         /// number or the name that it gives.
         pub(super) fn asked(&self) -> Vec<String> {
             let calls = self.0.calls();
-            let each = calls.iter().map(|call| {
+            let calls = calls.iter().filter(|call| call.program == "flume");
+            let each = calls.map(|call| {
                 let after = |option: &str| {
                     let at = call.arguments.iter().position(|each| each == option);
                     at.map(|at| call.arguments[at + 1].as_str())
@@ -1906,6 +1921,40 @@ mod fails {
         });
     }
 
+    /// Boom gives the intent of the unit's claim: the launch's brief names
+    /// it by its words and its version.
+    #[test]
+    fn a_launch_whose_brief_names_the_intent() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            one_unit(&host).await;
+            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.clones(Some(CLONE));
+            let intent = "each-act-has-a-maker@5e6f7a8b9c0d";
+            let (name, version) = intent.split_once('@').unwrap();
+            let gives = json!({"statement": "The words.", "intents": [{
+                "intent": name, "version": version,
+                "subject": "Each act has a maker.", "state": "in_progress",
+            }]});
+            let gives = kit::Answer::code(0).stdout(gives.to_string());
+            flume.0.script(
+                "boom",
+                &["show", crate::commands::support::CLAIM, "--json"],
+                gives,
+            );
+            let _ = run(&mut host, None).await;
+            let calls = flume.0.calls();
+            let launch = calls
+                .iter()
+                .find(|call| call.arguments[0] == "launch")
+                .unwrap();
+            let brief = launch.arguments.last().unwrap();
+            let names =
+                format!("- Each act has a maker.\n  The intent `{intent}`. Read it whole: ");
+            assert!(brief.contains(&names), "{brief}");
+        });
+    }
+
     /// flume takes the launch and refuses the read after it: the answer
     /// names the unit with flume's words. Where the read gives no launch of
     /// the unit, the answer names it too.
@@ -2001,7 +2050,8 @@ mod fails {
             });
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["number"], 20);
-            assert_eq!(*read.lock().unwrap(), [1, 1, 1, 1]);
+            // flume is asked four times, and Boom once for the claim.
+            assert_eq!(*read.lock().unwrap(), [1; 5]);
         });
     }
 }

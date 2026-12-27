@@ -45,7 +45,7 @@ pub mod verdict;
 mod wasm;
 
 pub use act::{Act, Unreadable};
-pub use brief::unit_brief;
+pub use brief::{unit_brief, Serves};
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
     check_act_json, due_json, judge_json, made_act_json, part_standings_json, proposed_json,

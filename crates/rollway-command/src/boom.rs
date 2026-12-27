@@ -1,7 +1,7 @@
 //! What Rollway asks of Boom's command `boom` to draw a sheet: the
-//! statement of a claim at the version that a proposal names; and to give a
-//! planning run what it reads: a claim whole at a version, and the claims
-//! that stand for a repository. An ask reads those in
+//! statement and the intents of a claim at the version that a proposal
+//! names; and to give a planning run what it reads: a claim whole at a
+//! version, an intent whole, and the claims that stand for a repository. An ask reads those in
 //! [`crate::commands::ask`].
 
 use std::process::Command;
@@ -35,9 +35,49 @@ pub fn drive_options(drive: &str) -> Vec<&str> {
     }
 }
 
-/// The statement of the claim `claim`, `<name>@<version>`, that Boom holds
-/// for Rollway's drive `drive`.
-pub fn statement(run: &dyn Run, claim: &str, drive: &str) -> Result<String, Unsaid> {
+/// The command that gives the intent `intent`, `<name>@<version>`, whole for
+/// Rollway's drive `drive`: Boom takes an intent by its name and gives each of
+/// its versions.
+pub fn intent_command(intent: &str, drive: &str) -> String {
+    let name = intent.split('@').next().unwrap_or(intent);
+    let command = [&["boom", "intent", "show", name][..], &drive_options(drive)].concat();
+    command.join(" ")
+}
+
+/// The state `state` of an intent, as Boom's JSON names it, in words.
+pub fn state_words(state: &str) -> String {
+    state.replace('_', " ")
+}
+
+/// An intent that a version of a claim names, at the version that it names,
+/// with the intent's words there and its state now.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NamedIntent {
+    pub intent: String,
+    pub version: String,
+    pub subject: Option<String>,
+    pub state: Option<String>,
+}
+
+impl NamedIntent {
+    /// The intent by its version, as a record cites it.
+    pub fn cited(&self) -> String {
+        format!("{}@{}", self.intent, self.version)
+    }
+}
+
+/// What a sheet gives of a version of a claim.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Said {
+    pub statement: String,
+    /// The intents that it names, or none where Boom's answer does not say.
+    #[serde(default)]
+    pub intents: Option<Vec<NamedIntent>>,
+}
+
+/// What Boom holds for Rollway's drive `drive` of the claim `claim`,
+/// `<name>@<version>`: its statement and the intents that it names.
+pub fn claim(run: &dyn Run, claim: &str, drive: &str) -> Result<Said, Unsaid> {
     let mut command = Command::new("boom");
     command
         .args(["show", claim])
@@ -51,8 +91,8 @@ pub fn statement(run: &dyn Run, claim: &str, drive: &str) -> Result<String, Unsa
         return Err(Unsaid::NoAnswer(words));
     }
     let answer: Value = serde_json::from_slice(&ended.stdout).unwrap_or_default();
-    if let Some(statement) = answer["statement"].as_str() {
-        return Ok(statement.to_owned());
+    if let Ok(said) = Said::deserialize(&answer) {
+        return Ok(said);
     }
     let why = programs::reason(&answer).map_or_else(
         || String::from_utf8_lossy(&ended.stderr).trim().to_owned(),
@@ -166,6 +206,55 @@ impl Whole {
     }
 }
 
+/// One intent whole, as `boom intent show` gives it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Intent {
+    pub state: String,
+    /// Its newest accepted version, or none.
+    #[serde(default)]
+    pub words: Option<Newest>,
+    pub versions: Vec<IntentVersion>,
+    /// The claims that name a version of it.
+    #[serde(default)]
+    claims: Vec<NamesIt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Newest {
+    pub version: String,
+}
+
+/// One version of an intent: its words, and the text under them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct IntentVersion {
+    pub version: String,
+    pub subject: String,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct NamesIt {
+    claim: String,
+    version: String,
+    status: String,
+}
+
+impl Intent {
+    /// Its version `version`, or none.
+    pub fn version(&self, version: &str) -> Option<&IntentVersion> {
+        self.versions.iter().find(|held| held.version == version)
+    }
+
+    /// Each claim accepted under it, by its version.
+    pub fn accepted(&self) -> Vec<String> {
+        let accepted = self.claims.iter().filter(|each| each.status == "accepted");
+        accepted
+            .map(|each| format!("{}@{}", each.claim, each.version))
+            .collect()
+    }
+}
+
 /// What `boom` answers to `arguments` for Rollway's drive `drive`, as JSON,
 /// or why it gives none, in words that name the call.
 fn asked<T: DeserializeOwned>(run: &dyn Run, arguments: &[&str], drive: &str) -> Result<T, String> {
@@ -194,6 +283,19 @@ fn asked<T: DeserializeOwned>(run: &dyn Run, arguments: &[&str], drive: &str) ->
 /// The version `claim`, `<name>@<version>`, whole.
 pub fn whole(run: &dyn Run, claim: &str, drive: &str) -> Result<Whole, String> {
     asked(run, &["show", claim], drive)
+}
+
+/// The intent `intent`, `<name>@<version>`, whole, with each of its versions,
+/// that one among them.
+pub fn intent(run: &dyn Run, intent: &str, drive: &str) -> Result<Intent, String> {
+    let (name, version) = intent.split_once('@').unwrap_or((intent, ""));
+    let whole: Intent = asked(run, &["intent", "show", name], drive)?;
+    if whole.version(version).is_none() {
+        return Err(format!(
+            "`boom intent show {name}` gives no version {version}"
+        ));
+    }
+    Ok(whole)
 }
 
 /// The repositories that Boom registers.

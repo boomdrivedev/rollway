@@ -2148,6 +2148,8 @@ pub(super) mod world {
                     assert_eq!(folder, Some("/clones/rollway".as_ref()));
                     state.withdraws(&arguments)
                 }
+                // This host has no Boom, so each brief goes without an intent.
+                "boom" => return Err(io::ErrorKind::NotFound.into()),
                 other => panic!("{other} was asked"),
             };
             state.calls.push(arguments);

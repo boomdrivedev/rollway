@@ -63,7 +63,7 @@ pub enum Failed {
 }
 
 /// A new bolt's owner: the member or none, where it came from, and the
-/// intent whose owner it took.
+/// intent whose owner, a member or none, it took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
     pub member: Option<String>,
@@ -76,7 +76,8 @@ pub struct Owner {
 /// owner of the intents that the claims of the bolt's units serve, read in
 /// the order of the units, of each unit's claims and of each claim's
 /// intents in the brief, from `intent`, naming the first intent that has
-/// that owner; else none, from `intent`
+/// that owner, or the first of all where none of them has one; else none,
+/// from `intent`
 /// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
 /// an-item-has-one-owner-or-none).
 pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
@@ -98,31 +99,24 @@ pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
             intent: None,
         };
     }
-    let owned: Vec<(&str, &str)> = work
+    let intents: Vec<&ClaimIntent> = work
         .units
         .iter()
         .filter(|unit| matches!(&unit.placement, Placement::New(name) if name == bolt))
         .flat_map(|unit| unit.claims.iter())
         .filter_map(|claim| given.claims.iter().find(|given| given.claim == *claim))
         .flat_map(|claim| claim.intents.iter())
-        .filter_map(|intent| {
-            intent
-                .owner
-                .as_deref()
-                .map(|owner| (owner, intent.intent.as_str()))
-        })
         .collect();
-    match owned.first() {
-        Some((member, intent)) if owned.iter().all(|(other, _)| other == member) => Owner {
-            member: Some((*member).to_owned()),
-            from: "intent",
-            intent: Some((*intent).to_owned()),
-        },
-        _ => Owner {
-            member: None,
-            from: "intent",
-            intent: None,
-        },
+    let mut owned = intents.iter().filter(|intent| intent.owner.is_some());
+    let taken = match owned.next() {
+        Some(first) if owned.all(|other| other.owner == first.owner) => Some(first),
+        Some(_) => None,
+        None => intents.first(),
+    };
+    Owner {
+        member: taken.and_then(|intent| intent.owner.clone()),
+        from: "intent",
+        intent: taken.map(|intent| intent.intent.clone()),
     }
 }
 

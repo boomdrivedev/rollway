@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
-use crate::brief::unit_brief;
+use crate::brief::{unit_brief, Serves};
 use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
 use crate::plan::Standing;
@@ -131,12 +131,24 @@ pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
 
 /// Gives the brief of the launch on `drive` of the unit whose id is `unit`,
 /// of the plan of the standing whose text is `standing`: Markdown, not JSON,
-/// or the words that say why there is none.
-pub fn unit_brief_json(standing: &str, unit: &str, drive: &str) -> Result<String, String> {
+/// or the words that say why there is none. `serves` is the text of the
+/// intents of the unit's claims as Boom holds them, a list of
+/// `{ "intent", "words" }`, or none where nobody asked Boom.
+pub fn unit_brief_json(
+    standing: &str,
+    unit: &str,
+    drive: &str,
+    serves: Option<&str>,
+) -> Result<String, String> {
     let standing = read_standing(standing)?;
     let held = standing.plan.unit(unit);
     let held = held.ok_or_else(|| format!("the plan holds no unit {unit}"))?;
-    Ok(unit_brief(&standing, held, drive))
+    let serves: Option<Vec<Serves>> = serves
+        .map(|text| {
+            serde_json::from_str(text).map_err(|error| unread("the unit's intents", &error))
+        })
+        .transpose()?;
+    Ok(unit_brief(&standing, held, drive, serves.as_deref()))
 }
 
 /// Makes the act on a proposal whose name is `act`, such as

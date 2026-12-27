@@ -34,7 +34,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let over = reading.passed_over()?;
             let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
-                Err(refused) => return Ok(Err(unit::or_unit(reading, &standing, given, refused)?)),
+                Err(refused) => {
+                    let found = unit::or_unit(reading, &standing, given, refused)?;
+                    return Ok(Err((standing, found)));
+                }
             };
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
@@ -46,7 +49,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         .map_err(Refused::Words)?;
     let (standing, id, columns, acts, over, client) = match read {
         Ok(proposal) => proposal,
-        Err(outcome) => return outcome,
+        Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));

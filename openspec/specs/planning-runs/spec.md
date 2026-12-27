@@ -166,7 +166,7 @@ A brief SHALL give each intent that a claim serves with its owner: a member's id
 
 ### Requirement: Each new bolt takes the drive's member, else the one owner of its intents
 
-For each new bolt that the run proposes, the owner SHALL be the member whom the brief names for the bolt's repository, from `drive`. Where the brief names none, the owner SHALL be the one owner of the intents that the claims of the bolt's units serve, from `intent`, naming the first such intent. Where no such intent has an owner, or they have more than one owner, the bolt SHALL have no owner, from `intent`, naming no intent.
+For each new bolt that the run proposes, the owner SHALL be the member whom the brief names for the bolt's repository, from `drive`. Where the brief names none, the owner SHALL be the one owner of the intents that the claims of the bolt's units serve, from `intent`, naming the first such intent. Where they have more than one owner, or there is no intent, the bolt SHALL have no owner, from `intent`, naming no intent.
 
 #### Scenario: The drive's member
 
@@ -187,6 +187,15 @@ For each new bolt that the run proposes, the owner SHALL be the member whom the 
 
 - **WHEN** the brief names no member for a due repository, and a new bolt's one unit makes hold a claim that serves no intent
 - **THEN** the bolt has no owner, from `intent`, naming no intent
+
+### Requirement: A new bolt of intents that nobody owns names the first of them
+
+Where the brief names no member for a new bolt's repository, and none of the intents that the claims of the bolt's units serve has an owner, the bolt SHALL have no owner, from `intent`, naming the first such intent.
+
+#### Scenario: An intent that nobody owns
+
+- **WHEN** the brief names no member for a due repository, and the claims of a new bolt's units serve one intent, whose owner the brief gives as null
+- **THEN** the bolt has no owner, from `intent`, naming that intent
 
 ### Requirement: The run writes each new bolt's owner with the act that proposes the bolt
 
@@ -284,7 +293,7 @@ Where the answers of a run clash, `rollway planning propose` with `--json` SHALL
 
 ### Requirement: The find writes all that is due and the whole plan
 
-`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; and each due rule.
+`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; each intent that a due rule serves; and each due rule.
 
 #### Scenario: A drive with no constitution
 
@@ -313,6 +322,24 @@ For each due rule, `given.md` SHALL hold its statement, its longer text and each
 
 - **WHEN** Boom refuses to show a due rule
 - **THEN** the find exits 1, names the rule, and commits nothing
+
+### Requirement: The session is given each intent that it plans for
+
+For each intent that the brief gives for a due rule, `given.md` SHALL hold what `boom intent show` gives of it: its words and the text under them at the version that the brief gives, its newer words where it has them, its state, and the claims accepted under it. It SHALL name the due rules that serve the intent and the command that gives it again, and each due rule SHALL name its intents.
+
+#### Scenario: A due rule under an intent
+
+- **WHEN** a due rule serves an intent whose words have a newer version
+- **THEN** `given.md` holds the intent's words and text at the brief's version, its newer words, and `boom intent show` with the intent's name
+
+### Requirement: An intent that Boom does not give stops the run
+
+Where Boom does not give an intent of a due rule at the brief's version, the find SHALL fail, name the intent with Boom's words, and commit nothing.
+
+#### Scenario: An intent that Boom does not give
+
+- **WHEN** Boom refuses to show an intent that the brief gives for a due rule
+- **THEN** the find exits 1, names the intent, and commits nothing
 
 ### Requirement: The find marks the bolts that a due rule touches
 

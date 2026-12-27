@@ -139,6 +139,15 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 - **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
 - **THEN** the answer gives its words, its claims, and its bolt's name and goal
 
+### Requirement: A unit's read names the intents that it serves
+
+`rollway show` given a unit SHALL give each intent that the unit serves by its words, its version and its state, with the command that gives it whole, `boom intent show <name>`, on the command's drive. The intents SHALL be those that `boom show` gives for the unit's claims. Where Boom does not give them, they SHALL be those that the unit's part of its proposal names, by their versions, and the text SHALL say so.
+
+#### Scenario: A unit whose claim names an intent
+
+- **WHEN** `rollway show` is given a unit whose one claim names an intent in progress
+- **THEN** the answer gives the intent's words, its version, that it is in progress, and `boom intent show` with its name
+
 ### Requirement: A unit's read gives the units about it
 
 `rollway show` given a unit SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as. It SHALL give each unit that waits for it.

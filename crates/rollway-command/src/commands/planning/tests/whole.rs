@@ -686,3 +686,163 @@ fn a_rule_on_a_piece_of_a_waiting_proposal() {
         by("greet-in-a-language");
     });
 }
+
+/// The rule of the thread's test, and the intent that it names.
+const WELL: &str = "a-greeting-wishes-its-reader-well@888888888888";
+const WELCOME: &str = "each-reader-feels-welcome@5e6f7a8b9c0d";
+
+/// A Boom that also gives `WELL`, under `WELCOME`, and that intent whole,
+/// with words that are newer than those that the rule names.
+fn boom_of_an_intent() -> Scripted {
+    let boom = boom(&[], "none@000000000000");
+    let well = json!({
+        "statement": "A greeting wishes its reader well.",
+        "intents": [{
+            "intent": "each-reader-feels-welcome", "version": "5e6f7a8b9c0d",
+            "subject": "Each reader feels welcome.", "state": "in_progress",
+        }],
+    });
+    boom.script("boom", &["show", WELL, "--json"], gives(&well));
+    let intent = json!({
+        "name": "each-reader-feels-welcome",
+        "state": "in_progress",
+        "words": {"version": "6e6f7a8b9c0d", "subject": "Each reader feels at home."},
+        "versions": [
+            {
+                "version": "5e6f7a8b9c0d", "subject": "Each reader feels welcome.",
+                "body": "Two readers wrote that the first mail reads like a bill.",
+            },
+            {"version": "6e6f7a8b9c0d", "subject": "Each reader feels at home.", "body": null},
+        ],
+        "claims": [
+            {"claim": "a-greeting-wishes-its-reader-well", "version": "888888888888", "status": "accepted"},
+            {"claim": "a-greeting-is-loud", "version": "999999999999", "status": "rejected"},
+        ],
+    });
+    let shows = ["intent", "show", "each-reader-feels-welcome", "--json"];
+    boom.script("boom", &shows, gives(&intent));
+    boom
+}
+
+/// A brief of `WELL`, due in `ROLLWAY`, under `WELCOME`, whose owner nobody
+/// gives, as an ask composes it.
+fn under_an_intent() -> Value {
+    let mut due = due(ROLLWAY, &[WELL]);
+    due["claims"][0]["intents"] =
+        json!([{"intent": WELCOME, "state": "in-progress", "owner": null}]);
+    brief_of(vec![due], vec![])
+}
+
+/// The thread from an intent to a unit's agent: the session is given the
+/// intent's words with the text under them, the kept proposal names it by
+/// its version in its parts and as its bolt's, and the sheet, the unit's
+/// page and its brief name it by its words and its version. Where Boom does
+/// not answer, each still names it by its version.
+#[test]
+fn the_thread_from_an_intent_to_a_units_agent() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let mut run = run_on(&kit, folder, &[WELL], boom_of_an_intent());
+        run.file = params(&kit, &under_an_intent());
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let given = std::fs::read_to_string(run.folder.join(".rollway-planning/given.md")).unwrap();
+        for held in [
+            "### each-reader-feels-welcome@5e6f7a8b9c0d\n\nEach reader feels welcome.\n",
+            "\nTwo readers wrote that the first mail reads like a bill.\n",
+            "at the version 6e6f7a8b9c0d, and new work is for these:\n\nEach reader feels at home.\n",
+            "- state: in progress\n",
+            "- accepted under it: a-greeting-wishes-its-reader-well@888888888888\n",
+            "- to read it again: `boom intent show each-reader-feels-welcome`\n",
+            "\nIt serves each-reader-feels-welcome@5e6f7a8b9c0d.\n",
+        ] {
+            assert!(given.contains(held), "{held}: {given}");
+        }
+
+        let plan = json!({
+            "work": {"pieces": [piece("wish-well", &[WELL], &["src/greet.rs"], &[])]},
+            "plan": {
+                "new_bolts": [{
+                    "repository": ROLLWAY, "bolt": "welcomes", "goal": "A mail welcomes its reader.",
+                    "why": "No bolt is of welcomes.",
+                }],
+                "places": [place("wish-well", Some("welcomes"))],
+            },
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        std::fs::remove_dir_all(run.folder.join(".rollway-planning")).unwrap();
+
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let kept = &standing.proposals[0];
+        assert_eq!(kept.parts[0].parts[0].intents, [WELCOME]);
+        assert_eq!(standing.owners[0].intent.as_deref(), Some(WELCOME));
+        assert_eq!(standing.owners[0].owner, None);
+
+        let mut host = support::host(&kit, "");
+        let by_version = format!("for: the intent {WELCOME}\n");
+        let sheet = crate::commands::show::show(&mut host, None, false)
+            .await
+            .unwrap();
+        assert!(sheet.text.contains(&by_version), "{}", sheet.text);
+        host.run = Box::new(boom_of_an_intent());
+        let sheet = crate::commands::show::show(&mut host, None, false)
+            .await
+            .unwrap();
+        let by_words = format!("for: Each reader feels welcome.\n     {WELCOME}\n");
+        assert_eq!(sheet.text.matches(&by_words).count(), 1, "{}", sheet.text);
+        assert_eq!(
+            sheet.json["intents"],
+            json!([{"intent": WELCOME, "words": "Each reader feels welcome.", "state": "in progress"}])
+        );
+        let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
+        assert_eq!(unit["intents"], json!([WELCOME]));
+        let full = crate::commands::show::show(&mut host, None, true)
+            .await
+            .unwrap();
+        let owner = format!("owner: none, as {WELCOME} names none");
+        assert!(full.text.contains(&owner), "{}", full.text);
+
+        let key = support::a_key();
+        let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+        let (standing, acts) = host.store.reading(read).await.unwrap();
+        let yes = json!({
+            "proposal": kept.proposal, "owner": null, "answer": "approved", "changes": 0,
+            "units": standing.yes_units(&kept.proposal, 0).unwrap(),
+            "notes": "", "at": support::AT,
+        });
+        let maker = acts.maker(Some(&key.public_key()));
+        let yes = rollway_rules::signed::made(&standing, "ProposalPartAnswered", yes, &maker);
+        let yes = support::signed_by(&key, yes.unwrap());
+        support::write(&host, "v5.ProposalPartAnswered", yes).await;
+        let page = crate::commands::show::show(&mut host, Some("wish-well"), false);
+        let page = page.await.unwrap();
+        let says = format!(
+            "\nfor\n  Each reader feels welcome.\n  {WELCOME}, in progress\n  read it whole: boom intent show each-reader-feels-welcome\n"
+        );
+        assert!(page.text.contains(&says), "{}", page.text);
+        assert_eq!(page.json["unit"]["intents"][0]["intent"], WELCOME);
+
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let unit = &standing.plan.units[0];
+        let brief = rollway_rules::unit_brief(&standing, unit, "local", None);
+        let names = format!("- The intent `{WELCOME}`. Read it whole: `boom intent show each-reader-feels-welcome`\n");
+        assert!(brief.contains(&names), "{brief}");
+    });
+}
+
+/// An intent that Boom does not give: the run stops, naming it, and commits
+/// nothing.
+#[test]
+fn an_intent_that_boom_does_not_give() {
+    kit::run(Setup::default(), |kit| async move {
+        let boom = boom(&[], "none@000000000000");
+        says(&boom, WELL, "", &[], &[]);
+        let mut run = run_on(&kit, worktree(&kit), &[WELL], boom);
+        run.file = params(&kit, &under_an_intent());
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 1);
+        assert!(shown.stderr.contains(WELCOME), "{}", shown.stderr);
+        assert_eq!(commits(&run.folder), 1);
+    });
+}

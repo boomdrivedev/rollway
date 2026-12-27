@@ -125,11 +125,11 @@ describe("the module says what is due as the machine's build does", () => {
 describe("the module gives a unit's brief as the machine's build does", () => {
   for (const file of table("briefs")) {
     test(file, () => {
-      const { standing, unit, drive } = JSON.parse(
+      const { standing, unit, drive, serves } = JSON.parse(
         readFileSync(join(tests, "briefs", file), "utf8"),
       );
       const held = snapshot(snapshots, `rules__brief__unit_brief@${file}`);
-      const given = () => rules.unit_brief(text(standing), unit, drive);
+      const given = () => rules.unit_brief(text(standing), unit, drive, serves && text(serves));
       if (held.startsWith(refusal)) {
         expectHeld(given, held, refusal);
       } else {

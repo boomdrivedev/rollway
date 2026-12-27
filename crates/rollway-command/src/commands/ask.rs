@@ -41,6 +41,7 @@ use crate::drive::LOCAL;
 use crate::flume;
 use crate::planning::commit::{self, PLANNED};
 use crate::planning::reasons::Planned;
+use crate::planning::walk::unplanned;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
@@ -134,6 +135,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
     let kinds = kinds(asking, asked, &folder)?;
     let text = composed(asking, asked, &due, &kinds)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
+    is_planned(asking, &brief)?;
     let claims = claims(&brief);
     let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
@@ -320,7 +322,8 @@ async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) ->
 }
 
 /// Each claim that `asked` names, as the brief gives it, at the version and
-/// in the words that Boom accepts.
+/// in the words that Boom accepts, with the intents that the version names
+/// (everything-done-for-an-intent-names-it-by-version).
 fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
     if !rollway_brief::is_repository(&asked.repository) {
         return Err(Refused::InvalidInput(format!(
@@ -333,8 +336,72 @@ fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
     let shows = boom_command(asking, &["query", "--repository", &name]);
     let claims = asked.claims.iter();
     claims
-        .map(|claim| accepted(&standing, claim, &asked.repository, &shows))
+        .map(|claim| {
+            let claim = accepted(&standing, claim, &asked.repository, &shows)?;
+            let cited = format!("{}@{}", claim.name, claim.version);
+            let intents = intents(asking, &cited)?;
+            Ok(json!({
+                "claim": cited,
+                "statement": claim.statement,
+                "held": false,
+                "intents": intents,
+            }))
+        })
         .collect()
+}
+
+/// What `boom show` gives of a claim's version, of which an ask reads the
+/// intents.
+#[derive(Deserialize)]
+struct Shown {
+    intents: Vec<boom::NamedIntent>,
+}
+
+/// The intents that the claim `claim`, by its version, names in Boom, as a
+/// brief gives them. Boom names an intent's maker by their name in Boom,
+/// which is no member's id, so the brief gives none as its owner. An intent
+/// that was rejected or split ended with no work of its own, so it reads
+/// `canceled`, the one word that a brief has for that.
+fn intents(asking: &Asking, claim: &str) -> Result<Vec<Value>, Refused> {
+    let shown: Shown = boom_answers(asking, &["show", claim])?;
+    let intents = shown.intents.iter().map(|each| {
+        let cited = each.cited();
+        let state = match each.state.as_deref() {
+            Some("in_progress") => "in-progress",
+            Some("rejected" | "split") => "canceled",
+            Some(state) => state,
+            None => {
+                return Err(Refused::Words(format!(
+                    "`boom show {claim}` names the intent {cited} and gives no state of it"
+                )))
+            }
+        };
+        Ok(json!({"intent": cited, "state": state, "owner": null}))
+    });
+    intents.collect()
+}
+
+/// That planning plans one claim of `brief` or more, by the states of their
+/// intents (an-intents-state-steers-what-planning-plans). An ask of none is
+/// refused before anything is launched, naming why of each and the command
+/// that shows each intent.
+fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
+    let claims = brief.repositories.iter().flat_map(|each| &each.claims);
+    let mut lines = Vec::new();
+    for claim in claims {
+        let Some(why) = unplanned(claim) else {
+            return Ok(());
+        };
+        lines.push(format!("  {}: {why}", claim.claim));
+        for intent in &claim.intents {
+            let shows = boom::intent_command(&intent.intent, asking.drive.as_str());
+            lines.push(format!("    `{shows}` gives {}", intent.intent));
+        }
+    }
+    Err(Refused::Words(format!(
+        "nothing was launched, since planning plans the rules of intents in progress:\n{}",
+        lines.join("\n")
+    )))
 }
 
 /// The kinds that a unit of `asked` may name: those that it names, else
@@ -405,7 +472,7 @@ fn kinds(asking: &Asking, asked: &Asked, folder: &Path) -> Result<Vec<String>, R
 
 /// The text of the brief of `asked`: its repository, due because a member
 /// asked, with `claims`, `kinds`, no member for its new bolts, and no
-/// intent.
+/// intent whose next elaboration is due.
 fn composed(
     asking: &Asking,
     asked: &Asked,
@@ -456,17 +523,17 @@ fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
     }
 }
 
-/// The claim that `named` names, a claim's name or its version, as the
-/// brief gives it, taken from what `standing` gives for `repository`:
+/// The claim that `named` names, a claim's name or its version, taken from
+/// what `standing` gives for `repository`:
 /// refused where it is no decision or invariant there, or where Boom
 /// accepts another version. `shows` is the command that shows what Boom
 /// holds for the repository.
-fn accepted(
-    standing: &Standing,
+fn accepted<'a>(
+    standing: &'a Standing,
     named: &str,
     repository: &str,
     shows: &str,
-) -> Result<Value, Refused> {
+) -> Result<&'a StandingClaim, Refused> {
     let (name, version) = match named.split_once('@') {
         Some((name, version)) => (name, Some(version)),
         None => (named, None),
@@ -491,12 +558,7 @@ fn accepted(
             "{named} is not the version that Boom accepts, {accepted}"
         )));
     }
-    Ok(json!({
-        "claim": accepted,
-        "statement": claim.statement,
-        "held": false,
-        "intents": [],
-    }))
+    Ok(claim)
 }
 
 /// The reasons that a planning run left in `folder`; none where it left
@@ -722,7 +784,10 @@ mod tests {
     /// A narrative that stands for the repository.
     const TOLD: &str = "how-a-reader-is-greeted";
 
-    /// The arguments of the two reads of Boom.
+    /// The intent that `GREETS` names, by its version.
+    const WELCOME: &str = "each-reader-feels-welcome@5e6f7a8b9c0d";
+
+    /// The arguments of the first two reads of Boom.
     const SHOW: [&str; 3] = ["repo", "show", "--json"];
     const QUERY: [&str; 4] = ["query", "--repository", "trial", "--json"];
 
@@ -755,7 +820,8 @@ mod tests {
     }
 
     /// A Boom that registers `REPOSITORY` as `trial` beside another whose
-    /// remote ends alike, and gives two claims and a narrative for it.
+    /// remote ends alike, and gives two claims and a narrative for it: the
+    /// one claim names the intent `WELCOME`, in progress, and the other none.
     fn boom() -> Scripted {
         let scripted = Scripted::default();
         scripted.script(
@@ -787,7 +853,24 @@ mod tests {
                 ]}),
             ),
         );
+        names(&scripted, GREETS_ACCEPTED, &[(WELCOME, "in_progress")]);
+        names(&scripted, FALLS_BACK_ACCEPTED, &[]);
         scripted
+    }
+
+    /// Scripts that the claim `claim` names `intents` in `boom`, each by its
+    /// version and in its state.
+    fn names(boom: &Scripted, claim: &str, intents: &[(&str, &str)]) {
+        let intents = intents.iter().map(|(intent, state)| {
+            let (name, version) = intent.split_once('@').unwrap();
+            json!({"intent": name, "version": version, "subject": "Welcome.", "state": state})
+        });
+        let answer = json!({
+            "format": "boom-show/3",
+            "statement": "The words of a claim.",
+            "intents": intents.collect::<Vec<Value>>(),
+        });
+        boom.script("boom", &["show", claim, "--json"], gives(&answer));
     }
 
     /// What `outcome` refuses, printed with exit 1.
@@ -929,7 +1012,7 @@ mod tests {
                         "version": "3a91c0d2e8f4",
                         "statement": "The greeting names its reader.",
                     }]}),
-                    json!({"statement": "The greeting names its reader."}),
+                    json!({"statement": "The greeting names its reader.", "intents": []}),
                 ];
                 let boom = Scripted::default();
                 for (call, answer) in calls.iter().zip(&answers) {
@@ -939,7 +1022,6 @@ mod tests {
                 let mut asking = asking(boom.clone());
                 asking.drive = DriveId::new(drive).unwrap();
                 briefed(&asking, &asked(&[GREETS])).unwrap();
-                crate::boom::statement(&boom, GREETS_ACCEPTED, drive).unwrap();
                 let made: Vec<String> = boom
                     .calls()
                     .iter()
@@ -967,11 +1049,80 @@ mod tests {
                             "claim": GREETS_ACCEPTED,
                             "statement": "The greeting names its reader.",
                             "held": false,
-                            "intents": [],
+                            "intents": [{
+                                "intent": WELCOME, "state": "in-progress", "owner": null,
+                            }],
                         }],
                     }],
                     "intents": [],
                 })
+            );
+        }
+
+        /// A Boom that gives `GREETS` as the one claim of the repository.
+        fn boom_of_one() -> Scripted {
+            let boom = Scripted::default();
+            let remote = format!("github.com/{REPOSITORY}");
+            let registers = json!({"repositories": [{"name": "trial", "remote": remote}]});
+            boom.script("boom", &SHOW, gives(&registers));
+            let stands = json!({"claims": [{
+                "name": GREETS, "kind": "decision", "version": "3a91c0d2e8f4",
+                "statement": "The greeting names its reader.",
+            }]});
+            boom.script("boom", &QUERY, gives(&stands));
+            boom
+        }
+
+        /// An intent that a person split and one that they rejected each
+        /// read `canceled`, and a Boom that does not say which intents a
+        /// claim names is refused, naming the claim and the field.
+        #[test]
+        fn the_states_of_an_asked_claims_intents() {
+            let boom = boom_of_one();
+            let split = "a-greeting-is-kind@0a1b2c3d4e5f";
+            let states = [(WELCOME, "rejected"), (split, "split")];
+            names(&boom, GREETS_ACCEPTED, &states);
+            let text = briefed(&asking(boom), &asked(&[GREETS])).unwrap();
+            let brief: Value = serde_json::from_str(&text).unwrap();
+            let intents = brief["repositories"][0]["claims"][0]["intents"]
+                .as_array()
+                .unwrap();
+            let given: Vec<_> = intents
+                .iter()
+                .map(|each| (&each["intent"], &each["state"]))
+                .collect();
+            let canceled = json!("canceled");
+            assert_eq!(
+                given,
+                [(&json!(WELCOME), &canceled), (&json!(split), &canceled)]
+            );
+
+            let boom = boom_of_one();
+            let says_none = gives(&json!({"statement": "The greeting names its reader."}));
+            boom.script("boom", &["show", GREETS_ACCEPTED, "--json"], says_none);
+            let words = refused(briefed(&asking(boom), &asked(&[GREETS])));
+            assert!(words.contains(GREETS_ACCEPTED), "{words}");
+            assert!(words.contains("missing field `intents`"), "{words}");
+        }
+
+        /// An ask of a claim whose one intent is done: planning would leave
+        /// it unplanned, so nothing is launched, and the words say why and
+        /// which command gives the intent.
+        #[test]
+        fn an_ask_of_a_done_intent() {
+            let boom = boom_of_one();
+            names(&boom, GREETS_ACCEPTED, &[(WELCOME, "done")]);
+            let brief = briefed(&asking(boom.clone()), &asked(&[GREETS])).unwrap();
+            let brief = rollway_brief::read(&brief).unwrap();
+            let words = refused(is_planned(&asking(boom), &brief));
+            assert!(words.contains("nothing was launched"), "{words}");
+            assert!(
+                words.contains("its intents are all done or canceled"),
+                "{words}"
+            );
+            assert!(
+                words.contains("`boom intent show each-reader-feels-welcome` gives"),
+                "{words}"
             );
         }
 

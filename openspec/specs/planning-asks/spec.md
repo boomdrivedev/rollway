@@ -54,17 +54,40 @@ The ask SHALL find the repository's name in Boom as the one that Boom registers 
 
 ### Requirement: An asked claim is due because a member asked
 
-The brief of an ask SHALL give the repository the reason `asked` with no link, and each claim `held` false and no intent. It SHALL give no member for the repository's new bolts, and no due intent. It SHALL give as the kinds that a unit may name each kind that `--kind` names, else each kind that flume says can run in the repository.
+The brief of an ask SHALL give the repository the reason `asked` with no link, and each claim `held` false. It SHALL give no member for the repository's new bolts, and no due intent. It SHALL give as the kinds that a unit may name each kind that `--kind` names, else each kind that flume says can run in the repository.
 
 #### Scenario: The brief of an ask
 
 - **WHEN** an ask with no `--kind` names one claim, and flume says that `flume/change@13` and `flume/chore@2` can run there
-- **THEN** the brief gives the reason `asked` with a null link, the claim with `held` false and no intent, a null owner, no due intent, and the kinds `change` and `chore`
+- **THEN** the brief gives the reason `asked` with a null link, the claim with `held` false, a null owner, no due intent, and the kinds `change` and `chore`
 
 #### Scenario: The kinds named
 
 - **WHEN** an ask is given `--kind change --kind fix`, and flume refuses neither
 - **THEN** the brief gives the kinds `change` and `fix`
+
+### Requirement: An asked claim keeps its intents
+
+The brief of an ask SHALL give each claim the intents that `boom show` gives for its accepted version, each by its version and with its state, as the brief of a claim that does not hold does. An intent that was rejected or split SHALL read `canceled`. Boom gives an intent's maker by their name in Boom and not by a member's id, so the ask SHALL give each intent a null owner. Where Boom's answer does not say which intents a claim names, the ask SHALL be refused, naming the claim.
+
+#### Scenario: A claim under an intent
+
+- **WHEN** an ask names a claim whose accepted version names an intent in progress
+- **THEN** the brief gives the claim that intent by the version that the claim names, `in-progress`, with a null owner
+
+#### Scenario: An answer that does not say
+
+- **WHEN** Boom's answer for an asked claim has no list of intents
+- **THEN** the ask exits 1 with words that name the claim and the field
+
+### Requirement: An ask that planning would leave unplanned launches nothing
+
+Where the states of their intents leave every claim of an ask unplanned, the ask SHALL be refused before flume launches anything. Its words SHALL give each claim with why, and the command that shows each of its intents.
+
+#### Scenario: A claim of a done intent
+
+- **WHEN** an ask names one claim, whose one intent is done
+- **THEN** it exits 1, says that the claim's intents are all done or canceled, and names `boom intent show` of that intent
 
 ### Requirement: The run's place is made in the repository's clone on the host
 

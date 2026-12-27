@@ -4,7 +4,9 @@
 //! repository with its bolts, each by its goal, their units and its
 //! pieces with no bolt, each unit marked with what the proposal does to it,
 //! and at last the proposal's id. A unit gives its title, its words whole, and
-//! its claims by name. What a unit's words say is missing stands above the
+//! its claims by name. The intents that the units serve stand above the
+//! repositories, each by its words and its version, and under a unit where
+//! it is not for each of them. What a unit's words say is missing stands above the
 //! unit, and a unit that the proposal changes says what changes. A bolt says whether it is new, and that it
 //! goes to main by itself where its policy is `auto`. With several owners
 //! each part gives its owner, its state, and its answer's notes.
@@ -35,15 +37,17 @@ use serde_json::{json, Value};
 use crate::boom;
 use crate::commands::plan::{owner_json, owner_words};
 use crate::commands::{Answer, Host};
+use crate::intents::{Intents, Purpose, Served};
 use crate::passed;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 
-/// The statement of each claim that a proposal's units name, by its
-/// version, as Boom gives it, and why one is missing.
+/// The statement and the intents of each claim that a proposal's units
+/// name, by its version, as Boom gives it, and why one is missing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Statements {
     pub said: BTreeMap<String, String>,
+    pub intents: Intents,
     /// Why Boom gave none for a claim, the first time.
     pub unsaid: Option<String>,
 }
@@ -59,9 +63,10 @@ impl Statements {
         let claims: BTreeSet<&String> = units.flat_map(|unit| &unit.claims).collect();
         let mut statements = Statements::default();
         for claim in claims {
-            match boom::statement(&*host.run, claim, host.store.drive().as_str()) {
-                Ok(statement) => {
-                    statements.said.insert(claim.clone(), statement);
+            match boom::claim(&*host.run, claim, host.store.drive().as_str()) {
+                Ok(said) => {
+                    statements.intents.gave(claim, &said);
+                    statements.said.insert(claim.clone(), said.statement);
                 }
                 Err(boom::Unsaid::Refused(why)) => {
                     statements.unsaid.get_or_insert(why);
@@ -269,6 +274,35 @@ fn why(reasons: &[Reason], full: bool) -> Option<String> {
     (!said.is_empty()).then(|| said.join("; "))
 }
 
+/// The intents that the units of `proposed` serve, by `purposes`, each once,
+/// in the order of the units.
+fn served(proposed: &Proposed, purposes: &BTreeMap<&str, Purpose>) -> Vec<Served> {
+    let mut all: Vec<Served> = Vec::new();
+    let units = proposed.units.iter();
+    let each = units.filter_map(|unit| purposes.get(unit.id.as_str()));
+    for intent in each.flat_map(|purpose| &purpose.intents) {
+        if !all.iter().any(|held| held.intent == intent.intent) {
+            all.push(intent.clone());
+        }
+    }
+    all
+}
+
+/// What `intent` says the work is for, under `indent`: its words, and under
+/// them its version, by which a person finds it in Boom.
+fn purpose_line(indent: &str, intent: &Served, look: &Look<'_>) -> String {
+    let cited = if look.full {
+        intent.cited()
+    } else {
+        intent.intent.clone()
+    };
+    let words = match &intent.words {
+        Some(words) => format!("{}\n{cited}", words.trim()),
+        None => format!("the intent {cited}"),
+    };
+    under(&format!("{indent}for: "), &shown(&words), look.width)
+}
+
 /// Why a proposal is due, as JSON.
 fn reasons_json(reasons: &[Reason]) -> Vec<Value> {
     reasons
@@ -321,6 +355,19 @@ pub fn drawn(
     if let Some(why) = why(&columns.reasons, look.full) {
         text.push_str(&under("why: ", &shown(&why), look.width));
     }
+    let purposes: BTreeMap<&str, Purpose> = proposed
+        .units
+        .iter()
+        .map(|unit| {
+            let given = &statements.intents;
+            let purpose = given.of_unit(standing, &unit.id, &unit.claims);
+            (unit.id.as_str(), purpose)
+        })
+        .collect();
+    let serves = served(&proposed, &purposes);
+    for intent in &serves {
+        text.push_str(&purpose_line("", intent, look));
+    }
     for lacks in columns.reasons.iter().filter_map(lacks) {
         text.push_str(&under("! missing for ", &shown(lacks), look.width));
     }
@@ -328,6 +375,11 @@ pub fn drawn(
         proposed: &proposed,
         plan,
         statements,
+        purposes: &purposes,
+        // Where each unit is for all of it, the lines at the top say so.
+        are_alike: purposes
+            .values()
+            .all(|purpose| purpose.intents.len() == serves.len()),
         look,
         column: proposed
             .units
@@ -387,7 +439,7 @@ pub fn drawn(
                 "goal": shown.goal,
                 "new": shown.new,
                 "owner": owner_json(standing, &shown.id),
-                "units": units_json(&proposed, plan, &units),
+                "units": units_json(&proposed, plan, &purposes, &units),
             }));
         }
         let no_bolt: Vec<&ProposedUnit> = proposed
@@ -401,7 +453,7 @@ pub fn drawn(
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "no_bolt": units_json(&proposed, plan, &no_bolt),
+            "no_bolt": units_json(&proposed, plan, &purposes, &no_bolt),
         }));
     }
 
@@ -473,6 +525,7 @@ pub fn drawn(
         "place": columns.place,
         "point": columns.point,
         "reasons": reasons_json(&columns.reasons),
+        "intents": serves.iter().map(Served::json).collect::<Vec<_>>(),
         "sections": sections,
         "statements": statements.said,
         "unsaid": statements.unsaid,
@@ -979,6 +1032,10 @@ struct Drawing<'a> {
     proposed: &'a Proposed,
     plan: &'a Plan,
     statements: &'a Statements,
+    /// What each unit is for, by its id.
+    purposes: &'a BTreeMap<&'a str, Purpose>,
+    /// Whether every unit is for each intent that the sheet names.
+    are_alike: bool,
     look: &'a Look<'a>,
     /// The column that the longest title ends at, past which each unit's
     /// kind stands.
@@ -1022,6 +1079,12 @@ impl Drawing<'_> {
             let lines = words.lines().filter(|line| !line.is_empty());
             lines.for_each(|line| text.push_str(&format!("{line}\n")));
         }
+        if let (Some(purpose), false) = (self.purposes.get(unit.id.as_str()), self.are_alike) {
+            for intent in &purpose.intents {
+                let named = intent.words.as_deref().unwrap_or(&intent.intent);
+                text.push_str(&labelled("for", &shown(named)));
+            }
+        }
         let changed = changed(self.plan, unit);
         if !changed.is_empty() {
             text.push_str(&labelled("changed", &changed.join("; ")));
@@ -1054,8 +1117,14 @@ impl Drawing<'_> {
 }
 
 /// `units` as JSON, each unit that a unit waits for by its id and its
-/// name, and each moved unit with where the plan holds it.
-fn units_json(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> Vec<Value> {
+/// name, the intents that it serves by `purposes`, and each moved unit with
+/// where the plan holds it.
+fn units_json(
+    proposed: &Proposed,
+    plan: &Plan,
+    purposes: &BTreeMap<&str, Purpose>,
+    units: &[&ProposedUnit],
+) -> Vec<Value> {
     units
         .iter()
         .map(|unit| {
@@ -1065,6 +1134,8 @@ fn units_json(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> Vec<
                 .map(|id| json!({"id": id, "name": unit_name(proposed, plan, id)}))
                 .collect();
             let from = moved_from(plan, unit).map(|(id, name)| json!({"bolt": id, "name": name}));
+            let purpose = purposes.get(unit.id.as_str());
+            let intents = purpose.into_iter().flat_map(|purpose| &purpose.intents);
             json!({
                 "does": unit.does,
                 "id": unit.id,
@@ -1075,6 +1146,7 @@ fn units_json(proposed: &Proposed, plan: &Plan, units: &[&ProposedUnit]) -> Vec<
                 "changed": changed(plan, unit),
                 "points": unit.points,
                 "claims": unit.claims,
+                "intents": intents.map(|each| &each.intent).collect::<Vec<_>>(),
                 "waits": waits,
                 "moved_from": from,
             })
