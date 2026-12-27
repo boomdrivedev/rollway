@@ -37,6 +37,7 @@ use rollway_rules::{
 };
 use serde_json::json;
 
+use super::idle::Idle;
 use super::planned;
 use super::proposals::own;
 use super::signing;
@@ -299,6 +300,11 @@ pub async fn answer(
     key: Option<&Path>,
     full: bool,
 ) -> Result<Written, Refused> {
+    if answering == Answering::Approve {
+        if let Some(idle) = Idle::read(host).await? {
+            idle.tell(host);
+        }
+    }
     let read = host
         .store
         .reading(|reading| {
@@ -582,6 +588,37 @@ mod tests {
             .reading(|reading| reading.event(v5::ProposalPartAnswered::NAME, "proposal", proposal))
             .await
             .unwrap()
+    }
+
+    /// Approved work that nothing runs is said before a yes is signed, and
+    /// before no other answer.
+    #[test]
+    fn a_yes_beside_work_that_nothing_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let left = [support::no_bolt(&id(0xc9), "tidy")];
+            support::approved(&host, id(0xa9), &[], &left).await;
+            let proposal = waiting(&host).await;
+            let warned = support::warned(&mut host);
+            for (answering, expected) in [
+                (Answering::SendBack, ""),
+                (
+                    Answering::Approve,
+                    "Nothing runs on this drive, and 1 piece waits for it. \
+                     Start it: rollway run --follow\n",
+                ),
+            ] {
+                // The yes is refused, and what nothing runs is said still.
+                let given = (
+                    Some(proposal.as_str()),
+                    Some("Again."),
+                    Some(path.as_path()),
+                );
+                let (proposal, notes, key) = given;
+                let _ = answer(&mut host, answering, proposal, None, notes, key, false).await;
+                assert_eq!(warned.take(), expected);
+            }
+        });
     }
 
     /// A yes of a proposal of one part with `--notes "Yes."`: the store

@@ -32,6 +32,7 @@ pub mod approval;
 pub mod ask;
 mod bolts;
 pub mod follow;
+mod idle;
 pub mod plan;
 mod planned;
 pub mod planning;
@@ -73,6 +74,9 @@ pub struct Host {
     /// or says why it does not start. The run outlives the command, so it is
     /// apart from `run`.
     pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
+    /// Tells a person one line at once, before the command's answer: that
+    /// something is wrong with the drive. It says nothing with `--json`.
+    pub warn: Box<dyn Fn(&str)>,
     /// How many columns wide a sheet's words are.
     pub width: usize,
 }
