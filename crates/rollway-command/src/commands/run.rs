@@ -21,7 +21,9 @@
 //! flume's names the bolt (flume-never-names-a-bolt).
 //!
 //! `rollway run --follow`, in [`super::follow`], makes this same pass again
-//! and again.
+//! and again. Whichever makes passes holds the drive's lock
+//! ([`crate::background`]), so a `rollway run` beside one says that a run is
+//! at work, and makes none.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -40,14 +42,29 @@ use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, change_of, Bolts};
 use super::follow::{Change, What};
-use super::{next_command, planned, Answer, Host, Outcome, Refused};
+use super::{next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
 use crate::store::drive_store::{Runs, WriteError};
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
+///
+/// The drive's lock is held meanwhile. Where another holds it, a run does
+/// what was asked, so this asks flume nothing and writes nothing.
 pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
+    has_no_cloud(host)?;
+    let folder = host.store.run().map_err(Refused::Words)?;
+    let Some(_held) = folder.take().await.map_err(Refused::Words)? else {
+        let next = next_command(host, FOLLOW);
+        let mut json = Pass::default().answer().json;
+        json["at_work"] = json!(true);
+        json["next"] = json!([next]);
+        return Ok(Answer {
+            text: format!("a run is at work on the plan, so this made no pass\nSee it: {next}\n"),
+            json,
+        });
+    };
     let made = pass(
         host,
         recipient,
@@ -91,6 +108,18 @@ impl From<Refused> for Unmade {
     }
 }
 
+/// Refuses a drive with the cloud, whose broker runs its units
+/// (each-drive-has-one-broker-that-hands-its-work-to-its-machines).
+pub(super) fn has_no_cloud(host: &Host) -> Result<(), Refused> {
+    host.store.syncing().map_or(Ok(()), |host_toml| {
+        Err(Refused::Words(format!(
+            "{} attaches the drive {} to the cloud, whose broker runs the drive's units",
+            host_toml.display(),
+            host.store.drive().as_str()
+        )))
+    })
+}
+
 /// Makes one pass, over what is known of the plan's `bolts`.
 ///
 /// It is refused until its first read is written. From the first launch
@@ -103,13 +132,7 @@ pub(super) async fn pass(
     bolts: &mut Bolts,
 ) -> Result<Made, Unmade> {
     let drive = host.store.drive().as_str().to_owned();
-    if let Some(host_toml) = host.store.syncing() {
-        return Err(Refused::Words(format!(
-            "{} attaches the drive {drive} to the cloud, whose broker runs the drive's units",
-            host_toml.display()
-        ))
-        .into());
-    }
+    has_no_cloud(host)?;
     let (mut standing, runs, position) = host
         .store
         .reading(|reading| Ok((reading.standing()?, reading.runs()?, reading.position()?)))
@@ -166,6 +189,7 @@ pub(super) async fn pass(
         };
         match closed {
             Ok(Event::BoltClosed(closed)) => {
+                pass.events += 1;
                 let change = Change {
                     branch: Some(closed.branch.0),
                     commit: Some(closed.revision.0),
@@ -266,7 +290,8 @@ pub(super) async fn pass(
     })
 }
 
-/// The folder of the host's clone of each repository, asked of flume once.
+/// The folder of the host's clone of each repository, asked of flume once,
+/// and again where flume gave no answer in time.
 #[derive(Default)]
 pub(super) struct Clones(BTreeMap<String, Result<PathBuf, String>>);
 
@@ -278,7 +303,9 @@ impl Clones {
         let folder = flume::clone(run, repository).and_then(|folder| {
             folder.ok_or_else(|| format!("the host keeps no clone of {repository}"))
         });
-        self.0.insert(repository.to_owned(), folder.clone());
+        if !matches!(&folder, Err(why) if flume::is_slow(why)) {
+            self.0.insert(repository.to_owned(), folder.clone());
+        }
         folder
     }
 }
@@ -572,7 +599,10 @@ impl Plan {
                 flume::launch(&*host.run, &launch)
             });
             match taken {
-                Ok(_) => asked.launched.push(Named::of(unit)),
+                Ok(_) => {
+                    pass.launched.push(unit.id.clone());
+                    asked.launched.push(Named::of(unit));
+                }
                 Err(why) => pass.not_started.push((Named::of(unit), why)),
             }
         }
@@ -651,9 +681,13 @@ pub(super) struct Pass {
     /// Each unit that flume did not start, with why.
     pub(super) not_started: Vec<(Named, String)>,
     pub(super) unrecorded: Vec<Unrecorded>,
+    /// Each unit whose launch flume took from this pass, by its id.
+    pub(super) launched: Vec<String>,
     /// What changed of each bolt, by its id, with how many units had moved
     /// before it.
     pub(super) bolts: Vec<(usize, String, Change)>,
+    /// How many events it wrote to Rollway's store.
+    pub(super) events: u64,
 }
 
 impl Pass {
@@ -695,6 +729,7 @@ impl Pass {
     /// flume started though its answer to the launch did not read is
     /// started.
     fn wrote(&mut self, taken: Taken) {
+        self.events += taken.events.len() as u64;
         self.moved.extend(taken.moved);
         self.unrecorded.extend(taken.unrecorded);
         let moved = &self.moved;

@@ -89,8 +89,23 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         keys: Box::new(NoKeys),
         ledger: ledger(&[]),
         run: Box::new(empty_flume()),
+        offset: None,
+        begin: Box::new(|_| Ok(())),
         width: WIDTH,
     }
+}
+
+/// Attaches the drive `local` of `host` to a cloud that does not answer.
+pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
+    let accounts = open::tests::accounts(&kit.state().join("accounts"));
+    open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
+    host.store = DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        Some(accounts),
+        build(),
+    );
 }
 
 /// A child call whose flume holds no launch, and nothing else scripted.

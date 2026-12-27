@@ -63,7 +63,7 @@ A start SHALL be refused, with no key asked and nothing written, where its words
 
 ### Requirement: A signed piece starts at once and is followed
 
-Once the yes is written, on a drive with no cloud, the command SHALL say the piece's name, and SHALL go on as `rollway run --follow` does, whose first pass starts the piece. On a drive with the cloud, whose broker starts the piece, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
+Once the yes is written, on a drive with no cloud, the command SHALL say the piece's name and start the drive's run in the background, as an approval does. It SHALL then print the run's lines and end as the run ends, as `rollway run --follow` does. Where the run cannot start, the yes SHALL stand, and it SHALL say why and give `rollway run --follow`. On a drive with the cloud, whose broker starts the piece, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
 
 #### Scenario: From words to the landing
 
@@ -74,6 +74,11 @@ Once the yes is written, on a drive with no cloud, the command SHALL say the pie
 
 - **WHEN** the person presses Ctrl-C while the command follows the piece
 - **THEN** the piece goes on, and the command gives `rollway run --follow`
+
+#### Scenario: A run that does not start
+
+- **WHEN** the run's program does not start after the yes of a start is written
+- **THEN** the command exits 0, says the piece's name and why nothing started, and gives `rollway run --follow`, and the plan holds the piece queued with its signed yes
 
 #### Scenario: A drive with the cloud
 

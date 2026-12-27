@@ -6,9 +6,10 @@
 //! it, judges the proposal, its parts and the yes on a copy of the
 //! standing, has the person's key sign, and writes the three events in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
-//! so a start that nobody signs leaves nothing. It then follows the plan as
-//! `rollway run --follow` does, whose first pass launches the piece; on a
-//! drive with the cloud the broker does.
+//! so a start that nobody signs leaves nothing. It then goes on as an
+//! approval does ([`super::watch`]): it starts the drive's run in the
+//! background, which launches the piece, and follows the run's lines; on a
+//! drive with the cloud the broker launches it.
 //!
 //! flume alone knows the kinds, so the kind goes to it as it was typed.
 //!
@@ -22,8 +23,9 @@ use rollway_rules::{Bolt, Standing};
 use serde_json::json;
 
 use super::answer::{event_of, Answering, Judged};
-use super::follow::{follow, Screen};
+use super::follow::Screen;
 use super::propose::{self, Made};
+use super::watch::Written;
 use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
 use crate::sheet::shown;
 use crate::sign;
@@ -180,8 +182,10 @@ pub async fn start(
         signed.json["next"] = json!([next]);
         return Ok(signed);
     }
-    (screen.say)(&signed);
-    follow(host, None, screen).await
+    Written::begun(host, signed)
+        .await
+        .watched(host, screen)
+        .await
 }
 
 /// Writes the proposal `made` and answers it, with the command by which a
@@ -247,7 +251,7 @@ fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::future::pending;
+    use std::future::{pending, Future};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -256,6 +260,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
 
+    use super::super::follow::follow_for;
     use super::super::follow::world::{screen, works, Step, World};
     use super::*;
     use crate::commands::printed;
@@ -307,20 +312,66 @@ mod tests {
         }
     }
 
-    /// Starts `starting` as a person, who stops the following at its first
-    /// look, and gives the outcome.
-    async fn started(host: &mut Host, starting: &Starting) -> Outcome {
-        let (mut screen, _) = screen(async {});
-        start(host, &Session::Person, starting, &mut screen).await
+    /// The yes that `host` starts its run for, once it does.
+    fn begins(host: &mut Host) -> Rc<Cell<Option<i64>>> {
+        let begun = Rc::new(Cell::new(None));
+        let kept = Rc::clone(&begun);
+        host.begin = Box::new(move |yes| {
+            kept.set(Some(yes));
+            Ok(())
+        });
+        begun
     }
 
-    /// Starts `starting` as a person who follows it to its end, and gives
-    /// each answer that was said, with the outcome.
-    async fn followed(host: &mut Host, starting: &Starting) -> (Vec<Answer>, Outcome) {
+    /// The run in the background of the yes `yes`, over the store of `kit`
+    /// and the flume `world`, until `stop` ends.
+    async fn runs(kit: &Kit, world: &World, yes: i64, stop: impl Future<Output = ()> + 'static) {
+        let mut host = support::host(kit, "");
+        host.run = Box::new(world.clone());
+        let (mut quiet, _) = screen(stop);
+        // Its window says how it ended.
+        let _ = follow_for(&mut host, None, yes, &mut quiet).await;
+    }
+
+    /// Starts `starting` as a person, who stops the watching at its first
+    /// look, and gives the outcome. The run that it started makes its first
+    /// pass over the flume `world`.
+    async fn started(kit: &Kit, world: &World, host: &mut Host, starting: &Starting) -> Outcome {
+        let begun = begins(host);
+        let (mut screen, _) = screen(async {});
+        let outcome = start(host, &Session::Person, starting, &mut screen).await;
+        if let Some(yes) = begun.get() {
+            runs(kit, world, yes, async {}).await;
+        }
+        outcome
+    }
+
+    /// Starts `starting` as a person who follows it to its end, beside the
+    /// run that it started, and gives each answer that was said, with the
+    /// outcome.
+    async fn followed(
+        kit: &Kit,
+        world: &World,
+        host: &mut Host,
+        starting: &Starting,
+    ) -> (Vec<Answer>, Outcome) {
+        let begun = begins(host);
         let (mut screen, told) = screen(pending());
+        let run = async {
+            loop {
+                if let Some(yes) = begun.get() {
+                    runs(kit, world, yes, pending()).await;
+                    return pending::<()>().await;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        };
         let day = Duration::from_secs(86_400);
         let start = start(host, &Session::Person, starting, &mut screen);
-        let outcome = tokio::time::timeout(day, start).await.unwrap();
+        let outcome = tokio::select! {
+            outcome = tokio::time::timeout(day, start) => outcome.unwrap(),
+            () = run => unreachable!("the run's end ends no start"),
+        };
         let told = told.lock().unwrap().clone();
         (told, outcome)
     }
@@ -345,7 +396,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
             let starting = starting(&kit, "flume/chore", WORDS);
-            started(&mut host, &starting).await.unwrap();
+            started(&kit, &world, &mut host, &starting).await.unwrap();
             let units = units(&host).await;
             let [unit] = units.as_slice() else {
                 panic!("{units:?}");
@@ -372,7 +423,7 @@ mod tests {
                     bolt: Some(given.to_owned()),
                     ..starting(&kit, "flume/fix", WORDS)
                 };
-                started(&mut host, &starting).await.unwrap();
+                started(&kit, &world, &mut host, &starting).await.unwrap();
                 let units = units(&host).await;
                 assert_eq!(units.len(), at + 2, "{given}");
                 let unit = units.last().unwrap();
@@ -390,7 +441,7 @@ mod tests {
             let (mut host, world, _) = host(&kit);
             let starting = starting(&kit, "chore", WORDS);
             for _ in 0..2 {
-                started(&mut host, &starting).await.unwrap();
+                started(&kit, &world, &mut host, &starting).await.unwrap();
             }
             let units = units(&host).await;
             assert_eq!(units.len(), 2);
@@ -467,11 +518,11 @@ mod tests {
     #[test]
     fn one_touch_and_no_sheet() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, _, keys) = host(&kit);
+            let (mut host, world, keys) = host(&kit);
             let counted = look(&kit, &mut host, &keys, true);
             let words = "Fix the\ntypo\u{1b}[2K in\r the README\u{202e}";
             let starting = starting(&kit, "flume/chore", words);
-            started(&mut host, &starting).await.unwrap();
+            started(&kit, &world, &mut host, &starting).await.unwrap();
             assert_eq!(keys.signatures(), 1);
             assert_eq!(counted.get(), Some(0), "nothing is written before");
             assert_eq!(
@@ -492,7 +543,7 @@ mod tests {
             let (mut host, world, keys) = host(&kit);
             let counted = look(&kit, &mut host, &keys, false);
             let starting = starting(&kit, "chore", WORDS);
-            let refused = started(&mut host, &starting).await;
+            let refused = started(&kit, &world, &mut host, &starting).await;
             assert_eq!(support::kind(refused).0, "failed");
             assert_eq!(counted.get(), Some(0), "the key was asked");
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
@@ -511,7 +562,7 @@ mod tests {
                 words: " \n ".to_owned(),
                 ..given.clone()
             };
-            let refused = started(&mut host, &empty).await;
+            let refused = started(&kit, &world, &mut host, &empty).await;
             assert_eq!(support::kind(refused).0, "invalid_input");
 
             let bolt = id(0xb1);
@@ -523,7 +574,7 @@ mod tests {
                     bolt: Some(named.to_owned()),
                     ..given.clone()
                 };
-                let refused = started(&mut host, &starting).await;
+                let refused = started(&kit, &world, &mut host, &starting).await;
                 let words = printed(&refused, false).stderr;
                 assert!(
                     words.contains(named) && words.contains(repository),
@@ -536,7 +587,7 @@ mod tests {
             let waiting = id(0xa2);
             support::made(&host, &waiting, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
             let held = support::logged(&kit).await;
-            let refused = started(&mut host, &given).await;
+            let refused = started(&kit, &world, &mut host, &given).await;
             assert!(
                 matches!(&refused, Err(Refused::Rules(refusal))
                     if refusal.rule == Rule::RepositoryWaits && refusal.words.contains(&waiting)),
@@ -603,13 +654,13 @@ mod tests {
             let place = format!("chore--{TYPO}");
             world.goes(&place, &[works(1), Step::Lands(A)]);
             let starting = starting(&kit, "flume/chore", WORDS);
-            let (said, outcome) = followed(&mut host, &starting).await;
+            let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert_eq!(
                 text(&said),
                 format!(
                     "signed {TYPO} flume/chore in {ROLLWAY}, with no bolt\n\
                      started   {TYPO}  from main\n\
-                     code      {TYPO}  a Claude works\n\
+                     code      {TYPO}  a Claude begins, with the piece's words\n\
                      landed    {TYPO}  aaaaaaa on main\n"
                 )
             );
@@ -630,7 +681,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
             let starting = starting(&kit, "acme/polish", WORDS);
-            started(&mut host, &starting).await.unwrap();
+            started(&kit, &world, &mut host, &starting).await.unwrap();
             let kind = launch_option(&world, "--kind");
             assert_eq!(kind.as_deref(), Some("acme/polish"));
         });
@@ -642,7 +693,7 @@ mod tests {
             let (mut host, world, _) = host(&kit);
             world.0.lock().unwrap().unknown = Some("acme/polsh");
             let starting = starting(&kit, "acme/polsh", WORDS);
-            let (said, outcome) = followed(&mut host, &starting).await;
+            let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert!(said[0].text.contains(TYPO), "{said:?}");
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 1);
@@ -660,11 +711,36 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
             let starting = starting(&kit, "chore", WORDS);
-            let answer = started(&mut host, &starting).await.unwrap();
+            let answer = started(&kit, &world, &mut host, &starting).await.unwrap();
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
-            assert!(answer.text.contains("what runs goes on"), "{}", answer.text);
+            assert!(answer.text.contains("the work goes on"), "{}", answer.text);
             assert_eq!(world.launched().len(), 1);
             assert_eq!(units(&host).await[0].state, UnitState::Started);
+        });
+    }
+
+    /// A run that does not start: the yes stands, and the command says why
+    /// nothing started and gives the command that starts it.
+    #[test]
+    fn a_run_that_does_not_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            host.begin = Box::new(|_| Err("no program".to_owned()));
+            let starting = starting(&kit, "chore", WORDS);
+            let (mut screen, told) = screen(pending());
+            let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
+            let answer = answer.unwrap();
+            let end = "Nothing started: no program.\nSee it: rollway run --follow\n";
+            assert!(answer.text.contains(TYPO), "{}", answer.text);
+            assert!(answer.text.ends_with(end), "{}", answer.text);
+            assert_eq!(answer.json["not_begun"], "no program");
+            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+            assert_eq!(told.lock().unwrap().len(), 0);
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+            let units = units(&host).await;
+            assert_eq!(units[0].state, UnitState::Queued);
+            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
+            assert_eq!(acts.unverified_unit(&units[0].id), None);
         });
     }
 
@@ -681,7 +757,7 @@ mod tests {
             attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             host.store = store(Some(accounts));
             let starting = starting(&kit, "chore", WORDS);
-            let (said, outcome) = followed(&mut host, &starting).await;
+            let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert_eq!(said, []);
             let answer = outcome.unwrap();
             assert!(answer.text.contains("The cloud starts it"), "{answer:?}");

@@ -148,7 +148,7 @@ mod tests {
             let boom = Scripted::default();
             boom.script(
                 "boom",
-                &["show", support::CLAIM, "--drive", "local", "--json"],
+                &["show", support::CLAIM, "--json"],
                 kit::Answer::code(0).stdout(r#"{"statement": "Rollway keeps the plan."}"#),
             );
             host.run = Box::new(boom.clone());

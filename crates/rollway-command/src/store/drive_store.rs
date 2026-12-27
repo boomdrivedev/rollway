@@ -29,10 +29,11 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use super::acts::Acts;
+use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use crate::background::Folder;
 use crate::events::{v1, v2, Event};
 
 /// How long a write to a store with a backend waits for none of its events
@@ -218,6 +219,20 @@ impl Reading<'_> {
         let log = self.store.log().ok_or_else(|| format!("{id} is shut"))?;
         log.rows(sql, &[])
             .map_err(|error| format!("{id} does not read its log: {error}"))
+    }
+
+    /// The number of the newest yes of the store's log, or 0: the last
+    /// answer that approves, of a proposal or of a part, or approval of a
+    /// bolt.
+    pub fn newest_yes(&self) -> Result<i64, String> {
+        let answers = [WHOLE_ANSWERS, PART_ANSWERS].concat().join("', '");
+        let rows = self.log(&format!(
+            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name = '{}' \
+             OR (name IN ('{answers}') AND json_extract(argsJson, '$.answer') = 'approved')",
+            v2::BoltApproved::NAME
+        ))?;
+        let newest = rows.first().and_then(|row| row["newest"].as_i64());
+        Ok(newest.unwrap_or_default())
     }
 
     /// The arguments of the last event of the store's log named `name`
@@ -416,6 +431,13 @@ impl DriveStore {
     /// unknown.
     pub fn state(&self) -> Option<&Path> {
         Some(&self.folders.as_ref().ok()?.state)
+    }
+
+    /// The folder of the drive's run in Rollway's state folder, or why that
+    /// one is unknown.
+    pub fn run(&self) -> Result<Folder, String> {
+        let folders = self.folders.as_ref().map_err(String::clone)?;
+        Ok(Folder::of(&folders.state, &self.drive))
     }
 
     /// The store's drive.

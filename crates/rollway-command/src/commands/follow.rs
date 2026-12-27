@@ -1,15 +1,35 @@
 //! What a person follows from the terminal: `rollway run --follow`, which
 //! makes passes until nothing of the plan is left to run, and the records
-//! that it and the wait of `rollway ask` say.
+//! that it and the wait of `rollway ask` say. Of an agent they say what it
+//! was given at its start, each commit, how many tasks are done, and its
+//! end with its commits and its time. A fact that neither flume nor the
+//! clone gives is left out
+//! (a-figure-a-tool-cannot-measure-is-absent-with-its-reason).
 //!
-//! [`changes`] decides each record from what flume gives of a place and
-//! what was said of it before, on plain values, so that a page can take the
-//! same records. The loop beside it makes the calls: it reads flume's
-//! launches past the last one that it read, and the status of the places of
-//! the plan that run, those alone, after 2 seconds, and up to 10 where
-//! nothing changes. It keeps nothing: what it says comes from flume's store
-//! and Rollway's, so one stopped at any point and started again starts no
-//! unit twice.
+//! [`changes`] decides each record from what flume gives of a place, the
+//! new commits of its branch, the moment of the look and what was said of it
+//! before, on plain values, so that a page can take the same records. The
+//! loop beside it makes the calls: it reads flume's launches past the last
+//! one that it read, and the status of the places of the plan that run,
+//! those alone, after 2 seconds, and up to 10 where nothing changes, and
+//! from the host's clone the commits of a branch whose head moved
+//! ([`commits::new`]). At each look it reads how far Rollway's own store
+//! moved too, so that a yes that is given meanwhile starts its work. It
+//! needs nothing that it keeps: what it says comes from flume's store, the
+//! clone and Rollway's store, so one stopped at any point and started again
+//! starts no unit twice.
+//!
+//! One follow of a drive makes passes at a time, under the drive's lock
+//! ([`crate::background`]), whoever started it: a person, the service
+//! manager, or a yes, which starts it in the background. It writes what it
+//! says to the drive's file, and a second `rollway run --follow` prints
+//! that ([`super::watch`]) and asks flume nothing.
+//!
+//! In a terminal the last line of a [`Screen`] counts how long an agent has
+//! been at work, or names what it waits for
+//! (each-wait-names-whom-or-what-it-waits-on). A read that flume does not
+//! answer in time is asked again after 30 seconds, and [`Silence`] says so
+//! and ends the waiting once flume answered nothing for 30 minutes.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -19,15 +39,23 @@ use std::time::Duration;
 
 use rollway_rules::records::branch;
 use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
-use serde::Serialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use time::OffsetDateTime;
+use tokio::time::Instant;
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, change_of, Bolts};
 use super::plan::name_in;
-use super::run::{pass, Clones, Made, Unmade};
-use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
-use crate::flume::{self, Place, Queued, Waiting};
+use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
+use super::watch::{self, Beside};
+use super::{
+    last_value, moment, next_command, refused_of, Answer, Host, Outcome, Refused, FOLLOW, WAITING,
+};
+use crate::background::{Folder, Lines, Lock, Read};
+use crate::commits::{self, Commit, Span};
+use crate::flume::{self, OwnTask, Place, Queued, Waiting};
+use crate::store::drive_store::Reading;
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -35,18 +63,169 @@ const SOON: Duration = Duration::from_secs(2);
 /// How long it waits at most, where nothing changes.
 const LATE: Duration = Duration::from_secs(10);
 
+/// How long it waits after a read that flume did not answer in time.
+const SLOW: Duration = Duration::from_secs(30);
+
+/// How long flume may answer nothing before the waiting ends.
+const SILENT: Duration = Duration::from_secs(30 * 60);
+
+/// How often the last line of a terminal is drawn.
+const TICK: Duration = Duration::from_secs(1);
+
+/// Draws the last line of a terminal in place, or takes it away.
+pub type Last = Box<dyn FnMut(Option<&str>)>;
+
 /// Where a command says its lines as it goes, and what stops its waiting.
+/// Its last line is gone once it is dropped.
 pub struct Screen {
     /// Says one line or more, as text or as JSON.
     pub say: Box<dyn FnMut(&Answer)>,
+    /// The last line, which says what goes on now, or none where the lines
+    /// go to a file, to a pipe or to a program.
+    pub last: Option<Last>,
+    /// The drive's file of a run's lines, which the windows that watch it
+    /// print, or none where the command is no run.
+    pub lines: Option<Lines>,
     /// Ends once the person stops the waiting.
     pub stop: Pin<Box<dyn Future<Output = ()>>>,
 }
 
 impl Screen {
-    /// Waits for `time`, and gives whether the person stopped it.
-    pub(super) async fn stopped_within(&mut self, time: Duration) -> bool {
-        tokio::time::timeout(time, &mut self.stop).await.is_ok()
+    /// Says `answer` in the place of the last line, and in the run's file.
+    pub(crate) fn says(&mut self, answer: &Answer) {
+        self.clear();
+        self.keeps(&answer.json);
+        (self.say)(answer);
+    }
+
+    /// Writes `value` to the run's file alone.
+    fn keeps(&mut self, value: &Value) {
+        if let Some(lines) = &mut self.lines {
+            lines.write(value);
+        }
+    }
+
+    fn clear(&mut self) {
+        if let Some(last) = &mut self.last {
+            last(None);
+        }
+    }
+
+    /// Waits for `time`, with `line` as the last line at each second of it,
+    /// and gives whether the person stopped it.
+    pub(super) async fn stopped_within(
+        &mut self,
+        time: Duration,
+        line: &dyn Fn() -> Option<String>,
+    ) -> bool {
+        let end = Instant::now() + time;
+        loop {
+            let mut next = end;
+            if let Some(last) = &mut self.last {
+                last(line().as_deref());
+                next = end.min(Instant::now() + TICK);
+            }
+            if tokio::time::timeout_at(next, &mut self.stop).await.is_ok() {
+                return true;
+            }
+            if next == end {
+                return false;
+            }
+        }
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// How a wait for a slow flume ended.
+pub(super) enum Waited {
+    /// flume is to be asked again.
+    Over,
+    /// The person stopped it.
+    Stopped,
+    /// flume answered nothing for [`SILENT`], so nothing more is asked.
+    Silent,
+}
+
+/// Since when flume answers nothing, and whether that was said.
+pub(super) struct Silence {
+    answered: Instant,
+    is_said: bool,
+}
+
+impl Silence {
+    pub(super) fn new() -> Silence {
+        Silence {
+            answered: Instant::now(),
+            is_said: false,
+        }
+    }
+
+    /// flume answered a read, in whatever words.
+    pub(super) fn is_broken(&mut self) {
+        *self = Silence::new();
+    }
+
+    /// Says on `screen` that a read got no answer in time, and waits until
+    /// flume is asked again. Where there is a last line, that says it.
+    pub(super) async fn wait(
+        &mut self,
+        screen: &mut Screen,
+        clock: &dyn Fn() -> OffsetDateTime,
+    ) -> Waited {
+        if self.answered.elapsed() >= SILENT {
+            return Waited::Silent;
+        }
+        if !self.is_said {
+            self.is_said = true;
+            let slow = Change {
+                asks_again_at: Some(moment(clock() + SLOW)),
+                ..Change::of("", "flume", What::Slow).with_words(slow_words(SLOW))
+            };
+            let slow = slow.answer();
+            match &screen.last {
+                None => screen.says(&slow),
+                Some(_) => screen.keeps(&slow.json),
+            }
+        }
+        let end = Instant::now() + SLOW;
+        let line = || {
+            let left = end.saturating_duration_since(Instant::now());
+            Some(slow_words(left))
+        };
+        if screen.stopped_within(SLOW, &line).await {
+            Waited::Stopped
+        } else {
+            Waited::Over
+        }
+    }
+}
+
+/// That flume is slow, and is asked again once `left` is over.
+pub(super) fn slow_words(left: Duration) -> String {
+    let left = left.as_secs_f64().ceil();
+    format!("Flume is slow to answer; asked again in {left} s")
+}
+
+/// How long flume was silent when a waiting ends, in words.
+pub(super) fn silence() -> String {
+    format!("flume gave no answer for {} minutes", SILENT.as_secs() / 60)
+}
+
+/// The time from `began` to `now` as a person reads it.
+fn length(began: OffsetDateTime, now: OffsetDateTime) -> String {
+    let seconds = (now - began).whole_seconds().max(0);
+    let (minutes, hours) = (seconds / 60, seconds / 3600);
+    if hours > 0 {
+        format!("{hours}h {}m", minutes % 60)
+    } else if minutes > 0 {
+        format!("{minutes}m {}s", seconds % 60)
+    } else {
+        format!("{seconds}s")
     }
 }
 
@@ -61,12 +240,18 @@ pub(super) fn next_look(last: Duration, changed: bool) -> Duration {
 }
 
 /// What changed of a piece.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum What {
     Started,
     /// Its place works at a stage.
     Stage,
+    /// Its agent made a commit.
+    Wrote,
+    /// More of its tasks are done.
+    Tasks,
+    /// Its agent delivered its stage.
+    Done,
     /// The merge of a bolt was asked for.
     MergeRequested,
     UnderTest,
@@ -80,12 +265,34 @@ pub enum What {
     NotStarted,
     /// flume's store does not give what Rollway needs of it.
     NotRecorded,
+    /// flume gave no answer in time, and is asked again.
+    Slow,
+}
+
+/// What a launch gave an agent, as a record says it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GivenOf {
+    /// Whether it was given the piece's words.
+    pub words: bool,
+    /// The claims, each `<name>@<version>`.
+    pub claims: Vec<String>,
+}
+
+/// How many of a piece's tasks are done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tally {
+    pub done: usize,
+    pub total: usize,
 }
 
 /// One change of a piece, a unit or a bolt of the plan or a planning run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
+    #[serde(default)]
     pub repository: String,
+    #[serde(default)]
     pub piece: String,
     pub change: What,
     pub stage: Option<String>,
@@ -94,10 +301,23 @@ pub struct Change {
     pub commit: Option<String>,
     /// The command that answers it.
     pub command: Option<String>,
+    /// The program of the agent that the record is of.
+    pub agent: Option<String>,
+    pub given: Option<GivenOf>,
+    /// The first line of the agent's commit.
+    pub subject: Option<String>,
+    pub tasks: Option<Tally>,
+    /// How many commits the agent made at its stage.
+    pub commits: Option<usize>,
+    /// When the agent began its stage, and when it had delivered it.
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    /// When a slow flume is asked again.
+    pub asks_again_at: Option<String>,
 }
 
 impl Change {
-    pub(super) fn of(repository: &str, piece: &str, change: What) -> Change {
+    pub(crate) fn of(repository: &str, piece: &str, change: What) -> Change {
         Change {
             repository: repository.to_owned(),
             piece: piece.to_owned(),
@@ -107,6 +327,14 @@ impl Change {
             branch: None,
             commit: None,
             command: None,
+            agent: None,
+            given: None,
+            subject: None,
+            tasks: None,
+            commits: None,
+            started_at: None,
+            finished_at: None,
+            asks_again_at: None,
         }
     }
 
@@ -120,9 +348,16 @@ impl Change {
     /// The change as a line for a person, and as its JSON.
     pub fn answer(&self) -> Answer {
         let stage = self.stage.as_deref();
+        if self.change == What::Slow {
+            // It is of no piece.
+            return Answer {
+                text: format!("{}\n", self.words.as_deref().unwrap_or_default()),
+                json: json!(self),
+            };
+        }
         let word = match self.change {
             What::Started => "started",
-            What::Stage => stage.unwrap_or("works"),
+            What::Stage | What::Wrote | What::Tasks | What::Done => stage.unwrap_or("works"),
             What::MergeRequested => "merging",
             What::UnderTest => "checks",
             What::SentBack => "sent back",
@@ -131,8 +366,9 @@ impl Change {
             What::Waits => "waits",
             What::NotStarted => "not started",
             What::NotRecorded => "not recorded",
+            What::Slow => "slow",
         };
-        let mut text = format!("{word:<9} {}", self.piece);
+        let mut text = columns(word, &self.piece);
         let branch = self.branch.as_deref().unwrap_or_default();
         match (self.change, &self.commit) {
             (What::Started, _) if !branch.is_empty() => text.push_str(&format!("  from {branch}")),
@@ -160,6 +396,21 @@ impl Change {
     }
 }
 
+/// The first two columns of a line: `word`, and the name of its piece.
+fn columns(word: &str, piece: &str) -> String {
+    format!("{word:<9} {piece}")
+}
+
+/// What the agents of a place were given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Given {
+    /// Whether each agent plans for the claims. Else the first agent alone
+    /// was given them, with the piece's words, to make them hold.
+    pub plans: bool,
+    /// The claims, each `<name>@<version>`.
+    pub claims: Vec<String>,
+}
+
 /// A place that a person follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
@@ -172,6 +423,8 @@ pub struct Piece {
     pub id: Option<String>,
     /// The folder of its repository.
     pub folder: PathBuf,
+    /// What its agents were given, or none for a bolt and a fix.
+    pub given: Option<Given>,
 }
 
 impl Piece {
@@ -201,24 +454,273 @@ pub(super) fn quoted(path: &Path) -> String {
 /// What was last said of a piece, so that each change is said once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Told {
-    stage: Option<(String, u32)>,
+    /// Whether this follow launched the place or looked at it before, so
+    /// that it sees each stage that begins now.
+    is_watched: bool,
+    /// Each start of a stage that a look found, with the moment of the
+    /// first look that did, or none where the stage can be older.
+    found: BTreeMap<(String, u32), Option<OffsetDateTime>>,
+    stage: Option<AtStage>,
+    /// Commits of an ended stage that the clone did not give.
+    owed: Vec<Owed>,
+    /// How many of its tasks were last found done.
+    tasks: Option<usize>,
+    /// What its agent does now, for the last line.
+    doing: Option<Doing>,
     queued: Option<(String, Queued)>,
     waits: Option<Change>,
     /// Why the piece could not be read or landed.
     failed: Option<String>,
 }
 
-/// The changes that `place`, the place of `piece` as flume gives it now,
-/// makes to what was `told` of it.
-pub fn changes(told: &mut Told, piece: &Piece, place: &Place) -> Vec<Change> {
-    let mut said = Vec::new();
-    let waits = waits(piece, place);
-    if let Some((stage, change)) = works(piece, place).filter(|_| waits.is_none()) {
-        if told.stage.as_ref() != Some(&stage) {
-            told.stage = Some(stage);
-            said.push(change);
+/// One start of a stage, as it was said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AtStage {
+    /// The stage's session, with the number of its start.
+    start: (String, u32),
+    /// The agent's program, or none where Rollway itself works.
+    agent: Option<String>,
+    began: Option<OffsetDateTime>,
+    /// The head at the start, or none where nobody saw it.
+    first: Option<String>,
+    /// How far the branch's commits were said.
+    reached: Reached,
+    /// How many of them are the stage's, or none where one can be missing.
+    commits: Option<usize>,
+    /// Whether its end was said.
+    is_over: bool,
+}
+
+/// How far the commits of a branch were said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reached {
+    /// Nobody knows, so nothing says which commits are new.
+    Unknown,
+    /// None was said past the branch that the place was cut from.
+    Base,
+    /// Each up to this head.
+    Head(String),
+}
+
+impl Reached {
+    /// The commits from here to `head`, or none where there are none to ask
+    /// for.
+    fn to(&self, head: Option<&str>) -> Option<Span> {
+        let from = match self {
+            Reached::Unknown => return None,
+            Reached::Base => None,
+            Reached::Head(from) if Some(&**from) == head => return None,
+            Reached::Head(from) => Some(from.clone()),
+        };
+        Some(Span {
+            from,
+            head: head?.to_owned(),
+        })
+    }
+}
+
+/// Commits of the ended stage `stage` that are still to be said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Owed {
+    stage: AtStage,
+    span: Span,
+}
+
+/// What an agent does while nothing new comes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Doing {
+    pub piece: String,
+    pub stage: String,
+    pub began: Option<OffsetDateTime>,
+    /// What it waits for that it started, or none where it works.
+    pub waits: Option<OwnTask>,
+}
+
+/// The commits that the clone gives of a span.
+pub type Written = (Span, Vec<Commit>);
+
+/// Where `place` works now, and how the stage last told of ended.
+struct Turn {
+    /// The stage that was told of, and the head that it reached.
+    left: Option<(AtStage, Option<String>)>,
+    /// Whether that stage delivered.
+    is_delivered: bool,
+    /// Whether it delivered at a later start, which no look found at work.
+    is_later: bool,
+    /// The start that works and was not told of, with how far the commits
+    /// before it go.
+    next: Option<(Work, Reached)>,
+}
+
+/// The work at one start of a stage.
+struct Work {
+    start: (String, u32),
+    /// The agent's program, or none where Rollway itself works.
+    agent: Option<String>,
+    /// Whether it is the first start of the place's first stage.
+    is_first: bool,
+}
+
+fn turn(told: &Told, piece: &Piece, place: &Place) -> Turn {
+    let works = works(place);
+    let left = told.stage.as_ref().filter(|stage| !stage.is_over);
+    let of = left.and_then(|left| {
+        let mut stages = place.stages.iter();
+        stages.find(|stage| stage.name == left.start.0)
+    });
+    let is_again = works.as_ref().zip(left).is_some_and(|(works, left)| {
+        works.start.0 == left.start.0 && works.start.1 != left.start.1
+    });
+    let left = left.filter(|left| left.agent.is_some()).map(|left| {
+        let is_current = place.current.as_ref() == Some(&left.start.0);
+        let end = of.and_then(|stage| stage.end.as_ref()?.head.clone());
+        let is_at_it = works
+            .as_ref()
+            .is_some_and(|works| works.start == left.start);
+        let head = match (is_again, is_at_it) {
+            // What it wrote before is the next start's to say.
+            (true, _) => None,
+            (_, true) => place.head.clone(),
+            _ => end.or_else(|| place.head.clone().filter(|_| is_current)),
+        };
+        (left.clone(), head)
+    });
+    let is_told = |works: &Work| {
+        let told = told.stage.as_ref();
+        told.is_some_and(|told| told.start == works.start)
+    };
+    let waits = waits(piece, place).is_some();
+    let next = works.filter(|works| !waits && !is_told(works));
+    let next = next.map(|works| {
+        let reached = before(told, place, &works);
+        (works, reached)
+    });
+    Turn {
+        is_later: left
+            .as_ref()
+            .zip(of)
+            .is_some_and(|((left, _), stage)| stage.starts > left.start.1),
+        is_delivered: left.is_some() && of.is_some_and(|stage| stage.state == "delivered"),
+        left,
+        next,
+    }
+}
+
+/// How far the branch's commits go that are older than the start `works`:
+/// those of the stage before it, and at a later start those that were said.
+fn before(told: &Told, place: &Place, works: &Work) -> Reached {
+    if works.is_first {
+        return Reached::Base;
+    }
+    if works.start.1 > 1 {
+        let told = told.stage.as_ref();
+        let told = told.filter(|told| told.start.0 == works.start.0);
+        return told.map_or(Reached::Unknown, |told| told.reached.clone());
+    }
+    let at = place
+        .stages
+        .iter()
+        .position(|each| each.name == works.start.0);
+    let before = at.and_then(|at| place.stages.get(at.checked_sub(1)?));
+    let head = before.and_then(|stage| stage.end.as_ref()?.head.clone());
+    head.map_or(Reached::Unknown, Reached::Head)
+}
+
+/// The commits that [`changes`] needs to say what `place` makes of what was
+/// `told`.
+pub fn spans(told: &Told, piece: &Piece, place: &Place) -> Vec<Span> {
+    let turn = turn(told, piece, place);
+    let mut spans: Vec<Span> = told.owed.iter().map(|owed| owed.span.clone()).collect();
+    if let Some((left, head)) = &turn.left {
+        spans.extend(left.reached.to(head.as_deref()));
+    }
+    if let Some((works, reached)) = &turn.next {
+        if works.agent.is_some() {
+            spans.extend(reached.to(place.head.as_deref()));
         }
     }
+    spans
+}
+
+/// The changes that `place`, the place of `piece` as flume gives it at the
+/// moment `now`, makes to what was `told` of it, with the commits `written`
+/// that the clone gave of the [`spans`]. One that it did not give is asked
+/// for again at the next look.
+pub fn changes(
+    told: &mut Told,
+    piece: &Piece,
+    place: &Place,
+    written: &[Written],
+    now: OffsetDateTime,
+) -> Vec<Change> {
+    let mut said = Vec::new();
+    let waits = waits(piece, place);
+    find(told, place, waits.is_some(), now);
+    let turn = turn(told, piece, place);
+    told.owed.retain(|owed| {
+        let given = given(written, &owed.span);
+        said.extend(
+            given
+                .into_iter()
+                .flatten()
+                .map(|commit| owed.stage.wrote(piece, commit)),
+        );
+        given.is_none()
+    });
+    let is_left = turn.is_delivered || turn.next.is_some();
+    if let Some((mut left, head)) = turn.left {
+        let span = left.reached.to(head.as_deref());
+        said.extend(left.take(piece, head.as_deref(), span.as_ref(), written));
+        if turn.is_delivered {
+            if turn.is_later {
+                (left.began, left.commits) = (None, None);
+            }
+            said.extend(tasks(told, piece, place, &left));
+            said.push(left.done(piece, head.as_deref(), now));
+            left.is_over = true;
+        }
+        let owed = left.reached.to(head.as_deref()).filter(|_| is_left);
+        told.owed.extend(owed.map(|span| Owed {
+            stage: left.clone(),
+            span,
+        }));
+        told.stage = Some(left);
+    }
+    if let Some((works, reached)) = turn.next {
+        let is_seen = told.found.get(&works.start).copied().flatten();
+        let mut stage = AtStage {
+            began: place.began().or(is_seen),
+            first: match &reached {
+                Reached::Head(head) => Some(head.clone()),
+                _ => None,
+            },
+            commits: (reached != Reached::Unknown).then_some(0),
+            start: works.start,
+            agent: works.agent,
+            reached,
+            is_over: false,
+        };
+        said.push(stage.begins(piece, works.is_first, is_seen.is_some()));
+        if stage.agent.is_some() {
+            let head = place.head.as_deref();
+            let span = stage.reached.to(head);
+            let is_from_base = stage.reached == Reached::Base;
+            said.extend(stage.take(piece, head, span.as_ref(), written));
+            if is_from_base && is_seen.is_some() && stage.commits == Some(0) {
+                // Nothing was written before the look that saw it begin.
+                stage.first = head.map(str::to_owned);
+            }
+        }
+        told.stage = Some(stage);
+    }
+    let works = works(place).filter(|_| waits.is_none());
+    let at = told.stage.clone().filter(|stage| {
+        stage.agent.is_some() && works.is_some_and(|works| works.start == stage.start)
+    });
+    if let Some(stage) = &at {
+        said.extend(tasks(told, piece, place, stage));
+    }
+    told.doing = at.map(|stage| doing(piece, place, &stage));
     let queued = place.submission.as_ref().and_then(|given| given.queued());
     let queued = queued.map(|(id, state)| (id.to_owned(), state));
     if queued != told.queued {
@@ -240,26 +742,267 @@ pub fn changes(told: &mut Told, piece: &Piece, place: &Place) -> Vec<Change> {
     said
 }
 
-/// The stage that `place` works at, with the number of its start, and the
-/// record that says it; none where no agent and no command works.
-fn works(piece: &Piece, place: &Place) -> Option<((String, u32), Change)> {
+/// Keeps the moment `now` for each start of a stage that no look found
+/// before. An agent that waits for a person to start it has not begun.
+fn find(told: &mut Told, place: &Place, waits: bool, now: OffsetDateTime) {
+    for stage in &place.stages {
+        let is_current = place.current.as_ref() == Some(&stage.name);
+        if waits && is_current && stage.state == "starting" {
+            continue;
+        }
+        let start = (stage.name.clone(), stage.starts);
+        let moment = told.is_watched.then_some(now);
+        told.found.entry(start).or_insert(moment);
+    }
+    told.is_watched = true;
+}
+
+/// The commits that `written` holds of `span`, or none where the clone did
+/// not give them.
+fn given<'a>(written: &'a [Written], span: &Span) -> Option<&'a [Commit]> {
+    let of = written.iter().find(|(each, _)| each == span);
+    of.map(|(_, commits)| &commits[..])
+}
+
+/// How many of the tasks of `place` are done, said at `stage` where the
+/// number changed and is not 0.
+fn tasks(told: &mut Told, piece: &Piece, place: &Place, stage: &AtStage) -> Option<Change> {
+    let tally = Tally {
+        done: place.tasks.iter().filter(|task| task.ticked).count(),
+        total: place.tasks.len(),
+    };
+    let is_new = told.tasks.replace(tally.done) != Some(tally.done);
+    (is_new && tally.done > 0).then(|| Change {
+        tasks: Some(tally),
+        ..stage
+            .change(piece, What::Tasks)
+            .with_words(format!("{} of {} tasks done", tally.done, tally.total))
+    })
+}
+
+/// What the agent at `stage` does now, by the status `place`.
+fn doing(piece: &Piece, place: &Place, stage: &AtStage) -> Doing {
+    let agent = place.agent.as_ref();
+    let waits = agent
+        .filter(|agent| agent.waits_for_its_own())
+        .map(|agent| {
+            // An older one is often a listener that the agent leaves on.
+            let newest = agent.own_tasks.iter().max_by_key(|task| task.since);
+            newest.cloned().unwrap_or_default()
+        });
+    Doing {
+        piece: piece.name.clone(),
+        stage: stage_name(&stage.start.0).to_owned(),
+        began: stage.began,
+        waits,
+    }
+}
+
+/// The last line of a terminal while the agents `doing` work, or none where
+/// none does: that of the one at work longest, and how many more there are.
+/// What an agent calls its own task is cut to `most` characters, where one
+/// is given.
+pub(super) fn last_line<'a>(
+    doing: impl Iterator<Item = &'a Doing>,
+    now: OffsetDateTime,
+    most: Option<usize>,
+) -> Option<String> {
+    let mut doing: Vec<&Doing> = doing.collect();
+    doing.sort_by_key(|each| (each.began.is_none(), each.began));
+    let (first, more) = doing.split_first()?;
+    let mut line = format!("{}  ", columns(&first.stage, &first.piece));
+    match &first.waits {
+        Some(own) => {
+            line.push_str("waits for what it started");
+            if let Some(since) = own.since {
+                line.push_str(&format!(" {} ago", length(since, now)));
+            }
+            if let Some(what) = &own.description {
+                let mut what: Vec<char> = what.chars().filter(|c| !c.is_control()).collect();
+                if let Some(most) = most.filter(|most| what.len() > *most) {
+                    what.truncate(most.saturating_sub(1));
+                    what.push('…');
+                }
+                line.push_str(&format!(": {}", String::from_iter(what)));
+            }
+        }
+        None => {
+            line.push_str("at work");
+            if let Some(began) = first.began {
+                line.push_str(&format!(" for {}", length(began, now)));
+            }
+        }
+    }
+    match more.len() {
+        0 => {}
+        1 => line.push_str(", and 1 more agent runs"),
+        more => line.push_str(&format!(", and {more} more agents run")),
+    }
+    Some(line)
+}
+
+impl Told {
+    /// The last line of a terminal while the agent of this piece alone
+    /// works.
+    pub(super) fn last_line(&self, now: OffsetDateTime) -> Option<String> {
+        last_line(self.doing.iter(), now, None)
+    }
+}
+
+impl AtStage {
+    fn change(&self, piece: &Piece, change: What) -> Change {
+        Change {
+            stage: Some(stage_name(&self.start.0).to_owned()),
+            agent: self.agent.clone(),
+            ..piece.change(change)
+        }
+    }
+
+    /// What a person calls who works at it.
+    fn name(&self) -> &str {
+        match self.agent.as_deref() {
+            None => "Rollway",
+            Some("claude") => "a Claude",
+            Some(program) => program,
+        }
+    }
+
+    /// The record of its start. `is_first` holds for the first start of the
+    /// place's first stage, which the launch's brief goes to, and `is_seen`
+    /// where this follow saw it begin.
+    fn begins(&self, piece: &Piece, is_first: bool, is_seen: bool) -> Change {
+        let given = piece.given.as_ref().filter(|_| self.agent.is_some());
+        let given = given.filter(|given| given.plans || is_first);
+        let does = match given {
+            Some(given) if given.plans => "plans",
+            _ if self.agent.is_none() => "works",
+            _ if self.start.1 > 1 => "works again",
+            _ if is_seen => "begins",
+            _ => "works",
+        };
+        let mut words = format!("{} {does}", self.name());
+        if let Some(given) = given {
+            let rules = rules(&given.claims);
+            words.push_str(&match (given.plans, rules) {
+                (true, None) => String::new(),
+                (true, Some(rules)) => format!(", with the {rules}"),
+                (false, None) => ", with the piece's words".to_owned(),
+                (false, Some(rules)) => format!(", with the piece's words and the {rules}"),
+            });
+        }
+        Change {
+            given: given.map(|given| GivenOf {
+                words: !given.plans,
+                claims: given.claims.clone(),
+            }),
+            started_at: self.began.filter(|_| self.agent.is_some()).map(moment),
+            ..self.change(piece, What::Stage).with_words(words)
+        }
+    }
+
+    fn wrote(&self, piece: &Piece, commit: &Commit) -> Change {
+        Change {
+            subject: Some(commit.subject.clone()),
+            commit: Some(commit.hash.clone()),
+            ..self.change(piece, What::Wrote).with_words(format!(
+                "{} wrote: {}",
+                self.name(),
+                commit.subject
+            ))
+        }
+    }
+
+    /// Takes the commits that `written` gives of `span`, the ones up to the
+    /// head that it asks for, and says each. With no span there are none, or
+    /// nobody knows them, and then they count from `head` on.
+    fn take(
+        &mut self,
+        piece: &Piece,
+        head: Option<&str>,
+        span: Option<&Span>,
+        written: &[Written],
+    ) -> Vec<Change> {
+        let Some(span) = span else {
+            if let (Reached::Unknown, Some(head)) = (&self.reached, head) {
+                self.reached = Reached::Head(head.to_owned());
+            }
+            return Vec::new();
+        };
+        let Some(commits) = given(written, span) else {
+            return Vec::new();
+        };
+        // Past an earlier head, no commit means a merge or a landing, which
+        // can hide commits of the agent's.
+        self.commits = match self.commits {
+            _ if commits.is_empty() && span.from.is_some() => None,
+            count => count.map(|count| count + commits.len()),
+        };
+        self.reached = Reached::Head(span.head.clone());
+        commits.iter().map(|each| self.wrote(piece, each)).collect()
+    }
+
+    /// The record of its end, delivered at `head`, which the look at the
+    /// moment `now` found.
+    fn done(&self, piece: &Piece, head: Option<&str>, now: OffsetDateTime) -> Change {
+        let is_whole = matches!(&self.reached, Reached::Head(at) if Some(&**at) == head);
+        let commits = self.commits.filter(|commits| {
+            let is_still = self.first.is_some() && self.first.as_deref() == head;
+            is_whole && (*commits > 0 || is_still)
+        });
+        let count = commits.map(|commits| match commits {
+            0 => "no commit".to_owned(),
+            1 => "1 commit".to_owned(),
+            more => format!("{more} commits"),
+        });
+        let time = self.began.map(|began| format!("in {}", length(began, now)));
+        let mut words = format!("{} is done", self.name());
+        let more: Vec<String> = count.into_iter().chain(time).collect();
+        if !more.is_empty() {
+            words.push_str(&format!(", {}", more.join(" ")));
+        }
+        Change {
+            commits,
+            started_at: self.began.map(moment),
+            finished_at: Some(moment(now)),
+            ..self.change(piece, What::Done).with_words(words)
+        }
+    }
+}
+
+/// `claims` as a line names them: the first one's name and how many more,
+/// or none for none.
+fn rules(claims: &[String]) -> Option<String> {
+    let (first, more) = claims.split_first()?;
+    let name = first.split_once('@').map_or(&**first, |(name, _)| name);
+    Some(match more.len() {
+        0 => format!("rule {name}"),
+        more => format!("rules {name} and {more} more"),
+    })
+}
+
+/// The work that goes on at `place`; none where no agent and no command
+/// works.
+fn works(place: &Place) -> Option<Work> {
     let current = place.current.as_deref()?;
-    let stage = place.stages.iter().find(|stage| stage.name == current)?;
+    let at = place
+        .stages
+        .iter()
+        .position(|stage| stage.name == current)?;
+    let stage = &place.stages[at];
     if !matches!(stage.state.as_str(), "starting" | "started" | "begun") {
         return None;
     }
     let program = place.agent.as_ref().map(|agent| agent.program.as_str());
-    let words = match program {
+    let agent = match program {
         None | Some("") => return None,
-        Some("claude") => "a Claude works".to_owned(),
-        Some("rollway") => "Rollway works".to_owned(),
-        Some(program) => format!("{program} works"),
+        Some("rollway") => None,
+        Some(program) => Some(program.to_owned()),
     };
-    let change = Change {
-        stage: Some(stage_name(current).to_owned()),
-        ..piece.change(What::Stage).with_words(words)
-    };
-    Some(((stage.name.clone(), stage.starts), change))
+    Some(Work {
+        start: (stage.name.clone(), stage.starts),
+        agent,
+        is_first: at == 0 && stage.starts <= 1,
+    })
 }
 
 /// A stage's own name in its session's, `<region>.<stage>#<entry>/<session>`.
@@ -317,59 +1060,247 @@ fn asks(piece: &Piece, waiting: &Waiting) -> Change {
     }
 }
 
-/// Makes passes over the host's drive until nothing of the plan is left to
-/// run, and says each change of a piece on `screen`.
+/// Follows the plan of the host's drive to its end, as the drive's one run,
+/// or watches the run that is at work.
 pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
+    has_no_cloud(host)?;
+    let folder = host.store.run().map_err(Refused::Words)?;
+    let lock = match folder.take().await.map_err(Refused::Words)? {
+        Some(lock) => lock,
+        None => match watch::beside(host, &folder, screen).await? {
+            Beside::Free(lock) => lock,
+            Beside::Watched(answer) => return Ok(answer),
+        },
+    };
+    run_under(lock, &folder, host, recipient, screen).await
+}
+
+/// Follows the plan for the yes of the number `yes`, in the background: once
+/// nothing else makes passes, or not at all where a run has read the yes.
+pub async fn follow_for(
+    host: &mut Host,
+    recipient: Option<&str>,
+    yes: i64,
+    screen: &mut Screen,
+) -> Outcome {
+    has_no_cloud(host)?;
+    let folder = host.store.run().map_err(Refused::Words)?;
+    loop {
+        if folder.last_read().is_some_and(|read| read.yes >= yes) {
+            return Ok(Answer {
+                text: "another run has read the yes, and does its work\n".to_owned(),
+                json: json!({"done": false, "next": [next_command(host, FOLLOW)]}),
+            });
+        }
+        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
+            return run_under(lock, &folder, host, recipient, screen).await;
+        }
+        if screen.stopped_within(TICK, &|| None).await {
+            return Ok(stopped(host));
+        }
+    }
+}
+
+/// Makes the drive's passes while `lock` is held, with each line in the file
+/// of `folder` too, and the last value before the lock is free.
+async fn run_under(
+    lock: Lock,
+    folder: &Folder,
+    host: &mut Host,
+    recipient: Option<&str>,
+    screen: &mut Screen,
+) -> Outcome {
+    screen.lines = Some(Lines::of(folder));
+    let outcome = passes(host, recipient, screen).await;
+    screen.keeps(&last_value(&outcome, host.store.drive().as_str()));
+    screen.lines = None;
+    drop(lock);
+    outcome
+}
+
+/// How far a follow knows Rollway's store: how many events its log holds
+/// once each that the follow wrote itself is counted.
+struct StoreRead {
+    count: u64,
+}
+
+impl StoreRead {
+    /// Reads the store before the first pass, and says so in the run's file.
+    async fn of(host: &Host, screen: &mut Screen) -> Result<StoreRead, Refused> {
+        let read = StoreRead::read(host).await.map_err(Refused::Words)?;
+        Ok(StoreRead::kept(read, screen))
+    }
+
+    async fn read(host: &Host) -> Result<Read, String> {
+        let read = |reading: &Reading<'_>| Ok((reading.count()?, reading.newest_yes()?));
+        let (count, yes) = host.store.reading(read).await?;
+        let at = moment((host.clock)());
+        Ok(Read { count, yes, at })
+    }
+
+    fn kept(read: Read, screen: &mut Screen) -> StoreRead {
+        if let Some(lines) = &mut screen.lines {
+            lines.read(&read);
+        }
+        StoreRead { count: read.count }
+    }
+
+    /// Whether something else wrote to the store since, which the next pass
+    /// then reads. A store that does not read is said once, and the next
+    /// look reads it again.
+    async fn has_moved(
+        &mut self,
+        host: &Host,
+        screen: &mut Screen,
+        told: &mut BTreeMap<String, Told>,
+    ) -> bool {
+        match StoreRead::read(host).await {
+            Ok(read) if read.count > self.count => {
+                *self = StoreRead::kept(read, screen);
+                true
+            }
+            Ok(_) => false,
+            Err(why) => {
+                let name = "Rollway's store";
+                let change = Change::of("", name, What::NotRecorded).with_words(why);
+                say(
+                    screen,
+                    &once(told.entry(name.to_owned()).or_default(), change),
+                );
+                false
+            }
+        }
+    }
+}
+
+/// Makes passes over the host's drive until nothing of the plan is left to
+/// run, and says each change of a piece on `screen`. After a read that flume
+/// did not answer in time it waits and asks again, and it ends where flume
+/// stays silent. Where something else wrote to Rollway's store, as a yes
+/// does, the next pass is made too.
+async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
     let drive = host.store.drive().as_str().to_owned();
     let mut clones = Clones::default();
     let mut bolts = Bolts::default();
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
     let mut fixes: Vec<LiveFix> = Vec::new();
+    let mut silence = Silence::new();
     let mut has_passed = false;
     let mut wait = SOON;
+    let mut store = StoreRead::of(host, screen).await?;
+    // The piece that the next look begins with, which a slow one hid.
+    let mut from: Option<String> = None;
     loop {
         let made = match pass(host, recipient, &mut clones, &mut bolts).await {
             Ok(made) => made,
-            // What runs goes on while flume does not answer, so a later
-            // pass is made again as a look is.
+            Err(Unmade::Unread(why)) if flume::is_slow(&why) => {
+                match silence.wait(screen, &host.clock).await {
+                    Waited::Over => {
+                        store.has_moved(host, screen, &mut told).await;
+                        continue;
+                    }
+                    Waited::Stopped => return Ok(stopped(host)),
+                    Waited::Silent => return Err(silent(host)),
+                }
+            }
+            // What runs goes on while flume refuses, so a later pass is
+            // made again as a look is.
             Err(Unmade::Unread(why)) if has_passed => {
+                silence.is_broken();
                 say(screen, &unread(&mut told, why));
                 wait = next_look(wait, false);
-                if screen.stopped_within(wait).await {
+                if screen.stopped_within(wait, &|| None).await {
                     return Ok(stopped(host));
                 }
+                store.has_moved(host, screen, &mut told).await;
                 continue;
             }
             Err(unmade) => return Err(unmade.refused()),
         };
+        // It answered the pass's first read.
+        silence.is_broken();
         has_passed = true;
+        store.count += made.pass.events;
         wait = SOON;
         say(screen, &ended(&mut fixes, &bolts));
         say(screen, &passed(&made, &mut told));
+        if is_slow_pass(&made) {
+            // What the pass did is not known whole, so nothing is judged by
+            // it: a unit that it launched can read as left.
+            match silence.wait(screen, &host.clock).await {
+                Waited::Over => {
+                    store.has_moved(host, screen, &mut told).await;
+                    continue;
+                }
+                Waited::Stopped => return Ok(stopped(host)),
+                Waited::Silent => return Err(silent(host)),
+            }
+        }
         if turned(&made, &bolts) {
             continue;
         }
         let mut cursor = made.last;
         loop {
-            let pieces = running(&made, &bolts, &mut clones, &*host.run);
+            let mut pieces = running(&made, &bolts, &mut clones, &*host.run);
             if pieces.is_empty() {
                 return over(host, &made, &bolts);
             }
-            let looked = look(&*host.run, &pieces, &mut told, &mut fixes);
+            let first = pieces
+                .iter()
+                .position(|each| Some(&each.id) == from.as_ref());
+            pieces.rotate_left(first.unwrap_or_default());
+            let looked = look(host, &pieces, &mut told, &mut fixes);
+            if looked.is_answered {
+                silence.is_broken();
+            }
             say(screen, &looked.said);
-            wait = next_look(wait, !looked.said.is_empty());
-            if screen.stopped_within(wait).await {
-                return Ok(stopped(host));
+            from.clone_from(&looked.next);
+            let live = fixes.iter().filter(|fix| !fix.is_over);
+            let live = live.map(|fix| &fix.piece.place);
+            let ids = pieces.iter().map(|each| &each.id).chain(live);
+            let told_of = ids.filter_map(|id| told.get(id));
+            let doing: Vec<Doing> = told_of.filter_map(|told| told.doing.clone()).collect();
+            if let Some(lines) = &mut screen.lines {
+                lines.doing(&doing);
+            }
+            if looked.next.is_some() {
+                match silence.wait(screen, &host.clock).await {
+                    Waited::Over => {}
+                    Waited::Stopped => return Ok(stopped(host)),
+                    Waited::Silent => return Err(silent(host)),
+                }
+            } else {
+                wait = next_look(wait, !looked.said.is_empty());
+                let line = || last_line(doing.iter(), (host.clock)(), None);
+                if screen.stopped_within(wait, &line).await {
+                    return Ok(stopped(host));
+                }
+            }
+            // Before flume's store, so that the file names a yes before what
+            // comes of it.
+            if store.has_moved(host, screen, &mut told).await {
+                break;
             }
             match flume::launches(&*host.run, &drive, cursor) {
-                Ok(read) if read.records.is_empty() => cursor = read.last,
                 Ok(read) => {
-                    bolts.places.take(&read.records);
-                    break;
+                    silence.is_broken();
+                    if !read.records.is_empty() {
+                        bolts.places.take(&read.records);
+                        break;
+                    }
+                    cursor = read.last;
                 }
+                Err(why) if flume::is_slow(&why) => match silence.wait(screen, &host.clock).await {
+                    Waited::Over => {}
+                    Waited::Stopped => return Ok(stopped(host)),
+                    Waited::Silent => return Err(silent(host)),
+                },
                 // flume's host can be starting again, and the next look
                 // asks it once more.
-                Err(why) => say(screen, &unread(&mut told, why)),
+                Err(why) => {
+                    silence.is_broken();
+                    say(screen, &unread(&mut told, why));
+                }
             }
             // The last pass did not know that nobody asked for the merge,
             // and the next one asks.
@@ -378,6 +1309,15 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
             }
         }
     }
+}
+
+/// The refusal of a follow that flume answers nothing.
+fn silent(host: &Host) -> Refused {
+    Refused::Words(format!(
+        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on. Follow it again: {}",
+        silence(),
+        next_command(host, FOLLOW)
+    ))
 }
 
 /// The record that flume's store was not read because of `why`, said once.
@@ -427,10 +1367,23 @@ fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
     said
 }
 
-fn say(screen: &mut Screen, changes: &[Change]) {
+pub(super) fn say(screen: &mut Screen, changes: &[Change]) {
     for change in changes {
-        (screen.say)(&change.answer());
+        screen.says(&change.answer());
     }
+}
+
+/// Whether `change` says only that a read of flume got no answer in time.
+fn is_slow(change: &Change) -> bool {
+    change.words.as_deref().is_some_and(flume::is_slow)
+}
+
+/// Whether a read of the pass `made` got no answer in time.
+fn is_slow_pass(made: &Made) -> bool {
+    let pass = &made.pass;
+    pass.bolts.iter().any(|(_, _, change)| is_slow(change))
+        || pass.not_started.iter().any(|(_, why)| flume::is_slow(why))
+        || pass.unrecorded.iter().any(|each| flume::is_slow(&each.why))
 }
 
 /// `change`, where its words are not the last that failed of the piece.
@@ -442,13 +1395,18 @@ fn once(told: &mut Told, change: Change) -> Vec<Change> {
     vec![change]
 }
 
-/// The changes that a pass made, with what flume refused, said once.
+/// The changes that a pass made, with what flume refused, said once. What
+/// flume did not answer in time is no change.
 fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
     let mut said = Vec::new();
+    for unit in &made.pass.launched {
+        told.entry(unit.clone()).or_default().is_watched = true;
+    }
     let mut bolts = made.pass.bolts.iter().peekable();
     let mut of_bolts = |moved: usize, said: &mut Vec<Change>| {
         while let Some((_, id, change)) = bolts.next_if(|(at, _, _)| *at <= moved) {
             match change.change {
+                _ if is_slow(change) => {}
                 What::Started | What::MergeRequested | What::Landed => said.push(change.clone()),
                 _ => said.extend(once(told.entry(id.clone()).or_default(), change.clone())),
             }
@@ -476,7 +1434,8 @@ fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
         let change = Change::of(&each.unit.repository, &each.unit.name, What::NotRecorded);
         (&each.unit.unit, change, &each.why)
     });
-    for (id, change, why) in units.chain(unrecorded) {
+    let answered = units.chain(unrecorded);
+    for (id, change, why) in answered.filter(|(_, _, why)| !flume::is_slow(why)) {
         let change = Change {
             command: flume::unlocked(why),
             ..change.with_words(why)
@@ -515,7 +1474,12 @@ struct Running {
 /// The places of the plan that run: each started unit's that has not ended, and that of each
 /// bolt whose merge was asked for.
 fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Vec<Running> {
-    let mut of = |id: &str, repository: &str, name: String, place: String, at: &str| {
+    let mut of = |id: &str,
+                  repository: &str,
+                  name: String,
+                  place: String,
+                  at: &str,
+                  given: Option<Given>| {
         let piece = match clones.folder(run, repository) {
             Ok(folder) => Ok(Piece {
                 repository: repository.to_owned(),
@@ -523,6 +1487,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 place,
                 id: Some(at.to_owned()),
                 folder,
+                given,
             }),
             Err(why) => Err(Change::of(repository, &name, What::NotRecorded).with_words(why)),
         };
@@ -542,7 +1507,18 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         if let Some(unit) = standing.plan.unit(id) {
             let place = flume::place_name(&unit.kind, &unit.name);
             let name = unit.name.clone();
-            running.push(of(id, &unit.repository, name, place, &started.place));
+            let given = Given {
+                plans: false,
+                claims: unit.claims.clone(),
+            };
+            running.push(of(
+                id,
+                &unit.repository,
+                name,
+                place,
+                &started.place,
+                Some(given),
+            ));
         }
     }
     for place in &made.places {
@@ -560,6 +1536,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 branch(&bolt.name),
                 name,
                 at,
+                None,
             ));
         }
     }
@@ -572,20 +1549,34 @@ struct Looked {
     said: Vec<Change>,
     /// Whether nobody asked for the merge of a bolt that it looked at.
     is_unsubmitted: bool,
+    /// Whether flume answered a read of it.
+    is_answered: bool,
+    /// Where a read got no answer in time, the piece that the next look
+    /// begins with, so that one slow place does not hide the others.
+    next: Option<String>,
 }
 
+/// flume gave no answer to a read in time.
+struct Slow;
+
 /// Reads the status of each of `pieces`, and of each live fix that a bolt's
-/// names, which it adds to `fixes`, and gives what changed.
+/// names, which it adds to `fixes`, and gives what changed. It ends at its
+/// first read that gets no answer in time.
 fn look(
-    run: &dyn Run,
+    host: &Host,
     pieces: &[Running],
     told: &mut BTreeMap<String, Told>,
     fixes: &mut Vec<LiveFix>,
 ) -> Looked {
     let mut looked = Looked::default();
-    for Running { id, piece } in pieces {
+    for (at, Running { id, piece }) in pieces.iter().enumerate() {
+        let after = &pieces[(at + 1) % pieces.len()].id;
         let piece = match piece {
             Ok(piece) => piece,
+            Err(change) if is_slow(change) => {
+                looked.next = Some(after.clone());
+                return looked;
+            }
             Err(change) => {
                 let told = told.entry(id.clone()).or_default();
                 looked.said.extend(once(told, change.clone()));
@@ -593,8 +1584,14 @@ fn look(
             }
         };
         let told_of = told.entry(id.clone()).or_default();
-        let Some(place) = read(run, piece, told_of, &mut looked.said) else {
-            continue;
+        let is_watched = told_of.is_watched;
+        let place = match read(host, piece, told_of, &mut looked) {
+            Ok(Some(place)) => place,
+            Ok(None) => continue,
+            Err(Slow) => {
+                looked.next = Some(after.clone());
+                return looked;
+            }
         };
         looked.is_unsubmitted |= place.is_unsubmitted();
         for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
@@ -602,10 +1599,15 @@ fn look(
                 name: format!("fix/{}", fix.name),
                 place: fix.place.clone(),
                 id: None,
+                given: None,
                 ..piece.clone()
             };
-            let told = told.entry(fix.place.clone()).or_default();
-            read(run, &of_fix, told, &mut looked.said);
+            // A fix that no earlier look at its bolt found began since.
+            let told = told.entry(fix.place.clone()).or_insert_with(|| Told {
+                is_watched,
+                ..Told::default()
+            });
+            let status = read(host, &of_fix, told, &mut looked);
             if !fixes.iter().any(|each| each.piece == of_fix) {
                 fixes.push(LiveFix {
                     piece: of_fix,
@@ -614,28 +1616,56 @@ fn look(
                     is_over: false,
                 });
             }
+            if status.is_err() {
+                looked.next = Some(after.clone());
+                return looked;
+            }
         }
     }
     looked
 }
 
-/// Reads the status of `piece`, and adds to `said` what changed; none where
-/// flume gives no place of it.
-fn read(run: &dyn Run, piece: &Piece, told: &mut Told, said: &mut Vec<Change>) -> Option<Place> {
-    let place = match flume::status(run, &piece.folder, &piece.place) {
-        // Where it is none, its end is the next record of flume's store.
-        Ok(place) => place?,
+/// Reads the status of `piece`, and adds to `looked` what changed; none
+/// where flume gives no place of it.
+fn read(
+    host: &Host,
+    piece: &Piece,
+    told: &mut Told,
+    looked: &mut Looked,
+) -> Result<Option<Place>, Slow> {
+    let place = match flume::status(&*host.run, &piece.folder, &piece.place) {
+        Ok(place) => place,
+        Err(why) if flume::is_slow(&why) => return Err(Slow),
         Err(why) => {
+            looked.is_answered = true;
             let change = piece.change(What::NotRecorded).with_words(why);
-            said.extend(once(told, change));
-            return None;
+            looked.said.extend(once(told, change));
+            return Ok(None);
         }
     };
-    if piece.id.is_some() && place.store_id.is_some() && place.store_id != piece.id {
-        return None;
+    looked.is_answered = true;
+    let is_another = |place: &Place| {
+        piece.id.is_some() && place.store_id.is_some() && place.store_id != piece.id
+    };
+    // Where it is none, its end is the next record of flume's store.
+    let place = place.filter(|place| !is_another(place));
+    match &place {
+        Some(place) => looked.said.extend(changed(host, piece, told, place)),
+        None => told.doing = None,
     }
-    said.extend(changes(told, piece, &place));
-    Some(place)
+    Ok(place)
+}
+
+/// What `place`, the place of `piece` as flume gives it now, changes of what
+/// was `told` of it, with the new commits that the host's clone gives.
+pub(super) fn changed(host: &Host, piece: &Piece, told: &mut Told, place: &Place) -> Vec<Change> {
+    let base = place.base.as_deref();
+    let written = spans(told, piece, place).into_iter().filter_map(|span| {
+        let commits = commits::new(&*host.run, &piece.folder, base?, &span)?;
+        Some((span, commits))
+    });
+    let written: Vec<Written> = written.collect();
+    changes(told, piece, place, &written, (host.clock)())
 }
 
 /// The answer once nothing of the plan runs: that nothing is left, or,
@@ -701,29 +1731,53 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         of_bolt(&change_of(bolt, What::Waits).with_words(words));
     }
     if left.is_empty() {
-        let mut answer = Answer {
-            text: "done: nothing of the plan is left to run\n".to_owned(),
-            json: json!({"done": true}),
-        };
-        if standing.proposals.iter().any(|proposal| proposal.waits()) {
-            let next = next_command(host, WAITING);
-            answer.text = format!(
-                "done: nothing of the plan is left to run, and a proposal waits for your answer: {next}\n"
-            );
-            answer.json["next"] = json!([next]);
-        }
-        return Ok(answer);
+        let mut waiting = standing.proposals.iter();
+        let waits = waiting.any(|proposal| proposal.waits());
+        return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
     Err(Refused::Words(format!(
         "nothing of the plan runs, and this is left:\n  {}\nonce that is mended, go on with: {}",
         left.join("\n  "),
-        next_command(host, "rollway run --follow")
+        next_command(host, FOLLOW)
     )))
+}
+
+/// The answer that nothing is left, with the command `next` where a proposal
+/// waits.
+fn done(next: Option<String>) -> Answer {
+    let done = "done: nothing of the plan is left to run";
+    match next {
+        None => Answer {
+            text: format!("{done}\n"),
+            json: json!({"done": true}),
+        },
+        Some(next) => Answer {
+            text: format!("{done}, and a proposal waits for your answer: {next}\n"),
+            json: json!({"done": true, "next": [next]}),
+        },
+    }
+}
+
+/// The outcome of a run whose last value is `value`, as [`last_value`]
+/// gives it.
+pub(super) fn outcome_of(host: &Host, value: &Value) -> Outcome {
+    if let Some(error) = value.get("error") {
+        return Err(refused_of(error));
+    }
+    let next = value["next"][0].as_str().map(str::to_owned);
+    let answer = match value["done"].as_bool() {
+        Some(true) => done(next),
+        _ => stopped(host),
+    };
+    Ok(Answer {
+        text: answer.text,
+        json: value.clone(),
+    })
 }
 
 /// The answer to a person who stopped the waiting.
 fn stopped(host: &Host) -> Answer {
-    let next = next_command(host, "rollway run --follow");
+    let next = next_command(host, FOLLOW);
     Answer {
         text: format!("stopped following: what runs goes on. Follow it again: {next}\n"),
         json: json!({"done": false, "next": [next]}),
@@ -735,16 +1789,16 @@ fn stopped(host: &Host) -> Answer {
 #[cfg(test)]
 pub(super) mod world {
     use std::io;
+    use std::ops::Range;
     use std::os::unix::process::ExitStatusExt as _;
     use std::process::ExitStatus;
     use std::sync::{Arc, Mutex};
 
-    use serde_json::Value;
-    use weir_bounded::Halt;
+    use weir_bounded::{Halt, Stopped};
     use weir_resident::children::{Call, Ended};
 
     use super::*;
-    use crate::commands::support::ROLLWAY;
+    use crate::commands::support::{self, ROLLWAY};
 
     /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
     pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
@@ -764,6 +1818,8 @@ pub(super) mod world {
         /// flume launches the first fix of the bolt `the-bolt`, whose place
         /// stands so.
         Fixes(Value),
+        /// flume gives no answer to this look in time.
+        Slow,
         /// Before the merge of a bolt's place is asked for, flume refuses
         /// the look with these words, or gives a place that waits on
         /// nothing.
@@ -792,6 +1848,33 @@ pub(super) mod world {
         /// The read of the records that flume does not answer, by its
         /// number from 1.
         pub(in crate::commands) slow: Option<usize>,
+        /// The calls that are stopped at their limit: what they ask, as
+        /// `status`, and which of them, by their numbers from 1.
+        pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        /// The commits of each branch in the clone, by hash and subject,
+        /// the oldest first, past a base whose commit is `base`.
+        pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
+    }
+
+    /// The words by which [`State::answers`] says that a call was stopped.
+    const STOPPED: &str = "stopped at its limit";
+
+    /// The commits of `branch` up to `head` and past each of `not`.
+    pub(in crate::commands) fn between(
+        branch: &[(&str, &str)],
+        not: &[&str],
+        head: &str,
+    ) -> Vec<Commit> {
+        let at = |hash: &str| branch.iter().position(|each| each.0 == hash);
+        let from = not.iter().filter_map(|hash| at(hash)).max();
+        let from = from.map_or(0, |at| at + 1);
+        let to = at(head).map_or(0, |at| at + 1);
+        let commits = branch.get(from..to).unwrap_or_default().iter();
+        let commits = commits.map(|(hash, subject)| Commit {
+            hash: (*hash).to_owned(),
+            subject: (*subject).to_owned(),
+        });
+        commits.collect()
     }
 
     #[derive(Clone, Default)]
@@ -843,7 +1926,36 @@ pub(super) mod world {
                 }}));
         }
 
+        /// Whether this call of `act`, which is not kept yet, is stopped.
+        fn is_stopped(&self, act: &str) -> bool {
+            let number = 1 + self.calls.iter().filter(|call| call[0] == act).count();
+            let mut stops = self.stops.iter();
+            stops.any(|(of, which)| *of == act && which.contains(&number))
+        }
+
+        /// What git prints for `arguments`, past the folder that they name.
+        fn prints(&self, arguments: &[String]) -> Result<String, String> {
+            if self.is_stopped(&arguments[0]) {
+                return Err(STOPPED.into());
+            }
+            let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            Ok(match arguments[..] {
+                ["for-each-ref", ..] => "base\n".to_owned(),
+                ["log", .., "--"] => {
+                    let not = arguments.iter().position(|each| *each == "--not").unwrap();
+                    let past = &arguments[not + 1..arguments.len() - 1];
+                    let commits = between(&self.branch, past, arguments[not - 1]).into_iter();
+                    let lines = commits.map(|each| format!("{}\0{}\n", each.hash, each.subject));
+                    lines.collect()
+                }
+                _ => panic!("git {arguments:?} was asked"),
+            })
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
+            if self.is_stopped(&arguments[0]) {
+                return Err(STOPPED.into());
+            }
             let after = |option: &str| {
                 let at = arguments.iter().position(|each| each == option)?;
                 Some(arguments[at + 1].clone())
@@ -929,6 +2041,7 @@ pub(super) mod world {
                             );
                             Ok(json!({"status": {"places": [status]}}))
                         }
+                        Step::Slow => Err(STOPPED.into()),
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
                         Step::Lands(_) | Step::Drops | Step::Done => {
                             let (outcome, commit) = match step {
@@ -962,27 +2075,60 @@ pub(super) mod world {
     impl Run for World {
         fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
             let command = call.command();
-            assert_eq!(command.get_program(), "flume");
             let arguments = command
                 .get_args()
                 .map(|each| each.to_str().unwrap().to_owned());
-            let arguments: Vec<String> = arguments.collect();
+            let mut arguments: Vec<String> = arguments.collect();
             let mut state = self.0.lock().unwrap();
-            let answer = state.answers(&arguments);
-            state.calls.push(arguments);
-            let (code, answer) = match answer {
-                Ok(answer) => (0, answer),
-                Err(why) => (1, json!({"refused": {"refusal": {"reason": why}}})),
+            let refused = |why| {
+                (
+                    1,
+                    json!({"refused": {"refusal": {"reason": why}}}).to_string(),
+                )
             };
+            let answer = match command.get_program().to_str().unwrap() {
+                "flume" => state.answers(&arguments).map(|answer| answer.to_string()),
+                "git" => {
+                    assert_eq!(arguments[0], "-C");
+                    assert!(arguments[1].starts_with("/clones/"), "{arguments:?}");
+                    arguments.drain(..2);
+                    state.prints(&arguments)
+                }
+                other => panic!("{other} was asked"),
+            };
+            state.calls.push(arguments);
+            let is_stopped = answer.as_ref().is_err_and(|why| why == STOPPED);
+            let (code, answer) = answer.map_or_else(refused, |answer| (0, answer));
             Ok(Ended {
-                status: Some(ExitStatus::from_raw(code << 8)),
-                stopped: None,
-                stdout: answer.to_string().into_bytes(),
+                status: (!is_stopped).then(|| ExitStatus::from_raw(code << 8)),
+                stopped: is_stopped.then_some(Stopped::AtLimit),
+                stdout: answer.into_bytes(),
                 stderr: Vec::new(),
                 stdout_cut: false,
                 stderr_cut: false,
             })
         }
+    }
+
+    /// The status of a place at `stages`, each by its session, its state,
+    /// its start's number and the head at its end, the last of which is the
+    /// current one, of `program`; and whose branch, cut from `main`, is at
+    /// `head`.
+    pub(in crate::commands) fn at(
+        stages: &[(&str, &str, u32, Option<&str>)],
+        program: &str,
+        head: &str,
+    ) -> Value {
+        let given = stages.iter().map(|(name, state, starts, end)| {
+            json!({"name": name, "state": state, "starts": starts, "end": end.map(|head| json!({"head": head}))})
+        });
+        json!({
+            "current": stages[stages.len() - 1].0,
+            "stages": given.collect::<Vec<_>>(),
+            "agent": {"program": program, "started": "yes"},
+            "head": head,
+            "base": "main",
+        })
     }
 
     /// A place whose stage `code` works in its start number `starts`.
@@ -1013,9 +2159,40 @@ pub(super) mod world {
         let kept = Arc::clone(&told);
         let screen = Screen {
             say: Box::new(move |answer| kept.lock().unwrap().push(answer.clone())),
+            last: None,
+            lines: None,
             stop: Box::pin(stop),
         };
         (screen, told)
+    }
+
+    /// The moment at which the tests' looks begin.
+    pub(in crate::commands) fn support_now() -> OffsetDateTime {
+        OffsetDateTime::parse(support::NOW, &time::format_description::well_known::Rfc3339).unwrap()
+    }
+
+    /// A screen that keeps each record and each last line that it is given,
+    /// none where a line is taken away.
+    pub(in crate::commands) fn terminal(
+        stop: impl Future<Output = ()> + 'static,
+    ) -> (Screen, Arc<Mutex<Vec<Option<String>>>>) {
+        let shown: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+        let (said, drawn) = (Arc::clone(&shown), Arc::clone(&shown));
+        let screen = Screen {
+            say: Box::new(move |answer| said.lock().unwrap().push(Some(answer.text.clone()))),
+            last: Some(Box::new(move |line| {
+                drawn.lock().unwrap().push(line.map(str::to_owned));
+            })),
+            lines: None,
+            stop: Box::pin(stop),
+        };
+        (screen, shown)
+    }
+
+    /// Moves the clock of `host` with the kit's.
+    pub(in crate::commands) fn ticks(host: &mut Host) {
+        let start = Instant::now();
+        host.clock = Box::new(move || support_now() + start.elapsed());
     }
 }
 
@@ -1023,13 +2200,17 @@ pub(super) mod world {
 mod tests {
     use std::future::pending;
 
-    use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::world::{queued, screen, works, Step, World, FIX};
+    use super::world::{
+        at, between, queued, screen, support_now, terminal, ticks, works, Step, World, FIX,
+    };
     use super::*;
+    use crate::background::{Line, Reader};
+    use crate::commands::run;
     use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::flume::Launch;
+    use crate::store::DriveStore;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -1097,11 +2278,12 @@ mod tests {
                 said,
                 "started   bolt/the-bolt  from main\n\
                  started   first  from bolt/the-bolt\n\
-                 code      first  a Claude works\n\
+                 code      first  a Claude begins, with the piece's words and the rule rollway-keeps-the-plan\n\
+                 code      first  a Claude is done, in 0s\n\
                  checks    first  Sluice tests it\n\
                  landed    first  aaaaaaa on bolt/the-bolt\n\
                  started   second  from bolt/the-bolt\n\
-                 code      second  a Claude works\n\
+                 code      second  a Claude begins, with the piece's words and the rule rollway-keeps-the-plan\n\
                  landed    second  bbbbbbb on bolt/the-bolt\n\
                  merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
                  checks    bolt/the-bolt  Sluice tests it\n\
@@ -1152,10 +2334,12 @@ mod tests {
             assert_eq!(
                 said,
                 "started   tidy  from main\n\
-                 code      tidy  a Claude works\n\
+                 code      tidy  a Claude begins, with the piece's words\n\
+                 code      tidy  a Claude is done, in 0s\n\
                  checks    tidy  Sluice tests it\n\
                  sent back tidy  #1 failed on main: sh check.sh.\n\
-                 code      tidy  a Claude works\n\
+                 code      tidy  a Claude works again\n\
+                 code      tidy  a Claude is done, in 0s\n\
                  checks    tidy  Sluice tests it\n\
                  landed    tidy  aaaaaaa on main\n"
             );
@@ -1209,9 +2393,9 @@ mod tests {
                  started   tidy  from main\n\
                  waits     asks  at code  Which color is it?: \
                  flume retry chore--asks --stage code --words \"<your answer>\" --repository /clones/rollway\n\
-                 code      tidy  a Claude works\n\
+                 code      tidy  a Claude begins, with the piece's words\n\
                  landed    tidy  aaaaaaa on main\n\
-                 code      asks  a Claude works\n\
+                 code      asks  a Claude works again\n\
                  landed    asks  bbbbbbb on main\n"
             );
             done(outcome);
@@ -1381,7 +2565,7 @@ mod tests {
                  sent back bolt/the-bolt  #3 failed on main.\n\
                  waits     fix/the-bolt-1  at fix  Which one holds?: \
                  flume retry /places/fix--the-bolt-1 --stage fix --words \"<your answer>\" --repository /clones/rollway\n\
-                 code      fix/the-bolt-1  a Claude works\n\
+                 code      fix/the-bolt-1  a Claude works again\n\
                  landed    fix/the-bolt-1  bbbbbbb on bolt/the-bolt\n\
                  merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
                  checks    bolt/the-bolt  Sluice tests it\n\
@@ -1682,7 +2866,9 @@ mod tests {
             place: "chore--tidy".into(),
             id: None,
             folder: "/my clones/atlas".into(),
+            given: None,
         };
+        let now = support_now();
         let at = |state: &str, started: &str| -> Place {
             serde_json::from_value(json!({
                 "current": "code",
@@ -1692,15 +2878,929 @@ mod tests {
             .unwrap()
         };
         let mut told = Told::default();
-        let said = changes(&mut told, &piece, &at("starting", "no"));
+        let said = changes(&mut told, &piece, &at("starting", "no"), &[], now);
         assert_eq!(
             said[0].answer().text,
             "waits     tidy  at code  no terminal of flume's opens it, so start it in one: \
              sh -c \"$(flume status chore--tidy --json --repository '/my clones/atlas' | jq -r '.status.places[0].agent.printed')\"\n"
         );
-        assert_eq!(changes(&mut told, &piece, &at("starting", "no")), []);
-        let said = changes(&mut told, &piece, &at("begun", "yes"));
+        assert_eq!(
+            changes(&mut told, &piece, &at("starting", "no"), &[], now),
+            []
+        );
+        let said = changes(&mut told, &piece, &at("begun", "yes"), &[], now);
         assert_eq!(said[0].change, What::Stage);
+    }
+
+    /// Looks at the unit `greeting`, by the statuses and the clone that a
+    /// test gives.
+    struct Looks {
+        piece: Piece,
+        told: Told,
+        /// The clone's commits past the base, the oldest first.
+        branch: Vec<(&'static str, &'static str)>,
+        /// Whether the clone gives them.
+        gives: bool,
+    }
+
+    impl Looks {
+        /// Looks at the unit, which makes `claims` hold, of a follow that
+        /// launched it where `is_launched` holds.
+        fn new(claims: &[&str], is_launched: bool) -> Looks {
+            let claims = claims.iter().map(|claim| format!("{claim}@3a91c0d2e8f4"));
+            Looks {
+                piece: Piece {
+                    repository: "acme/atlas".into(),
+                    name: "greeting".into(),
+                    place: "change--greeting".into(),
+                    id: None,
+                    folder: "/clones/atlas".into(),
+                    given: Some(Given {
+                        plans: false,
+                        claims: claims.collect(),
+                    }),
+                },
+                told: Told {
+                    is_watched: is_launched,
+                    ..Told::default()
+                },
+                branch: Vec::new(),
+                gives: true,
+            }
+        }
+
+        /// What a look `seconds` after the first moment changes.
+        fn changes(&mut self, seconds: i64, status: Value) -> Vec<Change> {
+            let place: Place = serde_json::from_value(status).unwrap();
+            let spans = spans(&self.told, &self.piece, &place).into_iter();
+            let written = spans.filter(|_| self.gives).map(|span| {
+                let not: Vec<&str> = span.from.as_deref().into_iter().collect();
+                let commits = between(&self.branch, &not, &span.head);
+                (span, commits)
+            });
+            let written: Vec<Written> = written.collect();
+            let now = support_now() + time::Duration::seconds(seconds);
+            changes(&mut self.told, &self.piece, &place, &written, now)
+        }
+
+        /// The same as lines.
+        fn sees(&mut self, seconds: i64, status: Value) -> String {
+            let changes = self.changes(seconds, status);
+            changes.iter().map(|each| each.answer().text).collect()
+        }
+
+        fn line(&self, seconds: i64) -> Option<String> {
+            let now = support_now() + time::Duration::seconds(seconds);
+            self.told.last_line(now)
+        }
+    }
+
+    /// The status of a place at its one stage `code`, its branch at `head`.
+    fn code(state: &str, starts: u32, head: &str) -> Value {
+        let end = (state == "delivered").then_some(head);
+        at(&[("code", state, starts, end)], "claude", head)
+    }
+
+    const FRIENDLY: &str = "a-greeting-is-friendly";
+
+    /// A unit's agent begins with the piece's words, and the rules where the
+    /// unit has them.
+    #[test]
+    fn an_agents_start_with_what_it_was_given() {
+        for (claims, given) in [
+            (&[FRIENDLY][..], " and the rule a-greeting-is-friendly"),
+            (
+                &[FRIENDLY, "b", "c"],
+                " and the rules a-greeting-is-friendly and 2 more",
+            ),
+            (&[], ""),
+        ] {
+            let mut looks = Looks::new(claims, true);
+            assert_eq!(
+                looks.sees(0, code("begun", 1, "base")),
+                format!("code      greeting  a Claude begins, with the piece's words{given}\n")
+            );
+            assert_eq!(looks.sees(2, code("begun", 1, "base")), "");
+            let again = looks.sees(4, code("begun", 2, "base"));
+            assert_eq!(again, "code      greeting  a Claude works again\n");
+        }
+    }
+
+    /// The agent of a later stage was given nothing that Rollway knows.
+    #[test]
+    fn an_agents_start_at_a_later_stage() {
+        let mut looks = Looks::new(&[FRIENDLY], true);
+        looks.sees(
+            0,
+            at(&[("main.propose#1/1", "begun", 1, None)], "claude", A),
+        );
+        let stages = [
+            ("main.propose#1/1", "delivered", 1, Some(A)),
+            ("main.apply#1/1", "begun", 1, None),
+        ];
+        let said = looks.changes(60, at(&stages, "claude", A));
+        let start = said.last().unwrap();
+        assert_eq!(start.answer().text, "apply     greeting  a Claude begins\n");
+        assert_eq!(start.given, None);
+    }
+
+    /// A follow that comes later did not see the agent begin, though flume
+    /// gives when it did.
+    #[test]
+    fn an_agents_start_that_a_later_follow_finds() {
+        let works = "greeting  a Claude works, with the piece's words and the rule a-greeting-is-friendly\n";
+        let mut looks = Looks::new(&[FRIENDLY], false);
+        let said = looks.sees(0, code("begun", 1, "base"));
+        assert_eq!(said, format!("code      {works}"));
+        let mut looks = Looks::new(&[FRIENDLY], false);
+        let mut place = at(&[("main.code#1/1", "begun", 1, None)], "claude", "base");
+        place["statechart"] = json!({"regions": [{
+            "region": "main.code.run", "state": "working",
+            "since": (support_now() - time::Duration::seconds(60)).unix_timestamp(),
+        }]});
+        let said = looks.sees(0, place);
+        assert_eq!(said, format!("code      {works}"));
+        assert_eq!(
+            looks.line(5).unwrap(),
+            "code      greeting  at work for 1m 5s"
+        );
+    }
+
+    /// A fix that a bolt names begins with nothing given.
+    #[test]
+    fn an_agents_start_at_a_fix() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            let steps = [
+                queued("3", json!("under_test")),
+                Step::Fixes(mended("live", None)),
+                Step::Is(mended("live", None)),
+                Step::Is(mended("landed", Some("unsubmitted"))),
+                Step::Lands(C),
+            ];
+            world.goes("bolt--the-bolt", &steps);
+            world.goes(FIX, &[works(1), Step::Lands(B)]);
+            let (said, _) = followed(&mut host).await;
+            let begins = "code      fix/the-bolt-1  a Claude begins\n";
+            assert!(said.contains(begins), "{said}");
+        });
+    }
+
+    /// Each commit that an agent makes between two looks is said once, the
+    /// oldest first.
+    #[test]
+    fn an_agents_commits_between_two_looks() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "greeting")]).await;
+            world.0.lock().unwrap().branch =
+                vec![(A, "test: greet a friend"), (B, "feat: say hello friend")];
+            let steps = [
+                Step::Is(code("begun", 1, "base")),
+                Step::Is(code("begun", 1, B)),
+                Step::Is(code("begun", 1, B)),
+                Step::Is(code("delivered", 1, B)),
+                Step::Lands(B),
+            ];
+            world.goes("chore--greeting", &steps);
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                said,
+                "started   greeting  from main\n\
+                 code      greeting  a Claude begins, with the piece's words\n\
+                 code      greeting  a Claude wrote: test: greet a friend\n\
+                 code      greeting  a Claude wrote: feat: say hello friend\n\
+                 code      greeting  a Claude is done, 2 commits in 0s\n\
+                 landed    greeting  bbbbbbb on main\n"
+            );
+            done(outcome);
+            // At the start and where the head moved, and at no other look.
+            assert_eq!(world.calls("log").len(), 2);
+        });
+    }
+
+    /// A clone that does not give the commits is asked again at the next
+    /// look, also once their stage has ended.
+    #[test]
+    fn an_agents_commits_that_the_clone_gives_later() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "greeting")]).await;
+            {
+                let mut state = world.0.lock().unwrap();
+                state.branch = vec![(A, "test: greet a friend")];
+                state.stops = vec![("log", 1..2)];
+            }
+            let steps = [
+                Step::Is(code("begun", 1, A)),
+                Step::Is(code("begun", 1, A)),
+                Step::Is(code("begun", 1, A)),
+                Step::Lands(A),
+            ];
+            world.goes("chore--greeting", &steps);
+            let (said, _) = followed(&mut host).await;
+            assert_eq!(
+                said,
+                "started   greeting  from main\n\
+                 code      greeting  a Claude begins, with the piece's words\n\
+                 code      greeting  a Claude wrote: test: greet a friend\n\
+                 landed    greeting  aaaaaaa on main\n"
+            );
+        });
+
+        let mut looks = Looks::new(&[], true);
+        looks.branch = vec![(A, "test: greet a friend")];
+        looks.sees(0, code("begun", 1, "base"));
+        looks.gives = false;
+        let end = "code      greeting  a Claude is done, in 4s\n";
+        assert_eq!(looks.sees(4, code("delivered", 1, A)), end);
+        looks.gives = true;
+        let wrote = "code      greeting  a Claude wrote: test: greet a friend\n";
+        assert_eq!(looks.sees(8, code("delivered", 1, A)), wrote);
+        assert_eq!(looks.sees(12, code("delivered", 1, A)), "");
+    }
+
+    /// The tasks done are said at each change of their number, from the
+    /// first one done on.
+    #[test]
+    fn an_agents_tasks() {
+        let mut looks = Looks::new(&[], true);
+        let mut said = Vec::new();
+        for done in [0, 3, 3, 4] {
+            let mut place = at(&[("main.apply#1/1", "begun", 1, None)], "claude", "base");
+            let tasks = (0..13).map(|n| json!({"text": "a task", "ticked": n < done}));
+            place["tasks"] = tasks.collect();
+            said.push(looks.sees(0, place));
+        }
+        assert_eq!(
+            said,
+            [
+                "apply     greeting  a Claude begins, with the piece's words\n",
+                "apply     greeting  3 of 13 tasks done\n",
+                "",
+                "apply     greeting  4 of 13 tasks done\n",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_agents_end_with_one_commit() {
+        let mut looks = Looks::new(&[], true);
+        looks.branch = vec![(A, "feat: say hello friend")];
+        looks.sees(0, code("begun", 1, "base"));
+        assert_eq!(
+            looks.sees(92, code("delivered", 1, A)),
+            "code      greeting  a Claude wrote: feat: say hello friend\n\
+             code      greeting  a Claude is done, 1 commit in 1m 32s\n"
+        );
+        assert_eq!(looks.sees(94, code("delivered", 1, A)), "");
+    }
+
+    /// No commit is said where the head stands as it did at the start, and
+    /// where it moved with no commit that is known, no count.
+    #[test]
+    fn an_agents_end_with_no_commit() {
+        let mut looks = Looks::new(&[], true);
+        looks.sees(0, code("begun", 1, "base"));
+        let end = "code      greeting  a Claude is done, no commit in 2h 5m\n";
+        assert_eq!(looks.sees(7_509, code("delivered", 1, "base")), end);
+
+        let mut looks = Looks::new(&[], true);
+        looks.sees(0, code("begun", 1, "base"));
+        let end = "code      greeting  a Claude is done, in 45s\n";
+        assert_eq!(looks.sees(45, code("delivered", 1, C)), end);
+    }
+
+    /// A start that neither a look nor flume gives leaves out the time, and
+    /// flume's own is counted from.
+    #[test]
+    fn an_agents_end_whose_start_nobody_saw() {
+        let mut looks = Looks::new(&[], false);
+        looks.branch = vec![(A, "feat: say hello friend")];
+        looks.sees(0, code("begun", 1, A));
+        let end = "code      greeting  a Claude is done, 1 commit\n";
+        assert_eq!(looks.sees(92, code("delivered", 1, A)), end);
+
+        let mut looks = Looks::new(&[], false);
+        looks.branch = vec![(A, "feat: say hello friend")];
+        let mut place = at(&[("main.code#1/1", "begun", 1, None)], "claude", A);
+        place["statechart"] = json!({"regions": [{
+            "region": "main.code.run", "state": "working",
+            "since": (support_now() - time::Duration::seconds(60)).unix_timestamp(),
+        }]});
+        looks.sees(0, place);
+        let stages = [("main.code#1/1", "delivered", 1, Some(A))];
+        let end = "code      greeting  a Claude is done, 1 commit in 1m 32s\n";
+        assert_eq!(looks.sees(32, at(&stages, "claude", A)), end);
+    }
+
+    /// An agent that stopped short is said by what its place waits for.
+    #[test]
+    fn an_agents_end_that_stops_short() {
+        let mut looks = Looks::new(&[], true);
+        looks.sees(0, code("begun", 1, "base"));
+        let mut place = code("stopped", 1, "base");
+        place["waiting_on"] =
+            json!({"act": "retry", "stage": "code", "why": "answer", "words": "Which color?"});
+        assert_eq!(
+            looks.sees(4, place),
+            "waits     greeting  at code  Which color?: flume retry change--greeting \
+             --stage code --words \"<your answer>\" --repository /clones/atlas\n"
+        );
+        assert_eq!(looks.line(5), None);
+    }
+
+    /// Where one stage ended and the next began between two looks, each
+    /// commit is said of its own stage, whose end comes before the next
+    /// one's start.
+    #[test]
+    fn an_agents_end_and_the_next_ones_start() {
+        let mut looks = Looks::new(&[], true);
+        looks.branch = vec![(A, "docs: propose"), (B, "feat: say hello")];
+        let propose = |state, end| ("main.propose#1/1", state, 1, end);
+        looks.sees(0, at(&[propose("begun", None)], "claude", "base"));
+        let stages = [
+            propose("delivered", Some(A)),
+            ("main.apply#1/1", "begun", 1, None),
+        ];
+        assert_eq!(
+            looks.sees(10, at(&stages, "claude", B)),
+            "propose   greeting  a Claude wrote: docs: propose\n\
+             propose   greeting  a Claude is done, 1 commit in 10s\n\
+             apply     greeting  a Claude begins\n\
+             apply     greeting  a Claude wrote: feat: say hello\n"
+        );
+    }
+
+    /// The last line counts at each second, goes before each record, and is
+    /// gone at the end; a screen with none gets the records alone.
+    #[test]
+    fn the_last_line_of_a_follow() {
+        for is_terminal in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                ticks(&mut host);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+                let records = [
+                    "started   tidy  from main\n",
+                    "code      tidy  a Claude begins, with the piece's words\n",
+                    "landed    tidy  aaaaaaa on main\n",
+                ];
+                if !is_terminal {
+                    let (said, _) = followed(&mut host).await;
+                    assert_eq!(said, records.concat());
+                    return;
+                }
+                let (mut screen, shown) = terminal(pending());
+                done(follow(&mut host, None, &mut screen).await);
+                drop(screen);
+                let shown = shown.lock().unwrap().clone();
+                let lines: Vec<&str> = shown.iter().flatten().map(String::as_str).collect();
+                let counts = [
+                    "code      tidy  at work for 0s",
+                    "code      tidy  at work for 1s",
+                ];
+                assert!(
+                    lines.starts_with(&[&records[..2], &counts].concat()),
+                    "{lines:?}"
+                );
+                let last = shown
+                    .iter()
+                    .rposition(|each| each.as_deref() == Some(records[2]));
+                assert_eq!(shown[last.unwrap() - 1], None);
+                assert_eq!(shown.last(), Some(&None));
+            });
+        }
+    }
+
+    /// The last line of an agent at work, with and without a known start,
+    /// and of one that waits for what it started last.
+    #[test]
+    fn the_last_line_of_one_agent() {
+        let mut looks = Looks::new(&[], true);
+        looks.sees(0, code("begun", 1, "base"));
+        let line = |looks: &Looks| looks.line(130).unwrap();
+        assert_eq!(line(&looks), "code      greeting  at work for 2m 10s");
+        let mut late = Looks::new(&[], false);
+        late.sees(0, code("begun", 1, "base"));
+        assert_eq!(line(&late), "code      greeting  at work");
+
+        let since = |seconds: i64| {
+            (support_now() + time::Duration::seconds(130 - seconds)).unix_timestamp()
+        };
+        let suite = json!({"id": "2", "description": "run the suite", "since": since(275)});
+        let listener = json!({"id": "1", "description": "listen", "since": since(900)});
+        let unnamed = json!({"id": "3", "description": null, "since": since(275)});
+        for (tasks, waits) in [
+            (json!([suite]), " 4m 35s ago: run the suite"),
+            (json!([unnamed]), " 4m 35s ago"),
+            (json!([suite, listener]), " 4m 35s ago: run the suite"),
+            (json!([]), ""),
+        ] {
+            let mut place = code("begun", 1, "base");
+            place["agent"]["state"] = json!("waiting");
+            place["agent"]["own_work"] = json!("yes");
+            place["agent"]["own_tasks"] = tasks;
+            looks.sees(120, place);
+            let expected = format!("code      greeting  waits for what it started{waits}");
+            assert_eq!(line(&looks), expected);
+        }
+    }
+
+    /// Of several agents the last line is that of the one at work longest.
+    #[test]
+    fn the_last_line_of_several_agents() {
+        let doing = |piece: &str, began: Option<i64>| Doing {
+            piece: piece.into(),
+            stage: "code".into(),
+            began: began.map(|began| support_now() + time::Duration::seconds(began)),
+            waits: None,
+        };
+        let all = [
+            doing("late", Some(30)),
+            doing("unknown", None),
+            doing("first", Some(10)),
+        ];
+        let line = |doing: &[Doing]| {
+            last_line(
+                doing.iter(),
+                support_now() + time::Duration::seconds(60),
+                None,
+            )
+        };
+        let expected = "code      first  at work for 50s, and 2 more agents run";
+        assert_eq!(line(&all).as_deref(), Some(expected));
+        let expected = "code      late  at work for 30s, and 1 more agent runs";
+        assert_eq!(line(&all[..2]).as_deref(), Some(expected));
+        assert_eq!(line(&[]), None);
+    }
+
+    const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
+
+    /// A follow of the piece `tidy`, whose place goes by `steps`, where the
+    /// calls `stops` get no answer in time.
+    async fn slowly(
+        kit: &Kit,
+        steps: &[Step],
+        stops: Vec<(&'static str, std::ops::Range<usize>)>,
+    ) -> (String, Outcome, World) {
+        let (mut host, world) = host(kit);
+        approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", steps);
+        world.0.lock().unwrap().stops = stops;
+        let (said, outcome) = followed(&mut host).await;
+        (said, outcome, world)
+    }
+
+    /// One status that gets no answer in time is said once, and asked again
+    /// after 30 seconds.
+    #[test]
+    fn a_slow_flume_at_one_status() {
+        kit::run(Setup::default(), |kit| async move {
+            let start = Instant::now();
+            let steps = [works(1), Step::Slow, works(1), Step::Lands(A)];
+            let (said, outcome, _) = slowly(&kit, &steps, Vec::new()).await;
+            assert_eq!(
+                said,
+                format!(
+                    "started   tidy  from main\n\
+                     code      tidy  a Claude begins, with the piece's words\n\
+                     {SLOWLY}landed    tidy  aaaaaaa on main\n"
+                )
+            );
+            done(outcome);
+            assert!(start.elapsed() >= SLOW, "{:?}", start.elapsed());
+        });
+    }
+
+    /// In a terminal the last line says it, and counts down.
+    #[test]
+    fn a_slow_flume_in_a_terminal() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[Step::Slow, Step::Lands(A)]);
+            let (mut screen, shown) = terminal(pending());
+            done(follow(&mut host, None, &mut screen).await);
+            let shown = shown.lock().unwrap().clone();
+            for left in [30, 29, 1] {
+                let line = format!("Flume is slow to answer; asked again in {left} s");
+                let count = shown.iter().filter(|each| each.as_ref() == Some(&line));
+                assert_eq!(count.count(), 1, "{line}: {shown:?}");
+            }
+            assert!(!shown.contains(&Some(SLOWLY.to_owned())), "{shown:?}");
+        });
+    }
+
+    /// A place whose status never comes in time hides no other piece, which
+    /// is said and lands.
+    #[test]
+    fn a_slow_flume_at_one_of_two_pieces() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let pieces = [no_bolt(&id(0xc1), "slow"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &pieces).await;
+            world.goes("chore--slow", &[Step::Slow]);
+            world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            follow(&mut host, None, &mut screen).await.unwrap();
+            let told = told.lock().unwrap();
+            let said: String = told.iter().map(|each| each.text.clone()).collect();
+            for line in [
+                SLOWLY,
+                "code      tidy  a Claude begins, with the piece's words\n",
+                "landed    tidy  aaaaaaa on main\n",
+            ] {
+                assert!(said.contains(line), "{line}: {said}");
+            }
+            assert!(!said.contains("not recorded"), "{said}");
+        });
+    }
+
+    /// A read after a launch, a clone and a first read that get no answer
+    /// in time: each is said once, and a later pass starts the piece or
+    /// records its start, by one launch in the end.
+    #[test]
+    fn a_slow_flume_at_a_pass() {
+        for stops in [("launches", 2..3), ("clone", 1..2), ("launches", 1..2)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let steps = [works(1), Step::Lands(A)];
+                let (said, outcome, world) = slowly(&kit, &steps, vec![stops.clone()]).await;
+                assert_eq!(
+                    said,
+                    format!(
+                        "{SLOWLY}started   tidy  from main\n\
+                         code      tidy  a Claude begins, with the piece's words\n\
+                         landed    tidy  aaaaaaa on main\n"
+                    ),
+                    "{stops:?}"
+                );
+                done(outcome);
+                assert_eq!(world.calls("launch").len(), 1, "{stops:?}");
+            });
+        }
+    }
+
+    /// Where flume answers nothing for 30 minutes the follow ends, and says
+    /// how it goes on.
+    #[test]
+    fn a_slow_flume_that_stays_silent() {
+        kit::run(Setup::default(), |kit| async move {
+            let start = Instant::now();
+            let never = [("launches", 3..usize::MAX), ("status", 2..usize::MAX)];
+            let (said, outcome, _) = slowly(&kit, &[works(1)], never.to_vec()).await;
+            assert_eq!(said.matches(SLOWLY).count(), 1, "{said}");
+            assert!(!said.contains("not recorded"), "{said}");
+            let words = left(outcome);
+            assert_eq!(words.matches("not recorded").count(), 1, "{words}");
+            for part in ["What runs goes on", "rollway run --follow"] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            let took = start.elapsed();
+            assert!(took >= SILENT && took < SILENT + SLOW * 2, "{took:?}");
+        });
+    }
+
+    /// The other yes of a test: the piece `later`, approved.
+    async fn later(host: &Host) {
+        approved(host, id(0xa2), &[], &[no_bolt(&id(0xc2), "later")]).await;
+    }
+
+    async fn count(host: &Host) -> u64 {
+        host.store.reading(|reading| reading.count()).await.unwrap()
+    }
+
+    /// The lines of the drive's file that `is` holds for.
+    fn lines(host: &Host, is: fn(&Line) -> bool) -> Vec<Line> {
+        let mut lines = Reader::of(&host.store.run().unwrap()).new_lines();
+        lines.retain(is);
+        lines
+    }
+
+    /// `rollway run` beside a follow says that a run is at work, asks flume
+    /// nothing and writes nothing; one of another drive makes its pass, and
+    /// so does one once the follow has ended.
+    #[test]
+    fn a_run_at_work_and_a_single_pass() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut first, world) = host(&kit);
+            let (mut beside, others) = host(&kit);
+            let (mut theirs, away) = host(&kit);
+            let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
+            let drive = weir_resident::store::DriveId::new("d1").unwrap();
+            let build = crate::store::open::tests::build();
+            theirs.store = DriveStore::new(Some(data), Some(state), drive, None, build);
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes(
+                "chore--tidy",
+                &[works(1), works(1), works(1), Step::Lands(A)],
+            );
+            let passes = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let before = count(&beside).await;
+                let answer = run::run(&mut beside, None).await.unwrap();
+                assert_eq!(count(&beside).await, before);
+                assert_eq!(answer.json["at_work"], true);
+                assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+                assert_eq!(answer.json["started"], json!([]));
+                assert!(
+                    answer.text.starts_with("a run is at work"),
+                    "{}",
+                    answer.text
+                );
+                assert!(others.0.lock().unwrap().calls.is_empty());
+
+                let answer = run::run(&mut theirs, None).await.unwrap();
+                assert_eq!(answer.json["at_work"], Value::Null);
+                assert_eq!(away.calls("launches").len(), 1);
+            };
+            let ((_, outcome), ()) = tokio::join!(followed(&mut first), passes);
+            done(outcome);
+            let answer = run::run(&mut beside, None).await.unwrap();
+            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+        });
+    }
+
+    /// The file of a follow holds what `--json` prints, with a slow flume as
+    /// one record also where the screen has a last line; and one that cannot
+    /// be written stops no pass.
+    #[test]
+    fn the_file_of_a_follow() {
+        for is_terminal in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                let steps = [works(1), Step::Slow, works(1), Step::Lands(A)];
+                world.goes("change--first", &steps);
+                world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+                let (mut screen, told) = screen(pending());
+                if is_terminal {
+                    screen.last = Some(Box::new(|_| {}));
+                }
+                let answer = follow(&mut host, None, &mut screen).await.unwrap();
+                let told = told.lock().unwrap();
+                let printed: Vec<Value> = told.iter().map(|each| each.json.clone()).collect();
+                let is_slow = |value: &&Value| value["change"] == "slow";
+                assert_eq!(
+                    printed.iter().filter(is_slow).count(),
+                    usize::from(!is_terminal)
+                );
+                let records = lines(&host, |line| matches!(line, Line::Record(..)));
+                let mut kept = records.iter().map(|line| match line {
+                    Line::Record(_, value) => value.clone(),
+                    _ => unreachable!(),
+                });
+                let kept: Vec<Value> = kept.by_ref().collect();
+                assert_eq!(kept.iter().filter(is_slow).count(), 1);
+                let rest = |of: &[Value]| -> Vec<Value> {
+                    of.iter().filter(|each| !is_slow(each)).cloned().collect()
+                };
+                assert_eq!(rest(&kept), rest(&printed));
+                let file = lines(&host, |_| true);
+                assert!(matches!(&file[0], Line::Read(read) if read.yes == 2));
+                assert_eq!(file.last(), Some(&Line::Last(answer.json)));
+                let does = |line: &Line| matches!(line, Line::Doing(does) if !does.is_empty());
+                assert_eq!(file.iter().filter(|line| does(line)).count(), 1);
+            });
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let folder = host.store.run().unwrap();
+            std::fs::create_dir_all(folder.path().join("lines.jsonl")).unwrap();
+            let (said, outcome) = followed(&mut host).await;
+            assert!(
+                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                "{said}"
+            );
+            done(outcome);
+        });
+    }
+
+    /// A yes that is given while the first unit works, and one while flume
+    /// is slow: the next look finds it, and its unit starts while the first
+    /// still works. The follow's own writes bring no look at the store that
+    /// finds something.
+    #[test]
+    fn a_second_yes_while_a_unit_works() {
+        for (is_slow, at_most) in [(false, 10), (true, 32)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut follows, world) = host(&kit);
+                let (gives, _) = host(&kit);
+                approved(&follows, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let mut steps = vec![works(1); 8];
+                if is_slow {
+                    steps.insert(1, Step::Slow);
+                }
+                steps.push(Step::Lands(A));
+                world.goes("chore--tidy", &steps);
+                world.goes("chore--later", &[works(1), Step::Lands(B)]);
+                let yes = async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    assert_eq!(world.launched(), ["chore--tidy"]);
+                    later(&gives).await;
+                    let start = Instant::now();
+                    while world.launched().len() < 2 {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    let took = start.elapsed();
+                    assert!(took <= Duration::from_secs(at_most), "{took:?}");
+                };
+                let ((said, outcome), ()) = tokio::join!(followed(&mut follows), yes);
+                done(outcome);
+                assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+                let at = |line: &str| said.find(line).unwrap_or_else(|| panic!("{line}: {said}"));
+                assert!(at("started   later") < at("landed    tidy"), "{said}");
+                let reads = lines(&follows, |line| matches!(line, Line::Read(_)));
+                assert_eq!(reads.len(), 2, "{reads:?}");
+            });
+        }
+    }
+
+    /// Rollway's store held by another at one look is said once, and the
+    /// follow goes on.
+    #[test]
+    fn a_second_yes_past_a_held_store() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut follows, world) = host(&kit);
+            let (gives, _) = host(&kit);
+            let short = Duration::from_secs(1);
+            follows.store = follows.store.clone().waiting(short, short);
+            approved(&follows, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let mut steps = vec![works(1); 9];
+            steps.push(Step::Lands(A));
+            world.goes("chore--tidy", &steps);
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let holds = async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let folders = crate::store::open::tests::folders(&kit);
+                let drive = crate::drive::local();
+                let held = crate::store::open::open(
+                    &folders,
+                    crate::store::open::tests::build(),
+                    &drive,
+                    None,
+                    kit.tasks().tracker(),
+                    kit.tasks().token().child_token(),
+                );
+                let held = held.await.unwrap();
+                tokio::time::sleep(Duration::from_secs(25)).await;
+                held.shut().await.unwrap();
+                later(&gives).await;
+            };
+            let ((said, outcome), ()) = tokio::join!(followed(&mut follows), holds);
+            done(outcome);
+            assert_eq!(said.matches("Rollway's store").count(), 1, "{said}");
+            assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+        });
+    }
+
+    /// The time of day is 8 hours later at one look, and flume is slow at
+    /// it: the follow goes on, and launches nothing twice.
+    #[test]
+    fn a_computer_that_slept() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let start = Instant::now();
+            host.clock = Box::new(move || {
+                let slept = if start.elapsed() > Duration::from_secs(3) {
+                    8
+                } else {
+                    0
+                };
+                support_now() + start.elapsed() + time::Duration::hours(slept)
+            });
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let steps = [works(1), works(1), Step::Slow, works(1), Step::Lands(A)];
+            world.goes("chore--tidy", &steps);
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                said,
+                format!(
+                    "started   tidy  from main\n\
+                     code      tidy  a Claude begins, with the piece's words\n\
+                     {SLOWLY}landed    tidy  aaaaaaa on main\n"
+                )
+            );
+            done(outcome);
+            assert!((host.clock)() - support_now() > time::Duration::hours(8));
+            assert_eq!(world.launched(), ["chore--tidy"]);
+        });
+    }
+
+    /// The run for a yes, in the background, and its outcome.
+    async fn followed_for(host: &mut Host, yes: i64) -> Outcome {
+        let (mut screen, _) = screen(pending());
+        let day = Duration::from_secs(86_400);
+        let follow = follow_for(host, None, yes, &mut screen);
+        tokio::time::timeout(day, follow).await.unwrap()
+    }
+
+    async fn newest(host: &Host) -> i64 {
+        let newest = host.store.reading(|reading| reading.newest_yes());
+        newest.await.unwrap()
+    }
+
+    /// A yes after the last pass of a run, which has written its last value
+    /// and still holds the lock; and one beside a single pass, which writes
+    /// no line: the run of the yes begins once the lock is free.
+    #[test]
+    fn no_yes_is_lost_beside_what_ends() {
+        for is_run in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                let folder = host.store.run().unwrap();
+                let held = folder.take().await.unwrap().unwrap();
+                if is_run {
+                    let mut lines = Lines::of(&folder);
+                    lines.read(&Read::default());
+                    lines.write(&json!({"done": true}));
+                }
+                later(&host).await;
+                world.goes("chore--later", &[works(1), Step::Lands(B)]);
+                let yes = newest(&host).await;
+                let ends = async {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    assert!(world.launched().is_empty());
+                    drop(held);
+                };
+                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
+                done(outcome);
+                assert_eq!(world.launched(), ["chore--later"]);
+            });
+        }
+    }
+
+    /// A yes that the run at work reads: its own run ends with no call of
+    /// flume.
+    #[test]
+    fn no_yes_is_lost_that_a_run_reads() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut first, world) = host(&kit);
+            let (mut second, others) = host(&kit);
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let mut steps = vec![works(1); 6];
+            steps.push(Step::Lands(A));
+            world.goes("chore--tidy", &steps);
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let yes = async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                later(&second).await;
+                let yes = newest(&second).await;
+                let answer = followed_for(&mut second, yes).await.unwrap();
+                assert_eq!(answer.json["done"], false);
+                assert!(second.store.run().unwrap().is_held());
+            };
+            let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
+            done(outcome);
+            assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+            assert!(others.0.lock().unwrap().calls.is_empty());
+        });
+    }
+
+    /// Two yeses with no run at work, and a run for each: one of them does
+    /// the work of both.
+    #[test]
+    fn no_yes_is_lost_of_two_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut first, world) = host(&kit);
+            let (mut second, _) = host(&kit);
+            second.run = Box::new(world.clone());
+            approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let one = newest(&first).await;
+            later(&first).await;
+            let two = newest(&first).await;
+            assert!(one < two);
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let (one, two) = tokio::join!(
+                followed_for(&mut first, one),
+                followed_for(&mut second, two)
+            );
+            let whole = [one, two].map(|outcome| outcome.unwrap().json["done"] == true);
+            assert_eq!(whole.iter().filter(|whole| **whole).count(), 1);
+            let mut launched = world.launched();
+            launched.sort();
+            assert_eq!(launched, ["chore--later", "chore--tidy"]);
+        });
+    }
+
+    /// The fields that a record has beside those that `fields` gives.
+    fn whole(fields: Value) -> Value {
+        let mut whole = json!({
+            "repository": "acme/atlas", "piece": "greeting", "change": null, "stage": null,
+            "words": null, "branch": null, "commit": null, "command": null, "agent": null,
+            "given": null, "subject": null, "tasks": null, "commits": null,
+            "started_at": null, "finished_at": null, "asks_again_at": null,
+        });
+        for (field, value) in fields.as_object().unwrap() {
+            whole[field.as_str()] = value.clone();
+        }
+        whole
     }
 
     /// A change as `--json` gives it: one object, with each of its members.
@@ -1713,10 +3813,65 @@ mod tests {
         };
         assert_eq!(
             change.answer().json,
-            json!({
-                "repository": "acme/atlas", "piece": "tidy", "change": "landed", "stage": null,
-                "words": null, "branch": "main", "commit": A, "command": null,
-            })
+            whole(json!({"piece": "tidy", "change": "landed", "branch": "main", "commit": A}))
         );
+    }
+
+    /// The records of an agent as `--json` gives them: its start, a commit,
+    /// the tasks and its end; and that of a slow flume.
+    #[test]
+    fn an_agent_as_json() {
+        let mut looks = Looks::new(&[FRIENDLY], true);
+        looks.branch = vec![(A, "feat: say hello friend")];
+        let mut said = looks.changes(0, code("begun", 1, "base"));
+        let mut place = code("delivered", 1, A);
+        place["tasks"] = json!([{"ticked": true}, {"ticked": false}]);
+        said.extend(looks.changes(92, place));
+        let said: Vec<Value> = said.iter().map(|each| each.answer().json).collect();
+        let of = |fields: Value| {
+            let mut whole = whole(fields);
+            whole["stage"] = json!("code");
+            whole["agent"] = json!("claude");
+            whole
+        };
+        assert_eq!(
+            said,
+            [
+                of(json!({
+                    "change": "stage",
+                    "words": "a Claude begins, with the piece's words and the rule a-greeting-is-friendly",
+                    "given": {"words": true, "claims": ["a-greeting-is-friendly@3a91c0d2e8f4"]},
+                    "started_at": "2026-12-11T09:00:00Z",
+                })),
+                of(json!({
+                    "change": "wrote", "words": "a Claude wrote: feat: say hello friend",
+                    "subject": "feat: say hello friend", "commit": A,
+                })),
+                of(json!({
+                    "change": "tasks", "words": "1 of 2 tasks done",
+                    "tasks": {"done": 1, "total": 2},
+                })),
+                of(json!({
+                    "change": "done", "words": "a Claude is done, 1 commit in 1m 32s",
+                    "commits": 1,
+                    "started_at": "2026-12-11T09:00:00Z", "finished_at": "2026-12-11T09:01:32Z",
+                })),
+            ]
+        );
+    }
+
+    /// The record of a slow flume as `--json` gives it.
+    #[test]
+    fn a_slow_flume_as_json() {
+        kit::run(Setup::default(), |_| async move {
+            let (mut screen, told) = screen(async {});
+            let mut silence = Silence::new();
+            silence.wait(&mut screen, &support_now).await;
+            let expected = whole(json!({
+                "repository": "", "piece": "flume", "change": "slow",
+                "words": SLOWLY.trim_end(), "asks_again_at": "2026-12-11T09:00:30Z",
+            }));
+            assert_eq!(told.lock().unwrap()[0].json, expected);
+        });
     }
 }

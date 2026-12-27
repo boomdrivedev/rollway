@@ -40,16 +40,30 @@ Before the key is asked to sign, the command SHALL print the proposal's sheet, w
 #### Scenario: A yes that starts work
 
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
-- **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer ends with `rollway run --follow`
+- **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
 
-### Requirement: An answer says when it was signed and what starts the work
+### Requirement: An answer says when it was signed and what starts now
 
-After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. A yes alone starts nothing: where the answer approves the proposal on a drive with no cloud, the same line SHALL give `rollway run --follow` as the command that starts it. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
+After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many pieces start now with a yes that approves the proposal, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
 
-#### Scenario: The last yes
+#### Scenario: The line after the touch
 
-- **WHEN** a member approves a proposal of one part without `--full`, at 3:51 PM
-- **THEN** the text is `Yes, signed at 3:51 PM. Start it and watch: rollway run --follow`, and names no id and no fingerprint
+- **WHEN** a member approves without `--full`, at 15:51 on the host's clock, a proposal of one part that gives three units their turn
+- **THEN** the first line after the signature is `Yes, signed at 3:51 PM. 3 pieces start now.`, and the text names no id and no fingerprint
+
+#### Scenario: A yes that gives nothing its turn
+
+- **WHEN** a member approves a proposal whose one unit waits for a unit that runs, and then one part of a proposal of two
+- **THEN** the first says `No piece starts yet.` after the time, and the second names the part that the proposal waits on
+
+### Requirement: An answer that approves names the command that follows the work
+
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
+
+#### Scenario: A drop of the last part
+
+- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, and another then drops the other part
+- **THEN** no run is started, and the second answer says that the proposal is approved and ends with `Start it and watch: rollway run --follow`
 
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 

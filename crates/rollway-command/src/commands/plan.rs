@@ -14,16 +14,22 @@
 //!
 //! Where a bolt's units have ended and the drive has no cloud, flume says
 //! where the bolt's merge stands, since Rollway's store holds its end alone.
+//! Where pieces have their turn there and no run is at work
+//! ([`crate::background`]), the first line says so, with the command that
+//! runs them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState};
+use rollway_rules::{
+    turns, Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+};
 use serde_json::{json, Value};
 
 use super::bolts;
 use super::follow::Change;
-use super::{Answer, Host, Outcome, Refused};
+use super::{next_command, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::passed;
+use crate::store::acts::Acts;
 use crate::store::drive_store::MergedBolt;
 use crate::store::tables::{ApprovalColumns, PassedOver};
 
@@ -37,12 +43,16 @@ const MERGED: usize = 5;
 /// the order of its line, each with its policy, its approved artifact and its units; and its
 /// queued and started pieces with no bolt; then each act on no proposal that the store
 /// passed over, in the store's order.
+///
+/// Its first line says where nothing runs the plan's work, on a drive with
+/// no cloud.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, approvals, merged, over, client) = host
+    let (standing, acts, approvals, merged, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
+                reading.acts()?,
                 reading.approvals()?,
                 reading.merged()?,
                 reading.passed_over()?,
@@ -55,9 +65,50 @@ pub async fn plan(host: &mut Host) -> Outcome {
         None => bolts::merges(host, &standing),
         Some(_) => BTreeMap::new(),
     };
-    Ok(drawn(
-        &standing, &approvals, &merged, &merges, &over, &client,
-    ))
+    let mut answer = drawn(&standing, &approvals, &merged, &merges, &over, &client);
+    answer.json["run"] = Value::Null;
+    if host.store.syncing().is_none() {
+        let is_held = host.store.run().is_ok_and(|folder| folder.is_held());
+        let with_turn = turns(&standing).into_iter();
+        let with_turn = with_turn.filter(|unit| acts.unverified_unit(&unit.id).is_none());
+        let with_turn = with_turn.count();
+        let words = match with_turn {
+            _ if is_held => None,
+            0 if is_unended(&standing, &acts) => {
+                Some("Nothing takes the plan's work further".to_owned())
+            }
+            0 => None,
+            1 => Some("1 piece has its turn, and nothing runs it".to_owned()),
+            more => Some(format!(
+                "{more} pieces have their turn, and nothing runs them"
+            )),
+        };
+        let next = words.as_ref().map(|_| next_command(host, FOLLOW));
+        if let Some((words, next)) = words.zip(next.as_ref()) {
+            answer.text.insert_str(0, &format!("{words}: {next}\n"));
+        }
+        let next: Vec<String> = next.into_iter().collect();
+        answer.json["run"] = json!({"at_work": is_held, "with_turn": with_turn, "next": next});
+    }
+    Ok(answer)
+}
+
+/// Whether a started unit of `standing` is still to end, or the merge of an
+/// open bolt that waits for no approval: `acts` says which approvals verify.
+fn is_unended(standing: &Standing, acts: &Acts) -> bool {
+    let plan = &standing.plan;
+    let merges = |bolt: &&Bolt| {
+        let is_let_through = bolt.policy != Some(Policy::Manual)
+            || bolt
+                .approvals
+                .iter()
+                .any(|yes| acts.is_approved(&bolt.bolt, &yes.artifact, &yes.approver));
+        bolt.is_open() && !bolt.held && plan.has_ended_units(&bolt.bolt) && is_let_through
+    };
+    plan.units
+        .iter()
+        .any(|unit| unit.state == UnitState::Started)
+        || plan.bolts.iter().any(|bolt| merges(&bolt))
 }
 
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
@@ -417,6 +468,7 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::follow::world::World;
     use crate::commands::printed;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
@@ -486,7 +538,8 @@ mod tests {
             assert_eq!(
                 answer.text,
                 format!(
-                    "{ROLLWAY}\n\
+                    "2 pieces have their turn, and nothing runs them: rollway run --follow\n\
+                     {ROLLWAY}\n\
                      \x20 bolt bolt-a   open   the branch's policy\n\
                      \x20   goal: The goal of bolt-a.\n\
                      \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
@@ -562,7 +615,9 @@ mod tests {
                     }],
                     "merged": [],
                         "no_bolt": [],
-                }], "passed_over": []})
+                }], "passed_over": [], "run": {
+                    "at_work": false, "with_turn": 1, "next": ["rollway run --follow"],
+                }})
             );
         });
     }
@@ -830,7 +885,8 @@ mod tests {
             assert_eq!(
                 answer.text,
                 format!(
-                    "{ROLLWAY}\n\
+                    "2 pieces have their turn, and nothing runs them: rollway run --follow\n\
+                     {ROLLWAY}\n\
                      \x20 bolt bolt-a   open   the branch's policy\n\
                      \x20   goal: The goal of bolt-a.\n\
                      \x20   owner: none, as the drive's choice for {ROLLWAY}\n\
@@ -907,7 +963,131 @@ mod tests {
                 answer.text,
                 "the plan holds no open bolt and no piece in work\n"
             );
-            assert_eq!(answer.json, json!({"repositories": [], "passed_over": []}));
+            let run = json!({"at_work": false, "with_turn": 0, "next": []});
+            let plan = json!({"repositories": [], "passed_over": [], "run": run});
+            assert_eq!(answer.json, plan);
+        });
+    }
+
+    /// The first line of the plan of `host`, and its `run`.
+    async fn first(host: &mut Host) -> (String, Value) {
+        let answer = plan(host).await.unwrap();
+        let line = answer.text.lines().next().unwrap().to_owned();
+        (line, answer.json["run"].clone())
+    }
+
+    fn idle(with_turn: usize) -> Value {
+        json!({"at_work": false, "with_turn": with_turn, "next": ["rollway run --follow"]})
+    }
+
+    /// Pieces that have their turn, with no run at work, with one, and on a
+    /// drive with the cloud.
+    #[test]
+    fn nothing_runs_the_plan_of_queued_units() {
+        for (count, words) in [
+            (
+                3,
+                "3 pieces have their turn, and nothing runs them: rollway run --follow",
+            ),
+            (
+                1,
+                "1 piece has its turn, and nothing runs it: rollway run --follow",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let pieces: Vec<Value> = (0..count)
+                    .map(|n| no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
+                    .collect();
+                support::approved(&host, id(0xa1), &[], &pieces).await;
+                let count = usize::from(count);
+                assert_eq!(first(&mut host).await, (words.to_owned(), idle(count)));
+
+                let held = host.store.run().unwrap().take().await.unwrap();
+                let run = json!({"at_work": true, "with_turn": count, "next": []});
+                assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), run));
+                drop(held);
+
+                support::with_the_cloud(&kit, &mut host);
+                assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), Value::Null));
+            });
+        }
+    }
+
+    /// A started unit, then its bolt's merge that is to come: of a manual
+    /// bolt only once an approval of it verifies. An open bolt whose merge
+    /// is not due gives no line, and neither does a held one.
+    #[test]
+    fn nothing_runs_the_plan_that_has_begun() {
+        let further = || "Nothing takes the plan's work further: rollway run --follow".to_owned();
+        let none = || json!({"at_work": false, "with_turn": 0, "next": []});
+        for is_manual in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                host.run = Box::new(World::default());
+                let (bolt, only) = (id(0xb1), id(0xc1));
+                let units = [unit(&only, Some(&bolt), "first", &[])];
+                support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+                let started = json!({
+                    "unit": only, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+                assert_eq!(first(&mut host).await, (further(), idle(0)));
+
+                if is_manual {
+                    let by = "member-7f3a";
+                    let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
+                    support::write(&host, "v2.BoltPolicySet", policy).await;
+                }
+                let head = "a".repeat(40);
+                let merged = json!({
+                    "unit": only, "branch": "bolt/the-bolt", "revision": head, "at": AT,
+                });
+                support::write(&host, "v1.UnitMerged", merged).await;
+                if !is_manual {
+                    assert_eq!(first(&mut host).await, (further(), idle(0)));
+                    let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
+                    support::write(&host, "v1.BoltHeld", hold).await;
+                    assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), none()));
+                    return;
+                }
+                assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), none()));
+                let mut yes = json!({
+                    "bolt": bolt, "artifact": head, "approver": "member-91c2", "at": AT,
+                    "signature": support::SIGNATURE,
+                });
+                support::write(&host, "v2.BoltApproved", yes.clone()).await;
+                assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), none()));
+                yes["approver"] = json!("member-7f3a");
+                yes.as_object_mut().unwrap().remove("signature");
+                let yes = support::signed_by(&support::a_key(), yes);
+                support::write(&host, "v2.BoltApproved", yes).await;
+                assert_eq!(first(&mut host).await, (further(), idle(0)));
+            });
+        }
+    }
+
+    /// A unit whose approval does not verify and one of a held bolt: a run
+    /// would start neither, so the plan gives no line.
+    #[test]
+    fn nothing_runs_the_plan_that_a_run_would_not_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
+            support::write(&host, "v1.BoltHeld", hold).await;
+            let forged = id(0xa2);
+            support::made(&host, &forged, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
+            let yes = json!({
+                "proposal": forged, "answer": "approved", "changes": 0,
+                "units": [{"unit": id(0xc2), "claims": []}], "notes": "",
+                "signature": support::SIGNATURE, "at": AT,
+            });
+            support::write(&host, "v1.ProposalAnswered", yes).await;
+            let none = json!({"at_work": false, "with_turn": 0, "next": []});
+            assert_eq!(first(&mut host).await, (ROLLWAY.to_owned(), none));
         });
     }
 }

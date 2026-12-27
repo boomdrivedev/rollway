@@ -14,10 +14,11 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use rollway_rules::{Bolt, Refusal, Rule, Standing};
+use rollway_rules::{Bolt, Change, Refusal, Rule, Standing};
+use serde::Deserialize as _;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
 
 use crate::ledger::Ledger;
@@ -43,6 +44,7 @@ pub mod signing;
 pub mod start;
 #[cfg(test)]
 pub(crate) mod support;
+pub mod watch;
 
 /// What a command reads from the host beside its arguments.
 pub struct Host {
@@ -54,6 +56,9 @@ pub struct Host {
     pub vars: Vars,
     /// The clock: the moment now, in UTC.
     pub clock: Box<dyn Fn() -> OffsetDateTime>,
+    /// The offset of the host's time of day, read once at the program's
+    /// start, or none where the host gives none.
+    pub offset: Option<UtcOffset>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
@@ -64,6 +69,10 @@ pub struct Host {
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
+    /// Starts the drive's run in the background for the yes of this number,
+    /// or says why it does not start. The run outlives the command, so it is
+    /// apart from `run`.
+    pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
     /// How many columns wide a sheet's words are.
     pub width: usize,
 }
@@ -286,6 +295,29 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
     error
 }
 
+/// The last value of `outcome` on `drive`, as `--json` prints it.
+pub(crate) fn last_value(outcome: &Outcome, drive: &str) -> Value {
+    match outcome {
+        Ok(answer) => answer.json.clone(),
+        Err(refused) => {
+            let drive = Some(drive).filter(|drive| *drive != "local");
+            json!({"error": error(refused, drive)})
+        }
+    }
+}
+
+/// The refusal of a run whose `error` object is `error`: the rules', or in
+/// words.
+fn refused_of(error: &Value) -> Refused {
+    let words = error["message"].as_str().unwrap_or_default().to_owned();
+    let rule = Rule::deserialize(&error["rule"]);
+    let offer = Vec::<Change>::deserialize(&error["offer"]);
+    match (rule, offer) {
+        (Ok(rule), Ok(offer)) => Refused::Rules(Refusal { rule, words, offer }),
+        _ => Refused::Words(words),
+    }
+}
+
 /// `rule` as its one word.
 fn word(rule: Rule) -> String {
     json!(rule).as_str().unwrap_or_default().to_owned()
@@ -305,6 +337,9 @@ const WAITING: &str = "rollway proposals";
 
 /// The command that shows every proposal, the answered ones too.
 const PROPOSALS: &str = "rollway proposals --all";
+
+/// The command that runs what is left of the plan, and shows it.
+const FOLLOW: &str = "rollway run --follow";
 
 /// The command that shows the plan.
 const PLAN: &str = "rollway plan";
@@ -512,9 +547,19 @@ pub fn now() -> OffsetDateTime {
 
 /// `at` in RFC 3339 in UTC, as an event's `at` gives it.
 pub fn moment(at: OffsetDateTime) -> String {
-    at.to_offset(time::UtcOffset::UTC)
+    at.to_offset(UtcOffset::UTC)
         .format(&Rfc3339)
         .expect("a moment in UTC is always written in RFC 3339")
+}
+
+/// The time of day of `at` on a clock at `offset`, as `3:51 PM`, or in UTC,
+/// which it then says.
+fn time_of_day(at: OffsetDateTime, offset: Option<UtcOffset>) -> String {
+    let at = at.to_offset(offset.unwrap_or(UtcOffset::UTC));
+    let (hour, minute) = (at.hour(), at.minute());
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let utc = if offset.is_none() { " UTC" } else { "" };
+    format!("{}:{minute:02} {half}{utc}", (hour + 11) % 12 + 1)
 }
 
 /// The host's source of ids: 32 lowercase hexadecimal digits, as version
@@ -540,7 +585,6 @@ pub fn new_id() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::Change;
     use weir_resident::kit::{self, Setup};
 
     use super::support::{self, id, kind, made_bolt, unit, ROLLWAY};
@@ -834,6 +878,20 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn a_time_of_day() {
+        let at = OffsetDateTime::from_unix_timestamp(1_796_115_600).unwrap();
+        let hours = |hours| UtcOffset::from_hms(hours, 0, 0).ok();
+        for (offset, expected) in [
+            (None, "9:00 AM UTC"),
+            (hours(-9), "12:00 AM"),
+            (hours(3), "12:00 PM"),
+            (UtcOffset::from_hms(5, 45, 0).ok(), "2:45 PM"),
+        ] {
+            assert_eq!(time_of_day(at, offset), expected);
+        }
     }
 
     #[test]

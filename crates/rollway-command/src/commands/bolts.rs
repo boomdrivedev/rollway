@@ -52,6 +52,7 @@ pub(super) fn piece(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<P
         place: flume::place_name(KIND, &bolt.name),
         id: None,
         folder: clones.folder(run, &bolt.repository)?,
+        given: None,
     })
 }
 
@@ -281,7 +282,9 @@ pub(super) fn merges(host: &Host, standing: &Standing) -> BTreeMap<String, Vec<C
                 Ok((piece, place))
             });
             let said = match read {
-                Ok((piece, Some(place))) => changes(&mut Told::default(), &piece, &place),
+                Ok((piece, Some(place))) => {
+                    changes(&mut Told::default(), &piece, &place, &[], (host.clock)())
+                }
                 Ok((_, None)) => Vec::new(),
                 Err(why) => vec![change_of(bolt, What::NotRecorded).with_words(why)],
             };

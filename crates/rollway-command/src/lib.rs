@@ -9,9 +9,11 @@
 // (each-stores-events-have-one-schema-and-one-generator), so each path
 // `crate::events::…` names the rules' module.
 pub use rollway_rules::events;
+pub mod background;
 pub mod boom;
 mod command;
 pub mod commands;
+pub mod commits;
 pub mod draft;
 pub mod drive;
 pub mod flume;

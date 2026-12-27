@@ -9,9 +9,10 @@
 //! (no-open-source-tool-needs-the-cloud).
 //!
 //! The launch opens no store: the run that it makes reads the plan. [`wait`]
-//! then follows the run by its status, says each of its stages, and reads
-//! Rollway's store once the run ends, for the proposal that it made. Each
-//! program runs through weir-resident's child call
+//! then follows the run by its status, says each of its stages and what its
+//! agent does as a follow says a unit's, with the last line of a terminal and
+//! the same wait for a slow flume ([`super::follow`]), and reads Rollway's
+//! store once the run ends, for the proposal that it made. Each program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use std::ffi::OsStr;
@@ -28,10 +29,14 @@ use weir_bounded::{span, Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, next_look, Change, Piece, Screen, Told};
+use super::follow::{
+    changed, next_look, say, silence, Change, Given, Piece, Screen, Silence, Told, Waited,
+};
 use super::planned::proposal_of;
 use super::show::show;
 use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
+use crate::boom;
+use crate::drive::LOCAL;
 use crate::flume;
 use crate::programs;
 
@@ -45,7 +50,8 @@ const KINDS: [&str; 2] = ["change", "chore"];
 
 /// What an ask takes from the host.
 pub struct Asking {
-    /// The drive that the ask is of, in Boom, in flume and in the brief.
+    /// The drive that the ask is of, in flume, in the brief and, but for
+    /// `local`, in Boom ([`boom::drive_options`]).
     pub drive: DriveId,
     /// The call that runs `boom` and `flume`, each on `PATH`.
     pub run: Box<dyn Run>,
@@ -165,26 +171,42 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
         name: "planning".to_owned(),
         id: Some(place.store_id),
         folder,
+        given: Some(Given {
+            plans: true,
+            claims,
+        }),
     };
     Ok((answer, run))
 }
 
 /// Waits until the proposal of the planning run `run` stands, says each
-/// stage of the run and what it asks of the person on `screen`, and gives
-/// the proposal's sheet. It is refused in the run's own words where the run
-/// ends with no proposal. A person who stops the waiting stops that alone.
+/// stage of the run, what its agent does and what it asks of the person on
+/// `screen`, and gives the proposal's sheet. It is refused in the run's own
+/// words where the run ends with no proposal, and where flume stays silent.
+/// A person who stops the waiting stops that alone.
 pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome {
     let mut told = Told::default();
     let mut failed = None;
     let mut unread: Option<String> = None;
     let mut look = Duration::ZERO;
+    let mut silence = Silence::new();
     loop {
         let mut said: Vec<Change> = Vec::new();
-        match flume::status(&*host.run, &run.folder, &run.place) {
+        let status = flume::status(&*host.run, &run.folder, &run.place);
+        if matches!(&status, Err(why) if flume::is_slow(why)) {
+            match silence.wait(screen, &host.clock).await {
+                Waited::Over => continue,
+                Waited::Stopped => return Ok(stopped(host)),
+                Waited::Silent => return Err(silent(host)),
+            }
+        }
+        silence.is_broken();
+        match status {
             Ok(place) => match ended(place.as_ref()) {
                 Ended::No => {
                     failed = None;
-                    said = place.map_or_else(Vec::new, |place| changes(&mut told, run, &place));
+                    said =
+                        place.map_or_else(Vec::new, |place| changed(host, run, &mut told, &place));
                 }
                 // flume can be about to take a stage that failed to the
                 // next, so a failure counts once two looks find it.
@@ -193,7 +215,7 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
                 Ended::Over(words) => return made(host, run, &words).await,
             },
             Err(why) if unread.as_ref() != Some(&why) => {
-                (screen.say)(&Answer {
+                screen.says(&Answer {
                     text: format!("flume does not give the run: {why}\n"),
                     json: json!({"words": why}),
                 });
@@ -201,20 +223,34 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
             }
             Err(_) => {}
         }
-        for change in &said {
-            (screen.say)(&change.answer());
-        }
+        say(screen, &said);
         look = next_look(look, !said.is_empty() || look.is_zero());
-        if screen.stopped_within(look).await {
-            let next = next_command(host, WAITING);
-            return Ok(Answer {
-                text: format!(
-                    "stopped waiting: the planning run goes on. Its proposal comes in: {next}\n"
-                ),
-                json: json!({"next": [next]}),
-            });
+        let line = || {
+            let told = failed.is_none().then_some(&told);
+            told.and_then(|told| told.last_line((host.clock)()))
+        };
+        if screen.stopped_within(look, &line).await {
+            return Ok(stopped(host));
         }
     }
+}
+
+/// The answer to a person who stopped the waiting.
+fn stopped(host: &Host) -> Answer {
+    let next = next_command(host, WAITING);
+    Answer {
+        text: format!("stopped waiting: the planning run goes on. Its proposal comes in: {next}\n"),
+        json: json!({"next": [next]}),
+    }
+}
+
+/// The refusal of a wait that flume answers nothing.
+fn silent(host: &Host) -> Refused {
+    Refused::Words(format!(
+        "{}, so the wait ends. The planning run goes on. Its proposal comes in: {}",
+        silence(),
+        next_command(host, WAITING)
+    ))
 }
 
 /// Whether a planning run ended, with why it made nothing.
@@ -286,16 +322,8 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         )));
     }
     let name = registered(asking, &asked.repository)?;
-    let standing: Standing = answered(
-        asking,
-        "boom",
-        &["query", "--repository", &name],
-        &["--drive", asking.drive.as_str(), "--json"],
-    )?;
-    let shows = format!(
-        "boom query --repository {name} --drive {}",
-        asking.drive.as_str()
-    );
+    let standing: Standing = boom_answers(asking, &["query", "--repository", &name])?;
+    let shows = boom_command(asking, &["query", "--repository", &name]);
     let claims = asked
         .claims
         .iter()
@@ -324,13 +352,7 @@ fn composed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
 /// ends in `/<owner>/<name>`. `boom query` answers for a name that Boom
 /// does not register too, so an ask reads the name first.
 fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
-    let drive = asking.drive.as_str();
-    let registered: Registered = answered(
-        asking,
-        "boom",
-        &["repo", "show"],
-        &["--drive", drive, "--json"],
-    )?;
+    let registered: Registered = boom_answers(asking, &["repo", "show"])?;
     let address = format!("/{repository}");
     let mut names: Vec<String> = registered
         .repositories
@@ -345,18 +367,22 @@ fn registered(asking: &Asking, repository: &str) -> Result<String, Refused> {
         })
         .map(|one| one.name)
         .collect();
-    let next = vec![format!("boom repo show --drive {drive}")];
+    let next = vec![boom_command(asking, &["repo", "show"])];
+    let drive = match asking.drive.as_str() {
+        LOCAL => "drive that it reads by default".to_owned(),
+        drive => format!("drive {drive}"),
+    };
     match names.len() {
         1 => Ok(names.remove(0)),
         0 => Err(Refused::NotFound {
             words: format!(
-                "boom registers no repository with the remote of {repository} on the drive {drive}: `boom repo add` registers it"
+                "boom registers no repository with the remote of {repository} on the {drive}: `boom repo add` registers it"
             ),
             next,
         }),
         _ => Err(Refused::Ambiguous {
             words: format!(
-                "boom registers {repository} by {} names on the drive {drive}, {}: an ask takes a repository of one name",
+                "boom registers {repository} by {} names on the {drive}, {}: an ask takes a repository of one name",
                 names.len(),
                 names.join(", ")
             ),
@@ -522,6 +548,20 @@ fn launched(
     Ok((name, launched.launched.place))
 }
 
+/// What `boom` answers to `subcommand` for the ask's drive.
+fn boom_answers<T: DeserializeOwned>(asking: &Asking, subcommand: &[&str]) -> Result<T, Refused> {
+    let mut options = boom::drive_options(asking.drive.as_str());
+    options.push("--json");
+    answered(asking, "boom", subcommand, &options)
+}
+
+/// The command that shows a person what `boom` answers to `subcommand` for
+/// the ask's drive.
+fn boom_command(asking: &Asking, subcommand: &[&str]) -> String {
+    let options = boom::drive_options(asking.drive.as_str());
+    [&["boom"], subcommand, &options].concat().join(" ")
+}
+
 /// What `program` answers, as JSON, to the subcommand and its words
 /// `subcommand` with `options`, within the family's limit for a try.
 fn answered<T: DeserializeOwned>(
@@ -598,7 +638,7 @@ mod tests {
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
-    use crate::commands::follow::world::{screen, Step, World};
+    use crate::commands::follow::world::{self, screen, Step, World};
     use crate::commands::{printed, support};
     use crate::drive::local;
 
@@ -611,15 +651,8 @@ mod tests {
     const TOLD: &str = "how-a-reader-is-greeted";
 
     /// The arguments of the two reads of Boom.
-    const SHOW: [&str; 5] = ["repo", "show", "--drive", "local", "--json"];
-    const QUERY: [&str; 6] = [
-        "query",
-        "--repository",
-        "trial",
-        "--drive",
-        "local",
-        "--json",
-    ];
+    const SHOW: [&str; 3] = ["repo", "show", "--json"];
+    const QUERY: [&str; 4] = ["query", "--repository", "trial", "--json"];
 
     /// The host of a test, whose programs `run` answers for, with ids from
     /// a counter in their first digits.
@@ -778,6 +811,47 @@ mod tests {
             let (outcome, calls) = composed_of(&formless);
             assert!(refused(outcome).contains("\"trial-repo\""));
             assert_eq!(calls, []);
+        }
+
+        /// On the drive `local`, no read of Boom names a drive, so Boom
+        /// answers from the one that it reads by default; on `d1`, each
+        /// names it.
+        #[test]
+        fn boom_is_told_no_drive_where_rollways_is_local() {
+            for (drive, options) in [("local", ""), ("d1", " --drive d1")] {
+                let calls = [
+                    format!("repo show{options} --json"),
+                    format!("query --repository trial{options} --json"),
+                    format!("show {GREETS_ACCEPTED}{options} --json"),
+                ];
+                let answers = [
+                    json!({"repositories": [
+                        {"name": "trial", "remote": format!("github.com/{REPOSITORY}")},
+                    ]}),
+                    json!({"claims": [{
+                        "name": GREETS,
+                        "kind": "decision",
+                        "version": "3a91c0d2e8f4",
+                        "statement": "The greeting names its reader.",
+                    }]}),
+                    json!({"statement": "The greeting names its reader."}),
+                ];
+                let boom = Scripted::default();
+                for (call, answer) in calls.iter().zip(&answers) {
+                    let arguments: Vec<&str> = call.split(' ').collect();
+                    boom.script("boom", &arguments, gives(answer));
+                }
+                let mut asking = asking(boom.clone());
+                asking.drive = DriveId::new(drive).unwrap();
+                composed(&asking, &asked(&[GREETS])).unwrap();
+                crate::boom::statement(&boom, GREETS_ACCEPTED, drive).unwrap();
+                let made: Vec<String> = boom
+                    .calls()
+                    .iter()
+                    .map(|call| call.arguments.join(" "))
+                    .collect();
+                assert_eq!(made, calls);
+            }
         }
 
         #[test]
@@ -1049,7 +1123,7 @@ mod tests {
             let refuses = kit::Answer::code(1).stdout(
                 r#"{"error": {"kind": "not_found", "message": "why", "next": ["boom init"]}}"#,
             );
-            let shows = json!(["boom repo show --drive local"]);
+            let shows = json!(["boom repo show"]);
             let older = format!("{GREETS}@0a0a0a0a0a0a");
             for (host, work, expected, next) in [
                 (known(), of("trial-repo"), "invalid_input", json!([])),
@@ -1066,7 +1140,7 @@ mod tests {
                     known(),
                     asked(&["a-greeting-is-loud"]),
                     "not_found",
-                    json!(["boom query --repository trial --drive local"]),
+                    json!(["boom query --repository trial"]),
                 ),
                 (
                     self::host(None, place()),
@@ -1249,6 +1323,10 @@ mod tests {
                 place: RUN.to_owned(),
                 id: Some(PLACE.to_owned()),
                 folder: "/clones/trial-repo".into(),
+                given: Some(Given {
+                    plans: true,
+                    claims: vec![GREETS_ACCEPTED.to_owned()],
+                }),
             }
         }
 
@@ -1261,20 +1339,39 @@ mod tests {
             }))
         }
 
-        /// Each stage is said once, then the sheet of the proposal that
-        /// the run made, and the command that approves it.
+        /// The status of the run at `stages`, each by its name, its state and
+        /// the head at its end, the last of which `program` works at.
+        fn stages(stages: &[(&str, &str, Option<&str>)], program: &str, head: &str) -> Step {
+            let stages = stages
+                .iter()
+                .map(|(name, state, end)| (*name, *state, 1, *end));
+            let stages: Vec<_> = stages.collect();
+            Step::Is(world::at(&stages, program, head))
+        }
+
+        const WROTE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
+
+        /// Each stage of the run's own is one line, and the agent's start,
+        /// its commit and its end one each, then the sheet of the proposal
+        /// that the run made, and the command that approves it.
         #[test]
         fn a_run_that_proposes() {
             kit::run(Setup::default(), |kit| async move {
                 let mut host = support::host(&kit, "");
                 let world = World::default();
+                world.0.lock().unwrap().branch = vec![(WROTE, "docs: answer the questions")];
+                let walked = ("main.walk#1/1", "delivered", Some("base"));
+                let answers = ("main.answer#1/1", "begun", None);
+                let answered = ("main.answer#1/1", "delivered", Some(WROTE));
+                let proposes = ("main.propose#1/1", "begun", None);
                 world.goes(
                     RUN,
                     &[
-                        at("main.walk#1/1", "rollway"),
-                        at("main.answer#1/1", "claude"),
-                        at("main.answer#1/1", "claude"),
-                        at("main.propose#1/1", "rollway"),
+                        stages(&[("main.walk#1/1", "begun", None)], "rollway", "base"),
+                        stages(&[walked, answers], "claude", "base"),
+                        stages(&[walked, answers], "claude", WROTE),
+                        stages(&[walked, answered, proposes], "rollway", WROTE),
                         Step::Is(json!({"statechart": {"over": true}})),
                     ],
                 );
@@ -1287,12 +1384,68 @@ mod tests {
                 assert_eq!(
                     said,
                     "walk      planning  Rollway works\n\
-                     answer    planning  a Claude works\n\
+                     answer    planning  a Claude plans, with the rule the-greeting-names-its-reader\n\
+                     answer    planning  a Claude wrote: docs: answer the questions\n\
+                     answer    planning  a Claude is done, 1 commit in 0s\n\
                      propose   planning  Rollway works\n"
                 );
                 assert!(answer.text.starts_with("the plan is here:\n\n"));
                 let next = "approve it with your key: rollway approve\n";
                 assert!(answer.text.ends_with(next), "{}", answer.text);
+            });
+        }
+
+        /// A run whose agent works, and whose reads `stops` of its status get
+        /// no answer in time.
+        async fn slowly(
+            kit: &kit::Kit,
+            steps: &[Step],
+            stops: std::ops::Range<usize>,
+        ) -> (String, Outcome) {
+            let mut host = support::host(kit, "");
+            let world = World::default();
+            world.goes(RUN, steps);
+            world.0.lock().unwrap().stops = vec![("status", stops)];
+            host.run = Box::new(world);
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let (mut screen, told) = screen(pending());
+            let outcome = wait(&mut host, &mut screen, &run()).await;
+            let told = told.lock().unwrap();
+            let said = told.iter().map(|each| each.text.clone()).collect();
+            (said, outcome)
+        }
+
+        const PLANS: &str =
+            "answer    planning  a Claude plans, with the rule the-greeting-names-its-reader\n";
+
+        #[test]
+        fn an_ask_of_a_slow_flume_that_answers_again() {
+            kit::run(Setup::default(), |kit| async move {
+                let over = Step::Is(json!({"statechart": {"over": true}}));
+                let steps = [at("main.answer#1/1", "claude"), over];
+                let (said, outcome) = slowly(&kit, &steps, 2..3).await;
+                assert_eq!(said, format!("{PLANS}{SLOWLY}"));
+                let text = outcome.unwrap().text;
+                assert!(
+                    text.starts_with("the plan is here:\n\nBuild this piece?\n"),
+                    "{text}"
+                );
+            });
+        }
+
+        #[test]
+        fn an_ask_of_a_slow_flume_that_stays_silent() {
+            kit::run(Setup::default(), |kit| async move {
+                let start = tokio::time::Instant::now();
+                let steps = [at("main.answer#1/1", "claude")];
+                let (said, outcome) = slowly(&kit, &steps, 2..usize::MAX).await;
+                assert_eq!(said, format!("{PLANS}{SLOWLY}"));
+                assert_eq!(
+                    refused(outcome),
+                    "rollway: refused: flume gave no answer for 30 minutes, so the wait ends. \
+                     The planning run goes on. Its proposal comes in: rollway proposals\n"
+                );
+                assert!(start.elapsed() >= Duration::from_secs(1800));
             });
         }
 

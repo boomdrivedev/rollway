@@ -1,19 +1,30 @@
 //! Rollway's command line, which the program `rollway` runs on each host
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone). It
 //! parses the command line and runs one command, on a runtime of its own,
-//! with what it reads from this host.
+//! with what it reads from this host. A command that waits prints to this
+//! process's standard output, whose last line, in a terminal that shows text,
+//! says what goes on now.
+//!
+//! In a terminal an approval goes on with the lines of the run that it
+//! started. That run is this same program, `run --follow` with the hidden
+//! `--for-yes`, in a session of its own ([`crate::background`]).
 
+use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::future::Future;
-use std::io::{Read as _, Write as _};
+use std::io::{IsTerminal as _, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
+use std::rc::Rc;
 
+use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
-use crate::commands::follow::{Piece, Screen};
+use crate::commands::follow::{Last, Piece, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
+use crate::commands::watch::Written;
 use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
 use crate::ledger;
@@ -24,6 +35,7 @@ use clap::{
     ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
 };
 use rollway_rules::Policy;
+use time::UtcOffset;
 use weir_resident::store::DriveId;
 
 use crate::version::{self, Build};
@@ -143,6 +155,10 @@ enum Command {
         /// with --json as one object on a line
         #[arg(long)]
         follow: bool,
+        /// The number of the yes that this run was started for, in the
+        /// background
+        #[arg(long, hide = true, requires = "follow")]
+        for_yes: Option<i64>,
     },
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
@@ -263,6 +279,8 @@ struct Answering {
 /// Runs the command line of this process's arguments for the program whose
 /// build is `build`, prints its answer, and gives the code to exit with.
 pub fn main(build: Build) -> ExitCode {
+    // The system gives it only while the process has one thread.
+    let offset = UtcOffset::current_local_offset().ok();
     let installed = std::env::current_exe()
         .ok()
         .and_then(|executable| version::installed(&executable));
@@ -272,8 +290,22 @@ pub fn main(build: Build) -> ExitCode {
         Command::Run { follow: true, .. } | Command::Start { .. }
     );
     let lines = cli.json && follows;
-    let outcome = run(build, cli.drive.as_deref(), cli.json, cli.command);
+    let is_background = matches!(
+        cli.command,
+        Command::Run {
+            for_yes: Some(_),
+            ..
+        }
+    );
+    if is_background {
+        background::leaves_the_terminal();
+    }
+    let outcome = run(build, offset, cli.drive.as_deref(), cli.json, cli.command);
     let mut printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    if is_background {
+        // Its last words are in the drive's file.
+        return ExitCode::from(printed.exit);
+    }
     if lines {
         // Each value that a follow prints is one line, its last too.
         let value: Option<serde_json::Value> = serde_json::from_str(&printed.stdout).ok();
@@ -295,7 +327,13 @@ fn arguments(line: String) -> Cli {
 /// that `drive`, else `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
 /// where the drive is of no drive's form. A planning run's step takes its
 /// drive from its brief alone.
-fn run(build: Build, drive: Option<&str>, json: bool, command: Command) -> Outcome {
+fn run(
+    build: Build,
+    offset: Option<UtcOffset>,
+    drive: Option<&str>,
+    json: bool,
+    command: Command,
+) -> Outcome {
     let command = match command {
         Command::Planning(step) => return planning(build, step),
         command => command,
@@ -322,20 +360,19 @@ fn run(build: Build, drive: Option<&str>, json: bool, command: Command) -> Outco
             if json || no_wait {
                 return Ok(answer);
             }
-            say(&answer, false);
-            let mut host = host(build, drive);
+            say(&mut std::io::stdout(), &answer, false);
+            let mut host = host(build, offset, drive);
             return runtime()?.block_on(async {
                 commands::ask::wait(&mut host, &mut screen(false), &planning).await
             });
         }
         command => command,
     };
-    runtime()?.block_on(dispatch(&mut host(build, drive), json, command))
+    runtime()?.block_on(dispatch(&mut host(build, offset, drive), json, command))
 }
 
-/// Prints `answer` at once, as text or as one line of JSON.
-fn say(answer: &Answer, json: bool) {
-    let mut out = std::io::stdout().lock();
+/// Prints `answer` to `out` at once, as text or as one line of JSON.
+fn say(out: &mut impl Write, answer: &Answer, json: bool) {
     let _ = if json {
         writeln!(out, "{}", answer.json)
     } else {
@@ -344,21 +381,72 @@ fn say(answer: &Answer, json: bool) {
     let _ = out.flush();
 }
 
-/// This process's terminal, whose Ctrl-C stops a command's waiting. A
-/// program that the command runs is in a process group of its own, so the
+/// This process's terminal, whose Ctrl-C stops a command's waiting, and
+/// whose last line says what goes on now where it shows text. A program that the command runs is in a process group of its own, so the
 /// Ctrl-C ends none.
 fn screen(json: bool) -> Screen {
-    let stop: Pin<Box<dyn Future<Output = ()>>> = Box::pin(async {
+    let out = std::io::stdout();
+    let term = std::env::var_os("TERM");
+    let has_last = has_last_line(json, out.is_terminal(), term.as_deref());
+    screen_over(out, json, has_last, ctrl_c())
+}
+
+/// The screen on which an approval goes on with its work, or none where it
+/// returns: it goes on where it prints text to a terminal.
+fn window(json: bool) -> Option<Screen> {
+    let is_window = !json && std::io::stdout().is_terminal();
+    is_window.then(|| screen(false))
+}
+
+/// Ends once the process gets a Ctrl-C.
+fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
+    Box::pin(async {
         // With no signal to hear, the wait goes on and Ctrl-C ends the
         // process.
         if tokio::signal::ctrl_c().await.is_err() {
             std::future::pending::<()>().await;
         }
-    });
+    })
+}
+
+/// Whether a command draws a last line: where it prints text to a terminal
+/// that can draw a line in place.
+fn has_last_line(json: bool, is_terminal: bool, term: Option<&OsStr>) -> bool {
+    !json && is_terminal && term != Some(OsStr::new("dumb"))
+}
+
+/// The screen that writes to `out`, with a last line where `has_last` holds.
+fn screen_over(
+    out: impl Write + 'static,
+    json: bool,
+    has_last: bool,
+    stop: Pin<Box<dyn Future<Output = ()>>>,
+) -> Screen {
+    let out = Rc::new(RefCell::new(out));
+    let last = has_last.then(|| last_line(Rc::clone(&out)));
     Screen {
-        say: Box::new(move |answer| say(answer, json)),
+        say: Box::new(move |answer| say(&mut *out.borrow_mut(), answer, json)),
+        last,
+        lines: None,
         stop,
     }
+}
+
+/// Draws a line on `out` in the place of the one that it drew last, with the
+/// terminal's wrap off, so that a line longer than the terminal is cut and
+/// stays one line; or takes that one away.
+fn last_line(out: Rc<RefCell<impl Write + 'static>>) -> Last {
+    let mut is_drawn = false;
+    Box::new(move |line| {
+        let mut out = out.borrow_mut();
+        let _ = match line {
+            Some(line) => write!(out, "\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h"),
+            None if is_drawn => write!(out, "\r\u{1b}[2K"),
+            None => return,
+        };
+        let _ = out.flush();
+        is_drawn = line.is_some();
+    })
 }
 
 /// A runtime for one command.
@@ -370,8 +458,10 @@ fn runtime() -> Result<tokio::runtime::Runtime, Refused> {
 }
 
 /// What a command reads of this host, with the store of `drive`.
-fn host(build: Build, drive: DriveId) -> Host {
-    let store = DriveStore::of_host(drive, build.of_store());
+fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
+    let program = std::env::current_exe();
+    let store = DriveStore::of_host(drive.clone(), build.of_store());
+    let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     Host {
         store,
@@ -385,6 +475,12 @@ fn host(build: Build, drive: DriveId) -> Host {
         keys: Box::new(SshKeygen::default()),
         ledger: Box::new(ledger::host),
         run: Box::new(programs),
+        offset,
+        begin: Box::new(move |yes| {
+            let unknown = |error| format!("this program's own file is unknown: {error}");
+            let program = program.as_ref().map_err(unknown)?;
+            background::begin(program, &drive, folder.as_ref()?, yes)
+        }),
         width: commands::width(),
     }
 }
@@ -466,14 +562,15 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             key,
             ..
         }) => {
-            commands::approval::approve(
+            let approved = commands::approval::approve(
                 host,
                 &bolt,
                 artifact.as_deref(),
                 repository.as_deref(),
                 key.as_deref(),
-            )
-            .await
+            );
+            let approved = approved.await?;
+            approved.goes_on(host, window(json).as_mut()).await
         }
         Command::Approve(Approving {
             proposal,
@@ -490,10 +587,15 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
                 full,
                 key,
             };
-            answer(host, Given::Approve, answering).await
+            let approved = answer(host, Given::Approve, answering).await?;
+            approved.goes_on(host, window(json).as_mut()).await
         }
-        Command::SendBack(answering) => answer(host, Given::SendBack, answering).await,
-        Command::Drop(answering) => answer(host, Given::Drop, answering).await,
+        Command::SendBack(answering) => answer(host, Given::SendBack, answering)
+            .await
+            .map(Written::returned),
+        Command::Drop(answering) => answer(host, Given::Drop, answering)
+            .await
+            .map(Written::returned),
         Command::Bolt(OnBolt::Policy {
             bolt,
             policy,
@@ -513,10 +615,20 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
         Command::Run {
             recipient,
             follow: false,
+            ..
         } => commands::run::run(host, recipient.as_deref()).await,
         Command::Run {
             recipient,
             follow: true,
+            for_yes: Some(yes),
+        } => {
+            let mut quiet = screen_over(std::io::sink(), false, false, ctrl_c());
+            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut quiet).await
+        }
+        Command::Run {
+            recipient,
+            follow: true,
+            for_yes: None,
         } => commands::follow::follow(host, recipient.as_deref(), &mut screen(json)).await,
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
@@ -525,7 +637,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
 }
 
 /// Runs a member's answer `given` with its arguments `answering`.
-async fn answer(host: &mut Host, given: Given, answering: Answering) -> Outcome {
+async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<Written, Refused> {
     commands::answer::answer(
         host,
         given,
@@ -595,6 +707,78 @@ mod tests {
         ] {
             assert!(!parses(args), "{args:?} parses");
         }
+    }
+
+    /// `--for-yes` goes with `--follow` alone, and no help names it.
+    #[test]
+    fn a_run_for_yes_is_hidden() {
+        assert!(parses(&["run", "--follow", "--for-yes", "9"]));
+        assert!(!parses(&["run", "--for-yes", "9"]));
+        assert!(!parses(&["run", "--follow", "--for-yes"]));
+        let mut command = Cli::command();
+        let run = command.find_subcommand_mut("run").unwrap();
+        let help = run.render_long_help().to_string();
+        assert!(
+            help.contains("--follow") && !help.contains("for-yes"),
+            "{help}"
+        );
+    }
+
+    /// The bytes of the last line in a terminal: a line, the next in its
+    /// place, a record that takes its place, and a line that is gone once
+    /// the screen is. `--json`, a pipe and a dumb terminal have none.
+    #[test]
+    fn the_last_line_of_a_terminal() {
+        #[derive(Clone, Default)]
+        struct Kept(Rc<RefCell<Vec<u8>>>);
+        impl Write for Kept {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.borrow_mut().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Kept {
+            fn taken(&self) -> String {
+                String::from_utf8(self.0.take()).unwrap()
+            }
+        }
+        let record = Answer {
+            text: "landed    tidy\n".into(),
+            json: serde_json::json!({"piece": "tidy"}),
+        };
+        let kept = Kept::default();
+        let stop = || Box::pin(std::future::pending());
+        let mut screen = screen_over(kept.clone(), false, true, stop());
+        let draw = |screen: &mut Screen, line: &str| {
+            screen.last.as_mut().unwrap()(Some(line));
+        };
+        draw(&mut screen, "at work for 1s");
+        let drawn = |line: &str| format!("\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h");
+        assert_eq!(kept.taken(), drawn("at work for 1s"));
+        draw(&mut screen, "at work for 2s");
+        assert_eq!(kept.taken(), drawn("at work for 2s"));
+        screen.says(&record);
+        assert_eq!(kept.taken(), "\r\u{1b}[2Klanded    tidy\n");
+        screen.says(&record);
+        assert_eq!(kept.taken(), "landed    tidy\n");
+        draw(&mut screen, "at work");
+        kept.taken();
+        drop(screen);
+        assert_eq!(kept.taken(), "\r\u{1b}[2K");
+
+        let mut plain = screen_over(kept.clone(), true, false, stop());
+        assert!(plain.last.is_none());
+        plain.says(&record);
+        drop(plain);
+        assert_eq!(kept.taken(), "{\"piece\":\"tidy\"}\n");
+
+        let xterm = Some(OsStr::new("xterm-256color"));
+        assert!(has_last_line(false, true, xterm) && has_last_line(false, true, None));
+        assert!(!has_last_line(true, true, xterm), "--json");
+        assert!(!has_last_line(false, false, xterm), "no terminal");
+        assert!(!has_last_line(false, true, Some(OsStr::new("dumb"))));
     }
 
     /// `ask` takes a repository, then one claim or more, a folder, and a

@@ -18,27 +18,31 @@
 //! `v5.ProposalPartAnswered`, which the rules judge again at the head. It
 //! names the proposal and the part by the hashes that the member read, so an
 //! answer to a proposal that changed since is refused, and says so.
+//!
+//! An approval says when it was signed and how many pieces start now. Where
+//! it leaves work in the plan of a drive with no cloud, it starts the
+//! drive's run in the background ([`crate::background`]), once its event is
+//! written, and in a terminal the command goes on with the run's lines
+//! ([`super::watch`]).
 
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit};
 use rollway_rules::records::Places;
 use rollway_rules::signed::made;
 use rollway_rules::{
-    judge, turns, Act, PartState, Proposal, ProposalPart, ProposalState, Standing,
+    judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
 };
 use serde_json::{json, Value};
-use time::{OffsetDateTime, UtcOffset};
-use weir_bounded::Halt;
-use weir_resident::children::{Call, Run};
 
 use super::planned;
 use super::proposals::own;
 use super::signing;
-use super::{moment, next_command, one_waiting, Answer, Host, Outcome, Refused, PROPOSALS};
+use super::watch::{self, Written};
+use super::{
+    moment, next_command, one_waiting, time_of_day, Answer, Host, Refused, FOLLOW, PROPOSALS,
+};
 use crate::events::{v5, Event};
 use crate::flume;
 use crate::sheet::{self, Look, Statements};
@@ -172,19 +176,29 @@ fn proposal_words(after: &Standing, id: &str, changes: u64) -> String {
     }
 }
 
-/// The units whose turn comes with the answer, which leaves `after` of
-/// `before`, in words, or nothing where it brings none.
-fn starts_words(before: &Standing, after: &Standing) -> String {
+/// The names of the units whose turn comes with the answer, which leaves
+/// `after` of `before`.
+fn started(before: &Standing, after: &Standing) -> Vec<String> {
     let before = turns(before);
     let started = turns(after).into_iter().filter(|unit| {
         let mut before = before.iter();
         !before.any(|each| each.id == unit.id)
     });
-    let started: Vec<String> = started.map(|unit| unit.name.clone()).collect();
-    if started.is_empty() {
-        return String::new();
+    started.map(|unit| unit.name.clone()).collect()
+}
+
+/// `count` pieces, in words.
+pub(super) fn pieces(count: usize) -> String {
+    match count {
+        1 => "1 piece".to_owned(),
+        more => format!("{more} pieces"),
     }
-    format!(" The units that can then start: {}.", listed(&started))
+}
+
+/// Whether the plan of `standing` holds work that a run takes further.
+fn has_work(standing: &Standing) -> bool {
+    let plan = &standing.plan;
+    plan.units.iter().any(Unit::in_work) || plan.bolts.iter().any(Bolt::is_open)
 }
 
 /// A member's answer to one part of a proposal, which the rules take on the
@@ -274,41 +288,12 @@ pub(super) fn event_of(args: Value) -> Result<Event, Refused> {
         .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))
 }
 
-/// The host's offset from UTC now, as its program `date` gives it, `+0100`;
-/// none where it gives none. No crate that Rollway builds reads the zone.
-fn zone(run: &dyn Run) -> Option<UtcOffset> {
-    let mut command = Command::new("date");
-    command.arg("+%z");
-    let call = Call::new("date", command, Duration::from_secs(2));
-    let ended = run.output(call, &Halt::default()).ok()?;
-    let said = String::from_utf8(ended.stdout).ok()?;
-    let (sign, digits) = match said.trim().split_at_checked(1)? {
-        ("+", digits) => (1, digits),
-        ("-", digits) => (-1, digits),
-        _ => return None,
-    };
-    let (hours, minutes) = digits.split_at_checked(2)?;
-    let (hours, minutes): (i8, i8) = (hours.parse().ok()?, minutes.parse().ok()?);
-    UtcOffset::from_hms(sign * hours, sign * minutes, 0).ok()
-}
-
-/// The time of day of `at` for a person, `3:51 PM`, in `zone`, or in UTC,
-/// saying so, where there is none.
-fn time_of_day(at: OffsetDateTime, zone: Option<UtcOffset>) -> String {
-    let local = at.to_offset(zone.unwrap_or(UtcOffset::UTC));
-    let half = if local.hour() < 12 { "AM" } else { "PM" };
-    let hour = match local.hour() % 12 {
-        0 => 12,
-        hour => hour,
-    };
-    let utc = if zone.is_none() { " UTC" } else { "" };
-    format!("{hour}:{:02} {half}{utc}", local.minute())
-}
-
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
 /// the key of Rollway's settings. The member reads the sheet before they
-/// sign, with every word where `full`.
+/// sign, with every word where `full`. An approval of the proposal starts
+/// the drive's run in the background, where the drive has no cloud and the
+/// plan holds work.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,
@@ -317,7 +302,7 @@ pub async fn answer(
     notes: Option<&str>,
     key: Option<&Path>,
     full: bool,
-) -> Outcome {
+) -> Result<Written, Refused> {
     let read = host
         .store
         .reading(|reading| {
@@ -351,7 +336,7 @@ pub async fn answer(
     let (_, does, done) = answering.words();
     let whose = part_words(judged.owner.as_deref());
     let after = &judged.after;
-    let at = (host.clock)();
+    let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
         Statements::of(host, &standing, &id)
@@ -377,12 +362,16 @@ pub async fn answer(
     let approves = after
         .proposal(&id)
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
+    let starts = started(&standing, after);
     let does = if full {
+        let starts_words = match &starts[..] {
+            [] => String::new(),
+            names => format!(" The units that can then start: {}.", listed(names)),
+        };
         format!(
-            "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{} ",
+            "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{starts_words} ",
             judged.units.len(),
             outcome_words(after, &id, changes),
-            starts_words(&standing, after)
         )
     } else if approves {
         // The sheet's first line asks it.
@@ -396,46 +385,75 @@ pub async fn answer(
         "Your key signs it now.".to_owned()
     };
     let words = format!("{sheet}\n{does}{key_words}\n");
-    let signed_at = moment(at);
+    let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
     let mut args = judged.signed(&acts, signer.as_ref(), given, &words)?;
     host.store.write(&event_of(args.clone())?).await?;
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
+    let time = time_of_day(now, host.offset);
     let mut text = if full {
         format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}\n")
     } else {
         String::new()
     };
-    let time = time_of_day(at, zone(&*host.run));
-    let approved = state == Some(ProposalState::Approved);
-    // On a drive with the cloud the broker starts the units.
-    let clouds = host.store.syncing().is_some();
-    if approved && clouds {
-        text.push_str(&format!(
-            "Yes, signed at {time}. The drive's cloud starts it.\n"
-        ));
-    } else if approved {
-        // A yes alone starts nothing, and this line is where it says so.
-        text.push_str(&format!("Yes, signed at {time}. "));
+    let mut written = Written {
+        answer: Answer {
+            text: String::new(),
+            json: args,
+        },
+        run: None,
+        see: None,
+    };
+    let mut next = None;
+    if approves && answering == Answering::Approve {
+        let mut count = starts.len();
+        let has_cloud = host.store.syncing().is_some();
+        if !has_cloud {
+            let command = next_command(host, FOLLOW);
+            written.see = Some(command.clone());
+            next = Some(command);
+        }
+        let begun = if !has_cloud && has_work(after) {
+            watch::begun(host).await.map(Some)
+        } else {
+            Ok(None)
+        };
+        let words = match begun {
+            Err(why) => {
+                // The yes stands, and a person starts what it brings.
+                count = 0;
+                written.answer.json["not_begun"] = json!(why);
+                format!("Nothing started: {why}.")
+            }
+            Ok(run) => {
+                written.run = run;
+                match (count, has_cloud) {
+                    (0, _) => "No piece starts yet.".to_owned(),
+                    (_, true) => format!("The cloud starts {}.", pieces(count)),
+                    (1, false) => "1 piece starts now.".to_owned(),
+                    (_, false) => format!("{} start now.", pieces(count)),
+                }
+            }
+        };
+        written.answer.json["starts"] = json!(count);
+        text.push_str(&format!("Yes, signed at {time}. {words}\n"));
     } else {
         text.push_str(&format!(
             "Signed at {time}: {whose} {done}, and {}.\n",
             proposal_words(after, &id, changes)
         ));
-    }
-    let next = if approved && !clouds {
-        Some(("Start it and watch", "rollway run --follow"))
-    } else if state == Some(ProposalState::Waiting) {
-        Some(("See what still waits", "rollway show"))
-    } else {
-        None
-    };
-    if let Some((words, command)) = next {
-        let command = next_command(host, command);
-        text.push_str(&format!("{words}: {command}\n"));
-        args["next"] = json!([command]);
+        if answering == Answering::Approve {
+            written.answer.json["starts"] = json!(starts.len());
+        }
+        // A drop of the last part that waited approves the proposal, and
+        // only a yes starts a run.
+        if approves && host.store.syncing().is_none() {
+            let command = next_command(host, FOLLOW);
+            text.push_str(&format!("Start it and watch: {command}\n"));
+            next = Some(command);
+        }
     }
     // The answer stands whatever flume says.
     if has_place && planned::is_answered(after, &id) {
@@ -449,7 +467,16 @@ pub async fn answer(
             ));
         }
     }
-    Ok(Answer { text, json: args })
+    if state == Some(ProposalState::Waiting) {
+        let command = next_command(host, "rollway show");
+        text.push_str(&format!("See what still waits: {command}\n"));
+        next = Some(command);
+    }
+    if let Some(next) = next {
+        written.answer.json["next"] = json!([next]);
+    }
+    written.answer.text = text;
+    Ok(written)
 }
 
 /// Ends the place of each planning run whose proposal is answered, or gives
@@ -467,21 +494,36 @@ async fn end_place(host: &Host) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::path::PathBuf;
-
-    use time::format_description::well_known::Rfc3339;
+    use std::rc::Rc;
 
     use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
-    use weir_resident::kit::{self, Kit, Scripted, Setup};
+    use time::UtcOffset;
+    use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
-    use crate::commands::Vars;
+    use crate::commands::{Outcome, Vars};
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
     use crate::sign::Key;
+
+    /// The answer of a command that returns.
+    async fn answer(
+        host: &mut Host,
+        answering: Answering,
+        given: Option<&str>,
+        part: Option<&str>,
+        notes: Option<&str>,
+        key: Option<&Path>,
+        full: bool,
+    ) -> Outcome {
+        let written = super::answer(host, answering, given, part, notes, key, full).await;
+        written.map(Written::returned)
+    }
 
     /// The host of a test with keys made in software, and the path of a
     /// security key among them.
@@ -552,9 +594,7 @@ mod tests {
     fn a_yes() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
-            let clock = support::empty_flume();
-            clock.script("date", &["+%z"], kit::Answer::code(0).stdout("+0651\n"));
-            host.run = Box::new(clock);
+            host.offset = UtcOffset::from_hms(6, 51, 0).ok();
             let proposal = waiting(&host).await;
             let answer = answer(
                 &mut host,
@@ -599,27 +639,225 @@ mod tests {
             );
             assert_eq!(
                 answer.text,
-                "Yes, signed at 3:51 PM. Start it and watch: rollway run --follow\n"
+                "Yes, signed at 3:51 PM. 2 pieces start now.\nSee it: rollway run --follow\n"
             );
+            assert_eq!(answer.json["starts"], 2);
+            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
         });
     }
 
-    /// Moments and the offsets that `date` gives: each time as a clock on the
-    /// wall shows it, and in UTC, saying so, where `date` gives no offset.
+    /// The yeses that `host` starts a run for, each with how many events the
+    /// store held then, and whether a run starts at all.
+    fn begins(host: &mut Host, fails: bool) -> Rc<RefCell<Vec<i64>>> {
+        let begun: Rc<RefCell<Vec<i64>>> = Rc::default();
+        let kept = Rc::clone(&begun);
+        host.begin = Box::new(move |yes| {
+            kept.borrow_mut().push(yes);
+            if fails {
+                return Err("no program".to_owned());
+            }
+            Ok(())
+        });
+        begun
+    }
+
+    /// Approves a proposal of the pieces and units `units` at 15:51 on the
+    /// host's clock, and gives the answer and the yeses that a run was
+    /// started for.
+    async fn yes_to(kit: &Kit, units: &[Value], fails: bool) -> (Answer, Vec<i64>) {
+        let (mut host, _, path) = host_with_key(kit);
+        let begun = begins(&mut host, fails);
+        host.offset = UtcOffset::from_hms(6, 51, 0).ok();
+        support::made(&host, &id(0xa1), &[], units).await;
+        let yes = Answering::Approve;
+        let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+        assert_eq!(support::logged(kit).await.len(), 2);
+        let begun = begun.take();
+        (answer.unwrap(), begun)
+    }
+
+    /// The first line after the touch, and one run for the yes, after its
+    /// event is written: of three pieces, of one, and where the run does not
+    /// start.
     #[test]
-    fn a_time_of_day() {
-        for (at, said, time) in [
-            ("2026-12-11T20:51:09Z", "-0500\n", "3:51 PM"),
-            ("2026-12-11T05:07:00Z", "-0500\n", "12:07 AM"),
-            ("2026-12-11T06:30:00Z", "+0530\n", "12:00 PM"),
-            ("2026-12-11T09:00:00Z", "", "9:00 AM UTC"),
-            ("2026-12-11T09:00:00Z", "EST\n", "9:00 AM UTC"),
+    fn a_yes_starts_its_pieces() {
+        let see = "See it: rollway run --follow\n";
+        for (count, fails, words) in [
+            (3, false, "3 pieces start now."),
+            (1, false, "1 piece starts now."),
+            (1, true, "Nothing started: no program."),
         ] {
-            let run = Scripted::default();
-            run.script("date", &["+%z"], kit::Answer::code(0).stdout(said));
-            let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
-            assert_eq!(time_of_day(at, zone(&run)), time, "{said:?}");
+            kit::run(Setup::default(), move |kit| async move {
+                let given: Vec<Value> = (0..count)
+                    .map(|n| support::no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
+                    .collect();
+                let (answer, begun) = yes_to(&kit, &given, fails).await;
+                assert_eq!(
+                    answer.text,
+                    format!("Yes, signed at 3:51 PM. {words}\n{see}")
+                );
+                assert_eq!(begun, [2]);
+                assert_eq!(answer.json["starts"], if fails { 0 } else { count });
+                assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+                let why = if fails {
+                    json!("no program")
+                } else {
+                    Value::Null
+                };
+                assert_eq!(answer.json["not_begun"], why);
+            });
         }
+    }
+
+    /// A yes whose one unit waits for a unit that runs: no piece starts, and
+    /// the run is started, as work is left.
+    #[test]
+    fn a_yes_starts_no_piece_that_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let begun = begins(&mut host, false);
+            let first = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
+            let started = json!({"unit": first, "place": PLACE, "branch": "main", "at": AT});
+            support::write(&host, "v1.UnitStarted", started).await;
+            let mut waits = support::no_bolt(&id(0xc2), "waits");
+            waits["waits"] = json!([first]);
+            support::made(&host, &id(0xa2), &[], &[waits]).await;
+            let yes = Answering::Approve;
+            let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            assert_eq!(
+                answer.unwrap().text,
+                "Yes, signed at 9:00 AM UTC. No piece starts yet.\nSee it: rollway run --follow\n"
+            );
+            assert_eq!(begun.take(), [5]);
+        });
+    }
+
+    /// A part sent back, one of two parts approved and a part dropped start
+    /// no run; the yes that approves the proposal starts one.
+    #[test]
+    fn a_yes_starts_a_run_once_the_proposal_is_approved() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let begun = begins(&mut host, false);
+            of_two_parts(&host, Some(SAM)).await;
+            for (given, part, runs) in [
+                (Answering::SendBack, SAM, &[][..]),
+                (Answering::Approve, ADA, &[]),
+                (Answering::Approve, SAM, &[5]),
+            ] {
+                let answered =
+                    answer(&mut host, given, None, Some(part), None, Some(&path), false).await;
+                answered.unwrap();
+                assert_eq!(*begun.borrow(), runs, "{given:?} {part}");
+            }
+            support::made(
+                &host,
+                &id(0xa2),
+                &[],
+                &[support::no_bolt(&id(0xc9), "tidy")],
+            )
+            .await;
+            let drop = Answering::Drop;
+            let dropped = answer(&mut host, drop, None, None, None, Some(&path), false).await;
+            assert!(dropped.unwrap().text.contains("is dropped"));
+            assert_eq!(begun.take(), [5]);
+        });
+    }
+
+    /// A drop of the last part that waits approves the proposal by the other
+    /// part's yes: no run starts, and the text gives the command that starts
+    /// the work.
+    #[test]
+    fn a_drop_that_approves_starts_no_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let begun = begins(&mut host, false);
+            of_two_parts(&host, Some(SAM)).await;
+            let mut last = None;
+            for (given, part) in [(Answering::Approve, ADA), (Answering::Drop, SAM)] {
+                let answered = answer(&mut host, given, None, Some(part), None, Some(&path), false);
+                last = Some(answered.await.unwrap());
+            }
+            let last = last.unwrap();
+            assert_eq!(
+                last.text,
+                format!("Signed at 9:00 AM UTC: the part of {SAM} is dropped, and the proposal is approved.\nStart it and watch: rollway run --follow\n")
+            );
+            assert_eq!(last.json["next"], json!(["rollway run --follow"]));
+            assert_eq!(begun.take(), [] as [i64; 0]);
+        });
+    }
+
+    /// On a drive with the cloud the yes starts nothing here, and says that
+    /// the cloud does.
+    #[test]
+    fn a_yes_starts_nothing_beside_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let begun = begins(&mut host, false);
+            support::made(
+                &host,
+                &id(0xa1),
+                &[],
+                &[support::no_bolt(&id(0xc1), "tidy")],
+            )
+            .await;
+            support::with_the_cloud(&kit, &mut host);
+            let yes = Answering::Approve;
+            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written.unwrap();
+            assert_eq!(written.run, None);
+            let answer = written.returned();
+            assert_eq!(
+                answer.text,
+                "Yes, signed at 9:00 AM UTC. The cloud starts 1 piece.\n"
+            );
+            assert_eq!(answer.json["starts"], 1);
+            assert_eq!(answer.json["next"], Value::Null);
+            assert!(begun.take().is_empty());
+        });
+    }
+
+    /// The number of the newest yes: none for a proposal and for a part that
+    /// is sent back, then each part's yes, and then a bolt's approval, and
+    /// not the event after one.
+    #[test]
+    fn the_newest_yes_of_each_kind() {
+        kit::run(Setup::default(), |kit| async move {
+            async fn is(host: &Host, expected: i64) {
+                let newest = host.store.reading(|reading| reading.newest_yes());
+                assert_eq!(newest.await.unwrap(), expected);
+            }
+            let (mut host, _, path) = host_with_key(&kit);
+            is(&host, 0).await;
+            let proposal = of_two_parts(&host, Some(SAM)).await;
+            for (given, part, newest) in [
+                (Answering::SendBack, SAM, 0),
+                (Answering::Approve, ADA, 4),
+                (Answering::Approve, SAM, 5),
+            ] {
+                let id = Some(&*proposal);
+                answer(&mut host, given, id, Some(part), None, Some(&path), false)
+                    .await
+                    .unwrap();
+                is(&host, newest).await;
+            }
+            let bolt = id(0xb1);
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": AT});
+            support::write(&host, "v2.BoltPolicySet", policy).await;
+            is(&host, 5).await;
+            let approved = json!({
+                "bolt": bolt, "artifact": "a".repeat(40), "approver": ADA, "at": AT,
+                "signature": SIGNATURE,
+            });
+            support::write(&host, "v2.BoltApproved", approved).await;
+            is(&host, 7).await;
+
+            let whole = id(0xa9);
+            support::approved(&host, whole, &[], &[support::no_bolt(&id(0xc9), "tidy")]).await;
+            is(&host, 9).await;
+        });
     }
 
     /// The words that the member is told with every word asked for give the
@@ -772,6 +1010,8 @@ mod tests {
                 "{}",
                 answer.text
             );
+            assert_eq!(answer.json["starts"], 0);
+            assert_eq!(answer.json["next"], json!(["rollway show"]));
             assert!(keys.told().contains(&format!(
                 "Build this piece?\nyou answer the part of {ADA}: first\n"
             )));
@@ -792,7 +1032,8 @@ mod tests {
                 false,
             )
             .await
-            .unwrap();
+            .unwrap()
+            .returned();
             assert_eq!(second.json["state"], "approved");
             let told = keys.told();
             let opens = format!("Build this piece?\nyou answer the part of {SAM}: second\n");

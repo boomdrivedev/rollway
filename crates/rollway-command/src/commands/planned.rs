@@ -173,7 +173,7 @@ mod tests {
         let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
         support::made(&host, &id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
         let said = answer(&mut host, answering, None, None, None, Some(&path), false).await;
-        (host, said.unwrap().text)
+        (host, said.unwrap().returned().text)
     }
 
     /// Each answer to the whole proposal ends its run's place, and no other.

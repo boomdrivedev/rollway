@@ -1,0 +1,34 @@
+# Tasks
+
+Each check runs alone, one `sluice exec` at a time. After an edit, `devenv shell -- cargo fmt -p rollway-command` formats the crate.
+
+## 1. What flume and the clone give
+
+- [x] 1.1 `flume::Place` reads `head`, `base`, `tasks` and the statechart's `regions`, `StageEnd` reads `head`, and `Agent` reads `state`, `own_work` and `own_tasks`, each absent or of another form changing nothing (design, Context and decision 2). A unit test reads a status with each field, one with none and one whose `since` is RFC 3339. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib flume::tests::a_status_with_what_an_agent_does`.
+- [x] 1.2 `flume::is_slow` says whether words hold those of a read of flume that was stopped at its limit, and `Clones` keeps no folder that failed so (design, decision 6). Its unit test makes the words with `weir_bounded::stopped`, alone and inside other words, and gives a refusal of flume's as not slow. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib flume::tests::words_of_a_slow_flume`.
+- [x] 1.3 `src/commits.rs` gives the hash and the subject of each new commit of a branch, or that they are unknown, through the seam `Run` (design, decision 3). Its tests make a real repository in a temporary folder and prove: the commits oldest first; a merge of the base passed over with the base's commits; a base that only `origin` has; an unknown base; a subject with an escape sequence, whose control characters are dropped. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib commits::tests`.
+
+## 2. The records of an agent
+
+- [x] 2.1 `Piece` holds what its agent was given, and `changes` takes the moment of the look and says an agent's start by it: `begins`, `works` or `works again`, with the words and the rules at a unit's first stage alone (design, decisions 1 and 2). The world of the tests gives a stage's start by a look before it. Tests named `an_agents_start` prove the four scenarios of "A follow says what each agent was given" and a fix, and today's tests of `follow.rs` hold the new lines. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib commands::follow::tests`.
+- [x] 2.2 `look` reads the new commits where the head moved, and `changes` says each once, in the order of design decision 4. The tests' world answers `git` beside `flume`. Tests named `an_agents_commits` prove two commits between two looks, and a clone that answers only at the second. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib an_agents_commits`.
+- [x] 2.3 `changes` says the tasks done at each change of their number, and nothing at 0. A test `an_agents_tasks` proves looks of 0, 3, 3 and 4 of 13. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib an_agents_tasks`.
+- [x] 2.4 `changes` says an agent's end with its commits and its time (design, decisions 2 and 3). Tests named `an_agents_end` prove: one commit in 1m 32s; no commit; a start that nobody saw; a head that moved with no commit known, which gives no count; the start from the region's `since`; a stage that stopped short, which gives what it waits for alone; and two stages between two looks, each commit said of its own stage. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib an_agents_end`.
+- [x] 2.5 Each record gives its facts as the fields of design decision 4, null where unknown, each time RFC 3339 in UTC. The test `a_change_as_json` holds the whole object of a landing, and `an_agent_as_json` those of a start, a commit, the tasks and an end. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib as_json`.
+
+## 3. The last line of a terminal
+
+- [x] 3.1 `Screen` holds the last line, draws it each second while it waits, takes it away before each record and at its end, and `command::screen` gives it for text in a terminal alone (design, decision 5). Tests named `the_last_line` prove: an agent at work for 2m 10s; one with no known start; one that waits, with a task described, a task not described and two tasks; three agents; and a screen with no last line, which gets the records alone. A test in `command.rs`, `the_last_line_of_a_terminal`, holds the bytes that are written for a line, for a record after it and at the end, over a writer in memory, and that `--json`, no terminal and `TERM=dumb` give none. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib the_last_line`.
+
+## 4. A slow flume
+
+- [x] 4.1 The follow treats a read with no answer in time as design decision 6 says: one record or the last line, the next ask after 30 seconds, no `not recorded` and no `not started`, and an end after 30 minutes with no answer. The tests' world can stop a named read at its limit. Tests named `a_slow_flume` prove: one slow status; two pieces of which one is always slow, where the other is still said and lands; a slow read after a launch, with one launch in the end; a slow clone; a slow first read; and 30 minutes of silence, on the kit's clock, whose words name `not recorded` once and the command. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib commands::follow::tests::a_slow_flume`.
+
+## 5. The ask
+
+- [x] 5.1 `rollway ask` gives its run the brief's claims, says `a Claude plans, with the rule ...`, and says the agent's commits, its end and the last line through what a follow uses. The tests of the wait hold the lines of a whole run, with `walk` and `propose` as one line each. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib a_run_that_proposes`.
+- [x] 5.2 The wait of `rollway ask` meets a slow flume as a follow does, and after 30 minutes ends with exit 1, the words that the planning run goes on, and `rollway proposals`. Tests named `an_ask_of_a_slow_flume` prove both scenarios of "An ask that waits asks a slow flume again". Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:test-files -- --lib an_ask_of_a_slow_flume`.
+
+## 6. The words beside the code
+
+- [x] 6.1 The module comments of `follow.rs`, `flume.rs`, `ask.rs` and `command.rs` say what a follow now says, what it reads and its last line, and Clippy passes over the crate. Verify: `sluice exec bolt/your-yes-starts-the-work-and-the-screen-says-what-runs -- moon run command:lint`.

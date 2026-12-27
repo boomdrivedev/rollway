@@ -1,0 +1,349 @@
+//! The run of a drive as a process of its own: started in the background as
+//! an approval starts it, with a stand-in `flume` that takes each place to
+//! main by the steps that a test lets go
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary). A [`Runs`] ends
+//! each `rollway` that a test started, also where the test fails.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use rollway_command::background::{Folder, Line, Reader};
+use rollway_command::drive::local;
+use rustix::process::{getpid, getsid, kill_process, kill_process_group, Pid, Signal};
+use serde_json::{json, Value};
+
+use crate::binary::{approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY};
+
+/// The stand-in `flume`: it keeps each call's arguments in `asked`, and its
+/// store in `records`, a record a line. A place lands once `lands--<name>`
+/// lies beside it, which a test puts there for a unit, and the ask for its
+/// merge for a bolt.
+const FLUME: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" | head -n 1 >> "$here/asked"
+records="$here/records"
+touch "$records"
+next() { echo $(($(wc -l < "$records") + 1)); }
+refuses() { echo "{\"refused\": {\"refusal\": {\"reason\": \"$1\"}}}"; exit 1; }
+lands() {
+  for place in "$here"/place--*; do
+    name=${place##*--}
+    if [ -e "$here/lands--$name" ] && [ -e "$place" ]; then
+      echo "{\"number\": $(next), \"place\": \"$(cat "$place")\", \"end\": {\"outcome\": \"landed\", \"commit\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"ended_at\": \"2026-12-12T11:00:00Z\"}}" >> "$records"
+      rm "$place"
+    fi
+  done
+}
+act=$1
+of=${2##*--}
+case "$act" in
+clone) echo '{"clone": {"folder": "/clones/rollway"}}' ;;
+launch)
+  base=main
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --kind) kind=$2 ;;
+    --name) name=$2 ;;
+    --base) base=$2 ;;
+    esac
+    shift
+  done
+  case "$kind" in */*) ;; *) kind="flume/$kind" ;; esac
+  number=$(next)
+  place=$(printf '%032d' "$number")
+  echo "{\"number\": $number, \"place\": \"$place\", \"launch\": {\"name\": \"$name\", \"kind\": \"$kind@1\", \"repository\": \"boomdrivedev/rollway\", \"base\": \"$base\", \"launched_at\": \"2026-12-12T10:00:00Z\"}}" >> "$records"
+  echo "$place" > "$here/place--$name"
+  echo "{\"launched\": {\"place\": {\"place\": \"$place\"}}}"
+  ;;
+launches)
+  lands
+  while [ "$1" != --after ]; do shift; done
+  listed=$(tail -n "+$(($2 + 1))" "$records" | paste -s -d , -)
+  echo "{\"launches\": {\"launches\": [$listed], \"last\": $(($(next) - 1))}}"
+  ;;
+status)
+  [ -e "$here/place--$of" ] || refuses "no place $of stands on this host"
+  if [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then
+    echo '{"status": {"places": [{"waiting_on": {"act": "retry", "why": "unsubmitted"}}]}}'
+  else
+    echo '{"status": {"places": [{"current": "code", "stages": [{"name": "code", "state": "begun", "starts": 1}], "agent": {"program": "claude", "started": "yes"}}]}}'
+  fi
+  ;;
+retry)
+  touch "$here/lands--$of"
+  echo '{"acted": {}}'
+  ;;
+*) refuses "$act was asked" ;;
+esac
+"#;
+
+/// The signature of the yes of [`second_yes`], made as the one of
+/// `approved_plan` was.
+const YES: &str = "\
+-----BEGIN SSH SIGNATURE-----\n\
+U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgFZ0edQ\n\
+L3a5CfSnLHo2bEOMm60+SLxLhZ0BSjRjwummIAAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
+AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQLgR/qWY2I\n\
+qiAFqHLlGxl/AGJJV8iMrmMhLfmcZj3NccsWhjQQWoaMjyBCGwXTgFw/yqtYCWbXoRFApM\n\
+0S4tAAQBAAAAAQ==\n\
+-----END SSH SIGNATURE-----\n\
+";
+
+/// The runs of a scratch folder whose plan is that of `approved_plan`.
+struct Runs {
+    home: tempfile::TempDir,
+}
+
+impl Drop for Runs {
+    fn drop(&mut self) {
+        for pid in self.pids().into_iter().filter(|pid| is_alive(*pid)) {
+            let _ = kill_process(pid, Signal::KILL);
+        }
+    }
+}
+
+impl Runs {
+    fn new() -> Runs {
+        let runs = Runs {
+            home: tempfile::TempDir::new().unwrap(),
+        };
+        approved_plan(runs.home.path());
+        std::fs::create_dir_all(runs.bin("")).unwrap();
+        stand_in(&runs.bin(""), "flume", FLUME);
+        // It says its process's number, which the program then keeps.
+        let (pids, program) = (runs.bin("pids"), program());
+        let script = format!(
+            "#!/bin/sh\necho $$ >> '{}'\nexec '{}' \"$@\"\n",
+            pids.display(),
+            program.display()
+        );
+        stand_in(&runs.bin(""), "rollway", &script);
+        runs
+    }
+
+    /// The file `name` beside the stand-in `flume`.
+    fn bin(&self, name: &str) -> PathBuf {
+        self.home.path().join("bin").join(name)
+    }
+
+    fn folder(&self) -> Folder {
+        Folder::of(&self.home.path().join("state/rollway"), &local())
+    }
+
+    /// `program` with the variables of the scratch folder, and the stand-in
+    /// `flume` first on its `PATH`.
+    fn command(&self, program: &Path) -> Command {
+        let home = self.home.path();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::iter::once(self.bin("")).chain(std::env::split_paths(&path));
+        let mut command = Command::new(program);
+        command
+            .env("PATH", std::env::join_paths(path).unwrap())
+            .env("HOME", home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env_remove("ROLLWAY_DRIVE")
+            .env_remove("WEIR_RESIDENT_OWNER");
+        command
+    }
+
+    /// Starts the run for the yes `yes` from a program that then ends, and
+    /// gives its process, once it has left that program's session.
+    fn begin(&self, yes: i64) -> Pid {
+        let before = self.pids().len();
+        let state = self.home.path().join("state/rollway");
+        let mut begins = self.command(&example("begins"));
+        begins.arg(self.bin("rollway")).arg("local").arg(state);
+        std::os::unix::process::CommandExt::process_group(&mut begins, 0);
+        let mut begins = begins.arg(yes.to_string()).spawn().unwrap();
+        let group = Pid::from_child(&begins);
+        assert!(begins.wait().unwrap().success());
+        until("the run is in a session of its own", || {
+            let run = *self.pids().get(before)?;
+            // One that has ended already was in its own.
+            let session = getsid(Some(run)).ok();
+            session.is_none_or(|session| session == run).then_some(run)
+        });
+        // None of the group is left, or it is ended here.
+        let _ = kill_process_group(group, Signal::KILL);
+        self.pids()[before]
+    }
+
+    /// The process of each `rollway` that was started through the script.
+    fn pids(&self) -> Vec<Pid> {
+        let pids = std::fs::read_to_string(self.bin("pids")).unwrap_or_default();
+        let pids = pids.lines().filter_map(|pid| pid.parse().ok());
+        pids.filter_map(Pid::from_raw).collect()
+    }
+
+    /// The names of the places that `flume` was asked to launch.
+    fn launched(&self) -> Vec<String> {
+        let asked = std::fs::read_to_string(self.bin("asked")).unwrap_or_default();
+        let launches = asked.lines().filter(|line| line.starts_with("launch "));
+        let names = launches.filter_map(|line| line.split(" --name ").nth(1)?.split(' ').next());
+        names.map(str::to_owned).collect()
+    }
+
+    /// Waits until an agent works at the unit `first`.
+    fn first_works(&self) {
+        until("the first unit works", || {
+            let asked = std::fs::read_to_string(self.bin("asked")).ok()?;
+            asked.contains("status change--first").then_some(())
+        });
+    }
+
+    fn lands(&self, name: &str) {
+        std::fs::write(self.bin(&format!("lands--{name}")), "").unwrap();
+    }
+
+    /// Waits until the run ended, and gives its last value.
+    fn ended(&self) -> Value {
+        until("the run ends", || {
+            let last = Reader::of(&self.folder()).new_lines().pop();
+            match last {
+                Some(Line::Last(value)) if !self.folder().is_held() => Some(value),
+                _ => None,
+            }
+        })
+    }
+
+    /// The state of each unit in work and the bolts that merged, as
+    /// `rollway plan` gives them.
+    fn merged(&self) -> Value {
+        let plan = printed(&rollway(self.home.path(), &["--json", "plan"], ""));
+        assert_eq!(plan["run"]["next"], json!([]), "{plan}");
+        plan["repositories"][0]["merged"][0]["name"].clone()
+    }
+}
+
+/// Whether the process `pid` is a run in the background still, which leads a
+/// session. `ps` runs as root, which a sandbox refuses.
+fn is_alive(pid: Pid) -> bool {
+    getsid(Some(pid)) == Ok(pid)
+}
+
+/// Waits until `found` gives something, for a minute.
+fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = found() {
+            return found;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "not yet: {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Writes a second proposal, of the piece `second`, and its yes.
+fn second_yes(home: &Path) {
+    let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
+    let at = "2026-12-10T09:00:00Z";
+    let made = json!({
+        "proposal": proposal,
+        "repositories": [ROLLWAY],
+        "place": null,
+        "point": 0,
+        "reasons": [{"why": "asked", "link": null}],
+        "bolts": [],
+        "units": [{
+            "does": "add",
+            "id": unit,
+            "repository": ROLLWAY,
+            "bolt": null,
+            "name": "second",
+            "kind": "chore",
+            "words": "The second unit.",
+            "points": 1,
+            "claims": [],
+            "waits": [],
+        }],
+        "at": at,
+    });
+    let yes = json!({
+        "proposal": proposal,
+        "answer": "approved",
+        "changes": 0,
+        "units": [{"unit": unit, "claims": []}],
+        "notes": "",
+        "signature": YES,
+        "at": at,
+    });
+    write(
+        home,
+        &[("v1.ProposalMade", made), ("v1.ProposalAnswered", yes)],
+    );
+}
+
+/// The program that started the run has ended, and its process group is
+/// killed: the run is in another session, takes the unit and its bolt to
+/// main, and ends.
+#[test]
+fn a_closed_window_ends_no_run() {
+    let runs = Runs::new();
+    let run = runs.begin(2);
+    runs.first_works();
+    assert_eq!(getsid(Some(run)).unwrap(), run);
+    assert_ne!(getsid(Some(getpid())).unwrap(), run);
+    runs.lands("first");
+    assert_eq!(runs.ended(), json!({"done": true}));
+    assert_eq!(runs.merged(), "the-bolt");
+    assert_eq!(runs.launched(), ["the-bolt", "first"]);
+    until("the process ends", || (!is_alive(run)).then_some(()));
+}
+
+/// A run killed while its unit works frees the lock, the plan says so, and
+/// the next run goes on with what flume holds.
+#[test]
+fn a_killed_run_loses_nothing() {
+    let runs = Runs::new();
+    let run = runs.begin(2);
+    runs.first_works();
+    assert!(runs.folder().is_held());
+    kill_process(run, Signal::KILL).unwrap();
+    until("the lock is free", || {
+        (!runs.folder().is_held()).then_some(())
+    });
+    let plan = rollway(runs.home.path(), &["plan"], "");
+    let text = String::from_utf8(plan.stdout).unwrap();
+    let line = "Nothing takes the plan's work further: rollway run --follow\n";
+    assert!(text.starts_with(line), "{text}");
+
+    runs.lands("first");
+    let mut again = runs.command(&runs.bin("rollway"));
+    let again = again.args(["run", "--follow"]).output().unwrap();
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
+    let said = String::from_utf8(again.stdout).unwrap();
+    assert!(
+        said.ends_with("done: nothing of the plan is left to run\n"),
+        "{said}"
+    );
+    assert_eq!(runs.merged(), "the-bolt");
+    assert_eq!(runs.launched(), ["the-bolt", "first"]);
+}
+
+/// A second yes while the first unit works: the run at work has its unit
+/// launched within one look, and the run that was started for it ends.
+#[test]
+fn a_second_yes_is_the_same_runs() {
+    let runs = Runs::new();
+    let first = runs.begin(2);
+    runs.first_works();
+    second_yes(runs.home.path());
+    let start = Instant::now();
+    let second = runs.begin(4);
+    until("the second unit is launched", || {
+        (runs.launched().len() == 3).then_some(())
+    });
+    // One look, and a pass on a computer that does more than this.
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    until("the second run ends", || (!is_alive(second)).then_some(()));
+    assert!(is_alive(first));
+    for name in ["first", "second"] {
+        runs.lands(name);
+    }
+    assert_eq!(runs.ended(), json!({"done": true}));
+    assert_eq!(runs.launched(), ["the-bolt", "first", "second"]);
+}

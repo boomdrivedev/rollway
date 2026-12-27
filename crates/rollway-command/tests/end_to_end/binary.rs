@@ -20,22 +20,28 @@ use rollway_command::store::{open, DriveStore};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
-const ROLLWAY: &str = "boomdrivedev/rollway";
+pub const ROLLWAY: &str = "boomdrivedev/rollway";
 
 /// The command line as a program, the example `rollway`, which cargo builds
 /// in the folder beside the tests' own. Its build's name is a fixed one, so
 /// a commit builds no test again
 /// (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
-fn program() -> PathBuf {
+pub fn program() -> PathBuf {
+    example("rollway")
+}
+
+/// The example named `name`.
+pub fn example(name: &str) -> PathBuf {
     let tests = std::env::current_exe().unwrap();
-    let program = tests.ancestors().nth(2).unwrap().join("examples/rollway");
+    let examples = tests.ancestors().nth(2).unwrap().join("examples");
+    let program = examples.join(name);
     assert!(program.is_file(), "{} is not built", program.display());
     program
 }
 
 /// Runs `rollway` with `arguments`, `stdin` on standard input, and the
 /// variables of the scratch folder `home`, on the drive `local`.
-fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
+pub fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(program())
         .args(arguments)
         .env("HOME", home)
@@ -60,7 +66,7 @@ fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
 }
 
 /// The JSON that `output` printed on standard output.
-fn printed(output: &Output) -> Value {
+pub fn printed(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!(
             "standard output is no JSON: {error}\n{}\n{}",
@@ -321,7 +327,7 @@ fn a_planning_run_end_to_end() {
 }
 
 /// Writes `script` as the program `name` of the folder `bin`.
-fn stand_in(bin: &Path, name: &str, script: &str) {
+pub fn stand_in(bin: &Path, name: &str, script: &str) {
     let file = bin.join(name);
     std::fs::write(&file, script).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -471,7 +477,7 @@ eBll9g8BAAAAAQ==\n\
 
 /// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
 /// the drive `local`'s store of the scratch folder `home`.
-fn approved_plan(home: &Path) {
+pub fn approved_plan(home: &Path) {
     let (proposal, bolt, unit) = ("a1".repeat(16), "b1".repeat(16), "c1".repeat(16));
     let at = "2026-12-10T09:00:00Z";
     let events = [
@@ -518,7 +524,16 @@ fn approved_plan(home: &Path) {
             }),
         ),
     ];
-    let events = events.map(|(name, args)| Event::read(name, args).unwrap());
+    write(home, &events);
+}
+
+/// Writes `events`, each by its name and its arguments, to the drive
+/// `local`'s store of the scratch folder `home`.
+pub fn write(home: &Path, events: &[(&str, Value)]) {
+    let events: Vec<Event> = events
+        .iter()
+        .map(|(name, args)| Event::read(name, args.clone()).unwrap())
+        .collect();
     let (data, state) = (home.join("data/rollway"), home.join("state/rollway"));
     let store = DriveStore::new(
         Some(data),

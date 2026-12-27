@@ -185,7 +185,7 @@ A sheet SHALL break its text between two words where a line would pass the termi
 
 ### Requirement: The full sheet gives each claim's statement
 
-The sheet that a command gives with `--full` SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
+The sheet that a command gives with `--full` SHALL hold, beside each claim that a unit names, the statement that `boom show` gives for its version, on the command's drive, or on the drive that Boom reads by default where the command's is `local`. Where Boom gives none, the sheet SHALL say so and why, and SHALL give the rest. The form that a member signs SHALL not change by it.
 
 #### Scenario: A sheet with its statements
 

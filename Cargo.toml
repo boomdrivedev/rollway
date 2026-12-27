@@ -111,10 +111,11 @@ sha2 = "0.11"
 # Rollway's settings, which are TOML.
 toml = "1"
 # The moment of a launch and of a unit's entry, read from RFC 3339; the
-# command line adds the writing of one.
+# command line adds the writing of one, and the host's clock.
 time = { version = "0.3", features = ["parsing"] }
-# The width of the terminal that shows a proposal's sheet.
-rustix = { version = "1", features = ["termios"] }
+# The session of its own that a run in the background takes, and the width
+# of the terminal that shows a proposal's sheet.
+rustix = { version = "1", features = ["process", "termios"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 

@@ -21,12 +21,17 @@ A member's ask for work at the command line, on a drive with or without the clou
 
 ### Requirement: Boom says which version of a claim is accepted and whether it binds
 
-The ask SHALL take each claim, its version and its statement from what `boom` gives as standing for the repository on the command's drive. A claim named with a version SHALL be refused where Boom accepts another, naming both. A name that is no decision or invariant that stands for the repository SHALL be refused, naming it.
+The ask SHALL take each claim, its version and its statement from what `boom` gives as standing for the repository on the command's drive. Where that drive is `local`, the ask SHALL name no drive to `boom`, which then answers from the drive that it reads by default on the host. A claim named with a version SHALL be refused where Boom accepts another, naming both. A name that is no decision or invariant that stands for the repository SHALL be refused, naming it.
 
 #### Scenario: A claim by its name alone
 
 - **WHEN** an ask names a claim with no version
 - **THEN** the brief gives the claim at the version that Boom accepts, with Boom's statement
+
+#### Scenario: The drive that Boom is asked for
+
+- **WHEN** an ask is made on the drive `local`, and another on the drive `d1`
+- **THEN** each call of `boom` for the first gives no `--drive`, and each for the second gives `--drive d1`
 
 #### Scenario: A version that is not the accepted one
 
@@ -144,6 +149,34 @@ Where `boom` or `flume` refuses an ask and prints JSON, the ask SHALL give as th
 
 - **WHEN** `flume` refuses the launch and prints an `error` with a `kind`, a `message` and a `next`
 - **THEN** the ask exits 1 with that `message` as flume's reason
+
+### Requirement: An ask that waits says what its planning agent reads and does
+
+While an ask waits, it SHALL say of its run's agents what a follow says of a unit's: each commit, the end, and in a terminal the last line. At an agent's start it SHALL say that the agent plans, with the claims that the ask named, as the first one's name and how many more. A stage of the run that Rollway itself works at SHALL stay one line.
+
+#### Scenario: A planning run with one claim
+
+- **WHEN** an ask to make `a-greeting-is-friendly` hold waits, and the run's agent begins the stage `answer`
+- **THEN** the ask says `answer    planning  a Claude plans, with the rule a-greeting-is-friendly`
+
+#### Scenario: The run's own stages
+
+- **WHEN** the run goes through `walk`, `answer` and `propose`, and the agent makes one commit at `answer`
+- **THEN** the ask says that Rollway works at `walk` and at `propose`, and between them the agent's start, its commit and its end
+
+### Requirement: An ask that waits asks a slow flume again
+
+Where flume gives no answer in time while an ask waits, the ask SHALL say so and ask again as a follow does. Where flume gave no answer for 30 minutes, the ask SHALL end with exit 1, saying that the planning run goes on and the command that gives its proposal.
+
+#### Scenario: A slow status of the run
+
+- **WHEN** flume gives no answer in time to one status of the run, and answers the next
+- **THEN** the ask says once that flume is slow, and goes on until the proposal stands
+
+#### Scenario: Flume stays silent
+
+- **WHEN** flume gives no answer for 30 minutes while an ask waits
+- **THEN** the ask ends with exit 1, says that the planning run goes on, and gives `rollway proposals` for the drive
 
 ### Requirement: An ask's calls end at their limits
 
