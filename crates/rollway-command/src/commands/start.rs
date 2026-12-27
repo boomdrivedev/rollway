@@ -25,6 +25,7 @@ use serde_json::json;
 use super::answer::{event_of, Answering, Judged};
 use super::follow::Screen;
 use super::propose::{self, Made};
+use super::starts::Starts;
 use super::watch::Written;
 use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
 use crate::sheet::shown;
@@ -146,7 +147,8 @@ pub async fn start(
         |bolt| format!("in the bolt {bolt}"),
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
-    let told = format!("{}\n", one_line(&told));
+    let starts = Starts::of(host, (&standing, &yes.after), &acts, Some(&proposal));
+    let told = format!("{}{}\n", starts.asked(host.width), one_line(&told));
     let at = moment((host.clock)());
     let args = yes.signed(&acts, signer.as_ref(), ("", &at), &told)?;
     events.push(event_of(args)?);
@@ -171,6 +173,7 @@ pub async fn start(
             "unit": unit,
             "proposal": proposal,
             "key": fingerprint,
+            "from_before": starts.json(),
         }),
     };
     if host.store.syncing().is_some() {
@@ -719,6 +722,27 @@ mod tests {
         });
     }
 
+    /// A piece that was approved before and never started stands by its
+    /// title over the line of the piece that the key starts.
+    #[test]
+    fn a_start_names_the_earlier_piece_that_it_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, keys) = host(&kit);
+            host.begin = Box::new(|_| Err("no program".to_owned()));
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "sweep-up")]).await;
+            let starting = starting(&kit, "chore", WORDS);
+            let (mut screen, _) = screen(pending());
+            let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
+            let told = keys.told();
+            let also = "Your yes also starts 1 piece that you approved before: sweep up.\n";
+            assert!(
+                told.starts_with(&format!("{also}your key starts chore")),
+                "{told}"
+            );
+            assert_eq!(answer.unwrap().json["from_before"], json!([]));
+        });
+    }
+
     /// A run that does not start: the yes stands, and the command says why
     /// nothing started and gives the command that starts it.
     #[test]
@@ -730,7 +754,7 @@ mod tests {
             let (mut screen, told) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let answer = answer.unwrap();
-            let end = "Nothing started: no program.\nSee it: rollway run --follow\n";
+            let end = "Nothing started: no program.\nStart it: rollway run --follow\n";
             assert!(answer.text.contains(TYPO), "{}", answer.text);
             assert!(answer.text.ends_with(end), "{}", answer.text);
             assert_eq!(answer.json["not_begun"], "no program");
