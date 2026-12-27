@@ -74,6 +74,15 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 - **WHEN** the merge queue failed a bolt's merge, and flume waits on the person to ask again
 - **THEN** the plan gives, under the open bolt, the merge queue's words and the `flume retry` that answers
 
+### Requirement: The plan gives each unit that its bolt landed without
+
+`rollway plan` SHALL give each merged bolt that still holds a queued unit, however many bolts merged after it. Under that bolt it SHALL give each such unit, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
+
+#### Scenario: A merged bolt that landed without a unit
+
+- **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
+- **THEN** each gives the unit under the merged bolt, with the words that its bolt has landed without it
+
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
 `rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give that Rollway records no owner for it.

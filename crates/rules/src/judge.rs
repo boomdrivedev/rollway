@@ -400,9 +400,12 @@ fn hold(plan: &mut Plan, bolt: &str, held: bool) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// An open bolt that is not held closed, once each of its units has merged
-/// or been dropped. It leaves its repository's line
-/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act).
+/// An open bolt that is not held closed, once none of its units runs. It
+/// leaves its repository's line. A close says that the bolt has landed, so a
+/// unit that is still queued stays queued in the closed bolt, where nothing
+/// starts it, until a proposal moves or drops it
+/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act;
+/// a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
 fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let open = bolt_open(plan, bolt)?.clone();
     if open.held {
@@ -414,7 +417,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let mut work: Vec<&Unit> = plan
         .units
         .iter()
-        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.in_work())
+        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.state == UnitState::Started)
         .collect();
     work.sort_by(|a, b| a.id.cmp(&b.id));
     if let Some(unit) = work.first() {

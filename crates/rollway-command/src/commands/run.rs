@@ -40,12 +40,17 @@ use rollway_rules::{
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
-use super::bolts::{approval_awaited, change_of, Bolts};
+use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
 use super::follow::{Change, What};
-use super::{next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
+use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
-use crate::store::drive_store::{Runs, WriteError};
+use crate::store::drive_store::{MergeAsk, Runs, WriteError};
+
+/// Why nothing starts a queued unit whose bolt has landed, and what a person
+/// does about it.
+pub(super) const LANDED: &str =
+    "its bolt has landed without it, so a new plan moves it to another bolt or drops it";
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -209,7 +214,7 @@ pub(super) async fn pass(
     let mut places = bolts.known(
         &*host.run,
         &plan.standing,
-        &plan.runs.entered,
+        &plan.runs,
         (&drive, recipient),
         clones,
     );
@@ -229,8 +234,13 @@ pub(super) async fn pass(
         }
         any |= clones.folder(&*host.run, &bolt.repository).is_ok();
     }
+    for next in plan.due(&places) {
+        let Due::CancelMerge(id) = next else { continue };
+        take_back(host, &id, &mut plan, clones, bolts, &mut places, &mut pass).await;
+    }
     let next = plan.due(&places);
     pass.not_started.extend(plan.unverified(host));
+    pass.not_started.extend(plan.landed());
     for next in due(&plan.standing, &places) {
         let Due::RequestMerge(id) = next else {
             continue;
@@ -249,6 +259,16 @@ pub(super) async fn pass(
         let Some(bolt) = plan.standing.plan.bolt(&id) else {
             continue;
         };
+        let head = places.iter().find(|place| place.bolt == id);
+        let head = head.and_then(|place| place.head_commit.as_deref());
+        let ask = plan.runs.merge_asks.get(&id);
+        let at = moment((host.clock)());
+        let head = head.ok_or_else(|| "flume's records give no head of it".to_owned());
+        let ask = head.and_then(|head| next_ask((&drive, bolt), ask, head, &at));
+        if let Err(why) = put(host, &id, ask, &mut plan.runs, &mut pass).await {
+            bolts.not_recorded(bolt, &why);
+            continue;
+        }
         if let Some(change) = bolts.request_merge(&*host.run, bolt, clones) {
             pass.of_bolt(&id, change);
             let place = places.iter_mut().find(|place| place.bolt == id);
@@ -288,6 +308,71 @@ pub(super) async fn pass(
         places,
         last,
     })
+}
+
+/// Puts `ask`, the newest ask for the merge of the bolt `bolt` or its cancel,
+/// into Rollway's store, and into `runs` as the store then holds it; nothing
+/// where the store holds it already.
+async fn put(
+    host: &Host,
+    bolt: &str,
+    ask: Result<Option<(MergeAsk, Event)>, String>,
+    runs: &mut Runs,
+    pass: &mut Pass,
+) -> Result<bool, String> {
+    let Some((ask, event)) = ask? else {
+        return Ok(false);
+    };
+    host.store.write_all(&[event]).await.map_err(words)?;
+    pass.events += 1;
+    runs.merge_asks.insert(bolt.to_owned(), ask);
+    Ok(true)
+}
+
+/// Takes back the ask for the merge of the bolt `id`, which a unit joined
+/// after it: first in Rollway's store, then at the merge queue once flume
+/// names the submission. Once flume's store shows that it is out, the bolt's
+/// units have their turn again. A merge that comes first lands the bolt, and
+/// its end is the next record of flume's store
+/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
+async fn take_back(
+    host: &Host,
+    id: &str,
+    plan: &mut Plan,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+    places: &mut [BoltPlace],
+    pass: &mut Pass,
+) {
+    let Some(bolt) = plan.standing.plan.bolt(id) else {
+        return;
+    };
+    if !bolts.is_submitted(bolt) {
+        return;
+    }
+    let drive = host.store.drive().as_str();
+    let ask = plan.runs.merge_asks.get(id);
+    let cancel = cancel_of((drive, bolt), ask, &moment((host.clock)()));
+    match put(host, id, cancel, &mut plan.runs, pass).await {
+        Ok(true) => pass.of_bolt(id, taken_back(bolt)),
+        Ok(false) => {}
+        Err(why) => return bolts.not_recorded(bolt, &why),
+    }
+    let ask = plan.runs.merge_asks.get(id);
+    match bolts.take_back(&*host.run, bolt, ask, clones) {
+        Ok(true) => {
+            let place = places.iter_mut().find(|place| place.bolt == id);
+            place
+                .into_iter()
+                .for_each(|place| place.stage = BoltStage::BranchCreated);
+        }
+        Ok(false) => {}
+        Err(why) => {
+            let why = format!("the ask for its merge is not taken back yet: {why}");
+            let change = change_of(bolt, What::Waits).with_words(why);
+            bolts.refused.insert(id.to_owned(), change);
+        }
+    }
 }
 
 /// The folder of the host's clone of each repository, asked of flume once,
@@ -411,16 +496,20 @@ impl Named {
 impl Plan {
     /// What is due, where `places` is what is known of the bolts: nothing
     /// starts from an approval that does not verify, no unit and no bolt
-    /// that only such units wait in, and no bolt whose units one changed is
-    /// merged.
+    /// that only such units wait in, no merge is taken back for one, and no
+    /// bolt whose units one changed is merged.
     pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
         let verifies = |unit: &Unit| !self.runs.unverified.contains_key(&unit.id);
         let mut next = due(&self.standing, places);
         next.retain(|next| match next {
             Due::StartUnit(id) => self.standing.plan.unit(id).is_some_and(verifies),
-            Due::StartBolt(id) => self.standing.plan.units.iter().any(|unit| {
-                unit.bolt.as_ref() == Some(id) && unit.state == UnitState::Queued && verifies(unit)
-            }),
+            Due::StartBolt(id) | Due::CancelMerge(id) => {
+                self.standing.plan.units.iter().any(|unit| {
+                    unit.bolt.as_ref() == Some(id)
+                        && unit.state == UnitState::Queued
+                        && verifies(unit)
+                })
+            }
             Due::RequestMerge(id) => !self.runs.unverified_bolts.contains_key(id),
         });
         next
@@ -438,6 +527,21 @@ impl Plan {
             Some((named, format!("{why}; nothing starts from it, so {again}")))
         });
         units.collect()
+    }
+
+    /// Each queued unit whose bolt has landed without it, with what a person
+    /// does about it. Nothing starts it there.
+    fn landed(&self) -> Vec<(Named, String)> {
+        let units = self.standing.plan.units.iter().filter(|unit| {
+            let bolt = unit.bolt.as_deref();
+            let bolt = bolt.and_then(|bolt| self.standing.plan.bolt(bolt));
+            unit.state == UnitState::Queued
+                && bolt.is_some_and(|bolt| !bolt.is_open())
+                && !self.runs.unverified.contains_key(&unit.id)
+        });
+        units
+            .map(|unit| (Named::of(unit), LANDED.to_owned()))
+            .collect()
     }
 
     /// Takes `records`, the launches and ends of one read of flume's store,

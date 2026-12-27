@@ -34,7 +34,7 @@ use super::open::{self, Accounts, Build, Folders};
 use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use crate::background::Folder;
-use crate::events::{v1, v2, Event};
+use crate::events::{v1, v2, v5, Event};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -61,6 +61,25 @@ pub(crate) const RUNS: [&str; 3] = [
     v2::UnitDropped::NAME,
 ];
 
+/// The names of the ask for a bolt's merge and of its cancel, by their
+/// generated types. They are no acts, so a write judges neither.
+const MERGE_ASKS: [&str; 2] = [
+    v5::BoltMergeRequested::NAME,
+    v5::BoltMergeCancelRequested::NAME,
+];
+
+/// The newest ask for a bolt's merge that the store holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeAsk {
+    /// Its number, from 1.
+    pub number: i64,
+    /// The commit that it asks for, or none where the store holds its cancel
+    /// alone.
+    pub head: Option<String>,
+    /// Whether its cancel was requested.
+    pub is_canceled: bool,
+}
+
 /// What the store holds of the runs of the plan's units beside the
 /// standing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,6 +96,8 @@ pub struct Runs {
     pub unverified_bolts: BTreeMap<String, String>,
     /// The approvals of each bolt whose signatures do not verify, by its id.
     pub refused_approvals: BTreeMap<String, Vec<Approval>>,
+    /// The newest ask for the merge of each bolt, by its id.
+    pub merge_asks: BTreeMap<String, MergeAsk>,
 }
 
 /// Where a bolt merged, as its `v1.BoltClosed` gives it.
@@ -285,7 +306,10 @@ impl Reading<'_> {
     /// starts one whose approval does not verify, by the log's signed acts.
     pub fn runs(&self) -> Result<Runs, String> {
         let acts = self.acts()?;
-        let mut runs = Runs::default();
+        let mut runs = Runs {
+            merge_asks: self.merge_asks()?,
+            ..Runs::default()
+        };
         for bolt in self.standing()?.plan.bolts {
             let mut refused = bolt.approvals;
             refused.retain(|each| !acts.is_approved(&bolt.bolt, &each.artifact, &each.approver));
@@ -325,6 +349,36 @@ impl Reading<'_> {
             }
         }
         Ok(runs)
+    }
+
+    /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
+    /// of an ask that the store does not hold stands for the ask.
+    pub fn merge_asks(&self) -> Result<BTreeMap<String, MergeAsk>, String> {
+        let written = self.store.events(&MERGE_ASKS);
+        let written = written.map_err(|error| error.to_string())?;
+        let mut asks: BTreeMap<String, MergeAsk> = BTreeMap::new();
+        for event in written {
+            let (Some(bolt), Some(number)) = (
+                event.args["bolt"].as_str(),
+                event.args["request_number"].as_i64(),
+            ) else {
+                continue;
+            };
+            let held = asks.get(bolt);
+            if held.is_some_and(|held| held.number > number) {
+                continue;
+            }
+            let held = held.filter(|held| held.number == number);
+            let head = event.args["head"].as_str().map(str::to_owned);
+            let ask = MergeAsk {
+                number,
+                head: head.or_else(|| held?.head.clone()),
+                is_canceled: event.name == v5::BoltMergeCancelRequested::NAME
+                    || held.is_some_and(|held| held.is_canceled),
+            };
+            asks.insert(bolt.to_owned(), ask);
+        }
+        Ok(asks)
     }
 
     /// Each bolt that merged, by its close, the newest last.
@@ -518,28 +572,34 @@ impl DriveStore {
     /// at the head, it commits nothing and gives the
     /// first refusal; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
-    /// shuts the store. A write of no event opens no store.
+    /// shuts the store. The ask for a bolt's merge and its cancel are no
+    /// acts, and are committed as they are. A write of no event opens no store.
     pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
         if events.is_empty() {
             return Ok(());
         }
         let mut acts = Vec::with_capacity(events.len());
         for event in events {
-            acts.push(
-                Act::from_event(event.name(), event.args()).map_err(|unreadable| {
+            if MERGE_ASKS.contains(&event.name()) {
+                acts.push(None);
+                continue;
+            }
+            acts.push(Some(Act::from_event(event.name(), event.args()).map_err(
+                |unreadable| {
                     WriteError::Failed(match unreadable {
                         Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
                         Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
                     })
-                })?,
-            );
+                },
+            )?));
         }
         let holding = self.opened().await.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
-            for (event, act) in acts.iter().enumerate() {
+            let acts = acts.iter().enumerate();
+            for (event, act) in acts.filter_map(|(event, act)| Some((event, act.as_ref()?))) {
                 judge(&mut standing, act)
                     .map_err(|refusal| WriteError::Refused { event, refusal })?;
             }

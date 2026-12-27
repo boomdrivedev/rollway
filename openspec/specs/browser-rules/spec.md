@@ -200,7 +200,7 @@ The module's `part_standings` SHALL take a standing as JSON text and SHALL give 
 
 ### Requirement: The module gives what is due of a plan
 
-The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or `{ "request_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
+The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge": <id> }` or `{ "cancel_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
 
 #### Scenario: A bolt whose units have ended
 

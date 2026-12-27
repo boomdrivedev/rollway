@@ -70,13 +70,18 @@ The rules SHALL hold an open bolt that is not held, and release a held bolt. The
 - **WHEN** a hold of a bolt that is held is judged
 - **THEN** the rules refuse it under the rule that a bolt is held
 
-### Requirement: A bolt closes once each of its units has merged or been dropped
+### Requirement: A bolt closes once none of its units runs
 
-The rules SHALL close an open bolt that is not held and whose units have each merged or been dropped. A closed bolt SHALL leave its repository's line and take no unit. The rules SHALL refuse the close of a held bolt, of a bolt that is not open, and of a bolt with a unit that is queued or started.
+The rules SHALL close an open bolt that is not held and of whose units none is started. A closed bolt SHALL leave its repository's line and take no unit. A unit that is queued at the close SHALL stay queued in the closed bolt, where the rules refuse its start, until an approved proposal moves it to another bolt or drops it. The rules SHALL refuse the close of a held bolt, of a bolt that is not open, and of a bolt with a unit that is started.
 
 #### Scenario: A bolt with a queued unit
 
-- **WHEN** the close of an open bolt is judged, and one of its units is queued
+- **WHEN** the close of an open bolt is judged, and one of its units is queued and none is started
+- **THEN** the rules take it, and the unit is queued in the closed bolt
+
+#### Scenario: A bolt with a started unit
+
+- **WHEN** the close of an open bolt is judged, and one of its units is started
 - **THEN** the rules refuse it under the rule that a bolt has work
 
 #### Scenario: A held bolt closed

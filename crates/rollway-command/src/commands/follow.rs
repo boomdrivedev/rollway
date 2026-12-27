@@ -45,7 +45,7 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::children::Run;
 
-use super::bolts::{approval_awaited, change_of, Bolts};
+use super::bolts::{approval_awaited, as_told, change_of, Bolts};
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
 use super::watch::{self, Beside};
@@ -55,7 +55,7 @@ use super::{
 use crate::background::{Folder, Lines, Lock, Read};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, OwnTask, Place, Queued, Waiting};
-use crate::store::drive_store::Reading;
+use crate::store::drive_store::{MergeAsk, Reading};
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -254,6 +254,8 @@ pub enum What {
     Done,
     /// The merge of a bolt was asked for.
     MergeRequested,
+    /// The ask for the merge of a bolt was taken back.
+    MergeCanceled,
     UnderTest,
     /// The merge queue did not land it, in its words.
     SentBack,
@@ -359,6 +361,7 @@ impl Change {
             What::Started => "started",
             What::Stage | What::Wrote | What::Tasks | What::Done => stage.unwrap_or("works"),
             What::MergeRequested => "merging",
+            What::MergeCanceled => "taken back",
             What::UnderTest => "checks",
             What::SentBack => "sent back",
             What::Landed => "landed",
@@ -1249,7 +1252,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 .iter()
                 .position(|each| Some(&each.id) == from.as_ref());
             pieces.rotate_left(first.unwrap_or_default());
-            let looked = look(host, &pieces, &mut told, &mut fixes);
+            let looked = look(host, &pieces, &made, &bolts, &mut told, &mut fixes);
             if looked.is_answered {
                 silence.is_broken();
             }
@@ -1302,9 +1305,9 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     say(screen, &unread(&mut told, why));
                 }
             }
-            // The last pass did not know that nobody asked for the merge,
-            // and the next one asks.
-            if looked.is_unsubmitted {
+            // The last pass did not know that nobody asked for the merge, or
+            // did not take an ask back whole, and the next one goes on.
+            if looked.is_unsubmitted || looked.is_freed {
                 break;
             }
         }
@@ -1407,7 +1410,9 @@ fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
         while let Some((_, id, change)) = bolts.next_if(|(at, _, _)| *at <= moved) {
             match change.change {
                 _ if is_slow(change) => {}
-                What::Started | What::MergeRequested | What::Landed => said.push(change.clone()),
+                What::Started | What::MergeRequested | What::MergeCanceled | What::Landed => {
+                    said.push(change.clone());
+                }
                 _ => said.extend(once(told.entry(id.clone()).or_default(), change.clone())),
             }
         }
@@ -1462,6 +1467,9 @@ fn turned(made: &Made, bolts: &Bolts) -> bool {
         || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
+            // The pass tried each, and a look finds what the merge queue
+            // made of it.
+            Due::CancelMerge(_) => false,
         })
 }
 
@@ -1549,6 +1557,9 @@ struct Looked {
     said: Vec<Change>,
     /// Whether nobody asked for the merge of a bolt that it looked at.
     is_unsubmitted: bool,
+    /// Whether the next pass can go further with an ask for a merge that is
+    /// due to be taken back.
+    is_freed: bool,
     /// Whether flume answered a read of it.
     is_answered: bool,
     /// Where a read got no answer in time, the piece that the next look
@@ -1565,10 +1576,13 @@ struct Slow;
 fn look(
     host: &Host,
     pieces: &[Running],
+    made: &Made,
+    bolts: &Bolts,
     told: &mut BTreeMap<String, Told>,
     fixes: &mut Vec<LiveFix>,
 ) -> Looked {
     let mut looked = Looked::default();
+    let due = made.plan.due(&made.places);
     for (at, Running { id, piece }) in pieces.iter().enumerate() {
         let after = &pieces[(at + 1) % pieces.len()].id;
         let piece = match piece {
@@ -1585,7 +1599,8 @@ fn look(
         };
         let told_of = told.entry(id.clone()).or_default();
         let is_watched = told_of.is_watched;
-        let place = match read(host, piece, told_of, &mut looked) {
+        let ask = made.plan.runs.merge_asks.get(id);
+        let place = match read(host, piece, ask, told_of, &mut looked) {
             Ok(Some(place)) => place,
             Ok(None) => continue,
             Err(Slow) => {
@@ -1594,6 +1609,8 @@ fn look(
             }
         };
         looked.is_unsubmitted |= place.is_unsubmitted();
+        looked.is_freed |=
+            due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
         for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
             let of_fix = Piece {
                 name: format!("fix/{}", fix.name),
@@ -1607,7 +1624,7 @@ fn look(
                 is_watched,
                 ..Told::default()
             });
-            let status = read(host, &of_fix, told, &mut looked);
+            let status = read(host, &of_fix, None, told, &mut looked);
             if !fixes.iter().any(|each| each.piece == of_fix) {
                 fixes.push(LiveFix {
                     piece: of_fix,
@@ -1626,10 +1643,12 @@ fn look(
 }
 
 /// Reads the status of `piece`, and adds to `looked` what changed; none
-/// where flume gives no place of it.
+/// where flume gives no place of it. `ask` is the newest ask for the merge of
+/// a bolt.
 fn read(
     host: &Host,
     piece: &Piece,
+    ask: Option<&MergeAsk>,
     told: &mut Told,
     looked: &mut Looked,
 ) -> Result<Option<Place>, Slow> {
@@ -1649,6 +1668,7 @@ fn read(
     };
     // Where it is none, its end is the next record of flume's store.
     let place = place.filter(|place| !is_another(place));
+    let place = place.map(|place| as_told(place, ask));
     match &place {
         Some(place) => looked.said.extend(changed(host, piece, told, place)),
         None => told.doing = None,
@@ -1835,6 +1855,14 @@ pub(super) mod world {
         asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
+        /// The steps of the bolt `the-bolt` once sluice withdrew it.
+        pub(in crate::commands) withdrawn: Vec<Step>,
+        /// The commit at which the bolt `the-bolt` lands before sluice is
+        /// asked to withdraw it, or none.
+        pub(in crate::commands) landed: Option<&'static str>,
+        /// The steps of a place from the next ask for its merge on, where
+        /// there are any.
+        pub(in crate::commands) again: Vec<Step>,
         /// Each call's words.
         pub(in crate::commands) calls: Vec<Vec<String>>,
         /// The repository that flume gives of a launch, or none.
@@ -1952,6 +1980,21 @@ pub(super) mod world {
             })
         }
 
+        /// What sluice prints for `arguments`. The bolt `the-bolt` then goes
+        /// by `withdrawn`.
+        fn withdraws(&mut self, arguments: &[String]) -> Result<String, String> {
+            assert_eq!(arguments[0], "withdraw");
+            let place = "bolt--the-bolt";
+            if let Some(commit) = self.landed {
+                self.end(place, "landed", Some(commit));
+                self.steps.insert(place.to_owned(), vec![Step::Gone]);
+                return Err(format!("#{} is landed, out of the queue", arguments[1]));
+            }
+            let steps = std::mem::take(&mut self.withdrawn);
+            self.steps.insert(place.to_owned(), steps);
+            Ok(json!({"id": 1, "state": "withdrawn"}).to_string())
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
@@ -2058,6 +2101,12 @@ pub(super) mod world {
                 }
                 "retry" => {
                     self.asked.push(arguments[1].clone());
+                    let again = std::mem::take(&mut self.again);
+                    if self.asked.len() > 1 && !again.is_empty() {
+                        self.steps.insert(arguments[1].clone(), again);
+                    } else {
+                        self.again = again;
+                    }
                     Ok(json!({"acted": {}}))
                 }
                 other => panic!("flume {other} was asked"),
@@ -2093,6 +2142,11 @@ pub(super) mod world {
                     assert!(arguments[1].starts_with("/clones/"), "{arguments:?}");
                     arguments.drain(..2);
                     state.prints(&arguments)
+                }
+                "sluice" => {
+                    let folder = command.get_current_dir();
+                    assert_eq!(folder, Some("/clones/rollway".as_ref()));
+                    state.withdraws(&arguments)
                 }
                 other => panic!("{other} was asked"),
             };
@@ -2209,6 +2263,7 @@ mod tests {
     use crate::background::{Line, Reader};
     use crate::commands::run;
     use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
+    use crate::events::Event;
     use crate::flume::Launch;
     use crate::store::DriveStore;
 
@@ -2436,6 +2491,132 @@ mod tests {
                 assert_eq!(closes.count(), 1, "{logged:?}");
             });
         }
+    }
+
+    /// The bolt `the-bolt` with `first` landed and its merge under test, and
+    /// `second`, which a yes adds to it from then on.
+    async fn joined_after_the_ask(host: &mut Host, world: &World) {
+        one_unit(host).await;
+        world.goes("change--first", &[Step::Lands(A)]);
+        world.goes("change--second", &[Step::Lands(B)]);
+        world.goes("bolt--the-bolt", &[queued("1", json!("under_test"))]);
+        super::super::run::run(host, None).await.unwrap();
+        let _ = flume::status(world, "/clones/rollway".as_ref(), "change--first");
+        super::super::run::run(host, None).await.unwrap();
+        assert_eq!(world.calls("retry").len(), 1);
+        let second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+        approved(host, id(0xa2), &[], &[second]).await;
+    }
+
+    /// The status of the bolt `the-bolt` once sluice withdrew its first
+    /// submission.
+    fn withdrawn() -> Step {
+        Step::Is(json!({
+            "submission": {
+                "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
+                "submits": 1, "verdict": "withdrawn",
+            },
+            "waiting_on": {"act": "retry", "why": "submission", "words": "it was withdrawn"},
+        }))
+    }
+
+    /// The number of each ask for a merge in the log, and of each cancel, in
+    /// its order, by the event's name.
+    async fn asks(kit: &Kit) -> Vec<String> {
+        let logged = support::logged(kit).await.into_iter();
+        logged.filter(|name| name.contains("BoltMerge")).collect()
+    }
+
+    /// A piece that a yes adds to a bolt whose merge is asked for takes the
+    /// ask back, also where flume shows it only at a later look: the piece
+    /// runs, and the merge is asked for again once it has landed.
+    #[test]
+    fn a_piece_added_while_the_merge_is_asked_for() {
+        let still = queued("1", json!("under_test"));
+        for steps in [vec![withdrawn()], vec![still.clone(), still, withdrawn()]] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                joined_after_the_ask(&mut host, &world).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.withdrawn = steps;
+                    state.again = vec![queued("2", json!("under_test")), Step::Lands(C)];
+                }
+                let (said, outcome) = followed(&mut host).await;
+                let said: Vec<&str> = said
+                    .lines()
+                    .filter(|line| !line.starts_with("checks"))
+                    .collect();
+                assert_eq!(
+                    said,
+                    [
+                        "taken back bolt/the-bolt  a new piece joined it, so the ask for its merge is taken back",
+                        "started   second  from bolt/the-bolt",
+                        "landed    second  bbbbbbb on bolt/the-bolt",
+                        "merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it",
+                        "landed    bolt/the-bolt  ccccccc on main",
+                    ]
+                );
+                done(outcome);
+                let withdraws = world.calls("withdraw");
+                assert_eq!(withdraws[0][..2], ["withdraw", "1"]);
+                assert_eq!(withdraws.len(), 1);
+                assert_eq!(world.calls("retry").len(), 2);
+                assert_eq!(
+                    asks(&kit).await,
+                    [
+                        "v5.BoltMergeRequested",
+                        "v5.BoltMergeCancelRequested",
+                        "v5.BoltMergeRequested",
+                    ]
+                );
+            });
+        }
+    }
+
+    /// Where the bolt lands before its merge is taken back, it closes, and
+    /// the follow and the plan name the piece that it left; a yes that adds
+    /// another to it is refused, and a yes that moves the piece runs it.
+    #[test]
+    fn a_piece_added_as_its_bolt_lands() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            joined_after_the_ask(&mut host, &world).await;
+            world.0.lock().unwrap().landed = Some(C);
+            let (said, outcome) = followed(&mut host).await;
+            assert!(
+                said.contains("landed    bolt/the-bolt  ccccccc on main\n"),
+                "{said}"
+            );
+            let words = "its bolt has landed without it, so a new plan moves it";
+            let left = left(outcome);
+            assert!(left.contains(&format!("second: {words}")), "{left}");
+            assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+
+            let shown = super::super::plan::plan(&mut host).await.unwrap();
+            assert!(shown.text.contains(words), "{}", shown.text);
+            let merged = &shown.json["repositories"][0]["merged"][0];
+            assert_eq!(merged["units"][0]["name"], "second");
+
+            let third = unit(&id(0xc3), Some(&id(0xb1)), "third", &[]);
+            let made = Event::read(
+                "v1.ProposalMade",
+                support::proposal_made(&id(0xa3), &[], &[third]),
+            );
+            let refused = host.store.write(&made.unwrap()).await;
+            assert!(
+                format!("{refused:?}").contains("BoltNotOpen"),
+                "{refused:?}"
+            );
+
+            let mut second = unit(&id(0xc2), Some(&id(0xb2)), "second", &[]);
+            second["does"] = json!("move");
+            let next = [made_bolt(&id(0xb2), "the-next")];
+            approved(&host, id(0xa4), &next, &[second]).await;
+            world.goes("bolt--the-next", &[Step::Lands(C)]);
+            done(followed(&mut host).await.1);
+            assert_eq!(world.launched()[2..], ["bolt--the-next", "change--second"]);
+        });
     }
 
     /// A bolt whose place stands already is given no second one, and its
