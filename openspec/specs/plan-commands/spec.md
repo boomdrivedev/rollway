@@ -123,12 +123,21 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 ### Requirement: A unit's read gives what the unit is part of
 
-`rollway show` given a unit SHALL give, as text and as JSON, the unit's words, its claims by version, its kind, points and state, the units that it waits for, its repository, and its bolt with its name, goal and state. It SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as, and each unit that waits for it. It SHALL give each act that the store passed over on the unit, or on its bolt and no unit. The text SHALL leave out a part that holds nothing.
+`rollway show` given a unit SHALL give, as text and as JSON, the unit's words, its claims by version, its kind, points and state, the units that it waits for, its repository, and its bolt with its name, goal and state. The text SHALL leave out a part that holds nothing.
 
 #### Scenario: A started unit of a bolt
 
 - **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
-- **THEN** the answer gives its words, its claims, its bolt's name and goal, both units beside it with their state, the merged unit with its commit, and the queued unit as one that waits for it, and nothing of another bolt
+- **THEN** the answer gives its words, its claims, and its bolt's name and goal
+
+### Requirement: A unit's read gives the units about it
+
+`rollway show` given a unit SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as. It SHALL give each unit that waits for it.
+
+#### Scenario: The units about a started unit
+
+- **WHEN** `rollway show` is given a started unit whose bolt holds a merged unit that it waited for and a queued unit that waits for it
+- **THEN** the answer gives both units beside it with their state, the merged unit with its commit, and the queued unit as one that waits for it, and nothing of another bolt
 
 #### Scenario: A unit that merged first
 
@@ -139,6 +148,15 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 - **WHEN** `rollway --json show` is given a piece with no bolt whose repository's one other such piece merged
 - **THEN** `bolt` is null, and `beside` is empty
+
+### Requirement: A unit's read gives the acts passed over on it
+
+`rollway show` given a unit SHALL give each act that the store passed over on the unit, or on its bolt and no unit.
+
+#### Scenario: Acts on the unit, its bolt and another unit
+
+- **WHEN** the store passed over an act on a unit, one on its bolt alone and one on another unit of the bolt, and `rollway show` is given the unit
+- **THEN** the answer gives the first two and not the third
 
 ### Requirement: A unit is shown by its id, its name or a prefix of its id
 
