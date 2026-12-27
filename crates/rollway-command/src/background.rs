@@ -127,6 +127,12 @@ impl Folder {
             .next()
     }
 
+    /// Whether the run that holds the lock has read the yes `yes`. Where
+    /// nothing holds it, no run has, whatever the file says.
+    pub fn is_reading(&self, yes: &Yes) -> bool {
+        self.is_held() && self.is_amid_a_run() && self.last_read().is_some_and(|read| read.has(yes))
+    }
+
     /// Whether the file ends in the middle of a run.
     pub fn is_amid_a_run(&self) -> bool {
         let last = Reader::of(self).new_lines().pop();
@@ -134,14 +140,41 @@ impl Folder {
     }
 }
 
-/// How far a run read Rollway's store: how many events its log held, and
-/// the number of its newest yes, or 0.
+/// A yes of Rollway's store. A store that is begun anew counts from the
+/// start again, so a number alone names no yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Yes {
+    /// Its number in the store's log.
+    pub number: i64,
+    /// The store, by the first event of its log.
+    pub store: String,
+}
+
+/// How far a run read Rollway's store: how many events its log held, the
+/// number of its newest yes, or 0, and the store, by the first event of its
+/// log. A line of an earlier version names no store.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Read {
     pub count: u64,
     pub yes: i64,
+    pub store: String,
     pub at: String,
+}
+
+impl Read {
+    /// Whether it read the yes `yes`.
+    pub fn has(&self, yes: &Yes) -> bool {
+        self.store == yes.store && self.yes >= yes.number
+    }
+
+    /// Its newest yes.
+    pub fn newest(&self) -> Yes {
+        Yes {
+            number: self.yes,
+            store: self.store.clone(),
+        }
+    }
 }
 
 /// What an agent does, as a line holds it.
@@ -294,12 +327,13 @@ impl Lines {
     }
 
     /// Writes how far the run read Rollway's store. The first one begins a
-    /// new file where its yes is newer than the last that the file holds.
+    /// new file where its yes is newer than the last that the file holds,
+    /// or of another store.
     pub fn read(&mut self, read: &Read) {
         let value = json!({ "read": read });
         if self.file.is_none() {
             let last = self.folder.last_read();
-            if last.is_none_or(|last| last.yes < read.yes) {
+            if last.is_none_or(|last| last.store != read.store || last.yes < read.yes) {
                 if let Ok(file) = self.fresh(&value) {
                     self.file = Some(file);
                     return;
@@ -471,6 +505,7 @@ mod tests {
         Read {
             count: 14,
             yes,
+            store: "first".into(),
             at: "2026-12-11T09:00:00Z".into(),
         }
     }
@@ -626,6 +661,14 @@ mod tests {
             let last = Line::Last(json!({"done": true}));
             assert_eq!(reader.new_lines(), [&since[..], &[last]].concat());
             assert_eq!(folder.last_read(), Some(read(12)));
+
+            let anew = Read {
+                store: "anew".into(),
+                ..read(2)
+            };
+            Lines::of(&folder).read(&anew);
+            assert_eq!(text(&folder).lines().count(), 1);
+            assert_eq!(folder.last_read(), Some(anew));
         });
     }
 }

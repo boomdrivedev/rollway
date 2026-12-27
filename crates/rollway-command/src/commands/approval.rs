@@ -317,7 +317,10 @@ mod tests {
                 }
                 let written = super::approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
                 let written = written.await.unwrap();
-                assert_eq!(written.run, (!fails && !has_cloud).then_some(4));
+                assert_eq!(
+                    written.run.as_ref().map(|yes| yes.number),
+                    (!fails && !has_cloud).then_some(4)
+                );
                 assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
                 let text = written.returned().text;
                 assert_eq!(
