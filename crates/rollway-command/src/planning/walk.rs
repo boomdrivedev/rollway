@@ -103,8 +103,8 @@ pub struct BoltLine {
     pub goal: String,
 }
 
-/// A unit in work, on one line: its name, its bolt by name or none for a
-/// chore, its kind and its claims.
+/// A unit in work, on one line: its name, its bolt by name or none where it
+/// has no bolt, its kind and its claims.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitLine {

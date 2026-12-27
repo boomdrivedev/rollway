@@ -69,7 +69,7 @@ pub async fn policy(
         "by": by,
         "at": moment((host.clock)()),
     });
-    let event = Event::read(v2::BoltPolicySet::NAME, args.clone())
+    let event = Event::write(v2::BoltPolicySet::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the policy is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -175,7 +175,7 @@ mod tests {
         let mut host = support::host(kit, "");
         let path = kit.state().join("id_ed25519_sk");
         let keys = SoftKeys::default();
-        let key = keys.make(&path, Made::SecurityKey);
+        let key = keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
         let config = kit.state().join("config");
         std::fs::create_dir_all(config.join("rollway")).unwrap();

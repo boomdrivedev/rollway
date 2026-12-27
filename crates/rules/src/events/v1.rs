@@ -12,7 +12,6 @@ pub enum Answer {
 }
 ///A unit that a proposal's yes makes or changes, with the claims it makes hold, each by its version.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct AnsweredUnit {
     ///The claims the unit makes hold, each by its version.
     pub claims: ::std::vec::Vec<Record>,
@@ -20,7 +19,6 @@ pub struct AnsweredUnit {
 }
 ///A bolt that a proposal touches: its id, its repository, its name, its goal, and whether the proposal makes it new or adds to it open.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Bolt {
     pub bolt: Id,
     ///What the bolt delivers once its units have merged.
@@ -39,7 +37,6 @@ pub struct Bolt {
     Debug
 )]
 #[event(name = "v1.BoltClosed")]
-#[serde(deny_unknown_fields)]
 pub struct BoltClosed {
     ///When it closed.
     pub at: Time,
@@ -58,7 +55,6 @@ pub struct BoltClosed {
     Debug
 )]
 #[event(name = "v1.BoltHeld")]
-#[serde(deny_unknown_fields)]
 pub struct BoltHeld {
     ///When it was held.
     pub at: Time,
@@ -75,7 +71,6 @@ pub struct BoltHeld {
     Debug
 )]
 #[event(name = "v1.BoltMoved")]
-#[serde(deny_unknown_fields)]
 pub struct BoltMoved {
     ///The bolt of its repository it now comes after in line, or null for the line's head.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -99,7 +94,6 @@ pub struct BoltMoved {
     Debug
 )]
 #[event(name = "v1.BoltReleased")]
-#[serde(deny_unknown_fields)]
 pub struct BoltReleased {
     ///When it was released.
     pub at: Time,
@@ -129,7 +123,7 @@ impl ::std::convert::From<::std::string::String> for Branch {
 }
 ///One member's or agent's act on a waiting proposal: move a unit to a bolt of its repository or make it a chore, make a new bolt, rename a unit or a bolt, change a unit's kind, points or waits, drop a unit, or add new work that joins the proposal.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(tag = "act", deny_unknown_fields)]
+#[serde(tag = "act")]
 pub enum Change {
     #[serde(rename = "move")]
     Move {
@@ -167,7 +161,6 @@ pub enum Change {
     Debug
 )]
 #[event(name = "v1.ElaborationAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct ElaborationAnswered {
     pub answer: Answer,
     ///When it was answered.
@@ -186,7 +179,6 @@ pub struct ElaborationAnswered {
     Debug
 )]
 #[event(name = "v1.ElaborationProposed")]
-#[serde(deny_unknown_fields)]
 pub struct ElaborationProposed {
     ///When it was proposed.
     pub at: Time,
@@ -308,7 +300,6 @@ impl ::std::convert::From<i64> for Points {
     Debug
 )]
 #[event(name = "v1.ProposalAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalAnswered {
     pub answer: Answer,
     ///When it was answered.
@@ -331,7 +322,6 @@ pub struct ProposalAnswered {
     Debug
 )]
 #[event(name = "v1.ProposalChanged")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalChanged {
     ///When it was made.
     pub at: Time,
@@ -355,7 +345,6 @@ pub struct ProposalChanged {
     Debug
 )]
 #[event(name = "v1.ProposalMade")]
-#[serde(deny_unknown_fields)]
 pub struct ProposalMade {
     ///When it was made.
     pub at: Time,
@@ -376,7 +365,6 @@ pub struct ProposalMade {
 }
 ///A unit that a proposal touches, as the proposal leaves it, and what the proposal does to it: adds it, changes it, moves it, or drops it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct ProposedUnit {
     ///The bolt of its repository that it is in, or null for a chore.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -408,7 +396,6 @@ pub enum ProposedUnitDoes {
 }
 ///Why a proposal is due: a claim stopped holding, a member asked, a signal named the repository, a proposal came back, or a unit came back, with a link to it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Reason {
     ///What it names: the claim that stopped holding, as a record; the ask, the signal, or the proposal or unit that came back, as its source gives it; or null where it names none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -532,7 +519,6 @@ impl ::std::convert::From<::std::string::String> for Time {
 }
 ///A unit: its id, its repository, its bolt or null for a chore, its name, its kind, its words, its points, the claims it makes hold, and the units it waits for.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Unit {
     ///The bolt of its repository that it is in, or null for a chore.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -557,7 +543,6 @@ pub struct Unit {
     Debug
 )]
 #[event(name = "v1.UnitAdded")]
-#[serde(deny_unknown_fields)]
 pub struct UnitAdded {
     ///When it was added.
     pub at: Time,
@@ -574,7 +559,6 @@ pub struct UnitAdded {
     Debug
 )]
 #[event(name = "v1.UnitDropped")]
-#[serde(deny_unknown_fields)]
 pub struct UnitDropped {
     ///When it was dropped.
     pub at: Time,
@@ -591,7 +575,6 @@ pub struct UnitDropped {
     Debug
 )]
 #[event(name = "v1.UnitMerged")]
-#[serde(deny_unknown_fields)]
 pub struct UnitMerged {
     ///When it merged.
     pub at: Time,
@@ -610,7 +593,6 @@ pub struct UnitMerged {
     Debug
 )]
 #[event(name = "v1.UnitStarted")]
-#[serde(deny_unknown_fields)]
 pub struct UnitStarted {
     ///When it started.
     pub at: Time,

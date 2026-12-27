@@ -57,6 +57,8 @@ fn no_touch(key: &PublicKey) -> String {
     )
 }
 
+/// weir-sign's keys made in software, each from a seed of a test's, behind
+/// the seam that a command signs through.
 #[cfg(test)]
 pub(crate) mod soft {
     use std::cell::{Cell, RefCell};
@@ -64,127 +66,10 @@ pub(crate) mod soft {
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
 
-    use ed25519_dalek::Signer as _;
-    use ssh_key::public::{EcdsaPublicKey, Ed25519PublicKey, KeyData, SkEd25519};
-    use ssh_key::sha2::{Digest as _, Sha256};
-    use ssh_key::{Algorithm, HashAlg, LineEnding, PublicKey, Signature, SshSig};
-
     use weir_sign::public_key_path;
+    pub(crate) use weir_sign::soft::{Made, SoftKey, ABSENT};
 
-    use super::{Key, Keys, SignError, Signer};
-
-    /// The flags of a signature made with its member present.
-    pub(crate) const PRESENT: u8 = 0x01;
-    /// The flags of a signature made with no one present.
-    pub(crate) const ABSENT: u8 = 0x00;
-
-    /// The application that a key made by `ssh-keygen -t ed25519-sk` names.
-    const APPLICATION: &str = "ssh:";
-
-    /// What a key made in software is.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(crate) enum Made {
-        /// A security key, `sk-ssh-ed25519@openssh.com`.
-        SecurityKey,
-        /// A plain `ssh-ed25519` key.
-        Plain,
-        /// A plain `ecdsa-sha2-nistp256` key.
-        Ecdsa,
-    }
-
-    /// A key made in software from random bytes.
-    #[derive(Clone)]
-    pub(crate) struct SoftKey {
-        secret: [u8; 32],
-        made: Made,
-        /// The flags that a security key signs with.
-        pub(crate) flags: u8,
-    }
-
-    impl SoftKey {
-        /// A key of `made`, made at random, signing with its member present.
-        pub(crate) fn new(made: Made) -> SoftKey {
-            loop {
-                let mut secret = [0u8; 32];
-                getrandom::fill(&mut secret).expect("random bytes for a test's key");
-                let key = SoftKey {
-                    secret,
-                    made,
-                    flags: PRESENT,
-                };
-                if made != Made::Ecdsa || key.ecdsa().is_some() {
-                    return key;
-                }
-            }
-        }
-
-        fn ed25519(&self) -> ed25519_dalek::SigningKey {
-            ed25519_dalek::SigningKey::from_bytes(&self.secret)
-        }
-
-        fn ecdsa(&self) -> Option<p256::ecdsa::SigningKey> {
-            p256::ecdsa::SigningKey::from_bytes(&self.secret.into()).ok()
-        }
-
-        /// The key's public half.
-        pub(crate) fn public_key(&self) -> PublicKey {
-            let data = match self.made {
-                Made::SecurityKey => KeyData::SkEd25519(SkEd25519::new(
-                    Ed25519PublicKey(self.ed25519().verifying_key().to_bytes()),
-                    APPLICATION,
-                )),
-                Made::Plain => {
-                    KeyData::Ed25519(Ed25519PublicKey(self.ed25519().verifying_key().to_bytes()))
-                }
-                Made::Ecdsa => KeyData::Ecdsa(EcdsaPublicKey::NistP256(
-                    self.ecdsa()
-                        .expect("a test's ECDSA key")
-                        .verifying_key()
-                        .to_encoded_point(false),
-                )),
-            };
-            PublicKey::new(data, "")
-        }
-
-        /// The armored SSH signature of `message` in `namespace`, hashed
-        /// with `hash`, as `ssh-keygen -Y sign` writes it with this key.
-        pub(crate) fn sign_as(&self, namespace: &str, hash: HashAlg, message: &[u8]) -> String {
-            let signed_data = SshSig::signed_data(namespace, hash, message).unwrap();
-            let signature = match self.made {
-                Made::SecurityKey => {
-                    // What an authenticator signs: the application's hash,
-                    // the flags, the counter and the signed data's hash.
-                    let counter: u32 = 1;
-                    let mut data = Sha256::digest(APPLICATION.as_bytes()).to_vec();
-                    data.push(self.flags);
-                    data.extend_from_slice(&counter.to_be_bytes());
-                    data.extend_from_slice(&Sha256::digest(&signed_data));
-                    let mut raw = self.ed25519().sign(&data).to_bytes().to_vec();
-                    raw.push(self.flags);
-                    raw.extend_from_slice(&counter.to_be_bytes());
-                    Signature::new(Algorithm::SkEd25519, raw).unwrap()
-                }
-                Made::Plain => {
-                    let raw = self.ed25519().sign(&signed_data).to_bytes().to_vec();
-                    Signature::new(Algorithm::Ed25519, raw).unwrap()
-                }
-                Made::Ecdsa => {
-                    let signed: p256::ecdsa::Signature =
-                        self.ecdsa().expect("a test's ECDSA key").sign(&signed_data);
-                    Signature::try_from(signed).unwrap()
-                }
-            };
-            SshSig::new(
-                self.public_key().key_data().clone(),
-                namespace,
-                hash,
-                signature,
-            )
-            .unwrap()
-            .to_pem(LineEnding::LF)
-            .unwrap()
-        }
-    }
+    use super::{Key, Keys, PublicKey, SignError, Signer};
 
     #[derive(Default)]
     struct Held {
@@ -202,16 +87,18 @@ pub(crate) mod soft {
     impl SoftKeys {
         /// Makes a key of `made` at `path`, and gives its public half.
         pub(crate) fn make(&self, path: &Path, made: Made) -> PublicKey {
-            let key = SoftKey::new(made);
+            let mut keys = self.0.keys.borrow_mut();
+            let seed = u8::try_from(keys.len() + 1).expect("a seed for a test's key");
+            let key = SoftKey::new(made, seed);
             let public_key = key.public_key();
-            self.0.keys.borrow_mut().insert(path.to_path_buf(), key);
+            keys.insert(path.to_path_buf(), key);
             public_key
         }
 
         /// Sets the flags that the key at `path` signs with.
         pub(crate) fn set_flags(&self, path: &Path, flags: u8) {
             if let Some(key) = self.0.keys.borrow_mut().get_mut(path) {
-                key.flags = flags;
+                *key = key.with_flags(flags);
             }
         }
 
@@ -239,7 +126,7 @@ pub(crate) mod soft {
                 .keys
                 .borrow()
                 .get(&key.path)
-                .cloned()
+                .copied()
                 .ok_or_else(|| SignError::PublicKey {
                     path: public_key_path(&key.path),
                     why: "no key is made there".to_owned(),
@@ -265,7 +152,7 @@ pub(crate) mod soft {
 
         fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
             self.held.signatures.set(self.held.signatures.get() + 1);
-            Ok(self.key.sign_as(namespace, HashAlg::Sha512, act))
+            Ok(self.key.sign(namespace, act))
         }
 
         fn tell(&self, words: &str) {
@@ -287,16 +174,15 @@ mod tests {
     const SIGNED: &[u8] = br#"{"answer":"approved","changes":0}"#;
 
     /// Each case of the signature's table: a signature, and the bytes and
-    /// the key that it is checked against, each key made at random when
-    /// the test runs (no-credential-in-the-repository).
+    /// the key that it is checked against, each key made in software from a
+    /// seed (no-credential-in-the-repository).
     fn cases() -> Vec<(&'static str, PublicKey, Vec<u8>, String)> {
-        let member = SoftKey::new(Made::SecurityKey);
-        let signed = |key: &SoftKey| key.sign_as(NAMESPACE, HashAlg::Sha512, SIGNED);
-        let plain = SoftKey::new(Made::Plain);
-        let ecdsa = SoftKey::new(Made::Ecdsa);
-        let other = SoftKey::new(Made::SecurityKey);
-        let mut absent = SoftKey::new(Made::SecurityKey);
-        absent.flags = ABSENT;
+        let member = SoftKey::new(Made::Ed25519Sk, 1);
+        let signed = |key: &SoftKey| key.sign(NAMESPACE, SIGNED);
+        let plain = SoftKey::new(Made::Plain, 2);
+        let ecdsa = SoftKey::new(Made::Ecdsa, 3);
+        let other = SoftKey::new(Made::Ed25519Sk, 4);
+        let absent = SoftKey::new(Made::Ed25519Sk, 5).with_flags(ABSENT);
         vec![
             (
                 "a-signature-that-verifies",
@@ -326,13 +212,13 @@ mod tests {
                 "a-signature-in-another-namespace",
                 member.public_key(),
                 SIGNED.to_vec(),
-                member.sign_as("boom", HashAlg::Sha512, SIGNED),
+                member.sign("boom", SIGNED),
             ),
             (
                 "a-signature-hashed-with-sha256",
                 member.public_key(),
                 SIGNED.to_vec(),
-                member.sign_as(NAMESPACE, HashAlg::Sha256, SIGNED),
+                member.sign_hashed(NAMESPACE, HashAlg::Sha256, SIGNED),
             ),
             (
                 "a-signature-by-another-key",

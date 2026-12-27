@@ -4,7 +4,7 @@
 //! ends the watching and nothing else.
 //!
 //! It is `rollway run --follow` beside a run, and what `rollway approve`
-//! goes on with in a terminal.
+//! goes on with in a terminal, and `rollway start` after its yes.
 
 use std::time::Duration;
 
@@ -122,6 +122,27 @@ pub struct Written {
 }
 
 impl Written {
+    /// The signed yes of `answer`, which is written, with the drive's run
+    /// started for it in the background; or, where the run does not start,
+    /// with why. The drive has no cloud.
+    pub(super) async fn begun(host: &Host, mut answer: Answer) -> Written {
+        let see = next_command(host, FOLLOW);
+        answer.json["next"] = json!([see]);
+        let run = match begun(host).await {
+            Ok(yes) => Some(yes),
+            Err(why) => {
+                answer.text.push_str(&format!("Nothing started: {why}.\n"));
+                answer.json["not_begun"] = json!(why);
+                None
+            }
+        };
+        Written {
+            answer,
+            run,
+            see: Some(see),
+        }
+    }
+
     /// The answer of a command that returns.
     pub fn returned(self) -> Answer {
         let mut answer = self.answer;
@@ -136,11 +157,10 @@ impl Written {
     /// are: the approval did what it was asked. With no window or no run it
     /// returns.
     pub async fn goes_on(self, host: &Host, window: Option<&mut Screen>) -> Outcome {
-        let (Some(yes), Some(screen)) = (self.run, window) else {
+        let (Some(_), Some(screen)) = (self.run, window) else {
             return Ok(self.returned());
         };
-        screen.says(&self.answer);
-        let outcome = watch(host, Since::Yes(yes), screen).await;
+        let outcome = self.watched(host, screen).await;
         let json = last_value(&outcome, host.store.drive().as_str());
         let words = json["error"]["message"].as_str();
         let words = words.map(|words| format!("{words}\n"));
@@ -148,6 +168,16 @@ impl Written {
             text: outcome.map_or_else(|_| words.unwrap_or_default(), |answer| answer.text),
             json,
         })
+    }
+
+    /// Goes on with the lines of the run that it started, on `screen`, and
+    /// ends as the run ends. With no run it returns.
+    pub(super) async fn watched(self, host: &Host, screen: &mut Screen) -> Outcome {
+        let Some(yes) = self.run else {
+            return Ok(self.returned());
+        };
+        screen.says(&self.answer);
+        watch(host, Since::Yes(yes), screen).await
     }
 }
 
@@ -288,7 +318,7 @@ mod tests {
     use crate::commands::follow::world::{
         screen, support_now, terminal, ticks, works, Step, World,
     };
-    use crate::commands::support::{self, approved, chore, id, made_bolt, unit};
+    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::commands::{moment, printed};
     use crate::flume::OwnTask;
 
@@ -386,7 +416,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut runs, world) = host(&kit);
             let ((mut one, ones), (mut two, twos)) = (host(&kit), host(&kit));
-            approved(&runs, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&runs, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let steps = [works(1), Step::Slow, works(1), works(1), Step::Lands(A)];
             world.goes("chore--tidy", &steps);
             let [run, one, two] = beside_a_run(&mut runs, [&mut one, &mut two]).await;
@@ -524,7 +554,7 @@ mod tests {
         );
     }
 
-    /// The chore `tidy` approved in one window, and its run beside it: the
+    /// The piece `tidy` approved in one window, and its run beside it: the
     /// window prints the answer and then the run's lines from its yes on, and
     /// ends well, whatever the run ends with.
     #[test]
@@ -535,7 +565,7 @@ mod tests {
                 let (mut runs, world) = self::host(&kit);
                 let end = if lands { Step::Lands(A) } else { Step::Done };
                 world.goes("chore--tidy", &[works(1), end]);
-                approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let written = written(&host).await;
                 let yes = written.run.unwrap();
                 let run = async {
@@ -580,7 +610,7 @@ mod tests {
     fn an_approval_then_its_work_with_no_window() {
         kit::run(Setup::default(), |kit| async move {
             let (host, _) = host(&kit);
-            approved(&host, id(0xa1), &[], &[chore(&id(0xc1), "tidy")]).await;
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let _run = Run::of(&host, 2).await;
             let (mut window, told) = screen(pending());
             for has_window in [false, true] {

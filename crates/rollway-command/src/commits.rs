@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use weir_bounded::TRY_FOR;
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 
 /// The program.
@@ -73,7 +73,7 @@ fn asked(run: &dyn Run, folder: &Path, what: &str, arguments: &[&str]) -> Option
     let mut command = Command::new(GIT);
     command.arg("-C").arg(folder).args(arguments);
     let ended = run
-        .output(Call::new(what, command).with_limit(TRY_FOR))
+        .output(Call::new(what, command, TRY_FOR), &Halt::default())
         .ok()?;
     let is_whole = ended.stopped.is_none() && !ended.stdout_cut;
     let is_done = is_whole && ended.status.is_some_and(|status| status.success());

@@ -308,10 +308,10 @@ struct Ids {
 }
 
 impl Ids {
-    /// The bolt's id that `placement` gives, or none for a chore.
+    /// The bolt's id that `placement` gives, or none for no bolt.
     fn bolt(&self, placement: &Placement) -> Value {
         match placement {
-            Placement::Chore => Value::Null,
+            Placement::NoBolt => Value::Null,
             Placement::New(name) => json!(self.bolts.get(name)),
             Placement::Open(id) => json!(id),
         }
@@ -607,7 +607,7 @@ pub fn composed(
             rule,
             words,
         };
-        let event = match Event::read(name, args) {
+        let event = match Event::write(name, args) {
             Ok(event) => event,
             Err(why) => {
                 clashes.push(refused(None, format!("the schema refuses {name}: {why}")));

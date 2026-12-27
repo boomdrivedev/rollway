@@ -19,9 +19,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use livestore_schema::{Event as _, SqlValue};
+use livestore_schema::Event as _;
+use rollway_rules::records::Started;
 use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -50,9 +51,9 @@ const LOOKS_EVERY: Duration = Duration::from_millis(100);
 pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME];
 
 /// The names of the unit runs that carry the number of the record of
-/// flume's store that each was read from, by their generated types, which
-/// [`Reading::position`] selects. A test holds them to the names that
-/// the rules read as an act and whose schema has `seq`
+/// flume's store that each was read from, by their generated types, each of
+/// which raises the position in the store's tables. A test holds them to
+/// the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 3] = [
     v2::UnitStarted::NAME,
@@ -87,15 +88,6 @@ pub struct MergedBolt {
     /// The commit that it merged as.
     pub revision: String,
     pub at: String,
-}
-
-/// Where a started unit runs, as its start names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Started {
-    /// flume's place, by its id.
-    pub place: String,
-    /// The branch that it started from.
-    pub branch: String,
 }
 
 /// Why a write took no act.
@@ -196,64 +188,51 @@ impl Reading<'_> {
     /// The signed acts of the store's log, each checked, with what the next
     /// act names.
     pub fn acts(&self) -> Result<Acts, String> {
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let mut statement = db
-            .eventlog_conn()
-            .prepare(
-                "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
-                 FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal",
-            )
-            .map_err(|error| self.unread(error))?;
-        let log = statement
-            .query_map([], |row| {
-                Ok(weir_tree::Event {
-                    number: row.get::<_, i64>(0)?.unsigned_abs(),
-                    parent: row.get::<_, i64>(1)?.unsigned_abs(),
-                    name: row.get(2)?,
-                    args: Value::String(row.get(3)?),
-                    client: row.get(4)?,
-                    session: row.get(5)?,
-                })
-            })
-            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-            .map_err(|error| self.unread(error))?;
-        let log = log.into_iter().map(|mut event| {
-            let read = event.args.as_str().map(serde_json::from_str);
-            event.args = read.and_then(Result::ok).unwrap_or_default();
-            event
+        let sql = "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
+                   FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal";
+        let rows = self.log(sql)?.into_iter();
+        let log = rows.map(|row| {
+            let number = |column: &str| row[column].as_i64().unwrap_or_default().unsigned_abs();
+            let text = |column: &str| row[column].as_str().unwrap_or_default();
+            weir_tree::Event {
+                number: number("seqNumGlobal"),
+                parent: number("parentSeqNumGlobal"),
+                name: text("name").to_owned(),
+                args: serde_json::from_str(text("argsJson")).unwrap_or_default(),
+                client: text("clientId").to_owned(),
+                session: text("sessionId").to_owned(),
+            }
         });
         Ok(Acts::of(self.drive.as_str(), log))
     }
 
     /// How many events the store's log holds.
     pub fn count(&self) -> Result<u64, String> {
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let count = db
-            .eventlog_conn()
-            .query_row("SELECT count(*) FROM eventlog", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .map_err(|error| self.unread(error))?;
-        Ok(u64::try_from(count).unwrap_or_default())
+        let rows = self.log("SELECT count(*) AS events FROM eventlog")?;
+        let count = rows.first().and_then(|row| row["events"].as_u64());
+        Ok(count.unwrap_or_default())
+    }
+
+    /// The rows that `sql` reads from the store's log.
+    fn log(&self, sql: &str) -> Result<Vec<Map<String, Value>>, String> {
+        let id = self.store.id();
+        let log = self.store.log().ok_or_else(|| format!("{id} is shut"))?;
+        log.rows(sql, &[])
+            .map_err(|error| format!("{id} does not read its log: {error}"))
     }
 
     /// The number of the newest yes of the store's log, or 0: the last
     /// answer that approves, of a proposal or of a part, or approval of a
     /// bolt.
     pub fn newest_yes(&self) -> Result<i64, String> {
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let answers = listed(&[WHOLE_ANSWERS, PART_ANSWERS].concat());
-        let approvals = listed(&[v2::BoltApproved::NAME]);
-        let newest = format!(
-            "SELECT coalesce(max(seqNumGlobal), 0) FROM eventlog WHERE name IN ({approvals}) \
-             OR (name IN ({answers}) AND json_extract(argsJson, '$.answer') = 'approved')"
-        );
-        db.eventlog_conn()
-            .query_row(&newest, [], |row| row.get::<_, i64>(0))
-            .map_err(|error| self.unread(error))
+        let answers = [WHOLE_ANSWERS, PART_ANSWERS].concat().join("', '");
+        let rows = self.log(&format!(
+            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name = '{}' \
+             OR (name IN ('{answers}') AND json_extract(argsJson, '$.answer') = 'approved')",
+            v2::BoltApproved::NAME
+        ))?;
+        let newest = rows.first().and_then(|row| row["newest"].as_i64());
+        Ok(newest.unwrap_or_default())
     }
 
     /// The arguments of the last event of the store's log named `name`
@@ -266,31 +245,12 @@ impl Reading<'_> {
     /// The arguments of each event of the store's log named `name` whose
     /// field `field` is the text `value`, in the store's order.
     pub fn events(&self, name: &str, field: &str, value: &str) -> Result<Vec<Value>, String> {
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let mut statement = db
-            .eventlog_conn()
-            .prepare(
-                "SELECT argsJson FROM eventlog WHERE name = ?1 ORDER BY seqNumGlobal, seqNumClient",
-            )
-            .map_err(|error| self.unread(error))?;
-        let written = statement
-            .query_map([name], |row| row.get::<_, String>(0))
-            .and_then(Iterator::collect::<Result<Vec<String>, _>>)
-            .map_err(|error| self.unread(error))?;
-        let mut found = Vec::new();
-        for text in written {
-            let args: Value = serde_json::from_str(&text).map_err(|error| {
-                format!(
-                    "an event {name} of {}'s log does not read: {error}",
-                    self.store.id()
-                )
-            })?;
-            if args.get(field).and_then(Value::as_str) == Some(value) {
-                found.push(args);
-            }
-        }
-        Ok(found)
+        let written = self.store.events(&[name]);
+        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let args = written.map(|event| event.args);
+        Ok(args
+            .filter(|args| args.get(field).and_then(Value::as_str) == Some(value))
+            .collect())
     }
 
     /// The unit of `units` that landed last and the revision at which it
@@ -313,42 +273,17 @@ impl Reading<'_> {
     }
 
     /// The position in flume's store of the drive that this store's runs
-    /// were read to: the greatest `seq` of the events of the store's log
-    /// that [`RUNS`] names, or 0 where it holds none
+    /// were read to, as the tables hold it: the greatest `seq` of the unit
+    /// runs that [`RUNS`] names, or 0 where the store holds none
     /// (a-reader-keeps-its-own-position).
     pub fn position(&self) -> Result<i64, String> {
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        db.eventlog_conn()
-            .query_row(
-                &format!(
-                    "SELECT coalesce(max(json_extract(argsJson, '$.seq')), 0) FROM eventlog WHERE name IN ({})",
-                    listed(&RUNS)
-                ),
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(|error| self.unread(error))
+        tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
     /// The place and the branch of each started unit, and when each queued
-    /// unit entered the plan: the `at` of the `v1.UnitAdded` that added it,
-    /// or of the last answer, of those that the rules took, of the proposal
-    /// whose yes made it; and why nothing starts one whose approval does not
-    /// verify.
+    /// unit entered the plan, as the row of each holds them; and why nothing
+    /// starts one whose approval does not verify, by the log's signed acts.
     pub fn runs(&self) -> Result<Runs, String> {
-        let mut added: BTreeMap<String, String> = BTreeMap::new();
-        for (_, args) in self.taken(&[v1::UnitAdded::NAME])? {
-            if let (Some(unit), Some(at)) = (args["unit"]["id"].as_str(), args["at"].as_str()) {
-                added.insert(unit.to_owned(), at.to_owned());
-            }
-        }
-        let mut answered: BTreeMap<String, String> = BTreeMap::new();
-        for (_, args) in self.taken(&[WHOLE_ANSWERS, PART_ANSWERS].concat())? {
-            if let (Some(proposal), Some(at)) = (args["proposal"].as_str(), args["at"].as_str()) {
-                answered.insert(proposal.to_owned(), at.to_owned());
-            }
-        }
         let acts = self.acts()?;
         let mut runs = Runs::default();
         for bolt in self.standing()?.plan.bolts {
@@ -374,22 +309,17 @@ impl Reading<'_> {
                     runs.started.insert(unit.unit, Started { place, branch });
                 }
                 UnitState::Queued => {
-                    let at = match &unit.proposal {
-                        Some(proposal) => answered.get(proposal),
-                        None => added.get(&unit.unit),
-                    };
-                    let at = at.ok_or_else(|| {
+                    let at = unit.entered.ok_or_else(|| {
                         format!(
-                            "{}'s log holds no event that added the unit {}",
+                            "{} does not hold when the unit {} entered the plan",
                             self.store.id(),
                             unit.unit
                         )
                     })?;
-                    let why = acts.unverified_unit(&unit.unit);
-                    if let Some(why) = why {
+                    if let Some(why) = acts.unverified_unit(&unit.unit) {
                         runs.unverified.insert(unit.unit.clone(), why);
                     }
-                    runs.entered.insert(unit.unit, at.clone());
+                    runs.entered.insert(unit.unit, at);
                 }
                 UnitState::Merged | UnitState::Dropped => {}
             }
@@ -419,51 +349,12 @@ impl Reading<'_> {
             .into_iter()
             .map(|passed| passed.number)
             .collect();
-        let leader = self.store.leader().ok_or_else(|| self.shut())?;
-        let db = leader.db().lock().map_err(|_| self.poisoned())?;
-        let mut statement = db
-            .eventlog_conn()
-            .prepare(&format!(
-                "SELECT seqNumGlobal, name, argsJson FROM eventlog WHERE name IN ({}) ORDER BY seqNumGlobal, seqNumClient",
-                listed(names)
-            ))
-            .map_err(|error| self.unread(error))?;
-        let written = statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-            .map_err(|error| self.unread(error))?;
-        written
-            .into_iter()
-            .filter(|(number, _, _)| !refused.contains(number))
-            .map(|(_, name, text)| match serde_json::from_str(&text) {
-                Ok(args) => Ok((name, args)),
-                Err(error) => Err(format!(
-                    "an event {name} of {}'s log does not read: {error}",
-                    self.store.id()
-                )),
-            })
-            .collect()
-    }
-
-    /// Why the store's log is not read: the store is shut.
-    fn shut(&self) -> String {
-        format!("{} is shut", self.store.id())
-    }
-
-    /// Why the store's log is not read: a read of it panicked.
-    fn poisoned(&self) -> String {
-        format!("{}'s log is held by a read that failed", self.store.id())
-    }
-
-    /// Why the store's log is not read: `error`.
-    fn unread(&self, error: impl std::fmt::Display) -> String {
-        format!("{} does not read its log: {error}", self.store.id())
+        let written = self.store.events(names);
+        let written = written.map_err(|error| error.to_string())?.into_iter();
+        Ok(written
+            .filter(|event| !refused.contains(&event.number))
+            .map(|event| (event.name, event.args))
+            .collect())
     }
 }
 
@@ -512,12 +403,15 @@ impl DriveStore {
             var("XDG_STATE_HOME"),
             var("XDG_CONFIG_HOME"),
         );
+        let state = open::state_folder(state.as_deref(), home.as_deref());
+        let accounts = open::accounts_folder(config.as_deref(), home.as_deref());
+        let accounts = accounts.zip(state.as_ref());
+        let accounts = accounts.map(|(folder, state)| Accounts::at(&folder, state));
         DriveStore::new(
             open::data_folder(data.as_deref(), home.as_deref()),
-            open::state_folder(state.as_deref(), home.as_deref()),
+            state,
             drive,
-            open::accounts_folder(config.as_deref(), home.as_deref())
-                .map(|folder| Accounts::at(&folder)),
+            accounts,
             build,
         )
     }
@@ -629,12 +523,8 @@ impl DriveStore {
         if events.is_empty() {
             return Ok(());
         }
-        let mut inputs = Vec::with_capacity(events.len());
         let mut acts = Vec::with_capacity(events.len());
         for event in events {
-            inputs.push(event.input().map_err(|refused| {
-                WriteError::Failed(format!("{} is refused: {refused}", event.name()))
-            })?);
             acts.push(
                 Act::from_event(event.name(), event.args()).map_err(|unreadable| {
                     WriteError::Failed(match unreadable {
@@ -671,8 +561,9 @@ impl DriveStore {
                     acts.judge(event.name(), &args);
                 }
             }
+            let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store
-                .commit(inputs)
+                .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
             self.wait_for_push(store).await;
@@ -720,15 +611,6 @@ impl DriveStore {
             tokio::time::sleep(LOOKS_EVERY).await;
         }
     }
-}
-
-/// `names` as a list of SQL literals.
-fn listed(names: &[&str]) -> String {
-    let literals: Vec<String> = names
-        .iter()
-        .map(|name| super::literal(&SqlValue::Text((*name).to_owned())))
-        .collect();
-    literals.join(", ")
 }
 
 /// How many of the store's events wait on the cloud: none with no backend.
