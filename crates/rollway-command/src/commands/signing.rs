@@ -5,20 +5,28 @@
 //! a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 //!
-//! The first step finds the key and checks its type, and the second tells
-//! the key's holder what the act does, has the key sign the RFC 8785 JSON
-//! of the event's arguments without `signature`, and checks the signature
-//! with weir-sign. A command calls them with no store open, so no store is
-//! held while the key waits for its touch
+//! The first step finds the key and checks its type. The second checks the
+//! whole event as the store does at the commit, so nobody touches a key for
+//! an act that is then refused. It then tells the key's holder what the act
+//! does, has the key sign the RFC 8785 JSON of the event's arguments without
+//! `signature`, and checks the signature with weir-sign. A command calls
+//! them with no store open, so no store is held while the key waits for its
+//! touch
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{Host, Refused};
+use crate::events::Event;
 use crate::settings;
 use crate::sign::{self, Key, Signer, NAMESPACE};
+use crate::store::drive_store::Head;
+
+/// A signature of the schema's form that no key made, which stands in an
+/// event for the one to come while the event is checked.
+const TO_COME: &str = "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n";
 
 /// The signer of the key `key`, else of the key of Rollway's settings,
 /// once its type is a security key's. `act` names the act in a refusal,
@@ -55,23 +63,40 @@ pub fn signer<'a>(
     Ok(signer)
 }
 
-/// Tells the key's holder `words`, has `signer` sign the RFC 8785 JSON of
-/// `args` without `signature` in the namespace `rollway`, and checks the
-/// signature with weir-sign, giving it. `act` names the act in a refusal,
-/// such as `the answer`. Refused where the key does not sign, or where the
-/// check does not take the signature.
+/// The event `name` of the arguments `args`, signed by `signer`, which a
+/// command writes after the events `before` in one write.
+///
+/// It checks them all at `head` as the store does at the commit, tells the
+/// key's holder `words`, has `signer` sign the RFC 8785 JSON of `args`
+/// without `signature` in the namespace `rollway`, and checks the signature
+/// with weir-sign. `act` names the act in a refusal, such as `the answer`.
+/// Refused with the key told and asked nothing where the store would not
+/// take the events, and else where the key does not sign or the check does
+/// not take its signature.
 pub fn signed(
     signer: &dyn Signer,
-    args: &Value,
+    head: &Head,
+    before: &[Event],
+    (name, mut args): (&str, Value),
     words: &str,
     act: &str,
-) -> Result<String, Refused> {
-    let signed = rollway_rules::signed::signed_bytes(args);
+) -> Result<Event, Refused> {
+    let mut event = |signature: &str| {
+        args["signature"] = json!(signature);
+        Event::write(name, args.clone())
+            .map_err(|refused| Refused::Words(format!("{act} is refused: {refused}")))
+    };
+    let mut events = before.to_vec();
+    let unsigned = event(TO_COME)?;
+    let signed = rollway_rules::signed::signed_bytes(&unsigned.args());
+    events.push(unsigned);
+    head.takes(&events, signer.public_key())?;
+
     signer.tell(&crate::sheet::shown(words));
     let signature = signer
         .sign(NAMESPACE, &signed)
         .map_err(|error| Refused::Words(error.to_string()))?;
     sign::verify(signer.public_key(), &signed, &signature)
         .map_err(|why| Refused::Words(format!("{act} is not written: {why}")))?;
-    Ok(signature)
+    event(&signature)
 }

@@ -9,7 +9,8 @@
 //! The answer reads the store and shuts it, names the proposal and the
 //! part, which `--part` names by its owner where the proposal has several,
 //! and judges the act against the standing before any key is asked. It
-//! then finds the key and checks its type, and tells the member what the
+//! then finds the key and checks its type, checks the whole event with its
+//! notes as the store does at the commit, and tells the member what the
 //! answer takes, has the key sign the RFC 8785 JSON of the event's
 //! arguments without `signature` and checks the signature, through the two
 //! steps of [`signing`] that an approval of a bolt shares, with no store
@@ -34,8 +35,9 @@ use rollway_rules::signed::made;
 use rollway_rules::{
     judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 
+use super::idle::Idle;
 use super::planned;
 use super::proposals::own;
 use super::signing;
@@ -47,7 +49,7 @@ use crate::events::{v5, Event};
 use crate::flume;
 use crate::sheet::{self, Look, Statements};
 use crate::sign::{self, Signer};
-use crate::store::acts::Acts;
+use crate::store::drive_store::Head;
 
 /// A member's answer, as its command names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,16 +257,17 @@ impl<'a> Judged<'a> {
         })
     }
 
-    /// The arguments of the answer's `v5.ProposalPartAnswered` with the
-    /// notes `notes`, at `at`, after the signed acts `acts` of the store:
-    /// it tells the key's holder `words`, and `signer` signs them.
+    /// The answer's `v5.ProposalPartAnswered` with the notes `notes`, at
+    /// `at`, signed by `signer` as [`signing::signed`] says, for one write
+    /// with the events `before` at `head`: it tells the key's holder `words`.
     pub(super) fn signed(
         &self,
-        acts: &Acts,
+        head: &Head,
+        before: &[Event],
         signer: &dyn Signer,
         (notes, at): (&str, &str),
         words: &str,
-    ) -> Result<Value, Refused> {
+    ) -> Result<Event, Refused> {
         let own = json!({
             "proposal": self.proposal,
             "owner": self.owner,
@@ -274,18 +277,12 @@ impl<'a> Judged<'a> {
             "notes": notes,
             "at": at,
         });
-        let maker = acts.maker(Some(signer.public_key()));
-        let mut args =
+        let maker = head.acts.maker(Some(signer.public_key()));
+        let args =
             made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
-        args["signature"] = json!(signing::signed(signer, &args, words, "the answer")?);
-        Ok(args)
+        let event = (v5::ProposalPartAnswered::NAME, args);
+        signing::signed(signer, head, before, event, words, "the answer")
     }
-}
-
-/// The `v5.ProposalPartAnswered` of the signed arguments `args`.
-pub(super) fn event_of(args: Value) -> Result<Event, Refused> {
-    Event::write(v5::ProposalPartAnswered::NAME, args)
-        .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))
 }
 
 /// Answers the part that `part` names of the proposal that `given` names,
@@ -303,21 +300,27 @@ pub async fn answer(
     key: Option<&Path>,
     full: bool,
 ) -> Result<Written, Refused> {
+    if answering == Answering::Approve {
+        if let Some(idle) = Idle::read(host).await? {
+            idle.tell(host);
+        }
+    }
     let read = host
         .store
         .reading(|reading| {
-            let standing = reading.standing()?;
-            let id = match one_waiting(&standing, given, &[]) {
+            let head = reading.head()?;
+            let id = match one_waiting(&head.standing, given, &[]) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
             let has_place = planned::has_place(reading, &id)?;
-            Ok(Ok((standing, id, columns, reading.acts()?, has_place)))
+            Ok(Ok((head, id, columns, has_place)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, has_place) = read?;
+    let (head, id, columns, has_place) = read?;
+    let standing = &head.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -329,7 +332,7 @@ pub async fn answer(
     } else {
         parts.first().and_then(|part| part.owner.clone())
     };
-    let judged = Judged::of(&standing, answering, &id, owner)?;
+    let judged = Judged::of(standing, answering, &id, owner)?;
 
     let signer = signing::signer(host, key, "the answer")?;
 
@@ -339,7 +342,7 @@ pub async fn answer(
     let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
-        Statements::of(host, &standing, &id)
+        Statements::of(host, standing, &id)
     } else {
         Statements::default()
     };
@@ -348,11 +351,11 @@ pub async fn answer(
         ..Look::of(host, &id, full)
     };
     let sheet = sheet::drawn(
-        &standing,
+        standing,
         &id,
         &columns,
         &statements,
-        &acts.answers(&id),
+        &head.acts.answers(&id),
         &[],
         "",
         &look,
@@ -362,7 +365,7 @@ pub async fn answer(
     let approves = after
         .proposal(&id)
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
-    let starts = started(&standing, after);
+    let starts = started(standing, after);
     let does = if full {
         let starts_words = match &starts[..] {
             [] => String::new(),
@@ -387,8 +390,9 @@ pub async fn answer(
     let words = format!("{sheet}\n{does}{key_words}\n");
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
-    let mut args = judged.signed(&acts, signer.as_ref(), given, &words)?;
-    host.store.write(&event_of(args.clone())?).await?;
+    let event = judged.signed(&head, &[], signer.as_ref(), given, &words)?;
+    host.store.write(&event).await?;
+    let mut args = event.args();
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
@@ -586,6 +590,37 @@ mod tests {
             .unwrap()
     }
 
+    /// Approved work that nothing runs is said before a yes is signed, and
+    /// before no other answer.
+    #[test]
+    fn a_yes_beside_work_that_nothing_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let left = [support::no_bolt(&id(0xc9), "tidy")];
+            support::approved(&host, id(0xa9), &[], &left).await;
+            let proposal = waiting(&host).await;
+            let warned = support::warned(&mut host);
+            for (answering, expected) in [
+                (Answering::SendBack, ""),
+                (
+                    Answering::Approve,
+                    "Nothing runs on this drive, and 1 piece waits for it. \
+                     Start it: rollway run --follow\n",
+                ),
+            ] {
+                // The yes is refused, and what nothing runs is said still.
+                let given = (
+                    Some(proposal.as_str()),
+                    Some("Again."),
+                    Some(path.as_path()),
+                );
+                let (proposal, notes, key) = given;
+                let _ = answer(&mut host, answering, proposal, None, notes, key, false).await;
+                assert_eq!(warned.take(), expected);
+            }
+        });
+    }
+
     /// A yes of a proposal of one part with `--notes "Yes."`: the store
     /// holds one `v5.ProposalPartAnswered`, approved, naming the part's owner, none,
     /// reading the proposal's last change, with the notes, and the plan
@@ -643,6 +678,31 @@ mod tests {
             );
             assert_eq!(answer.json["starts"], 2);
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+        });
+    }
+
+    /// Notes that the store refuses at the commit, and notes past their
+    /// length, are refused before the key is told anything or signs, for each
+    /// answer.
+    #[test]
+    fn notes_that_the_store_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            waiting(&host).await;
+            let mut cases = support::refused_words().to_vec();
+            cases.push(("a ".repeat(4001), "/notes"));
+            for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+                for (notes, why) in &cases {
+                    let key = Some(&*path);
+                    let refused =
+                        answer(&mut host, given, None, None, Some(notes), key, false).await;
+                    let said = crate::commands::printed(&refused, false).stderr;
+                    assert!(said.contains(why) && !said.contains(notes), "{said}");
+                    let asked = (keys.signatures(), &*keys.told());
+                    assert_eq!(asked, (0, ""), "{given:?} {why}");
+                }
+            }
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
         });
     }
 

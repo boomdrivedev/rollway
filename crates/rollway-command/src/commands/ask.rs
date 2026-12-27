@@ -34,7 +34,7 @@ use super::follow::{
 };
 use super::planned::proposal_of;
 use super::show::show;
-use super::{next_command, Answer, Host, Outcome, Refused, WAITING};
+use super::{last_digits, next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::boom;
 use crate::drive::LOCAL;
 use crate::flume;
@@ -484,7 +484,7 @@ fn launched(
     file.write_all(text.as_bytes()).map_err(unwritten)?;
     file.flush().map_err(unwritten)?;
 
-    let name = format!("ask-{}", id.get(..8).unwrap_or(&id));
+    let name = format!("ask-{}", last_digits(&id));
     let words = format!(
         "Plan work in {} to make hold: {}.",
         asked.repository,
@@ -654,8 +654,9 @@ mod tests {
     const SHOW: [&str; 3] = ["repo", "show", "--json"];
     const QUERY: [&str; 4] = ["query", "--repository", "trial", "--json"];
 
-    /// The host of a test, whose programs `run` answers for, with ids from
-    /// a counter in their first digits.
+    /// The host of a test, whose programs `run` answers for, with ids of
+    /// one minute: their first digits are the same, and a counter is their
+    /// last.
     fn asking(run: impl Run + 'static) -> Asking {
         let counter = Cell::new(0xe0u32);
         Asking {
@@ -663,7 +664,7 @@ mod tests {
             run: Box::new(run),
             ids: Box::new(move || {
                 counter.set(counter.get() + 1);
-                Ok(format!("{:08x}{:024x}", counter.get(), 0))
+                Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
         }
     }
@@ -1060,7 +1061,7 @@ mod tests {
         }
 
         #[test]
-        fn two_asks_with_two_names() {
+        fn two_asks_of_one_minute_with_two_names() {
             let flume = host(Some(FOLDER), place());
             let mut asking = asking(flume.clone());
             for _ in 0..2 {

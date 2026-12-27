@@ -356,10 +356,17 @@ While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.
 
-`rollway plan` says on its first line where work is left and nothing runs
-it, with `rollway run --follow` as what to do. Its JSON gives `run`: whether
-a run is `at_work`, how many pieces are `with_turn`, and `next`. Run that
-command in the background then, or tell the member.
+`rollway plan`, `rollway proposals` and `rollway approve` say first where
+approved work is left and nothing runs it, and since when, with
+`rollway run --follow` as what to do. The JSON of the first two gives
+`run`: whether a run is `at_work`, since when none is (`since_at`), how
+many pieces are `with_turn` and `started`, how many bolts are to merge
+(`merges`), and `next`. Run that command in the background then, or tell
+the member.
+
+The run belongs to the drive, so a question of one of its agents goes to no
+window. `rollway plan` gives each, with the command that answers it, and its
+JSON gives them as a unit's `asks`.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks

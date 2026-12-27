@@ -4,7 +4,8 @@
 //! A start is a draft of one unit and its yes
 //! (every-change-comes-from-an-approved-plan). It reads the store and shuts
 //! it, judges the proposal, its parts and the yes on a copy of the
-//! standing, has the person's key sign, and writes the three events in one
+//! standing, checks the three events as the store does at the commit, has
+//! the person's key sign, and writes the three events in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
 //! approval does ([`super::watch`]): it starts the drive's run in the
@@ -22,11 +23,13 @@ use std::path::PathBuf;
 use rollway_rules::{Bolt, Standing};
 use serde_json::json;
 
-use super::answer::{event_of, Answering, Judged};
+use super::answer::{Answering, Judged};
 use super::follow::Screen;
 use super::propose::{self, Made};
 use super::watch::Written;
-use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
+use super::{
+    bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
+};
 use crate::sheet::{shown, BY_ITSELF};
 use crate::sign;
 
@@ -96,14 +99,15 @@ pub async fn start(
             "the words are empty: say what the piece does".to_owned(),
         ));
     }
-    let (standing, count, acts) = host
+    let (head, count) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?, reading.acts()?)))
+        .reading(|reading| Ok((reading.head()?, reading.count()?)))
         .await
         .map_err(Refused::Words)?;
+    let standing = &head.standing;
     let bolt = starting.bolt.as_deref();
     let bolt = bolt
-        .map(|given| open_bolt(&standing, given, repository))
+        .map(|given| open_bolt(standing, given, repository))
         .transpose()?;
     let bolt = bolt.map(|bolt| bolt.name);
     let id = (host.ids)().map_err(Refused::Words)?;
@@ -126,7 +130,7 @@ pub async fn start(
         Session::Person => None,
         Session::Place(id) => id.as_deref(),
     };
-    let made = propose::made(host, &draft, place, &standing, count)?;
+    let made = propose::made(host, &draft, place, standing, count)?;
     if matches!(session, Session::Place(_)) {
         return proposed(host, &made).await;
     }
@@ -151,8 +155,8 @@ pub async fn start(
         told.push_str(&format!("{BY_ITSELF}\n"));
     }
     let at = moment((host.clock)());
-    let args = yes.signed(&acts, signer.as_ref(), ("", &at), &told)?;
-    events.push(event_of(args)?);
+    let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
+    events.push(signed);
     host.store.write_all(&events).await?;
     drop(signer);
 
@@ -221,9 +225,9 @@ fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt,
 
 /// The name of a piece of the words `words`: their ASCII letters and
 /// digits in lower case, joined by hyphens and cut at a word's end to
-/// [`LONGEST`] characters, or `piece` where they have none, then the last
-/// 8 digits of `id`, since flume keeps the places and branches of ended
-/// work. An id's last digits are random, and its first are its moment.
+/// [`LONGEST`] characters, or `piece` where they have none, then the
+/// [`last_digits`] of `id`, since flume keeps the places and branches of
+/// ended work.
 fn name_of(words: &str, id: &str) -> String {
     let mut name = String::new();
     let words = words.split(|c: char| !c.is_ascii_alphanumeric());
@@ -241,7 +245,7 @@ fn name_of(words: &str, id: &str) -> String {
     if name.is_empty() {
         name.push_str("piece");
     }
-    let digits = &id[id.len().saturating_sub(8)..];
+    let digits = last_digits(id);
     format!("{}-{digits}", name.to_ascii_lowercase())
 }
 
@@ -602,6 +606,24 @@ mod tests {
 
             assert_eq!(keys.asked(), []);
             assert_eq!(support::logged(&kit).await, held);
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// Words that the store refuses at the commit are refused before the key
+    /// is told anything or signs.
+    #[test]
+    fn words_that_the_store_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, keys) = host(&kit);
+            for (words, why) in support::refused_words() {
+                let starting = starting(&kit, "chore", &words);
+                let refused = started(&kit, &world, &mut host, &starting).await;
+                let said = printed(&refused, false).stderr;
+                assert!(said.contains(why) && !said.contains(&words), "{said}");
+                assert_eq!((keys.signatures(), &*keys.told()), (0, ""), "{why}");
+            }
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }

@@ -26,7 +26,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
 | `rollway start <kind> <owner/name> "<words>"` | One piece of work of any kind that flume knows, from a person's words: one touch of their security key signs it, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
-| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt; its first line says where nothing runs the plan's work |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt, with what a piece's agent asks and the command that answers it; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with two lines of its words, or with what changed in them, what goes to main by itself, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
@@ -119,12 +119,17 @@ terminal, the ask and the run's lines give the command that starts each
 agent. With `--json`, `rollway run --follow` prints one object on a line for
 each change.
 
+The run belongs to the drive, and to no window. A question of one of its
+agents goes to no pane: `rollway plan` gives it, with the command that
+answers it.
+
 A drive has one run at a time. A run at work takes up a later yes at its
 next look, within about 10 seconds. While it works, `rollway run --follow`
 only watches it, and `rollway run` says that a run is at work and makes no
 pass. A run that was ended, by a restart of the computer for example, loses
-nothing: `rollway plan` begins with a line such as
-`3 pieces have their turn, and nothing runs them: rollway run --follow`,
+nothing: `rollway plan`, `rollway proposals`, `rollway approve` and
+`rollway run --follow` each say so first, in yellow, with a line such as
+`Nothing runs on this drive since 3:51 PM, and 2 pieces wait for it. Start it: rollway run --follow`,
 and that command goes on from there. That run is the command's own, so
 Ctrl-C ends it. The run's lock and its lines are in `runs/rollway_<drive>/`
 in Rollway's state folder.

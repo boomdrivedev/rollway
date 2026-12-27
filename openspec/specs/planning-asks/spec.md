@@ -7,7 +7,7 @@ A member's ask for work at the command line, on a drive with or without the clou
 
 ### Requirement: An ask launches a planning run for one repository
 
-`rollway ask <owner/name> <claim>...` SHALL compose a brief of that repository and those claims, and SHALL ask flume to launch the kind `rollway/plan` with the brief's text, byte for byte, as the launch's parameters. The launch SHALL name the command's drive and the folder of the repository, and SHALL carry a short line of words that names the repository and the claims.
+`rollway ask <owner/name> <claim>...` SHALL compose a brief of that repository and those claims, and SHALL ask flume to launch the kind `rollway/plan` with the brief's text, byte for byte, as the launch's parameters. The launch SHALL name the command's drive and the folder of the repository, and SHALL carry a short line of words that names the repository and the claims. Each launch SHALL have a name of its own, also where two asks come within a minute.
 
 #### Scenario: An ask for two claims
 
@@ -16,7 +16,7 @@ A member's ask for work at the command line, on a drive with or without the clou
 
 #### Scenario: Two asks
 
-- **WHEN** one ask is made twice
+- **WHEN** one ask is made twice within a minute
 - **THEN** the two launches name two places, so the second is not refused for the first's name
 
 ### Requirement: Boom says which version of a claim is accepted and whether it binds
