@@ -25,15 +25,15 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | Command | What it does |
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
-| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's chores; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: each repository's bolts and units, with their words and their claims' statements, what the proposal does to each, and each part with its owner, intents, bolts, units, state and newest answer, whose signature it checks |
-| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key |
-| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed |
+| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key; on a drive with no cloud, the yes that approves the proposal starts its work in the background |
+| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
-| `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece |
+| `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece; where a run is at work already, it shows that run's lines and makes no pass |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -86,24 +86,47 @@ host's records. Where neither does, the ask is refused and gives the
 command that locks it and the kind of a bolt's place,
 `flume kinds lock --host rollway/plan@2 rollway/bolt@1`.
 
-**From an ask to main, by hand.** On a drive with no cloud, three commands
-take an ask to main, with no id to copy, and each names the next:
+**From an ask to main, by hand.** On a drive with no cloud, two commands
+take an ask to main, with no id to copy:
 
 ```sh
 rollway ask <owner/name> <claim>...
 rollway approve
-rollway run --follow
 ```
 
-The follow makes each new bolt's branch, by a place of the kind
+The yes starts the drive's run in the background, and says when it was
+signed and how many pieces start now:
+
+```console
+$ rollway approve
+Yes, signed at 3:51 PM. 3 pieces start now.
+```
+
+In a terminal, `rollway approve` then stays open as a window on the run: it
+prints the run's lines until the run ends. Ctrl-C or a closed window ends the
+window alone, and the work goes on. With `--json`, or where standard output is
+no terminal, the command returns at once and names `rollway run --follow`,
+which opens a window again.
+
+The run makes each new bolt's branch, by a place of the kind
 `rollway/bolt`, starts each unit once its turn comes, asks for the bolt's
 merge once its units have merged, and ends once the bolt is on main.
-`rollway run` makes one pass of the same work, and `rollway plan` then
+`rollway plan` then
 gives the bolt as merged with its commit. A bolt whose policy is `manual` waits for
-`rollway approve --bolt`. Where flume opens no terminal, the ask and the
-follow print the command that starts each agent. Ctrl-C ends the following
-alone, and the same command goes on from there. With `--json` it prints one
-object on a line for each change.
+`rollway approve --bolt`, which starts the run again. Where flume opens no
+terminal, the ask and the run's lines give the command that starts each
+agent. With `--json`, `rollway run --follow` prints one object on a line for
+each change.
+
+A drive has one run at a time. A run at work takes up a later yes at its
+next look, within about 10 seconds. While it works, `rollway run --follow`
+only watches it, and `rollway run` says that a run is at work and makes no
+pass. A run that was ended, by a restart of the computer for example, loses
+nothing: `rollway plan` begins with a line such as
+`3 pieces have their turn, and nothing runs them: rollway run --follow`,
+and that command goes on from there. That run is the command's own, so
+Ctrl-C ends it. The run's lock and its lines are in `runs/rollway_<drive>/`
+in Rollway's state folder.
 
 **The store.** Each drive's plan is the store `rollway_<drive>`, in
 Rollway's data folder, `$XDG_DATA_HOME/rollway`, else
