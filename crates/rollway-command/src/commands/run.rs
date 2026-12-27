@@ -749,7 +749,7 @@ fn launch_of(
         kind: unit.kind.clone(),
         name: unit.name.clone(),
         base: base(standing, unit),
-        brief: unit_brief(standing, unit),
+        brief: unit_brief(standing, unit, drive),
         recipient: recipient.map(str::to_owned),
     }
 }
@@ -930,7 +930,7 @@ impl Pass {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use rollway_rules::{Bolt, BoltState};
 
     use super::*;
@@ -940,7 +940,7 @@ mod tests {
     pub(super) const LATER: &str = "2026-12-12T10:00:00Z";
 
     /// The bolt `0xb0 + n` of `ROLLWAY`, open, named `name`.
-    pub(super) fn bolt(n: u8, name: &str) -> Bolt {
+    pub(in crate::commands) fn bolt(n: u8, name: &str) -> Bolt {
         Bolt {
             bolt: id(0xb0 + n),
             repository: ROLLWAY.into(),
@@ -955,7 +955,7 @@ mod tests {
 
     /// The queued unit `0xc0 + n` of `ROLLWAY` named `name`, in the bolt
     /// `0xb0 + bolt` or in none, that waits for the units `waits`.
-    pub(super) fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Unit {
+    pub(in crate::commands) fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Unit {
         Unit {
             id: id(0xc0 + n),
             repository: ROLLWAY.into(),
@@ -972,7 +972,7 @@ mod tests {
 
     /// The plan of `bolts` in their line and `units`, each queued unit of
     /// which entered it at `AT`.
-    pub(super) fn plan(bolts: Vec<Bolt>, units: Vec<Unit>) -> Plan {
+    pub(in crate::commands) fn plan(bolts: Vec<Bolt>, units: Vec<Unit>) -> Plan {
         let mut standing = Standing::default();
         standing.plan.lines.insert(
             ROLLWAY.into(),
@@ -1029,7 +1029,7 @@ mod tests {
 mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
-    use crate::commands::support::{id, CLAIM};
+    use crate::commands::support::id;
 
     fn launch(plan: &Plan, unit: &Unit) -> Launch {
         let folder = PathBuf::from("/clones/rollway");
@@ -1046,7 +1046,10 @@ mod launches {
         );
         let asked = launch(&plan, &plan.standing.plan.units[0]);
         assert_eq!(asked.base.as_deref(), Some("bolt/the-bolt"));
-        assert!(asked.brief.contains("the-bolt"), "{}", asked.brief);
+        assert_eq!(
+            asked.brief,
+            unit_brief(&plan.standing, &plan.standing.plan.units[0], "d1")
+        );
         assert!(!format!("{asked:?}").contains(&id(0xb1)), "{asked:?}");
         let rest = Launch {
             base: None,
@@ -1065,40 +1068,13 @@ mod launches {
         );
     }
 
-    /// The launch of a piece with no bolt names no base, and its brief no bolt.
+    /// The launch of a piece with no bolt names no base.
     #[test]
     fn the_launch_of_a_piece_with_no_bolt() {
         let plan = plan(Vec::new(), vec![unit(1, None, "tidy", &[])]);
         let asked = launch(&plan, &plan.standing.plan.units[0]);
         assert_eq!(asked.base, None);
         assert_eq!(asked.kind, "chore");
-        assert_eq!(
-            asked.brief,
-            format!("The words of tidy.\n\n## Claims\n\n- {CLAIM}")
-        );
-    }
-
-    /// The brief holds the unit's words, its claims, the name of the merged
-    /// unit that it waited for and not that unit's words, and its bolt's
-    /// name and goal.
-    #[test]
-    fn the_brief_of_a_unit() {
-        let plan = plan(
-            vec![bolt(1, "the-bolt")],
-            vec![
-                unit(1, Some(1), "first", &[]),
-                unit(2, Some(1), "second", &[1]),
-            ],
-        );
-        assert_eq!(
-            unit_brief(&plan.standing, &plan.standing.plan.units[1]),
-            format!(
-                "The words of second.\n\n\
-                 ## Claims\n\n- {CLAIM}\n\n\
-                 ## Merged before this unit\n\n- first\n\n\
-                 ## Bolt\n\nthe-bolt: The goal of the-bolt."
-            )
-        );
     }
 }
 
@@ -1341,7 +1317,7 @@ mod scripts {
     use weir_resident::kit::{Answer as Said, Kit, Scripted};
 
     use super::*;
-    use crate::commands::support::{self, CLAIM, ROLLWAY};
+    use crate::commands::support::{self, ROLLWAY};
 
     pub(super) const CLONE: &str = "/clones/rollway";
 
@@ -1381,15 +1357,20 @@ mod scripts {
         )
     }
 
-    /// The brief of the unit named `name`, as `support::unit` writes it, in
-    /// the bolt named `bolt`, that waited for the units named `waited`.
-    pub(super) fn brief_of(name: &str, bolt: &str, waited: &[&str]) -> String {
-        let mut brief = format!("The words of {name}.\n\n## Claims\n\n- {CLAIM}\n\n");
-        if !waited.is_empty() {
-            let names = waited.join("\n- ");
-            brief.push_str(&format!("## Merged before this unit\n\n- {names}\n\n"));
-        }
-        brief + &format!("## Bolt\n\n{bolt}: The goal of {bolt}.")
+    /// The brief of the unit `0xc0 + n` named `name`, as `support::unit`
+    /// writes it, in the bolt named `bolt`.
+    pub(super) fn brief_of(n: u8, name: &str, bolt: &str) -> String {
+        let bolt = super::tests::bolt(1, bolt);
+        let plan = super::tests::plan(vec![bolt], vec![super::tests::unit(n, Some(1), name, &[])]);
+        unit_brief(&plan.standing, &plan.standing.plan.units[0], "local")
+    }
+
+    /// The brief of the piece `0xc0 + n` named `name`, as
+    /// `support::no_bolt` writes it.
+    pub(super) fn brief_of_no_bolt(n: u8, name: &str) -> String {
+        let mut piece = super::tests::unit(n, None, name, &[]);
+        piece.claims.clear();
+        unit_brief(&Standing::default(), &piece, "local")
     }
 
     /// The host of a test over the kit's store, and flume's script.
@@ -1493,7 +1474,9 @@ mod scripts {
 mod pass {
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::scripts::{based, brief_of, host, landed, launched, refused, took, Flume};
+    use super::scripts::{
+        based, brief_of, brief_of_no_bolt, host, landed, launched, refused, took, Flume,
+    };
     use super::*;
     use crate::commands::support::{
         self, approved, id, logged, made_bolt, no_bolt, unit, write, PLACE, ROLLWAY,
@@ -1520,10 +1503,10 @@ mod pass {
         approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
     }
 
-    /// Scripts flume's taking of the launch of `name`, a change of
-    /// `the-bolt` that waited for `waited`, in the place `place`.
-    fn takes(flume: &Flume, name: &str, waited: &[&str], place: &str) {
-        let brief = brief_of(name, "the-bolt", waited);
+    /// Scripts flume's taking of the launch of the unit `0xc0 + n` named
+    /// `name`, a change of `the-bolt`, in the place `place`.
+    fn takes(flume: &Flume, n: u8, name: &str, place: &str) {
+        let brief = brief_of(n, name, "the-bolt");
         flume.launch(name, "change", Some("bolt/the-bolt"), &brief, took(place));
     }
 
@@ -1551,7 +1534,7 @@ mod pass {
             one_unit(&host).await;
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
-            takes(&flume, "first", &[], PLACE);
+            takes(&flume, 1, "first", PLACE);
             let start = launched(20, PLACE, "first", CHANGE, "bolt/the-bolt");
             flume.holds(5, 21, &[start]);
 
@@ -1586,7 +1569,7 @@ mod pass {
             flume.holds(0, 31, &[base, start, landed(31, PLACE)]);
             flume.clones(Some(super::scripts::CLONE));
             flume.unasked("the-bolt");
-            takes(&flume, "second", &["first"], OTHER_PLACE);
+            takes(&flume, 2, "second", OTHER_PLACE);
             let start = launched(40, OTHER_PLACE, "second", CHANGE, "bolt/the-bolt");
             flume.holds(31, 40, &[start]);
 
@@ -1689,7 +1672,8 @@ mod pass {
             approved(&host, id(0xa1), &[], &pieces).await;
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
-            flume.launch("tidy", "chore", None, "The words of tidy.", took(PLACE));
+            let brief = brief_of_no_bolt(1, "tidy");
+            flume.launch("tidy", "chore", None, &brief, took(PLACE));
             let start = launched(20, PLACE, "tidy", "flume/chore@2", "trunk");
             flume.holds(5, 20, &[start]);
             let answer = run(&mut host, None).await.unwrap();
@@ -1764,9 +1748,9 @@ mod pass {
             approved(&host, id(0xa1), &bolts, &units).await;
             flume.holds(0, 5, &[based(1, "the-bolt"), based(2, "new-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
-            takes(&flume, "first", &[], PLACE);
+            takes(&flume, 1, "first", PLACE);
             let why = "no branch bolt/new-bolt stands";
-            let brief = brief_of("branchless", "new-bolt", &[]);
+            let brief = brief_of(2, "branchless", "new-bolt");
             let base = Some("bolt/new-bolt");
             flume.launch("branchless", "change", base, &brief, refused(why));
             let start = launched(20, PLACE, "first", CHANGE, "bolt/the-bolt");
@@ -1801,9 +1785,10 @@ mod pass {
             flume.holds(0, 31, &[based(1, "the-bolt"), landed(31, PLACE)]);
             flume.unasked("the-bolt");
             flume.clones(Some(super::scripts::CLONE));
-            takes(&flume, "second", &["first"], OTHER_PLACE);
+            takes(&flume, 2, "second", OTHER_PLACE);
             let why = "no recipient is found";
-            flume.launch("tidy", "chore", None, "The words of tidy.", refused(why));
+            let brief = brief_of_no_bolt(3, "tidy");
+            flume.launch("tidy", "chore", None, &brief, refused(why));
             let start = launched(40, OTHER_PLACE, "second", CHANGE, "bolt/the-bolt");
             flume.holds(31, 40, &[start]);
 
@@ -1931,7 +1916,7 @@ mod fails {
             one_unit(&host).await;
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
-            let brief = brief_of("first", "the-bolt", &[]);
+            let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
             flume.launch("first", "change", base, &brief, took(PLACE));
             flume.read(5, refused("the store is held"));
@@ -2003,7 +1988,7 @@ mod fails {
             one_unit(&host).await;
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
-            let brief = brief_of("first", "the-bolt", &[]);
+            let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
             flume.launch("first", "change", base, &brief, took(PLACE));
             let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");

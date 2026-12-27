@@ -129,14 +129,14 @@ pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
     Ok(written(&due(&standing, &places)))
 }
 
-/// Gives the brief of the launch of the unit whose id is `unit`, of the
-/// plan of the standing whose text is `standing`: Markdown, not JSON, or the
-/// words that say why there is none.
-pub fn unit_brief_json(standing: &str, unit: &str) -> Result<String, String> {
+/// Gives the brief of the launch on `drive` of the unit whose id is `unit`,
+/// of the plan of the standing whose text is `standing`: Markdown, not JSON,
+/// or the words that say why there is none.
+pub fn unit_brief_json(standing: &str, unit: &str, drive: &str) -> Result<String, String> {
     let standing = read_standing(standing)?;
     let held = standing.plan.unit(unit);
     let held = held.ok_or_else(|| format!("the plan holds no unit {unit}"))?;
-    Ok(unit_brief(&standing, held))
+    Ok(unit_brief(&standing, held, drive))
 }
 
 /// Makes the act on a proposal whose name is `act`, such as

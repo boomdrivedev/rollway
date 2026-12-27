@@ -73,17 +73,40 @@ Rollway SHALL ask flume to run a unit under the unit's name and kind, in the uni
 
 ### Requirement: A launch's brief carries its unit alone
 
-The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, the name of each unit that it waited for, and its bolt's name and goal. It SHALL hold nothing of another unit but that name.
+The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL hold nothing of another unit.
 
 #### Scenario: The brief of a unit
 
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
-- **THEN** the brief holds the unit's words, the claim as `<name>@<version>`, the merged unit's name, and the bolt's name and goal, and not the merged unit's words
+- **THEN** the brief holds the unit's words, the claim as `<name>@<version>` and the bolt's name, and neither the merged unit's name nor its words
 
 #### Scenario: The same brief from both builds
 
 - **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
 - **THEN** each gives the text that the case's snapshot holds
+
+### Requirement: A launch's brief gives the path to the unit's context
+
+The brief of a unit's launch SHALL end with the path by which its agent learns the rest, the same lines for each unit and each kind, from the command line and from the cloud: `rollway show` of the unit by its id, `boom show` of each claim at its version, `boom query`, and the code.
+
+#### Scenario: What the agent does with what it read
+
+- **WHEN** a unit's brief is composed
+- **THEN** its last lines ask the agent to say what its work is for and what binds it before it begins, and to stop short, naming what is missing, where a claim doesn't say what it needs to know
+
+### Requirement: Each command of a brief's path runs as it stands
+
+Each command of a brief's path SHALL name the launch's drive, except that on the drive `local` each command of `boom` SHALL name none, so that Boom answers from the drive that it reads by default.
+
+#### Scenario: A unit on a named drive
+
+- **WHEN** the brief of a unit is composed for the drive `d1`
+- **THEN** its path names `rollway show <the unit's id> --drive d1`, `boom show <name>@<version> --drive d1` and `boom query --drive d1`
+
+#### Scenario: A chore on the drive local
+
+- **WHEN** the brief of a chore with no bolt is composed for the drive `local`
+- **THEN** its path is the same lines, with `rollway show <the unit's id> --drive local`, and `boom show` and `boom query` with no drive
 
 ### Requirement: flume says where a repository's folder is
 
