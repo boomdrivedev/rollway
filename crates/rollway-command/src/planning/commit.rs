@@ -6,7 +6,8 @@
 //! events of Rollway's store
 //! (every-tools-records-for-a-drive-are-its-livestore-store).
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::Command;
 
 use serde::Serialize;
@@ -51,11 +52,9 @@ pub fn read(folder: &Path, file: &str) -> Result<Option<String>, String> {
 }
 
 /// Writes `value` as the run's file `file` of `folder`, pretty JSON, and
-/// commits that file alone with `git`, with `git add -- <file>` and
-/// `git commit -m "chore(planning): <what>" -- <file>`. The subject is a
-/// Conventional Commit, since the place's repository may hold a hook that
-/// refuses another. It gives the file's path from the place's tree, or why
-/// it was not written or committed, in git's words.
+/// commits that file alone, as [`committed_all`] does. It gives the file's
+/// path from the place's tree, or why it was not written or committed, in
+/// git's words.
 pub fn committed(
     git: &Path,
     folder: &Path,
@@ -63,29 +62,8 @@ pub fn committed(
     value: &impl Serialize,
     what: &str,
 ) -> Result<String, String> {
-    let named = path(file);
-    let written: PathBuf = folder.join(FOLDER);
-    std::fs::create_dir_all(&written)
-        .map_err(|error| format!("{FOLDER} is not made in {}: {error}", folder.display()))?;
-    let mut text =
-        serde_json::to_string_pretty(value).expect("a planning run's file is always written");
-    text.push('\n');
-    std::fs::write(written.join(file), text)
-        .map_err(|error| format!("{named} is not written: {error}"))?;
-    run(git, folder, &["add", "--", &named])?;
-    run(
-        git,
-        folder,
-        &[
-            "commit",
-            "--quiet",
-            "-m",
-            &format!("chore(planning): {what}"),
-            "--",
-            &named,
-        ],
-    )?;
-    Ok(named)
+    committed_all(git, folder, &[(file, pretty(value))], what)?;
+    Ok(path(file))
 }
 
 /// `value` as a run's file holds it: pretty JSON.
@@ -96,24 +74,51 @@ pub fn pretty(value: &impl Serialize) -> String {
     text
 }
 
+/// Writes `text` as the run's file `file` of `folder`, and commits nothing.
+/// It gives the file's path from the place's tree.
+pub fn put(folder: &Path, file: &str, text: &str) -> Result<String, String> {
+    std::fs::create_dir_all(folder.join(FOLDER))
+        .map_err(|error| format!("{FOLDER} is not made in {}: {error}", folder.display()))?;
+    let path = path(file);
+    std::fs::write(folder.join(&path), text)
+        .map_err(|error| format!("{path} is not written: {error}"))?;
+    Ok(path)
+}
+
+/// The git hash of what each of the run's files `files` holds in `folder`,
+/// by its name; one that is not there has none.
+pub fn hashes(
+    git: &Path,
+    folder: &Path,
+    files: &[&str],
+) -> Result<BTreeMap<String, String>, String> {
+    let mut hashes = BTreeMap::new();
+    for file in files {
+        let path = path(file);
+        if !folder.join(&path).is_file() {
+            continue;
+        }
+        let hash = printed(git, folder, &["hash-object", "--no-filters", "--", &path])
+            .ok_or_else(|| format!("git gives no hash of {path}"))?;
+        hashes.insert((*file).to_owned(), hash.trim().to_owned());
+    }
+    Ok(hashes)
+}
+
 /// Writes each of `files`, a run's file and its text, in `folder`, and
 /// commits them alone, in one commit that is made also where none of them
-/// differs, so that a stage which writes the same again delivers. It gives
-/// their paths.
+/// differs, so that a stage which runs again and writes the same delivers.
+/// The subject is a Conventional Commit, since the place's repository may
+/// hold a hook that refuses another. It gives their paths.
 pub fn committed_all(
     git: &Path,
     folder: &Path,
     files: &[(&str, String)],
     what: &str,
 ) -> Result<Vec<String>, String> {
-    std::fs::create_dir_all(folder.join(FOLDER))
-        .map_err(|error| format!("{FOLDER} is not made in {}: {error}", folder.display()))?;
     let mut named = Vec::new();
     for (file, text) in files {
-        let path = path(file);
-        std::fs::write(folder.join(&path), text)
-            .map_err(|error| format!("{path} is not written: {error}"))?;
-        named.push(path);
+        named.push(put(folder, file, text)?);
     }
     let paths: Vec<&str> = named.iter().map(String::as_str).collect();
     run(git, folder, &[&["add", "--"], paths.as_slice()].concat())?;

@@ -10,13 +10,14 @@
 //! the brief's, else the one that flume names for the run
 //! (a-command-stage-is-given-its-places-id).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
 use rollway_rules::Change;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
@@ -381,108 +382,216 @@ fn writes(composed: &[Composed]) -> Vec<&[Composed]> {
     writes
 }
 
+/// The run's files that its acts are composed from.
+const FROM: [&str; 5] = [FOUND, QUESTIONS, ANSWERS, SETTLED, PLAN];
+
+/// What `proposed.json` holds: what the run proposed, and each write of it,
+/// so that the step run again ends what it began and proposes nothing twice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Kept {
+    #[serde(flatten)]
+    proposed: Proposed,
+    /// The hash of each file that the acts were composed from.
+    from: BTreeMap<String, String>,
+    /// The acts, those of one write of the store together.
+    writes: Vec<Vec<KeptAct>>,
+}
+
+/// An act of a run, with the numbers of the questions that it answers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct KeptAct {
+    name: String,
+    args: Value,
+    questions: Vec<u32>,
+}
+
+impl Kept {
+    /// The events of each write, with each event's questions.
+    #[allow(clippy::type_complexity)]
+    fn events(&self) -> Result<Vec<(Vec<Event>, Vec<Vec<u32>>)>, String> {
+        let event = |act: &KeptAct| {
+            Event::write(&act.name, act.args.clone())
+                .map_err(|why| format!("{} holds no {}: {why}", commit::path(PROPOSED), act.name))
+        };
+        let writes = self.writes.iter().map(|acts| {
+            let events = acts.iter().map(event).collect::<Result<_, _>>()?;
+            Ok((
+                events,
+                acts.iter().map(|act| act.questions.clone()).collect(),
+            ))
+        });
+        writes.collect()
+    }
+}
+
+/// What this run proposed from the same files before, or none where it
+/// proposed nothing yet: a run that failed before its first write reached the
+/// store composes its acts again, over the plan as it stands now.
+async fn kept(planning: &Planning, store: &DriveStore) -> Result<Option<Kept>, Refused> {
+    let Some(text) = commit::read(&planning.folder, PROPOSED).map_err(Refused::Words)? else {
+        return Ok(None);
+    };
+    // One of an older Rollway names no files and no writes.
+    let Ok(kept) = serde_json::from_str::<Kept>(&text) else {
+        return Ok(None);
+    };
+    let from = commit::hashes(&planning.git, &planning.folder, &FROM).map_err(Refused::Words)?;
+    if kept.from != from {
+        return Ok(None);
+    }
+    let writes = kept.events().map_err(Refused::InvalidInput)?;
+    let Some((first, _)) = writes.first() else {
+        return Ok(Some(kept));
+    };
+    let is_begun = store.reading(|reading| reading.holds(&first[0])).await;
+    Ok(is_begun.map_err(Refused::Words)?.then_some(kept))
+}
+
 /// Writes the acts of `composition` through the drive's store, each write
 /// judged again at the head and committed whole, and commits
 /// `proposed.json`; or, where the answers clash or the store refuses an
 /// act, commits `clashes.json`, naming the refused act and what the run
 /// wrote before it, and exits 3.
 pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome {
+    let composed = match composition.composed {
+        Err(clashes) => return clashed(planning, clashes, Proposed::default(), None),
+        Ok(composed) => composed,
+    };
+    let kept_act = |act: &Composed| KeptAct {
+        name: act.event.name().to_owned(),
+        args: act.event.args(),
+        questions: act.questions.clone(),
+    };
+    let writes = writes(&composed).into_iter();
+    let kept = Kept {
+        proposed: Proposed::default(),
+        from: commit::hashes(&planning.git, &planning.folder, &FROM).map_err(Refused::Words)?,
+        writes: writes
+            .map(|acts| acts.iter().map(kept_act).collect())
+            .collect(),
+    };
+    // On the disk before the store takes an act, so that a run which stops
+    // between the two finds its own acts.
+    commit::put(&planning.folder, PROPOSED, &commit::pretty(&kept)).map_err(Refused::Words)?;
+    write_kept(planning, &composition.store, kept).await
+}
+
+/// Writes each write of `kept` that the store does not hold, and commits
+/// what the run proposed, as [`write`] says.
+async fn write_kept(planning: &Planning, store: &DriveStore, mut kept: Kept) -> Outcome {
     let mut written = Proposed::default();
-    let clashes = match composition.composed {
-        Err(clashes) => clashes,
-        Ok(composed) => {
-            let mut refused = Vec::new();
-            for acts in writes(&composed) {
-                let events: Vec<Event> = acts.iter().map(|act| act.event.clone()).collect();
-                match composition.store.write_all(&events).await {
-                    Ok(()) => {
-                        for event in &events {
-                            written.take(event);
-                        }
-                    }
-                    Err(WriteError::Refused { event, refusal }) => {
-                        let act = &acts[event];
-                        refused.push(Clash {
-                            clash: Kind::Refused,
-                            questions: act.questions.clone(),
-                            act: Some(act.event.name().to_owned()),
-                            rule: Some(acts::rule_word(&refusal)),
-                            words: format!("the store refuses it at its head: {}", refusal.words),
-                        });
-                        break;
-                    }
-                    Err(WriteError::Failed(words)) => {
-                        return Err(Refused::Words(format!(
-                            "{} is not written: {words}; the run wrote {} before it",
-                            events[0].name(),
-                            written.words()
-                        )));
-                    }
+    let mut refused = Vec::new();
+    for (events, questions) in kept.events().map_err(Refused::InvalidInput)? {
+        let is_held = store.reading(|reading| reading.holds(&events[0])).await;
+        let outcome = match is_held {
+            Ok(true) => Ok(()),
+            Ok(false) => store.write_all(&events).await,
+            Err(why) => Err(WriteError::Failed(why)),
+        };
+        match outcome {
+            Ok(()) => {
+                for event in &events {
+                    written.take(event);
                 }
             }
-            refused
-        }
-    };
-    if clashes.is_empty() {
-        let committed = commit::committed(
-            &planning.git,
-            &planning.folder,
-            PROPOSED,
-            &written,
-            &format!("propose {}", written.words()),
-        )
-        .map_err(Refused::Words)?;
-        let mut text = String::new();
-        if let Some(proposal) = &written.proposal {
-            text.push_str(&format!("proposal {proposal} is made\n"));
-        }
-        for joined in &written.changes {
-            text.push_str(&format!(
-                "change {} of proposal {} is made\n",
-                joined.number, joined.proposal
-            ));
-        }
-        for owner in &written.owners {
-            match &owner.owner {
-                Some(member) => text.push_str(&format!(
-                    "bolt {} is owned by {member}, from {}\n",
-                    owner.bolt, owner.from
-                )),
-                None => text.push_str(&format!(
-                    "bolt {} has no owner, from {}\n",
-                    owner.bolt, owner.from
-                )),
+            Err(WriteError::Refused { event, refusal }) => {
+                refused.push(Clash {
+                    clash: Kind::Refused,
+                    questions: questions[event].clone(),
+                    act: Some(events[event].name().to_owned()),
+                    rule: Some(acts::rule_word(&refusal)),
+                    words: format!("the store refuses it at its head: {}", refusal.words),
+                });
+                break;
+            }
+            Err(WriteError::Failed(words)) => {
+                return Err(Refused::Words(format!(
+                    "{} is not written: {words}; the run wrote {} before it",
+                    events[0].name(),
+                    written.words()
+                )));
             }
         }
-        for set in &written.parts {
-            text.push_str(&format!(
-                "the parts of proposal {} are set at change {}\n",
-                set.proposal, set.change
-            ));
-        }
-        for elaboration in &written.elaborations {
-            text.push_str(&format!(
-                "next elaboration {} of {} waits, to run as {}\n",
-                elaboration.elaboration, elaboration.intent, elaboration.kind
-            ));
-        }
-        text.push_str(&format!("committed {committed}\n"));
-        let mut json = json!(written);
-        json["committed"] = json!(committed);
-        return Ok(Answer { text, json });
     }
-    let clashed = Clashed { clashes, written };
+    kept.proposed = written.clone();
+    if refused.is_empty() {
+        proposed(planning, &kept)
+    } else {
+        clashed(planning, refused, written, Some(&kept))
+    }
+}
+
+/// Commits `kept`, what the run proposed, and says it.
+fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
+    let written = &kept.proposed;
     let committed = commit::committed(
         &planning.git,
         &planning.folder,
-        CLASHES,
-        &clashed,
-        &format!(
-            "name {} of the answers",
-            counted(clashed.clashes.len(), "clash", "clashes")
-        ),
+        PROPOSED,
+        kept,
+        &format!("propose {}", written.words()),
     )
     .map_err(Refused::Words)?;
+    let mut text = String::new();
+    if let Some(proposal) = &written.proposal {
+        text.push_str(&format!("proposal {proposal} is made\n"));
+    }
+    for joined in &written.changes {
+        text.push_str(&format!(
+            "change {} of proposal {} is made\n",
+            joined.number, joined.proposal
+        ));
+    }
+    for owner in &written.owners {
+        match &owner.owner {
+            Some(member) => text.push_str(&format!(
+                "bolt {} is owned by {member}, from {}\n",
+                owner.bolt, owner.from
+            )),
+            None => text.push_str(&format!(
+                "bolt {} has no owner, from {}\n",
+                owner.bolt, owner.from
+            )),
+        }
+    }
+    for set in &written.parts {
+        text.push_str(&format!(
+            "the parts of proposal {} are set at change {}\n",
+            set.proposal, set.change
+        ));
+    }
+    for elaboration in &written.elaborations {
+        text.push_str(&format!(
+            "next elaboration {} of {} waits, to run as {}\n",
+            elaboration.elaboration, elaboration.intent, elaboration.kind
+        ));
+    }
+    text.push_str(&format!("committed {committed}\n"));
+    let mut json = json!(written);
+    json["committed"] = json!(committed);
+    Ok(Answer { text, json })
+}
+
+/// Commits `clashes` with what the run wrote before them, and `kept`, its
+/// acts, where the store refused one of them, and says each: exit 3.
+fn clashed(
+    planning: &Planning,
+    clashes: Vec<Clash>,
+    written: Proposed,
+    kept: Option<&Kept>,
+) -> Outcome {
+    let clashed = Clashed { clashes, written };
+    let mut files = vec![(CLASHES, commit::pretty(&clashed))];
+    files.extend(kept.map(|kept| (PROPOSED, commit::pretty(kept))));
+    let count = counted(clashed.clashes.len(), "clash", "clashes");
+    commit::committed_all(
+        &planning.git,
+        &planning.folder,
+        &files,
+        &format!("name {count} of the answers"),
+    )
+    .map_err(Refused::Words)?;
+    let committed = commit::path(CLASHES);
     let mut text =
         format!("rollway: the answers clash, as {committed} names for the larger model:\n");
     for clash in &clashed.clashes {
@@ -838,17 +947,56 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
 /// answers that clash, or that do not fit the new work, with exit 3: it then
 /// writes nothing to the store. A second refusal of either exits 1. Where
 /// nothing is due and nothing changed, it says so, and proposes the due
-/// elaborations alone.
+/// elaborations alone. Run again on the same files, it proposes nothing twice.
 pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let found = found(planning, &brief)?;
     let walked = questions(planning, &brief)?;
-    let held = Held::read(&store).await?;
     let next = Next::of(&found.due, &walked);
+    let has_clashed = commit::read(&planning.folder, CLASHES)
+        .map_err(Refused::Words)?
+        .is_some();
+    let (planned, outcome) = if let Some(kept) = kept(planning, &store).await? {
+        let planned = run_json(&planning.folder, PLANNED)?.unwrap_or_default();
+        (planned, write_kept(planning, &store, kept).await)
+    } else {
+        let (planned, composed) = changing(planning, &brief, found, &walked, &store, next).await?;
+        (
+            planned,
+            write(planning, Composition { store, composed }).await,
+        )
+    };
+    let mut answer = match outcome {
+        Err(Refused::Clashes(clashed)) if has_clashed => {
+            return Err(Refused::Words(clashed.text));
+        }
+        outcome => outcome?,
+    };
+    let mut words = planned.words(super::WIDTH);
+    if next == Next::Propose && words.is_empty() {
+        words = "nothing is due and nothing changed: the plan stays as it is\n".to_owned();
+    }
+    answer.text.insert_str(0, &words);
+    answer.json["nothing_to_build"] = json!(planned.nothing_to_build());
+    answer.json["planned"] = json!(planned);
+    Ok(answer)
+}
+
+/// The run's plan with its reasons, which it commits where nothing clashes,
+/// and the acts that the plan and the packets' answers give, or each clash.
+async fn changing(
+    planning: &mut Planning,
+    brief: &Brief,
+    found: Found,
+    walked: &Questions,
+    store: &DriveStore,
+    next: Next,
+) -> Result<(Planned, Result<Vec<Composed>, Vec<Clash>>), Refused> {
+    let held = Held::read(store).await?;
     let at = moment((planning.clock)());
 
     let (new, file) = if matches!(next, Next::Plan | Next::Both) {
-        match new_work(planning, &brief, &found, &held, &walked, &at)? {
+        match new_work(planning, brief, &found, &held, walked, &at)? {
             Ok((new, file)) => (new, Some(file)),
             Err(refusals) => return Err(refused(planning, refusals)),
         }
@@ -862,14 +1010,13 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
         let (answers, settled) = (read(ANSWERS)?, read(SETTLED)?);
         let (answers, settled) = (answers.as_deref(), settled.as_deref());
         let longest = Some(plan_change::LONGEST);
-        answers::checked(&brief, &walked, answers, settled, &held.standing, longest)
+        answers::checked(brief, walked, answers, settled, &held.standing, longest)
     };
-    let has_clashed = read(CLASHES)?.is_some();
     let composed = match packets.and_then(|packets| new.with(packets)) {
         Err(clashes) => Err(clashes),
-        Ok(checked) => composed(planning, &brief, &walked, &checked, &held, &at)?,
+        Ok(checked) => composed(planning, brief, walked, &checked, &held, &at)?,
     };
-    let planned = Planned::of(file, found.held, &held.plans(&brief));
+    let planned = Planned::of(brief, file, found.held, &held.plans(brief));
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,
@@ -879,19 +1026,7 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
         )
         .map_err(Refused::Words)?;
     }
-    let mut answer = match write(planning, Composition { store, composed }).await {
-        Err(Refused::Clashes(clashed)) if has_clashed => {
-            return Err(Refused::Words(clashed.text));
-        }
-        outcome => outcome?,
-    };
-    let mut words = planned.words(super::WIDTH);
-    if next == Next::Propose && words.is_empty() {
-        words = "nothing is due and nothing changed: the plan stays as it is\n".to_owned();
-    }
-    answer.text.insert_str(0, &words);
-    answer.json["planned"] = json!(planned);
-    Ok(answer)
+    Ok((planned, composed))
 }
 
 /// The new work of the session's file, checked and judged alone, with the
@@ -953,8 +1088,13 @@ fn composed(
 /// Proposes from the answers to the walk's questions of the brief of the
 /// file `file`: the acts composed and judged against one read of the
 /// drive's store, then each written at the head, and `proposed.json`
-/// committed with exit 0; or `clashes.json` committed with exit 3.
+/// committed with exit 0; or `clashes.json` committed with exit 3. Run again
+/// on the same files, it proposes nothing twice.
 pub async fn propose(planning: &mut Planning, file: &Path) -> Outcome {
+    let (_, store) = briefed(planning, file)?;
+    if let Some(kept) = kept(planning, &store).await? {
+        return write_kept(planning, &store, kept).await;
+    }
     let composition = compose(planning, file).await?;
     write(planning, composition).await
 }
@@ -965,7 +1105,6 @@ mod tests {
     use std::process::Command;
     use std::rc::Rc;
 
-    use serde_json::Value;
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
@@ -1477,6 +1616,60 @@ mod tests {
         });
     }
 
+    /// A run that stopped after the first of its two writes: run again, it
+    /// writes the second alone, with the ids that it gave, and then nothing.
+    #[test]
+    fn a_run_that_stopped_between_two_writes() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let mut host = planning(&kit, &folder, Rc::new(Cell::new(0)));
+            let file = params(&kit, &brief());
+            for _ in 0..2 {
+                walk(&mut host, &file).await.unwrap();
+            }
+            let answer = placed(1, "sign-each-act", "acts-are-signed", "Each act is signed.");
+            answered(&folder, vec![answer]);
+            let composed = compose(&mut host, &file).await.unwrap().composed.unwrap();
+            let act = |act: &Composed| KeptAct {
+                name: act.event.name().to_owned(),
+                args: act.event.args(),
+                questions: act.questions.clone(),
+            };
+            let all = writes(&composed);
+            let kept = Kept {
+                proposed: Proposed::default(),
+                from: commit::hashes(&host.git, &folder, &FROM).unwrap(),
+                writes: all
+                    .iter()
+                    .map(|acts| acts.iter().map(act).collect())
+                    .collect(),
+            };
+            commit::put(&folder, PROPOSED, &commit::pretty(&kept)).unwrap();
+            let first: Vec<Event> = all[0].iter().map(|act| act.event.clone()).collect();
+            support::store(&kit).write_all(&first).await.unwrap();
+
+            for _ in 0..2 {
+                let answer = propose(&mut host, &file).await.unwrap();
+                assert_eq!(answer.json["elaborations"][0]["intent"], TRUSTS);
+                let (standing, _) = support::store(&kit).read().await.unwrap();
+                assert_eq!(
+                    answer.json["proposal"],
+                    json!(standing.proposals[0].proposal)
+                );
+                assert_eq!(
+                    support::logged(&kit).await,
+                    [
+                        "v1.ProposalMade",
+                        "v5.BoltOwnerSet",
+                        "v5.ProposalPartsSet",
+                        "v1.ElaborationProposed"
+                    ]
+                );
+                assert_eq!(git(&folder, &["status", "--porcelain"]), "");
+            }
+        });
+    }
+
     /// `rollway planning propose` on answers that clash nowhere: one new
     /// commit, of `.rollway-planning/proposed.json` alone, naming the
     /// proposal that the store holds, its new bolt's owner, `SAM` from
@@ -1894,7 +2087,7 @@ mod tests {
     /// the first write, the proposal with its bolt's owner and its parts
     /// set, and refuses the joined change under `proposal-not-waiting`, and
     /// the run commits that clash, naming the proposal that it wrote, and
-    /// exits 3.
+    /// exits 3. Run again, it says the same and proposes nothing twice.
     #[test]
     fn a_second_act_that_the_store_refuses() {
         kit::run(Setup::default(), |kit| async move {
@@ -1966,8 +2159,19 @@ mod tests {
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 3, "{shown:?}");
             assert_eq!(commits(&folder), before + 1);
-            assert_eq!(last_files(&folder), [".rollway-planning/clashes.json"]);
+            assert_eq!(
+                last_files(&folder),
+                [
+                    ".rollway-planning/clashes.json",
+                    ".rollway-planning/proposed.json"
+                ]
+            );
             let clashed = run_file(&folder, "clashes.json");
+            let logged = support::logged(&kit).await;
+            let again = printed(&propose(&mut host, &file).await, false);
+            assert_eq!((again.exit, again.stderr), (3, shown.stderr));
+            assert_eq!(run_file(&folder, "clashes.json"), clashed);
+            assert_eq!(support::logged(&kit).await, logged);
             let clash = &clashed["clashes"][0];
             assert_eq!(clash["clash"], "refused");
             assert_eq!(clash["act"], "v5.ProposalChanged");
