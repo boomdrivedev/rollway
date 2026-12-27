@@ -253,14 +253,21 @@ Where the store has a backend, each read and each write of a command SHALL first
 
 ### Requirement: A copy that has not caught up answers as last read
 
-Where the host's copy does not catch up in that time, the command SHALL go on from the copy as it is and SHALL NOT fail for it. Its answer's first line SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. Its JSON SHALL have `as_last_read`, with that moment, or null, as `since`, and why the copy did not catch up as `why`. A refusal's words SHALL end with the same line. The command SHALL wait for no other pull. An answer from a copy that caught up SHALL have no `as_last_read`.
-
-Rollway SHALL keep the moment at which the copy last caught up in `read/rollway_<drive>` of its state folder.
+Where the host's copy does not catch up in that time, the command SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
 
 #### Scenario: A read while the cloud does not answer
 
 - **WHEN** the cloud answers no pull, and `rollway plan` runs on a drive whose copy caught up before
 - **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
+
+### Requirement: The moment at which a copy caught up is kept
+
+Rollway SHALL keep the moment at which a drive's copy last caught up with the cloud in `read/rollway_<drive>` of its state folder. An answer from a copy that caught up SHALL have no `as_last_read`.
+
+#### Scenario: A read that the cloud answers
+
+- **WHEN** the cloud answers the pull of `rollway plan`
+- **THEN** `read/rollway_<drive>` of the state folder holds the moment, and the answer's JSON has no `as_last_read`
 
 ### Requirement: A drive's store opens in the folder that holds it
 
