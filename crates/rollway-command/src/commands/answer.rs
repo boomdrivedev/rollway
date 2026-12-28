@@ -370,7 +370,7 @@ pub async fn answer(
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
     let is_yes = approves && answering == Answering::Approve;
     let starts = if is_yes {
-        Starts::of(host, (standing, after), &head.acts, Some(&id))
+        Starts::of(host, (standing, after), Some(&id))
     } else {
         Starts::default()
     };
@@ -1009,7 +1009,7 @@ mod tests {
     }
 
     /// A member answers two parts, one after the other: the second answer
-    /// names the first by its hash, and both verify.
+    /// names the first by its hash, and both count.
     #[test]
     fn the_second_answer_names_the_first() {
         kit::run(Setup::default(), |kit| async move {
@@ -1026,8 +1026,28 @@ mod tests {
             }
             assert_eq!(signed[0]["signers_last_act"], Value::Null);
             assert_eq!(signed[1]["signers_last_act"], act_hash(&signed[0]));
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&id(0xc1)), None);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units.len(), 2);
+        });
+    }
+
+    /// On a host with no copy of the drive's ledger nothing says whose key
+    /// signs, so a yes is refused with why, before a touch.
+    #[test]
+    fn a_yes_with_no_copy_of_the_ledger() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let unread = crate::ledger::Unread(crate::ledger::NO_COPY.to_owned());
+            host.store = host.store.clone().by_ledger(std::sync::Arc::new(unread));
+            let before = support::logged(&kit).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let words = format!("{refused:?}");
+            assert!(words.contains(crate::ledger::NO_COPY), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
         });
     }
 

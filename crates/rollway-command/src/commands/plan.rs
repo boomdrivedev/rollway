@@ -50,12 +50,11 @@ const MERGED: usize = 5;
 /// It says first where approved work is left and nothing runs it, on a drive
 /// with no cloud.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, acts, approvals, merged, merge_asks, over, client) = host
+    let (standing, approvals, merged, merge_asks, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
-                reading.acts()?,
                 reading.approvals()?,
                 reading.merged()?,
                 reading.merge_asks()?,
@@ -65,7 +64,7 @@ pub async fn plan(host: &mut Host) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing, &acts);
+    let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
@@ -1116,12 +1115,12 @@ mod tests {
                 assert_eq!(first(&mut host).await, none());
                 let mut yes = json!({
                     "bolt": bolt, "artifact": head, "approver": "member-91c2", "at": AT,
-                    "signature": support::SIGNATURE,
                 });
-                support::write(&host, "v2.BoltApproved", yes.clone()).await;
+                // The key is another member's.
+                let another = support::signed_by(&support::a_key(), yes.clone());
+                support::commit(&kit, "v2.BoltApproved", another).await;
                 assert_eq!(first(&mut host).await, none());
-                yes["approver"] = json!("member-7f3a");
-                yes.as_object_mut().unwrap().remove("signature");
+                yes["approver"] = json!("mbr-ada");
                 let yes = support::signed_by(&support::a_key(), yes);
                 support::write(&host, "v2.BoltApproved", yes).await;
                 assert_eq!(first(&mut host).await, merge());
@@ -1129,7 +1128,7 @@ mod tests {
         }
     }
 
-    /// A unit whose approval does not verify and one of a held bolt: a run
+    /// A unit whose approval does not count and one of a held bolt: a run
     /// would start neither, so the plan gives no line.
     #[test]
     fn nothing_runs_the_plan_that_a_run_would_not_start() {
@@ -1142,12 +1141,9 @@ mod tests {
             support::write(&host, "v1.BoltHeld", hold).await;
             let forged = id(0xa2);
             support::made(&host, &forged, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
-            let yes = json!({
-                "proposal": forged, "answer": "approved", "changes": 0,
-                "units": [{"unit": id(0xc2), "claims": []}], "notes": "",
-                "signature": support::SIGNATURE, "at": AT,
-            });
-            support::write(&host, "v1.ProposalAnswered", yes).await;
+            let mut yes = support::yes_of(&host, &forged, &support::a_key()).await;
+            yes["notes"] = json!("Another's.");
+            support::commit(&kit, "v5.ProposalAnswered", yes).await;
             let none = (String::new(), idle([0, 0, 0]));
             assert_eq!(first(&mut host).await, none);
         });

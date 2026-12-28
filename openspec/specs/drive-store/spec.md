@@ -147,14 +147,32 @@ Rollway SHALL judge each act of a write by its rules, in the write's order. It S
 - **WHEN** a write gives a proposal that makes a bolt, then that bolt's owner set, to an empty store
 - **THEN** the store holds the `v1.ProposalMade` and then the `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the bolt's owner
 
-### Requirement: A signed act is written only where it verifies at the head
+### Requirement: A member's act is written only where it counts at the head
 
-Before a write commits a signed act of the form `rollway-act/1`, Rollway SHALL check it at the head of the host's copy: its signature, its drive, its proposal's and its part's hashes, the head that it read and its signer's last act. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
+Before a write commits an answer, a unit added, an approval of a bolt or another act that carries a signature, Rollway SHALL check at the head of the host's copy that it counts: its signature, by a key that the drive's ledger holds for a member, and, for an act of the form `rollway-act/1`, its drive, its proposal's and its part's hashes, the head that it read and its member's last act. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
 
 #### Scenario: An act that names another head
 
 - **WHEN** an act names a head that the store's log did not have at that number
-- **THEN** it does not verify, though its signature does
+- **THEN** it does not count, though its signature verifies
+
+### Requirement: The store counts each member's act by the drive's ledger
+
+Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none. A drive that no account names SHALL have its own host's ledger.
+
+#### Scenario: A cloud that gives no head
+
+- **WHEN** the host's copy of an account's ledger took a head that holds a member's key, and the cloud then gives no head
+- **THEN** the key is the member's still, and a key that the ledger does not hold is no member's
+
+### Requirement: A store opens whatever its ledger gives
+
+Where the drive's ledger does not read, no act of a member SHALL count, each SHALL be passed over with why, and the store SHALL open. Once the ledger registers or revokes a key, the next opening SHALL make the tables again from the store's log.
+
+#### Scenario: A host with no copy of the ledger
+
+- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host that holds no copy of the drive's ledger
+- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that the host holds no copy
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 
@@ -204,10 +222,15 @@ Where Rollway's rules refuse an event's act against what the events before it in
 - **WHEN** the store's order holds two `v1.ProposalMade` for `boomdrivedev/rollway`, each made at the same head on its own host
 - **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`, with the client id of the second host's copy, the second proposal's id and its place
 
+#### Scenario: A yes that does not count
+
+- **WHEN** the store's order holds a yes whose notes changed after its signature, and then the member's own yes
+- **THEN** `passed_over` holds the first under `act-not-counted`, and the tables hold the proposal approved by the second
+
 #### Scenario: What an event passed over names
 
 - **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
-- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, with its proposal, its signature and no place, each with the client id of the copy that committed it
+- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
 ### Requirement: A command holds the store only while it reads or writes it
 

@@ -127,7 +127,7 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 #### Scenario: A signed act passed over names its key
 
-- **WHEN** `rollway --json show` is run for a waiting proposal whose second `v1.ProposalChanged` numbered 1 the store passed over, signed by a member's key on this host
+- **WHEN** `rollway --json show` is run for a waiting proposal whose second `v1.ProposalChanged` numbered 1, a change of the old form, the store passed over under `act-not-counted`, signed by a member's key on this host
 - **THEN** its `passed_over` gives that change with the SHA-256 fingerprint of the key that its signature carries, no place and no member, marked as an act of this host
 
 ### Requirement: The plan gives the acts passed over on bolts and units
@@ -311,12 +311,12 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 #### Scenario: Work that a run would not start
 
-- **WHEN** no run is at work, and the plan's queued units are one whose approval does not verify and one in a held bolt
+- **WHEN** no run is at work, and the plan holds one queued unit, in a held bolt, and the store passed over another piece's yes
 - **THEN** the plan gives no such line, and `with_turn` is 0
 
 ### Requirement: Work waits for a run where a run would take it further
 
-A queued unit whose turn has come and whose approval verifies SHALL count as a piece that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
+A queued unit whose turn has come SHALL count as a piece that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
 
 #### Scenario: A bolt whose units have landed
 

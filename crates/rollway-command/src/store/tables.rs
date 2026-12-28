@@ -26,8 +26,9 @@ use rollway_rules::{
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use weir_tree::TreeHash;
 
-/// The store's eighteen tables, in the order in which a materializer gives
+/// The store's twenty tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -209,7 +210,73 @@ pub fn tables() -> Vec<Table> {
         Table::new("flume_position")
             .column(Column::integer("id").primary_key())
             .column(Column::integer("seq")),
+        // The store's hash tree over its events up to each, by the event's
+        // number: the roots of its perfect subtrees, the largest first, as
+        // weir-tree keeps them. A signed act names a head of it, by which
+        // the materializers say how far its member had read
+        // (each-stores-log-is-proved-by-a-hash-tree).
+        Table::new("store_tree")
+            .column(Column::integer("number").primary_key())
+            .column(Column::json("subtrees")),
+        // The hash of each member's last signed act, whichever of their keys
+        // signed it, which their next act names.
+        Table::new("last_acts")
+            .column(Column::text("member").primary_key())
+            .column(Column::text("act")),
     ]
+}
+
+/// The statement that keeps the store's tree of `number` events, whose
+/// perfect subtrees have the roots `subtrees`.
+pub fn grown(number: i64, subtrees: &[TreeHash]) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT OR REPLACE INTO store_tree (number, subtrees) VALUES (?, ?)",
+        [SqlValue::Integer(number), json(&subtrees)],
+    )
+}
+
+/// The roots of the perfect subtrees of the store's tree of `number` events,
+/// read through `query`: none for the tree of no event, and nothing where the
+/// tables hold no event of that number.
+pub fn subtrees<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+    number: u64,
+) -> Result<Option<Vec<TreeHash>>, String> {
+    if number == 0 {
+        return Ok(Some(Vec::new()));
+    }
+    let table = "store_tree";
+    let sql = "SELECT subtrees FROM store_tree WHERE number = ?";
+    let binds = [SqlValue::Integer(i64::try_from(number).unwrap_or(i64::MAX))];
+    let rows = query(sql, &binds).map_err(|error| format!("{table} does not read: {error}"))?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let held = match &row["subtrees"] {
+        Value::String(text) => serde_json::from_str(text),
+        held => serde_json::from_value(held.clone()),
+    };
+    held.map(Some).map_err(|error| unread(table, error))
+}
+
+/// The statement that keeps `act`, its hash, as the last act of `member`.
+pub fn last_act(member: &str, act: &str) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT OR REPLACE INTO last_acts (member, act) VALUES (?, ?)",
+        [text(member), text(act)],
+    )
+}
+
+/// The hash of each member's last signed act, by the member's id, read
+/// through `query`.
+pub fn last_acts<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<BTreeMap<String, String>, String> {
+    let table = "last_acts";
+    let rows = read(&query, table, "SELECT member, act FROM last_acts")?;
+    rows.iter()
+        .map(|row| Ok((text_of(table, row, "member")?, text_of(table, row, "act")?)))
+        .collect()
 }
 
 /// The statement that raises the position to `seq` where that is greater.
@@ -1344,6 +1411,7 @@ pub(crate) mod tests {
             &folders(kit),
             build(),
             &local(),
+            std::sync::Arc::new(crate::ledger::given::Given::members()),
             None,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
@@ -1391,10 +1459,11 @@ pub(crate) mod tests {
         query(store, &format!("SELECT * FROM {table} ORDER BY 1, 2"), &[]).unwrap()
     }
 
-    /// Every row of every table.
+    /// Every row of every table but the store's tree, which each event grows.
     fn every_row(store: &OpenStore) -> Vec<(String, Vec<Value>)> {
         tables()
             .iter()
+            .filter(|table| table.name != "store_tree")
             .map(|table| (table.name.clone(), rows(store, &table.name)))
             .collect()
     }

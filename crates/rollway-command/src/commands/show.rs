@@ -610,19 +610,16 @@ mod tests {
                     "stands": true,
                     "notes": "Yes.",
                     "key": fingerprint,
-                    "verifies": true,
-                    "why": null,
                 })
             );
         });
     }
 
-    /// A proposal whose one part's answer the store holds, committed with
-    /// no judge, with a signature over other bytes: the sheet gives the
-    /// answer, the key's fingerprint, and that the signature does not
-    /// verify, saying why.
+    /// A proposal whose log holds an answer with a signature over other
+    /// bytes, as another program could write it: the proposal waits, and the
+    /// sheet gives the act among those passed over, with its key and why.
     #[test]
-    fn an_answer_that_does_not_verify() {
+    fn an_answer_that_does_not_count() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let (made, bolt) = (id(0xa1), id(0xb1));
@@ -648,18 +645,15 @@ mod tests {
             support::commit(&kit, "v5.PartAnswered", dropped).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
-            assert!(
-                sheet.text.contains(&format!(
-                    "    answer: dropped, reading its changes up to 0, stands\n\
-                     \x20   signed by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
-                )),
-                "{}",
-                sheet.text
-            );
-            let answer = &sheet.json["parts"][0]["answer"];
-            assert_eq!(answer["verifies"], false);
-            assert_eq!(answer["key"], json!(fingerprint));
-            assert_eq!(sheet.json["state"], "dropped");
+            assert_eq!(sheet.json["state"], "waiting");
+            assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
+            let over = sheet.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0]["event"], "v5.PartAnswered");
+            assert_eq!(over[0]["key"], json!(fingerprint));
+            assert_eq!(over[0]["rule"], "act-not-counted");
+            let words = over[0]["words"].as_str().unwrap();
+            assert!(sheet.text.contains(words), "{}", sheet.text);
         });
     }
 
@@ -770,7 +764,7 @@ mod tests {
             assert_eq!(over[0]["place"], Value::Null);
             assert_eq!(over[0]["member"], Value::Null);
             assert_eq!(over[0]["this_host"], true);
-            assert_eq!(over[0]["rule"], "change-out-of-order");
+            assert_eq!(over[0]["rule"], "act-not-counted");
             let text = show(&mut host, Some(&made), true).await.unwrap().text;
             assert!(
                 text.contains(&format!(

@@ -13,12 +13,18 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
 
 use rollway_command::drive::local;
 use rollway_command::events::Event;
+use rollway_command::sign::NAMESPACE;
+use rollway_command::store::drive_store::Reading;
 use rollway_command::store::{open, DriveStore};
+use rollway_rules::signed;
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
+
+use crate::members::{key, Members};
 
 pub const ROLLWAY: &str = "boomdrivedev/rollway";
 
@@ -481,68 +487,43 @@ launches)
 esac
 "#;
 
-/// The signature of the yes of [`approved_plan`], over its other arguments:
-/// a security key made in software signed it once, and the key is not kept.
-const YES: &str = "\
------BEGIN SSH SIGNATURE-----\n\
-U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgDyDP1S\n\
-5tUpcx8AUkYkflEt4vmLE+vtUlLW9xqUZb4v4AAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
-AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQGJKgkmfOX\n\
-KH3EEKi/FBqwQgyrpaAwhaL+Y8gOP7FxSZsTqF8T9kgkmYBXjxJ6b39g0kSQt21iv2akut\n\
-eBll9g8BAAAAAQ==\n\
------END SSH SIGNATURE-----\n\
-";
-
 /// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
 /// the drive `local`'s store of the scratch folder `home`.
 pub fn approved_plan(home: &Path) {
     let (proposal, bolt, unit) = ("a1".repeat(16), "b1".repeat(16), "c1".repeat(16));
     let at = "2026-12-10T09:00:00Z";
-    let events = [
-        (
-            "v1.ProposalMade",
-            json!({
-                "proposal": proposal,
-                "repositories": [ROLLWAY],
-                "place": null,
-                "point": 0,
-                "reasons": [{"why": "asked", "link": null}],
-                "bolts": [{
-                    "bolt": bolt,
-                    "repository": ROLLWAY,
-                    "name": "the-bolt",
-                    "goal": "A drive runs its plan.",
-                    "new": true,
-                }],
-                "units": [{
-                    "does": "add",
-                    "id": unit,
-                    "repository": ROLLWAY,
-                    "bolt": bolt,
-                    "name": "first",
-                    "kind": "change",
-                    "words": "The first unit.",
-                    "points": 3,
-                    "claims": [],
-                    "waits": [],
-                }],
-                "at": at,
-            }),
-        ),
-        (
-            "v1.ProposalAnswered",
-            json!({
-                "proposal": proposal,
-                "answer": "approved",
-                "changes": 0,
-                "units": [{"unit": unit, "claims": []}],
-                "notes": "",
-                "signature": YES,
-                "at": at,
-            }),
-        ),
-    ];
+    let events = [(
+        "v1.ProposalMade",
+        json!({
+            "proposal": proposal,
+            "repositories": [ROLLWAY],
+            "place": null,
+            "point": 0,
+            "reasons": [{"why": "asked", "link": null}],
+            "bolts": [{
+                "bolt": bolt,
+                "repository": ROLLWAY,
+                "name": "the-bolt",
+                "goal": "A drive runs its plan.",
+                "new": true,
+            }],
+            "units": [{
+                "does": "add",
+                "id": unit,
+                "repository": ROLLWAY,
+                "bolt": bolt,
+                "name": "first",
+                "kind": "change",
+                "words": "The first unit.",
+                "points": 3,
+                "claims": [],
+                "waits": [],
+            }],
+            "at": at,
+        }),
+    )];
     write(home, &events);
+    approve(home, &proposal);
 }
 
 /// Writes `events`, each by its name and its arguments, to the drive
@@ -552,19 +533,45 @@ pub fn write(home: &Path, events: &[(&str, Value)]) {
         .iter()
         .map(|(name, args)| Event::read(name, args.clone()).unwrap())
         .collect();
-    let (data, state) = (home.join("data/rollway"), home.join("state/rollway"));
-    let store = DriveStore::new(
-        Some(data),
-        Some(state),
+    runtime().block_on(store(home).write_all(&events)).unwrap();
+}
+
+/// Approves the whole proposal `proposal` of the drive `local`'s store of the
+/// scratch folder `home`, signed by the key of the tests' member.
+pub fn approve(home: &Path, proposal: &str) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = runtime().block_on(store(home).reading(read)).unwrap();
+    let own = json!({
+        "proposal": proposal,
+        "answer": "approved",
+        "changes": 0,
+        "units": standing.yes_units(proposal, 0).unwrap(),
+        "notes": "",
+        "at": "2026-12-10T09:00:00Z",
+    });
+    let maker = acts.maker(Some(&key().public_key()));
+    let mut yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
+    yes["signature"] = json!(key().sign(NAMESPACE, &signed::signed_bytes(&yes)));
+    write(home, &[("v5.ProposalAnswered", yes)]);
+}
+
+/// The drive `local`'s store of the scratch folder `home`.
+fn store(home: &Path) -> DriveStore {
+    DriveStore::new(
+        Some(home.join("data/rollway")),
+        Some(home.join("state/rollway")),
         local(),
         None,
         open::Build::new("a-test", "a-test"),
-    );
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    )
+    .by_ledger(Arc::new(Members))
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .unwrap();
-    runtime.block_on(store.write_all(&events)).unwrap();
+        .unwrap()
 }
 
 /// The built `rollway run` over a store whose approved plan has one unit,

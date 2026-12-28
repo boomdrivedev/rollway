@@ -1,0 +1,324 @@
+//! Whether a member's act counts: each act is signed by a security key that
+//! weir-sign makes in software, and judged with the ledger that the test
+//! gives.
+
+use std::collections::BTreeMap;
+
+use rollway_rules::counted::{judge_event, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE};
+use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
+use rollway_rules::{judge_event_json, Rule, Standing};
+use serde_json::{json, Value};
+use weir_sign::soft::{Made, SoftKey};
+
+const ADA: &str = "mbr-ada";
+const SAM: &str = "mbr-sam";
+const DRIVE: &str = "local";
+
+/// Ada's first key, which the ledger revoked, her second, and Sam's.
+fn keys() -> [SoftKey; 3] {
+    [
+        SoftKey::new(Made::Ed25519Sk, 1),
+        SoftKey::new(Made::EcdsaSk, 2),
+        SoftKey::new(Made::Ed25519Sk, 3),
+    ]
+}
+
+/// The ledger: Ada's first key stood until entry 6, by when the ledger held
+/// the store's first 4 events.
+fn ledger() -> Ledger {
+    let [first, second, sams] = keys();
+    let held = |member: &str, key: &SoftKey, registered, revoked| MemberKey {
+        member: member.to_owned(),
+        key: key.public_key().to_openssh().unwrap(),
+        registered,
+        revoked,
+    };
+    Ledger {
+        keys: vec![
+            held(ADA, &first, 1, Some(6)),
+            held(ADA, &second, 2, None),
+            held(SAM, &sams, 3, None),
+        ],
+        heads: vec![
+            StoreHead { entry: 5, size: 4 },
+            StoreHead { entry: 7, size: 9 },
+        ],
+    }
+}
+
+/// A store as its events are judged one after the other.
+struct Store {
+    standing: Standing,
+    number: u64,
+    last_acts: BTreeMap<String, String>,
+}
+
+/// The head of a store at the number `number`: any hash that is its own.
+fn head(number: u64) -> String {
+    format!("{number:064x}")
+}
+
+fn id(n: u8) -> String {
+    format!("{n:032x}")
+}
+
+impl Store {
+    /// A store of two proposals, each of one new bolt with one unit, in a
+    /// repository of its own.
+    fn new() -> Store {
+        let mut store = Store {
+            standing: Standing::default(),
+            number: 0,
+            last_acts: BTreeMap::new(),
+        };
+        for (n, repository) in [(1, "acme/site"), (2, "acme/shop")] {
+            let making = json!({
+                "proposal": id(n),
+                "repositories": [repository],
+                "place": null,
+                "point": 0,
+                "reasons": [{"why": "asked", "link": null}],
+                "bolts": [{
+                    "bolt": id(0xb0 + n), "repository": repository,
+                    "name": format!("bolt-{n}"), "goal": "Tidy it.", "new": true,
+                }],
+                "units": [{
+                    "does": "add", "id": id(0xc0 + n), "repository": repository,
+                    "bolt": id(0xb0 + n), "name": format!("tidy-{n}"), "kind": "chore",
+                    "words": "Tidy.", "points": 1, "claims": [], "waits": [],
+                }],
+                "at": "2026-12-10T09:00:00Z",
+            });
+            assert_eq!(store.takes("v1.ProposalMade", &making), Ok(()));
+        }
+        store
+    }
+
+    fn judged(&mut self, name: &str, args: &Value) -> Judged {
+        let before = self.number;
+        self.number += 1;
+        let read = args["read_up_to"]["number"].as_u64();
+        let place = Place {
+            drive: DRIVE.to_owned(),
+            number: self.number,
+            head: read.filter(|read| *read <= before).map(head),
+            last_acts: self.last_acts.clone(),
+        };
+        let ledger = ledger();
+        let holders = |key: &_| ledger.holder(key);
+        let judged = judge_event(&mut self.standing, name, args, &place, &holders).unwrap();
+        if let Some(checked) = &judged.checked {
+            let last = checked.member.clone().zip(checked.last_act.clone());
+            self.last_acts.extend(last);
+        }
+        judged
+    }
+
+    /// Judges the event, and gives the rule that passes it over with its
+    /// words.
+    fn takes(&mut self, name: &str, args: &Value) -> Result<(), (Rule, String)> {
+        let taken = self.judged(name, args).taken;
+        taken.map_err(|refusal| (refusal.rule, refusal.words))
+    }
+
+    /// That the rules pass over the event as an act that does not count,
+    /// with `why`, and that the plan stays as it was.
+    fn passes_over(&mut self, name: &str, args: &Value, why: &str) {
+        let before = self.standing.clone();
+        let (rule, words) = self.takes(name, args).unwrap_err();
+        assert_eq!(rule, Rule::ActNotCounted, "{words}");
+        assert!(words.contains(why), "{why}: {words}");
+        assert_eq!(self.standing, before);
+    }
+
+    /// The yes to the whole proposal `n` on the drive `drive`, which names
+    /// `last` as its member's last act, signed by `key`.
+    fn yes(&self, n: u8, drive: &str, last: Option<String>, key: &SoftKey) -> Value {
+        let own = json!({
+            "proposal": id(n),
+            "answer": "approved",
+            "changes": 0,
+            "units": self.standing.yes_units(&id(n), 0).unwrap(),
+            "notes": "",
+            "at": "2026-12-10T10:00:00Z",
+        });
+        let maker = Maker {
+            drive: drive.to_owned(),
+            read_up_to: ReadUpTo {
+                number: self.number,
+                head: head(self.number),
+            },
+            signers_last_act: last,
+        };
+        let yes = made(&self.standing, "ProposalAnswered", own, &maker).unwrap();
+        signed(key, yes)
+    }
+}
+
+fn signed(key: &SoftKey, mut args: Value) -> Value {
+    args["signature"] = json!(key.sign(NAMESPACE, &signed_bytes(&args)));
+    args
+}
+
+const YES: &str = "v5.ProposalAnswered";
+
+/// Ada signs with her first key and then with her second: the second act
+/// counts where it names the first by its hash, and not where it names none.
+/// Her first key counts for no act that the ledger did not hold before it
+/// was revoked, though such an act is her last act still.
+#[test]
+fn one_member_with_two_keys() {
+    let [first, second, sams] = keys();
+    let mut store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &first);
+    assert_eq!(store.takes(YES, &yes), Ok(()));
+
+    let forgets = store.yes(2, DRIVE, None, &second);
+    store.passes_over(YES, &forgets, "the act does not count");
+    let after = store.yes(2, DRIVE, Some(act_hash(&forgets)), &first);
+    store.passes_over(YES, &after, "revoked the key");
+    assert_eq!(store.last_acts[ADA], act_hash(&after));
+
+    // Another member's act is not Ada's last.
+    let sams_yes = store.yes(2, DRIVE, Some(act_hash(&after)), &sams);
+    store.passes_over(YES, &sams_yes, "the act does not count");
+
+    let names_it = store.yes(2, DRIVE, Some(act_hash(&after)), &second);
+    assert_eq!(store.takes(YES, &names_it), Ok(()));
+    assert_eq!(store.standing.plan.units.len(), 2);
+}
+
+/// A yes of another drive, of other words, of a key that no member holds, of
+/// a key with no touch, with no signature that reads and of the old form
+/// each change nothing, and the member's own yes after them counts.
+#[test]
+fn a_yes_that_is_not_the_members_own() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    // Each yes whose signature verifies is Ada's last act from then on.
+    let elsewhere = store.yes(1, "d1", None, &key);
+    store.passes_over(YES, &elsewhere, "signed for the drive");
+    let last = Some(act_hash(&elsewhere));
+
+    let mut other_words = store.yes(1, DRIVE, last.clone(), &key);
+    other_words["notes"] = json!("Another's.");
+    store.passes_over(YES, &other_words, "signature does not verify");
+    let mut other_proposal = store.yes(1, DRIVE, last.clone(), &key);
+    other_proposal["proposal"] = json!(id(2));
+    store.passes_over(YES, &other_proposal, "signature does not verify");
+
+    let stranger = SoftKey::new(Made::Ed25519Sk, 9);
+    let of_no_member = store.yes(1, DRIVE, None, &stranger);
+    store.passes_over(YES, &of_no_member, "for no member");
+    let no_touch = store.yes(1, DRIVE, None, &SoftKey::new(Made::Plain, 2));
+    store.passes_over(YES, &no_touch, "its person present");
+    let mut unread = store.yes(1, DRIVE, last.clone(), &key);
+    unread["signature"] = json!("yes");
+    store.passes_over(YES, &unread, "not an SSH signature");
+
+    let old = json!({
+        "proposal": id(1), "answer": "approved", "changes": 0,
+        "units": store.standing.yes_units(&id(1), 0).unwrap(),
+        "notes": "", "at": "2026-12-10T10:00:00Z",
+    });
+    store.passes_over(
+        "v1.ProposalAnswered",
+        &signed(&key, old),
+        "no act of the form",
+    );
+
+    let yes = store.yes(1, DRIVE, last, &key);
+    assert_eq!(store.takes(YES, &yes), Ok(()));
+}
+
+/// A proposal that changed after its member read it takes no yes to what it
+/// was.
+#[test]
+fn a_yes_to_an_older_reading() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &key);
+    let change = json!({
+        "proposal": id(1), "number": 1,
+        "change": {"act": "points", "unit": id(0xc1), "points": 5},
+        "place": "0af7651916cd43dd8448eb211c80319c", "signature": null,
+        "at": "2026-12-10T09:30:00Z",
+    });
+    assert_eq!(store.takes("v1.ProposalChanged", &change), Ok(()));
+    store.passes_over(YES, &yes, "is not as the maker");
+    assert!(store.standing.proposals[0].waits());
+}
+
+/// A unit added to an open bolt enters the plan only by the signature of a
+/// member over that unit.
+#[test]
+fn a_unit_added() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &key);
+    assert_eq!(store.takes(YES, &yes), Ok(()));
+    let added = json!({
+        "unit": {
+            "does": "add", "id": id(0xd1), "repository": "acme/site", "bolt": id(0xb1),
+            "name": "added", "kind": "chore", "words": "Add.", "points": 1,
+            "claims": [], "waits": [],
+        },
+        "at": "2026-12-10T10:00:00Z",
+    });
+    let mut unsigned = added.clone();
+    unsigned["signature"] = Value::Null;
+    store.passes_over("v1.UnitAdded", &unsigned, "carries no signature");
+    let mut other = signed(&key, added.clone());
+    other["unit"]["words"] = json!("Add more.");
+    store.passes_over("v1.UnitAdded", &other, "signature does not verify");
+    let by_member = signed(&key, added);
+    assert_eq!(store.takes("v1.UnitAdded", &by_member), Ok(()));
+}
+
+/// A bolt's approval that names another member than the one who signed it
+/// does not count.
+#[test]
+fn an_approval_in_anothers_name() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let approval = json!({
+        "bolt": id(0xb1), "artifact": "a".repeat(40), "approver": SAM,
+        "at": "2026-12-10T10:00:00Z",
+    });
+    let args = signed(&key, approval);
+    store.passes_over("v2.BoltApproved", &args, "names mbr-sam as its approver");
+}
+
+/// The cloud's form of the check, in JSON: the verdict, the key, the member
+/// and the act to keep as their last.
+#[test]
+fn the_json_of_an_event_judged() {
+    let [_, key, _] = keys();
+    let store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &key);
+    let standing = serde_json::to_string(&store.standing).unwrap();
+    let place = json!({
+        "drive": DRIVE, "number": 3, "head": head(2), "last_acts": {},
+    });
+    let judged = |args: &Value| -> Value {
+        let event = json!({"name": YES, "args": args}).to_string();
+        let ledger = serde_json::to_string(&ledger()).unwrap();
+        let text = judge_event_json(&standing, &event, &place.to_string(), &ledger).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let taken = judged(&yes);
+    assert_eq!(taken["member"], ADA);
+    assert_eq!(taken["last_act"], act_hash(&yes));
+    assert_eq!(
+        taken["key"],
+        weir_sign::fingerprint(&key.public_key()).to_string()
+    );
+    assert!(!taken["verdict"].to_string().contains("act-not-counted"));
+
+    let mut other = yes;
+    other["notes"] = json!("Another's.");
+    let passed = judged(&other);
+    assert!(passed["verdict"].to_string().contains("act-not-counted"));
+    assert_eq!(passed["member"], Value::Null);
+    assert_eq!(passed["last_act"], Value::Null);
+}

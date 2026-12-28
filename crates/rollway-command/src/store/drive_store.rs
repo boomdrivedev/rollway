@@ -30,8 +30,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use livestore_schema::Event as _;
+use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
-use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -49,7 +50,8 @@ use super::{fields, query, spoken};
 use crate::background::Folder;
 use crate::commands::{moment, now};
 use crate::events::{v1, v2, v5, Event};
-use crate::sign::{self, PublicKey};
+use crate::ledger::{Ledger, Source, Unread};
+use crate::sign::PublicKey;
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -113,14 +115,6 @@ pub struct Runs {
     pub started: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
-    /// Why nothing starts each queued unit whose approval does not verify,
-    /// by its id.
-    pub unverified: BTreeMap<String, String>,
-    /// Why no merge is asked of each bolt whose units an approval that does
-    /// not verify last changed, by its id.
-    pub unverified_bolts: BTreeMap<String, String>,
-    /// The approvals of each bolt whose signatures do not verify, by its id.
-    pub refused_approvals: BTreeMap<String, Vec<Approval>>,
     /// The newest ask for the merge of each bolt, by its id.
     pub merge_asks: BTreeMap<String, MergeAsk>,
 }
@@ -201,26 +195,31 @@ fn judged(standing: &mut Standing, acts: &[Option<Act>]) -> Result<(), WriteErro
     Ok(())
 }
 
-/// Holds each signed act of `events`, those of one write in their order, to
-/// `holds`, after the events before it are taken into `acts`.
+/// Holds each act of a member of `events`, those of one write in their order,
+/// to `check`, after the events before it are taken into `acts`: each counts,
+/// or none is written.
 fn signed_held(
     acts: &mut Acts,
     events: &[Event],
-    holds: impl Fn(&mut Acts, &str, &Value) -> Result<(), String>,
+    check: impl Fn(&mut Acts, &str, &Value) -> Option<Checked>,
 ) -> Result<(), WriteError> {
     for event in events {
         let args = event.args();
-        if signed::is_signed(&args) {
-            holds(acts, event.name(), &args).map_err(|why| {
-                WriteError::Failed(format!(
-                    "{} is not written, so run the command again if the store changed meanwhile: {why}",
-                    event.name()
-                ))
-            })?;
+        let checked = check(acts, event.name(), &args);
+        if let Some(Err(why)) = checked.as_ref().map(|checked| &checked.counts) {
+            return Err(WriteError::Failed(format!(
+                "{} is not written, so run the command again if the store changed meanwhile: {why}",
+                event.name()
+            )));
         }
-        acts.judge(event.name(), &args);
+        acts.judge(event.name(), &args, checked.as_ref());
     }
     Ok(())
+}
+
+/// Whether `event` carries a signature.
+fn has_signature(event: &Event) -> bool {
+    event.args()["signature"].is_string()
 }
 
 /// The head of the host's copy as one read reads it, by which a command
@@ -244,7 +243,8 @@ impl Head {
     pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
         judged(&mut self.standing.clone(), &acts_of(events)?)?;
         signed_held(&mut self.acts.clone(), events, |acts, name, args| {
-            acts.follows(name, args, sign::fingerprint(signer))
+            let is_signed = args["signature"].is_string();
+            is_signed.then(|| acts.follows(name, args, signer))
         })?;
         let (spoken, fields) = (spoken(), fields());
         for (at, event) in events.iter().enumerate() {
@@ -276,6 +276,8 @@ pub struct DriveStore {
     folders: Result<Folders, String>,
     drive: DriveId,
     accounts: Option<Accounts>,
+    /// The drive's ledger, by which a member's act counts.
+    ledger: Source,
     /// The build that each opening names the store's tables by.
     build: Build,
     /// How long an opening tries again while another process holds the
@@ -295,11 +297,21 @@ pub struct DriveStore {
 /// An open store, with the tasks that its opening runs on and their stop.
 struct Holding {
     store: OpenStore,
+    ledger: Arc<dyn Ledger>,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
 
 impl Holding {
+    /// The read of the open store of `drive`.
+    fn reading<'a>(&'a self, drive: &'a DriveId) -> Reading<'a> {
+        Reading {
+            store: &self.store,
+            drive,
+            ledger: &self.ledger,
+        }
+    }
+
     /// Shuts the store and ends its tasks. A lock still held at the end is
     /// released with the folder's own lock all the same, and the act's
     /// answer stands.
@@ -320,6 +332,7 @@ impl Holding {
 pub struct Reading<'a> {
     store: &'a OpenStore,
     drive: &'a DriveId,
+    ledger: &'a Arc<dyn Ledger>,
 }
 
 impl Reading<'_> {
@@ -367,7 +380,11 @@ impl Reading<'_> {
     /// The signed acts of the store's log, each checked, with what the next
     /// act names.
     pub fn acts(&self) -> Result<Acts, String> {
-        Ok(Acts::of(self.drive.as_str(), self.leaves("")?))
+        Ok(Acts::of(
+            self.drive.as_str(),
+            self.ledger.clone(),
+            self.leaves("")?,
+        ))
     }
 
     /// What names the store among those that the drive had: the leaf of its
@@ -483,24 +500,12 @@ impl Reading<'_> {
     }
 
     /// The place and the branch of each started unit, and when each queued
-    /// unit entered the plan, as the row of each holds them; and why nothing
-    /// starts one whose approval does not verify, by the log's signed acts.
+    /// unit entered the plan, as the row of each holds them.
     pub fn runs(&self) -> Result<Runs, String> {
-        let acts = self.acts()?;
         let mut runs = Runs {
             merge_asks: self.merge_asks()?,
             ..Runs::default()
         };
-        for bolt in self.standing()?.plan.bolts {
-            let mut refused = bolt.approvals;
-            refused.retain(|each| !acts.is_approved(&bolt.bolt, &each.artifact, &each.approver));
-            if let Some(why) = acts.unverified_bolt(&bolt.bolt) {
-                runs.unverified_bolts.insert(bolt.bolt.clone(), why);
-            }
-            if !refused.is_empty() {
-                runs.refused_approvals.insert(bolt.bolt, refused);
-            }
-        }
         for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
             match unit.state {
                 UnitState::Started => {
@@ -521,9 +526,6 @@ impl Reading<'_> {
                             unit.unit
                         )
                     })?;
-                    if let Some(why) = acts.unverified_unit(&unit.unit) {
-                        runs.unverified.insert(unit.unit.clone(), why);
-                    }
                     runs.entered.insert(unit.unit, at);
                 }
                 UnitState::Merged | UnitState::Dropped => {}
@@ -619,6 +621,7 @@ impl DriveStore {
             folders,
             drive,
             accounts,
+            ledger: Source::none(),
             build,
             held_for: weir_bounded::TRY_FOR,
             push_for: PUSH_FOR,
@@ -645,13 +648,36 @@ impl DriveStore {
         let accounts = open::accounts_folder(config.as_deref(), home.as_deref());
         let accounts = accounts.zip(state.as_ref());
         let accounts = accounts.map(|(folder, state)| Accounts::at(&folder, state));
-        DriveStore::new(
+        let ledger = accounts.clone().map_or_else(Source::none, Source::host);
+        let store = DriveStore::new(
             open::data_folder(data.as_deref(), home.as_deref()),
             state,
             drive,
             accounts,
             build,
-        )
+        );
+        DriveStore { ledger, ..store }
+    }
+
+    /// The same store, whose members' acts count by `ledger`: a test's own.
+    pub fn by_ledger(self, ledger: Arc<dyn Ledger>) -> DriveStore {
+        DriveStore {
+            ledger: Source::Given(ledger),
+            ..self
+        }
+    }
+
+    /// The drive's ledger as it reads now, or one that says why it does not.
+    pub async fn ledger(&self) -> Arc<dyn Ledger> {
+        match &self.folders {
+            Ok(folders) => {
+                let source = &self.ledger;
+                source
+                    .read(folders, &self.drive, &self.build, self.held_for)
+                    .await
+            }
+            Err(why) => Arc::new(Unread(why.clone())),
+        }
     }
 
     /// The same store, whose opening tries again for `held_for` while
@@ -729,6 +755,7 @@ impl DriveStore {
             .accounts
             .as_ref()
             .and_then(|accounts| accounts.attached(&self.drive));
+        let ledger = self.ledger().await;
         let (tasks, stop) = (TaskTracker::new(), CancellationToken::new());
         let started = Instant::now();
         let opened = loop {
@@ -736,6 +763,7 @@ impl DriveStore {
                 &folders,
                 self.build.clone(),
                 &self.drive,
+                ledger.clone(),
                 attached.clone(),
                 &tasks,
                 stop.child_token(),
@@ -761,7 +789,12 @@ impl DriveStore {
         match opened {
             Ok(store) => {
                 self.catch_up(&store).await;
-                let holding = Holding { store, tasks, stop };
+                let holding = Holding {
+                    store,
+                    ledger,
+                    tasks,
+                    stop,
+                };
                 match self.behind().filter(|_| self.needs_source) {
                     Some(behind) => {
                         holding.shut().await;
@@ -843,7 +876,7 @@ impl DriveStore {
     /// with the cloud first, reads the plan and its
     /// proposals at the head of the host's copy once, and judges each
     /// event's act in order against what the acts before it in the write
-    /// leave. Where the rules refuse one, or a signed act does not verify
+    /// leave. Where the rules refuse one, or a member's act does not count
     /// at the head, it commits nothing and gives the
     /// first refusal; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
@@ -860,13 +893,12 @@ impl DriveStore {
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
             judged(&mut standing, &acts)?;
-            if events.iter().any(|event| signed::is_signed(&event.args())) {
-                let drive = &self.drive;
-                let acts = Reading { store, drive }.acts();
-                let mut acts = acts.map_err(WriteError::Failed)?;
-                signed_held(&mut acts, events, |acts, name, args| {
-                    acts.check(name, args).verifies
-                })?;
+            if acts.iter().flatten().any(takes_a_member) || events.iter().any(has_signature) {
+                let mut acts = holding.reading(&self.drive).acts();
+                let acts = acts
+                    .as_mut()
+                    .map_err(|why| WriteError::Failed(why.clone()))?;
+                signed_held(acts, events, Acts::check)?;
             }
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store
@@ -902,10 +934,7 @@ impl DriveStore {
         read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let holding = self.opened().await?;
-        let read = read(&Reading {
-            store: &holding.store,
-            drive: &self.drive,
-        });
+        let read = read(&holding.reading(&self.drive));
         holding.shut().await;
         read
     }
@@ -936,6 +965,7 @@ mod tests {
 
     use super::*;
     use crate::drive::local;
+    use crate::ledger::given::Given;
     use crate::store::open::tests::{
         accounts, attach, attach_as_written, build, folders, ROLLWAYS, UNLISTED,
     };
@@ -945,6 +975,10 @@ mod tests {
         SIGNATURE,
     };
     use crate::store::tables::Reason;
+
+    fn given() -> Arc<dyn Ledger> {
+        Arc::new(Given::members())
+    }
 
     /// The `v1.ProposalMade` of the proposal `n` for `repository`, which
     /// makes one bolt with one unit.
@@ -966,6 +1000,7 @@ mod tests {
             None,
             build(),
         )
+        .by_ledger(given())
     }
 
     /// The drive's store, opened apart from a `DriveStore`, as another
@@ -975,6 +1010,7 @@ mod tests {
             &folders(kit),
             build(),
             drive,
+            given(),
             None,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
@@ -1342,6 +1378,7 @@ mod tests {
                 &folders(&kit),
                 build(),
                 &d1,
+                given(),
                 accounts.attached(&d1),
                 kit.tasks().tracker(),
                 kit.tasks().token().child_token(),
@@ -1377,6 +1414,7 @@ mod tests {
                         &folders,
                         build,
                         &local(),
+                        given(),
                         None,
                         kit.tasks().tracker(),
                         kit.tasks().token().child_token(),
@@ -1419,6 +1457,7 @@ mod tests {
                 &folders(&kit),
                 build(),
                 &d1,
+                given(),
                 accounts.attached(&d1),
                 kit.tasks().tracker(),
                 kit.tasks().token().child_token(),

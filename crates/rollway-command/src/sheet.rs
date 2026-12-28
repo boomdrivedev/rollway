@@ -570,11 +570,10 @@ pub(crate) const BY_ITSELF: &str = "Goes to main by itself once its checks pass.
 /// leaves some out, a rule's statement among them.
 const MORE: &str = "The agents get more words than are shown here. To read them all:";
 
-/// Whether the short sheet gives `answer`: it has notes, or its signature is
-/// refused, and an answer that does not verify starts nothing.
+/// Whether the short sheet gives `answer`: it has notes.
 fn tells(answer: &Signed) -> bool {
     let notes = answer.args["notes"].as_str().unwrap_or_default();
-    !notes.trim().is_empty() || answer.check.verifies.is_err()
+    !notes.trim().is_empty()
 }
 
 /// `text` with no character that a terminal obeys or that turns the text
@@ -590,11 +589,11 @@ pub(crate) fn shown(text: &str) -> String {
 /// One part of the sheet's section of parts, in words and as JSON: its
 /// owner, its state, its intents, its bolts and units by name, and its
 /// newest answer, with whether it stands and, from `logged`, the log's
-/// arguments of each part's newest answer, its notes, its key's
-/// fingerprint and whether its signature verifies. The short sheet, by
+/// arguments of each part's newest answer, its notes and its key's
+/// fingerprint. The short sheet, by
 /// `look`, gives the owner and the state, the units by their titles where
-/// the part is one of `several`, an answer that no longer stands, its notes,
-/// and a signature that is refused.
+/// the part is one of `several`, an answer that no longer stands, and its
+/// notes.
 fn part_of(
     part: &PartStanding,
     logged: &[&Signed],
@@ -660,23 +659,15 @@ fn part_of(
             "stands": part.stands,
             "notes": null,
             "key": null,
-            "verifies": null,
-            "why": null,
         });
-        if let Some(Signed { args, check, .. }) = logged {
+        if let Some(Signed { args, key, .. }) = logged {
             let notes = args["notes"].as_str().unwrap_or_default();
-            let by = check.key.as_deref().unwrap_or("no key");
             text.push_str(&under("    notes: ", notes, width));
-            let checked = check_words(&check.verifies);
             if full {
-                text.push_str(&format!("    signed by {by}: {checked}\n"));
-            } else if check.verifies.is_err() {
-                text.push_str(&under("    ", &checked, width));
+                text.push_str(&signed_by("    ", key.as_deref()));
             }
             json["notes"] = json!(notes);
-            json["key"] = json!(check.key);
-            json["verifies"] = json!(check.verifies.is_ok());
-            json["why"] = json!(check.verifies.as_ref().err());
+            json["key"] = json!(key);
         }
         json
     });
@@ -700,14 +691,6 @@ fn answer_word(answer: Given) -> (&'static str, &'static str) {
     }
 }
 
-/// A signature's check, in words.
-fn check_words(checked: &Result<(), String>) -> String {
-    match checked {
-        Ok(()) => "the signature verifies".to_owned(),
-        Err(why) => format!("the signature is refused: {why}"),
-    }
-}
-
 /// The sheet of the proposal `id` that the store never took: its id marked
 /// passed over, and the acts passed over that name it, `over`, as read by
 /// the copy whose client id is `client`
@@ -724,24 +707,27 @@ pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> 
     }
 }
 
+/// The line of the full sheet that names the key of an answer, which the
+/// store took, by its fingerprint; nothing where no key is known.
+fn signed_by(before: &str, key: Option<&str>) -> String {
+    key.map_or_else(String::new, |key| {
+        format!("{before}signed by {key}: the signature verifies\n")
+    })
+}
+
 /// A whole proposal's answer as the store's log holds it, in words and as
 /// JSON: the answer, the changes that it read, its notes, and the SHA-256
-/// fingerprint of the key that its signature carries, with whether it
-/// verifies, as Rollway checks it before a write, or why not. The short
-/// sheet, by `look`, gives the answer, its notes and a refused signature.
-fn answer_of(Signed { args, check, .. }: &Signed, look: &Look<'_>) -> (String, Value) {
+/// fingerprint of the key that signed it. The short sheet, by `look`, gives
+/// the answer and its notes.
+fn answer_of(Signed { args, key, .. }: &Signed, look: &Look<'_>) -> (String, Value) {
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
-    let by = check.key.as_deref().unwrap_or("no key");
-    let words = check_words(&check.verifies);
     let (reading, signed) = if look.full {
         (
             format!(", reading its changes up to {changes}"),
-            format!("signed by {by}: {words}\n"),
+            signed_by("", key.as_deref()),
         )
-    } else if check.verifies.is_err() {
-        (String::new(), under("", &words, look.width))
     } else {
         (String::new(), String::new())
     };
@@ -754,9 +740,7 @@ fn answer_of(Signed { args, check, .. }: &Signed, look: &Look<'_>) -> (String, V
         "answer": answer,
         "changes": changes,
         "notes": notes,
-        "key": check.key,
-        "verifies": check.verifies.is_ok(),
-        "why": check.verifies.as_ref().err(),
+        "key": key,
     });
     (text, json)
 }

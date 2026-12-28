@@ -47,6 +47,9 @@ weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f0
 # that the sync's tokens are asked with
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+# The reader of the host's copy of an account's ledger, by which a member's
+# act counts (timbers-ledger-is-one-object-for-each-account).
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
 # A member's answer signed on the host by their security key through
 # ssh-keygen, and the check of that signature, in the namespace `rollway`
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).

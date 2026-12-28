@@ -12,7 +12,7 @@ How a person starts one piece of work of any Flume kind from words, with one com
 #### Scenario: A piece with no bolt
 
 - **WHEN** a person starts `flume/chore` in a repository with the words "Fix the typo in the README"
-- **THEN** the plan holds one unit of the kind `flume/chore` with those words, no bolt and a name that begins `fix-the-typo-in-the-readme-`, and its approval verifies
+- **THEN** the plan holds one unit of the kind `flume/chore` with those words, no bolt and a name that begins `fix-the-typo-in-the-readme-`
 
 #### Scenario: A piece in a bolt
 

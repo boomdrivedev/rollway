@@ -9,11 +9,39 @@ use wasm_bindgen::prelude::*;
 
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
-/// proposals, and gives the verdict's JSON text. Throws an `Error` whose
+/// proposals, and gives the verdict's JSON text. It reads no signature, so a
+/// page asks it what an act would do, and `judge_event` judges the events of
+/// a store. Throws an `Error` whose
 /// words say why where a text cannot be read.
 #[wasm_bindgen]
 pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
     crate::judge_json(standing, act).map_err(|words| JsError::new(&words))
+}
+
+/// Judges the event of a store whose JSON text is `event`, with its
+/// signature, against the standing that the events before it leave: a yes, a
+/// unit added and each other act of a member is taken only where the
+/// signature verifies with a key that the drive's ledger holds for a member,
+/// over what the store holds. `place` is the JSON text of `{ "drive",
+/// "number", "head", "last_acts" }`: the event's number, the head of the
+/// store's tree at the number that its `read_up_to` names, and each member's
+/// last act by their id. `ledger` is the JSON text of `{ "keys": [{
+/// "member", "key", "registered", "revoked" }], "heads": [{ "entry", "size"
+/// }] }`: each key that the ledger ever held for a member, a revoked one too,
+/// and each head of this store that it holds. It gives the JSON text of `{
+/// "verdict", "key", "member", "last_act" }`, whose `last_act`, where it is
+/// not null, the caller keeps as the member's last act. The cloud calls it
+/// for each event that it folds and for each that it is asked to store
+/// (a-carried-act-counts-only-by-its-makers-own-signature). Throws an `Error`
+/// whose words say why where a text cannot be read.
+#[wasm_bindgen]
+pub fn judge_event(
+    standing: &str,
+    event: &str,
+    place: &str,
+    ledger: &str,
+) -> Result<String, JsError> {
+    crate::judge_event_json(standing, event, place, ledger).map_err(|words| JsError::new(&words))
 }
 
 /// Reads each proposal of the standing whose JSON text is `standing` at

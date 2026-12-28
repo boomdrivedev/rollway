@@ -24,6 +24,7 @@ use weir_resident::sync::{Attached, AttachedTokens};
 use weir_resident::tasks::Tasks;
 
 use super::{fields, materialize, spoken, STORE};
+use crate::ledger::Ledger;
 
 /// The first word of each call that the host signs to the cloud, as
 /// flume's attach names it.
@@ -31,6 +32,12 @@ const HOST_CALLS_WORD: &str = "boomdrive";
 
 /// The scheme of the header of each call that the host signs to the cloud.
 const HOST_CALLS_SCHEME: &str = "BoomdriveHost";
+
+/// The labels of each call that the host signs to the cloud.
+pub fn call_labels() -> CallLabels {
+    CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+        .expect("the host's calls' labels are labels")
+}
 
 /// The store's id, `rollway_<drive>`.
 pub fn store_id(drive: &DriveId) -> String {
@@ -194,6 +201,26 @@ impl Accounts {
     /// `read_host_drives` gives each drive under the first account that names
     /// it, whether or not that one lists the store, so it can't answer here.
     pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
+        self.first(|attachment| attachment.syncs(STORE, drive.as_str()))
+    }
+
+    /// What attaches the copy of the ledger of the account whose drive
+    /// `drive` is: the account whose `host.toml` the drive's store syncs
+    /// through, else the first that names the drive, whichever stores it
+    /// lists; none where no account does.
+    pub fn ledger_of(&self, drive: &DriveId) -> Option<Attached> {
+        let host_toml = self.naming(drive).or_else(|| {
+            self.first(|attachment| {
+                let mut drives = attachment.drives.iter();
+                drives.any(|each| each.id == drive.as_str())
+            })
+        })?;
+        Some(self.through(host_toml))
+    }
+
+    /// The first account's `host.toml`, in the order of their folders'
+    /// names, that reads and that `is_it` takes.
+    fn first(&self, is_it: impl Fn(&weir_attach::Attachment) -> bool) -> Option<PathBuf> {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
             .ok()?
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -205,7 +232,7 @@ impl Accounts {
             .map(|folder| folder.join(HOST_TOML))
             .find(|path| {
                 matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
-                    if attachment.syncs(STORE, drive.as_str()))
+                    if is_it(&attachment))
             })
     }
 
@@ -213,18 +240,20 @@ impl Accounts {
     /// names it with `rollway` among its stores: none otherwise, and the
     /// store has no backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
-        let host_toml = self.naming(drive)?;
+        Some(self.through(self.naming(drive)?))
+    }
+
+    /// The attachment through `host_toml`, with the tokens of its host.
+    fn through(&self, host_toml: PathBuf) -> Attached {
         #[cfg(test)]
         if let Some(tokens) = self.tokens.clone() {
-            return Some(Attached { host_toml, tokens });
+            return Attached { host_toml, tokens };
         }
-        let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
-            .expect("the host's calls' labels are labels");
-        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
-        Some(Attached {
+        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), call_labels());
+        Attached {
             host_toml,
             tokens: Arc::new(tokens),
-        })
+        }
     }
 }
 
@@ -232,7 +261,8 @@ impl Accounts {
 /// or the state folder of `folders`, whichever holds it, through
 /// weir-resident on the current runtime, with the store's schema, as the
 /// cloud speaks it, with what its events' fields hold and with the build
-/// `build`, attached through `attached`
+/// `build`, its members' acts counted by the drive's `ledger`, attached
+/// through `attached`
 /// where a `host.toml` names the drive with `rollway` among its stores,
 /// and with no backend otherwise.
 /// weir makes a new store with no backend in the data folder, and a new
@@ -243,6 +273,7 @@ pub async fn open(
     folders: &Folders,
     build: Build,
     drive: &DriveId,
+    ledger: Arc<dyn Ledger>,
     attached: Option<Attached>,
     tasks: &TaskTracker,
     stop: CancellationToken,
@@ -251,7 +282,7 @@ pub async fn open(
         folders,
         STORE,
         drive.as_str(),
-        materialize::schema(),
+        materialize::schema(drive, ledger),
         spoken(),
         build,
     );
@@ -362,6 +393,7 @@ pub(crate) mod tests {
             &folders(kit),
             build(),
             drive,
+            Arc::new(crate::ledger::given::Given::members()),
             attached,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),

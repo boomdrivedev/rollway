@@ -1190,6 +1190,7 @@ mod tests {
                     None,
                     build(),
                 )
+                .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
             }),
             clock: Box::new(|| {
                 OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()

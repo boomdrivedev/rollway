@@ -43,19 +43,19 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 - **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued piece with no bolt, none waiting
 - **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the piece with no bolt
 
-### Requirement: Nothing starts from an approval that does not verify
+### Requirement: Nothing starts from an approval that does not count
 
-A pass SHALL start a unit only where the last yes that made or changed it verifies: each newest answer of its proposal, or the act that added it to an open bolt. It SHALL make a bolt's branch only where such a unit waits in it. It SHALL ask for no merge of a bolt whose units a yes that does not verify last changed, nor on an approval that does not. The answer SHALL name each unit and bolt held back so, with why and what to do. The check SHALL be the one that a write and the sheet make.
+A pass SHALL start only units of the plan, which holds a unit only by a yes that counts, or by the signed act that added it to an open bolt. A yes that does not count SHALL change no unit and no bolt, and an approval of a bolt that does not count SHALL let no head through.
 
-#### Scenario: A unit that a later yes changed
+#### Scenario: A yes whose words changed after its signature
 
-- **WHEN** a yes that verifies makes a unit, and a later yes that does not verify changes its words
-- **THEN** the unit does not start until a yes that verifies changes it
+- **WHEN** a store's log holds a yes of a proposal of one unit whose notes changed after its signature, and a pass runs
+- **THEN** flume is asked to run nothing, the plan holds no such unit, and the proposal waits
 
-#### Scenario: A yes with no signature that verifies
+#### Scenario: A unit added with no signature
 
-- **WHEN** a store holds a yes of a proposal of one unit whose signature names no key, and a pass runs
-- **THEN** flume is asked to run nothing, the unit stays queued, and the answer names it, saying that its approval does not verify and to propose its work again
+- **WHEN** a store's log holds a `v1.UnitAdded` that carries no signature, or one over another unit
+- **THEN** the store passes it over under `act-not-counted`, and the plan holds no such unit
 
 ### Requirement: Rollway names the branch that a unit starts from
 
@@ -387,7 +387,7 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 
 ### Requirement: A pass takes the ask for a merge back for a new unit
 
-Where a bolt's merge is asked for and a unit of it is queued whose approval verifies, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then ask sluice to withdraw the bolt's submission, as flume has no command that does. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
+Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then ask sluice to withdraw the bolt's submission, as flume has no command that does. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
 
 #### Scenario: A unit added while the merge is under test
 

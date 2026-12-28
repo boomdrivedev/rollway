@@ -161,7 +161,7 @@ The rules SHALL set the promotion policy, `auto` or `manual`, of an open bolt. A
 
 ### Requirement: An approval names one artifact of an open bolt whose policy is not auto
 
-The rules SHALL take an approval of an open bolt whose policy is manual or that no policy names, and SHALL keep each approval on its bolt, with its artifact and its approver, in the order taken. The rules SHALL refuse an approval of a bolt that is not open, and of a bolt whose policy is auto. The rules SHALL judge an approval alike whatever its signature holds.
+The rules SHALL take an approval of an open bolt whose policy is manual or that no policy names, and SHALL keep each approval on its bolt, with its artifact and its approver, in the order taken. The rules SHALL refuse an approval of a bolt that is not open, and of a bolt whose policy is auto. Whether an approval's signature counts is judged before these rules.
 
 #### Scenario: A manual bolt approved
 

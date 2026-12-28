@@ -22,7 +22,6 @@ use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
 
-use crate::ledger::Ledger;
 use crate::sheet;
 use crate::sign::Keys;
 use crate::store::drive_store::WriteError;
@@ -67,9 +66,6 @@ pub struct Host {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
     pub keys: Box<dyn Keys>,
-    /// The reader of the host's copy of its account's ledger: the member
-    /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
-    pub ledger: Ledger,
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
@@ -444,7 +440,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::IntentWaits
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
-        | Rule::ElaborationNotWaiting => None,
+        | Rule::ElaborationNotWaiting
+        | Rule::ActNotCounted => None,
     }
 }
 
@@ -835,6 +832,7 @@ mod tests {
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "act-not-counted",
                 ],
             ),
         ];

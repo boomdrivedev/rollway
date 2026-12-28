@@ -16,7 +16,7 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its time and a unit run's `seq`.
+The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
 
 #### Scenario: A change with its signature and its time
 
@@ -50,12 +50,30 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 ### Requirement: The module makes and checks a signed act
 
-The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. The caller SHALL check the signature itself over that text.
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
 
 #### Scenario: An act made and checked in a JavaScript host
 
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
+
+### Requirement: The module judges a store's event with its signature
+
+The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`.
+
+#### Scenario: A yes with other words than were signed
+
+- **WHEN** a member's signed yes is judged as it was signed, and again with other notes
+- **THEN** the first verdict takes it and names the member, and the second refuses it under `act-not-counted` and names no member
+
+### Requirement: The caller of `judge_event` gives the store's place and the ledger
+
+The caller of `judge_event` SHALL give the standing before the event, the drive, the event's number, the store's head at the number that the act says it read, and each member's last act. It SHALL give each key that the drive's ledger ever held for a member, with the entries that registered and revoked it, and each head of the store that the ledger holds.
+
+#### Scenario: A revoked key
+
+- **WHEN** the ledger revoked a key after it held a head of the store of size 4, and an act numbered 5 that the key signed is judged
+- **THEN** the verdict refuses it under `act-not-counted`, and names the act's hash as its member's last act
 
 ### Requirement: Text that the rules cannot read is refused with its reason
 

@@ -45,6 +45,8 @@ clap.workspace = true
 # A member's signature of an answer, made by their security key and
 # checked in the namespace `rollway`, through weir's signing crate.
 weir-sign.workspace = true
+# The drive's ledger, which says whose key signed an act.
+weir-ledger.workspace = true
 # The head of the store's hash tree, which a signed act names.
 weir-tree.workspace = true
 # Rollway's settings.

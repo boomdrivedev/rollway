@@ -107,8 +107,12 @@ pub async fn approve(
     )?;
 
     let signer = signing::signer(host, key, "the approval")?;
-    let approver = ledger::member(&host.ledger, signer.public_key(), "no approval is signed")
-        .map_err(Refused::Words)?;
+    let approver = ledger::member(
+        &*host.store.ledger().await,
+        signer.public_key(),
+        "no approval is signed",
+    )
+    .map_err(Refused::Words)?;
     let now = (host.clock)();
     let args = json!({
         "bolt": bolt.bolt,
@@ -117,7 +121,7 @@ pub async fn approve(
         "at": moment(now),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
-    let starts = Starts::of(host, (standing, standing), &head.acts, None);
+    let starts = Starts::of(host, (standing, standing), None);
     let words = format!(
         "{}This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
         starts.asked(host.width),
@@ -204,7 +208,7 @@ mod tests {
         let path = kit.state().join("id_ed25519_sk");
         let key = keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
-        host.ledger = support::ledger(&[(key.clone(), "member-7f3a")]);
+        support::by_ledger(&mut host, &[(key.clone(), "member-7f3a")]);
         (host, keys, path, key)
     }
 
@@ -548,7 +552,7 @@ mod tests {
     fn a_key_the_ledger_holds_for_no_member() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path, key) = host_with_key(&kit);
-            host.ledger = support::ledger(&[]);
+            support::by_ledger(&mut host, &[]);
             the_bolt(&host, Some("manual")).await;
             let before = support::logged(&kit).await;
             let words = words(
@@ -558,31 +562,6 @@ mod tests {
             );
             assert!(words.contains(&fingerprint(&key)), "{words}");
             assert!(words.contains("for no member"), "{words}");
-            assert_eq!(keys.signatures(), 0);
-            assert_eq!(support::logged(&kit).await, before);
-        });
-    }
-
-    /// A manual bolt approved on a host whose reader of the ledger is the
-    /// host's own, which holds no copy of its account's ledger: refused
-    /// saying so, no key is asked to sign, and nothing is written.
-    #[test]
-    fn a_host_with_no_copy_of_the_ledger() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, keys, path, _) = host_with_key(&kit);
-            host.ledger = Box::new(ledger::host);
-            the_bolt(&host, Some("manual")).await;
-            let before = support::logged(&kit).await;
-            let words = words(
-                approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
-                    .await
-                    .unwrap_err(),
-            );
-            assert!(
-                words.contains("this host holds no copy of its account's ledger"),
-                "{words}"
-            );
-            assert!(words.contains("no approval is signed"), "{words}");
             assert_eq!(keys.signatures(), 0);
             assert_eq!(support::logged(&kit).await, before);
         });
