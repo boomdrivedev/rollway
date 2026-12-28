@@ -19,7 +19,7 @@ const OTHER: &str = "a-mail-goes-once@222222222222";
 
 /// What becomes of a due rule: something names it already, a run can answer
 /// it, or a run would leave it until something else is so.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Outcome {
     Taken,
     Answered,
@@ -138,7 +138,7 @@ fn by_waiting(standing: &Standing) -> Outcome {
             .collect(),
         ..Given::default()
     };
-    match waiting(&given).rules[0].is {
+    match waiting(&given).rules.remove(0).is {
         Is::Waits => Outcome::Answered,
         Is::Later { until } => Outcome::Left(until),
         Is::Planned => Outcome::Taken,
@@ -172,7 +172,7 @@ fn by_find(standing: &Standing) -> Outcome {
     match (one.is, held.first()) {
         (Sorted::New, None) => Outcome::Answered,
         (Sorted::Changed, None) if !packets.questions.is_empty() => Outcome::Answered,
-        (Sorted::Changed, Some(held)) => Outcome::Left(held.until.unwrap()),
+        (Sorted::Changed, Some(held)) => Outcome::Left(held.until.clone().unwrap()),
         left => panic!("a rule left with no kind of later: {left:?}"),
     }
 }
@@ -231,7 +231,7 @@ fn a_unit_that_the_proposal_touches() {
         (Does::Drop, OLDER, LATER, LATER),
     ] {
         for (proposes, outcome, found) in [
-            (Proposes::Waits, waits, waits),
+            (Proposes::Waits, waits.clone(), waits),
             (Proposes::PartSentBack, sent_back, Outcome::Answered),
         ] {
             let of_plan = if does == Does::Add {

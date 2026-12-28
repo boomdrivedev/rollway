@@ -86,7 +86,8 @@ to build, and what Boom doesn't say yet. Where no rule needs work, it says
 `Nothing to build:` and why. `--no-wait` and `--json` answer with the place that flume made.
 Each ask also says which of its claims are planned already, which an
 earlier planning run on the host found to need no work, and which another
-run plans now. It launches its run all the same, and makes no store where
+run plans now, and names the other rules of a claim's elaboration that
+still wait for an answer. It launches its run all the same, and makes no store where
 the drive has none:
 
 ```console

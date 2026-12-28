@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use rollway_brief::{Claim, IntentState};
 use rollway_rules::waiting::{
     waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named, PlannedTo, Run, Stands,
-    UnitIs,
+    UnitIs, Until,
 };
 use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
@@ -29,8 +29,9 @@ use crate::planning::find::Found;
 use crate::planning::walk::sent_back;
 
 /// Adds to `answer`, that of an ask which launched `run`, each of its claims
-/// that was planned already, that needs no work, or that another run plans
-/// now. What does not read is said too, and refuses nothing: the run is
+/// that was planned already, that needs no work, that another run plans
+/// now, or that would start nothing by itself while other rules of its
+/// elaboration wait for their answer. What does not read is said too, and refuses nothing: the run is
 /// launched.
 pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let claims = run.given.as_ref().map_or(&[][..], |given| &given.claims);
@@ -75,6 +76,21 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         repository: run.repository.clone(),
         boom_point,
     });
+    // The elaborations that Boom gave the ask for its claims.
+    let named: Vec<String> =
+        serde_json::from_value(answer.json["elaborations"].clone()).unwrap_or_default();
+    let elaborations = if named.is_empty() {
+        Ok(Vec::new())
+    } else {
+        boom::elaborations(&*host.run, &named, claims, host.store.drive().as_str())
+    };
+    let elaborations = elaborations.unwrap_or_else(|why| {
+        answer.text.push_str(&format!(
+            "it is not known whether other rules of an elaboration wait for an answer: {why}\n"
+        ));
+        answer.json["later_unread"] = json!(why);
+        Vec::new()
+    });
     let stands = waiting(&Given {
         rules,
         repositories: vec![run.repository.clone()],
@@ -85,18 +101,30 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             .collect(),
         runs,
         planned: planned.into_iter().collect(),
+        elaborations,
     });
     let mut already: Vec<&Stands> = Vec::new();
+    let mut later: Vec<&Stands> = Vec::new();
     for stands in &stands.rules {
         let Stands {
             rule, repository, ..
         } = stands;
-        let words = match stands.is {
+        let words = match &stands.is {
             Is::Planned => format!("{rule} is planned already in {repository}\n"),
             Is::NoWork => {
                 format!("an earlier planning run found that {rule} needs no work in {repository}\n")
             }
             Is::Planning => format!("another planning run plans {rule} in {repository} now\n"),
+            Is::Later {
+                until: Until::TheRestOfItsElaborationIsAnswered(others),
+            } => {
+                later.push(stands);
+                answer.text.push_str(&format!(
+                    "{rule} in {repository}: Later: after the other rules of its elaboration, {}. This ask plans it now\n",
+                    others.join(", ")
+                ));
+                continue;
+            }
             // The ask is the member's press that each of the first two waits
             // for, and it launches its run whatever stands in a rule's way.
             Is::Waits | Is::Failed | Is::Later { .. } => continue,
@@ -105,6 +133,9 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         already.push(stands);
     }
     answer.json["already"] = json!(already);
+    if !later.is_empty() {
+        answer.json["later"] = json!(later);
+    }
     if !unread.is_empty() {
         let why = unread.join("; ");
         answer.text.push_str(&format!(
@@ -526,6 +557,96 @@ mod tests {
                 assert_eq!(added(&host).await.text, words);
             });
         }
+    }
+
+    const CLAIM_BESIDE: &str = "a-tidy-place-names-its-owner@4d5e6f708192";
+
+    /// What an ask of [`CLAIM`], of the elaboration `rollway/tidy`, adds on a
+    /// host whose Boom says that `waits` wait for an answer.
+    async fn added_of_an_elaboration(kit: &Kit, waits: &[&str]) -> Answer {
+        let versions = waits.iter().map(|rule| {
+            let (claim, version) = rule.split_once('@').unwrap();
+            json!({"claim": claim, "version": version, "kind": "decision", "status": "proposed"})
+        });
+        let versions: Vec<Value> = versions.collect();
+        let batches = json!({"batches": [{"versions": versions}], "left_out": []});
+        let proposed = |rule: &str, elaboration: &str| {
+            let origin = json!([{"elaboration": {"repository": "rollway", "name": elaboration}}]);
+            let signed = json!({"claim": {"origin": origin}}).to_string();
+            json!({"act": "proposed", "target": rule, "signed": signed})
+        };
+        let log = json!({"entries": [
+            {"act": "registered"},
+            proposed(CLAIM, "tidy"),
+            proposed(CLAIM_BESIDE, "tidy"),
+            proposed("a-rule-of-another-elaboration@0a1b2c3d4e5f", "greet"),
+        ]});
+        let programs = flume(None);
+        for (asks, gives) in [
+            (&["accept", "--waiting", "--json"][..], batches),
+            (&["log", "--json"][..], log),
+        ] {
+            programs.script("boom", asks, Said::code(0).stdout(gives.to_string()));
+        }
+        let mut host = support::host(kit, "");
+        host.run = Box::new(programs);
+        let mut answer = Answer {
+            text: String::new(),
+            json: json!({"elaborations": ["rollway/tidy"]}),
+        };
+        told(&host, &mut answer, &asked()).await;
+        answer
+    }
+
+    /// The ask names the rule of the same elaboration that still waits, and
+    /// neither one of another elaboration nor one that was answered.
+    #[test]
+    fn a_claim_whose_elaboration_waits() {
+        const ELSEWHERE: &str = "a-rule-of-another-elaboration@0a1b2c3d4e5f";
+        kit::run(Setup::default(), |kit| async move {
+            let answer = added_of_an_elaboration(&kit, &[CLAIM_BESIDE, ELSEWHERE]).await;
+            assert_eq!(
+                answer.text,
+                format!(
+                    "{CLAIM} in {ROLLWAY}: Later: after the other rules of its elaboration, {CLAIM_BESIDE}. This ask plans it now\n"
+                )
+            );
+            assert_eq!(answer.json["already"], json!([]));
+            assert_eq!(
+                answer.json["later"],
+                json!([{
+                    "rule": CLAIM, "repository": ROLLWAY, "is": "later",
+                    "until": {"the-rest-of-its-elaboration-is-answered": [CLAIM_BESIDE]},
+                }])
+            );
+            for waits in [&[][..], &[ELSEWHERE]] {
+                let answer = added_of_an_elaboration(&kit, waits).await;
+                assert_eq!(answer.text, "");
+                assert_eq!(answer.json.get("later"), None);
+            }
+        });
+    }
+
+    /// A Boom that does not say what waits: the ask says so, and is not
+    /// refused.
+    #[test]
+    fn an_elaboration_that_boom_does_not_give() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(flume(None));
+            let mut answer = Answer {
+                text: String::new(),
+                json: json!({"elaborations": ["rollway/tidy"]}),
+            };
+            told(&host, &mut answer, &asked()).await;
+            assert!(
+                answer.text.starts_with("it is not known whether other"),
+                "{}",
+                answer.text
+            );
+            assert!(answer.json["later_unread"].is_string());
+            assert_eq!(answer.json["already"], json!([]));
+        });
     }
 
     /// A flume that does not run: the ask says that it is not known, and is
