@@ -49,6 +49,10 @@ pub struct Launched {
     pub base: String,
     /// When it was launched, in RFC 3339.
     pub launched_at: String,
+    /// The priority that the launch gave, the higher number first, or none
+    /// where it gave none.
+    #[serde(default)]
+    pub priority: Option<i64>,
 }
 
 /// A place's end, as flume's store holds it.

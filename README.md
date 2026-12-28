@@ -33,7 +33,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
-| `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
+| `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a piece; where a run is at work already, it shows that run's lines and makes no pass |
 | `rollway planning walk <brief>`, `propose <brief>` | The two command stages of a planning run, the flume kind `rollway/plan`, each on the brief that its launch gives |
 
@@ -118,6 +118,13 @@ gives the bolt as merged with its commit. A bolt whose policy is `manual` waits 
 terminal, the ask and the run's lines give the command that starts each
 agent. With `--json`, `rollway run --follow` prints one object on a line for
 each change.
+
+On a computer that does other work too, `--priority <number>` says how early
+flume gives the plan's places an agent, the higher number first: `rollway run`
+gives it to each launch of a unit and of a bolt, and `rollway ask` to its
+planning run. Without it a launch carries none. A run that is at work already
+goes on with what it was started with, and the run that a yes starts carries
+none. `rollway plan --json` gives each unit's as `priority`.
 
 The run belongs to the drive, and to no window. A question of one of its
 agents goes to no pane: `rollway plan` gives it, with the command that

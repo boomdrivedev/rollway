@@ -14,12 +14,14 @@
 //!
 //! On a drive with no cloud, flume says where the merge of a bolt whose units
 //! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person. Where approved
+//! the agent of each started unit waits for from a person. flume's record of a
+//! unit's launch gives the priority that the unit was launched with. Where approved
 //! work is left there and nothing runs it, the plan says so first
 //! ([`super::idle`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rollway_rules::records::Fact;
 use rollway_rules::{Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -48,7 +50,7 @@ const MERGED: usize = 5;
 /// It says first where approved work is left and nothing runs it, on a drive
 /// with no cloud.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, acts, approvals, merged, over, client) = host
+    let (standing, acts, approvals, merged, over, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
@@ -57,6 +59,7 @@ pub async fn plan(host: &mut Host) -> Outcome {
                 reading.approvals()?,
                 reading.merged()?,
                 reading.passed_over()?,
+                reading.starts()?,
                 reading.client().to_owned(),
             ))
         })
@@ -66,6 +69,7 @@ pub async fn plan(host: &mut Host) -> Outcome {
     if let Some(idle) = &idle {
         idle.tell(host);
     }
+    let has_no_cloud = idle.is_some();
     let said = match idle {
         Some(_) => {
             let mut clones = Clones::default();
@@ -76,8 +80,62 @@ pub async fn plan(host: &mut Host) -> Outcome {
         None => BTreeMap::new(),
     };
     let mut answer = drawn(&standing, &approvals, &merged, &said, &over, &client);
+    let drive = has_no_cloud.then(|| host.store.drive().as_str());
+    prioritized(&mut answer.json, &*host.run, drive, &starts);
     answer.json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
     Ok(answer)
+}
+
+/// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
+/// one that it was launched with, by its start in `starts`, or null where it
+/// has none. flume's store is read from the first of those launches on alone,
+/// since a read of the whole is dear. Where it does not read, each unit that
+/// was launched says why as `priority_unread`. `drive` is none on a drive
+/// with the cloud, whose launches this host's flume need not hold.
+fn prioritized(
+    plan: &mut Value,
+    run: &dyn Run,
+    drive: Option<&str>,
+    starts: &BTreeMap<String, (String, i64)>,
+) {
+    let mut units: Vec<&mut Value> = Vec::new();
+    for repository in plan["repositories"].as_array_mut().into_iter().flatten() {
+        let Some(repository) = repository.as_object_mut() else {
+            continue;
+        };
+        for (key, held) in repository {
+            let held = held.as_array_mut().into_iter().flatten();
+            match key.as_str() {
+                "bolts" => units.extend(
+                    held.filter_map(|bolt| bolt["units"].as_array_mut())
+                        .flatten(),
+                ),
+                "no_bolt" => units.extend(held),
+                _ => {}
+            }
+        }
+    }
+    let start = |unit: &Value| starts.get(unit["id"].as_str()?);
+    let first = units.iter().filter_map(|unit| start(unit)).map(|of| of.1);
+    let read = drive.zip(first.min()).map(|(drive, first)| {
+        let records = flume::launches(run, drive, first - 1)?.records.into_iter();
+        let launches = records.filter_map(|record| match record.fact {
+            Fact::Launch(launch) => Some((record.place, launch.priority)),
+            _ => None,
+        });
+        Ok::<BTreeMap<String, Option<i64>>, String>(launches.collect())
+    });
+    for unit in units {
+        let place = start(unit).map(|(place, _)| place);
+        unit["priority"] = Value::Null;
+        match (&read, place) {
+            (Some(Ok(launches)), Some(place)) => {
+                unit["priority"] = json!(launches.get(place).copied().flatten());
+            }
+            (Some(Err(why)), Some(_)) => unit["priority_unread"] = json!(why),
+            _ => {}
+        }
+    }
 }
 
 /// What the agent of each started unit of `standing` waits for from a
@@ -620,6 +678,7 @@ mod tests {
                             "waits": [],
                             "asks": [],
                             "owner": null,
+                            "priority": null,
                         }],
                     }],
                     "merged": [],
@@ -1115,6 +1174,51 @@ mod tests {
             support::write(&host, "v1.ProposalAnswered", yes).await;
             let none = (String::new(), idle([0, 0, 0]));
             assert_eq!(first(&mut host).await, none);
+        });
+    }
+
+    /// Each unit gives the priority that it was launched with: one with a
+    /// number, one with none, and one that no launch started. flume is read
+    /// from the first of the launches on. Where flume does not answer, the
+    /// launched unit says why.
+    #[test]
+    fn the_priority_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let bolt = id(0xb1);
+            let (first, second) = (id(0xc1), id(0xc2));
+            let units = [
+                unit(&first, Some(&bolt), "first", &[]),
+                unit(&second, Some(&bolt), "second", &[&first]),
+            ];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            host.priority = Some(5);
+            crate::commands::run::run(&mut host, None).await.unwrap();
+            host.priority = None;
+            let tidy = [no_bolt(&id(0xc3), "tidy")];
+            support::approved(&host, id(0xa2), &[], &tidy).await;
+            crate::commands::run::run(&mut host, None).await.unwrap();
+
+            let answer = plan(&mut host).await.unwrap();
+            let repository = &answer.json["repositories"][0];
+            let units = &repository["bolts"][0]["units"];
+            assert_eq!(units[0]["priority"], 5, "{units}");
+            assert_eq!(units[1]["priority"], Value::Null);
+            assert_eq!(repository["no_bolt"][0]["name"], "tidy");
+            assert_eq!(repository["no_bolt"][0]["priority"], Value::Null);
+            // The bolt's place is flume's first launch, and `first` its second.
+            let read = world.calls("launches").pop().unwrap();
+            assert_eq!(read[read.len() - 2..], ["--after", "1"]);
+
+            let reads = world.calls("launches").len();
+            world.0.lock().unwrap().slow = Some(reads + 1);
+            let answer = plan(&mut host).await.unwrap();
+            let units = &answer.json["repositories"][0]["bolts"][0]["units"];
+            assert_eq!(units[0]["priority"], Value::Null);
+            assert_eq!(units[0]["priority_unread"], "the store is held");
+            assert_eq!(units[1].get("priority_unread"), None);
         });
     }
 

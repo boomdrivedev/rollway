@@ -35,6 +35,9 @@ pub(super) struct Bolts {
     pub(super) places: Places,
     /// The bolts whose place flume made for this command.
     made: BTreeSet<String>,
+    /// Why flume refused the priority of a bolt's launch, until the pass
+    /// says it.
+    pub(super) no_priority: Option<String>,
     /// Why nothing more is done of a bolt in this pass, by its id.
     pub(super) refused: BTreeMap<String, Change>,
 }
@@ -86,7 +89,7 @@ impl Bolts {
         run: &dyn Run,
         standing: &Standing,
         entered: &BTreeMap<String, String>,
-        (drive, recipient): (&str, Option<&str>),
+        (drive, recipient, priority): (&str, Option<&str>, Option<i64>),
         clones: &mut Clones,
     ) -> Vec<BoltPlace> {
         let mut known = Vec::new();
@@ -100,10 +103,13 @@ impl Bolts {
                     let change = match clones.folder(run, &bolt.repository) {
                         Ok(folder) => Change {
                             command: Some(format!(
-                                "flume launch --kind {KIND} --name {} --repository {} --drive {drive} --recipient {}",
+                                "flume launch --kind {KIND} --name {} --repository {} --drive {drive} --recipient {}{}",
                                 bolt.name,
                                 quoted(&folder),
                                 quoted(recipient.unwrap_or(flume::RECIPIENT).as_ref()),
+                                priority.map_or_else(String::new, |priority| format!(
+                                    " --priority {priority}"
+                                )),
                             )),
                             ..change_of(bolt, What::Waits).with_words(words)
                         },
@@ -153,6 +159,7 @@ impl Bolts {
         bolt: &Bolt,
         drive: &str,
         recipient: Option<&str>,
+        priority: Option<i64>,
         clones: &mut Clones,
     ) -> Option<Change> {
         let made = clones.folder(run, &bolt.repository).and_then(|folder| {
@@ -162,12 +169,14 @@ impl Bolts {
                 kind: KIND.to_owned(),
                 name: bolt.name.clone(),
                 recipient: recipient.map(str::to_owned),
+                priority,
                 ..Launch::default()
             };
             flume::launch(run, &launch)
         });
         match made {
-            Ok(_) => {
+            Ok(place) => {
+                self.no_priority = self.no_priority.take().or(place.no_priority);
                 self.made.insert(bolt.bolt.clone());
                 Some(change_of(bolt, What::Started))
             }
