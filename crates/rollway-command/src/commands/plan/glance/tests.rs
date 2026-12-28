@@ -1,9 +1,14 @@
 use rollway_rules::{Approval, BoltState, Does, Proposal, ProposedUnit};
+use serde_json::{json, Value};
+use weir_resident::kit::{self, Kit, Setup};
 
 use super::*;
+use crate::commands::follow::world::{Step, World};
 use crate::commands::follow::{Change, What};
+use crate::commands::plain_look;
+use crate::commands::plan::plan;
 use crate::commands::run::tests::{bolt, unit};
-use crate::commands::support::{flat, id, plain, tagged, AT, CLAIM, PLACE, ROLLWAY};
+use crate::commands::support::{self, flat, id, plain, tagged, AT, CLAIM, PLACE, ROLLWAY};
 use crate::commands::unit::named;
 
 const HEAD: &str = "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f";
@@ -573,19 +578,23 @@ fn a_plan_with_nothing_left() {
             is(UnitState::Dropped, unit(2, Some(1), "second", &[])),
         ]
     };
-    let page = Made::of(vec![closed], units()).glance().page();
+    let page = Made::of(vec![closed], units()).glance().page(&plain_look());
     assert_eq!(
         flat(&plain(&[page])),
         "Your plan 1 done Nothing is left to do. rollway 1 done \
          The done ones: rollway plan --done"
     );
-    let page = Made::of(vec![bolt(1, "the-bolt")], units()).glance().page();
+    let page = Made::of(vec![bolt(1, "the-bolt")], units())
+        .glance()
+        .page(&plain_look());
     assert_eq!(
         flat(&plain(&[page])),
         "Your plan 1 done rollway 1 done next The goal of the-bolt goes to main next \
          The done ones: rollway plan --done"
     );
-    let page = Made::of(Vec::new(), Vec::new()).glance().page();
+    let page = Made::of(Vec::new(), Vec::new())
+        .glance()
+        .page(&plain_look());
     assert_eq!(flat(&plain(&[page])), "Your plan Nothing is left to do.");
 }
 
@@ -784,10 +793,15 @@ fn made_up() -> Made {
 /// look and from what the page is to say.
 #[test]
 fn the_plan_at_a_glance() {
-    let page = [made_up().glance().page()];
-    let look = |width: usize| page[0].render(&weir_terminal::Look::plain(width));
-    insta::assert_snapshot!("the-plan-in-color-at-80", tagged(&page, 80));
-    insta::assert_snapshot!("the-plan-in-color-at-120", tagged(&page, 120));
+    use weir_terminal::Look;
+    let glance = made_up().glance();
+    let look = |width: usize| {
+        let look = Look::plain(width);
+        glance.page(&look).render(&look)
+    };
+    let color = |width: usize| tagged(&[glance.page(&Look::color(width))], width);
+    insta::assert_snapshot!("the-plan-in-color-at-80", color(80));
+    insta::assert_snapshot!("the-plan-in-color-at-120", color(120));
     insta::assert_snapshot!("the-plan-plain-at-80", look(80));
     insta::assert_snapshot!("the-plan-plain-at-120", look(120));
 }
@@ -799,7 +813,7 @@ fn the_plan_names_no_id_and_no_stage() {
     let mut made = made_up();
     made.over[0].event = "v1.BoltHeld".into();
     let glance = made.glance();
-    for page in [glance.page(), glance.done_page()] {
+    for page in [glance.page(&plain_look()), glance.done_page()] {
         let text = plain(&[page]);
         for no in [
             "00000000", HEAD, "v1.", "@", CLAIM, PLACE, "piece", "example/",
@@ -809,4 +823,88 @@ fn the_plan_names_no_id_and_no_stage() {
         let told = text.replace("waits for you  ", "");
         assert!(!told.contains("for you "), "{text}");
     }
+}
+
+/// The plan of two started units with no bolt, `first` and `second`, whose
+/// places flume gives so.
+async fn of_two(kit: &Kit, first: Value, second: Value) -> crate::commands::Answer {
+    let mut host = support::host(kit, "");
+    let world = World::default();
+    host.run = Box::new(world.clone());
+    let (one, other) = (id(0xc1), id(0xc2));
+    let units = [
+        support::no_bolt(&one, "first"),
+        support::no_bolt(&other, "second"),
+    ];
+    support::approved(&host, id(0xa1), &[], &units).await;
+    for unit in [&one, &other] {
+        let started = json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT});
+        support::write(&host, "v1.UnitStarted", started).await;
+    }
+    world.goes("chore--first", &[Step::Is(first)]);
+    world.goes("chore--second", &[Step::Is(second)]);
+    plan(&mut host, false).await.unwrap()
+}
+
+/// The status of a place whose agent asks `words` of `role`, or of nobody.
+fn asking(words: &str, role: Option<&str>) -> Value {
+    json!({
+        "current": "code",
+        "stages": [{
+            "name": "code", "state": "stopped", "starts": 1, "end": {"addressee": role},
+        }],
+        "waiting_on": {"act": "retry", "stage": "code", "why": "answer", "words": words},
+    })
+}
+
+/// A unit that a role holds back beside one whose agent asks the person: one
+/// waits for them, and not two. The hold gives who put it and two lines of its
+/// reason, and asks nothing.
+#[test]
+fn one_on_hold_beside_one_that_asks() {
+    kit::run(Setup::default(), |kit| async move {
+        let reason = "The oven is cold.\n\nThe baker lights it.\nThe rye goes in then.";
+        let held = json!({
+            "current": "code",
+            "stages": [{"name": "code", "state": "waiting", "starts": 0}],
+            "holds": [{"on": "stage", "stage": "code", "by": "example/planner", "words": reason}],
+            "waiting_on": {"act": "retry", "stage": "code", "why": "on_hold", "words": "on hold"},
+        });
+        let answer = of_two(&kit, held, asking("Which color?", None)).await;
+        let text = answer.text();
+        assert!(
+            text.contains(
+                "waits for you 1 waits on you An agent asks a question rollway show second"
+            ),
+            "{text}"
+        );
+        let line = "next first on hold, by planner, until it is started \
+                    The oven is cold. The baker lights it...";
+        assert!(text.contains(line), "{text}");
+        assert!(!text.contains("The rye goes in then."), "{text}");
+        let units = &answer.json["repositories"][0]["no_bolt"];
+        assert_eq!(units[0]["asks"], json!([]));
+        assert_eq!(units[1]["asks"][0]["words"], "Which color?");
+    });
+}
+
+/// An agent that asks a role beside one that names nobody: one waits for the
+/// person, and not two, and the JSON gives both questions.
+#[test]
+fn a_question_to_a_role_beside_one_to_nobody() {
+    kit::run(Setup::default(), |kit| async move {
+        let role = asking("Which font?", Some("example/design"));
+        let answer = of_two(&kit, role, asking("Which color?", None)).await;
+        let text = answer.text();
+        assert!(
+            text.contains(
+                "waits for you 1 waits on you An agent asks a question rollway show second"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("next first asks design"), "{text}");
+        let units = &answer.json["repositories"][0]["no_bolt"];
+        assert_eq!(units[0]["asks"][0]["words"], "Which font?");
+        assert_eq!(units[1]["asks"][0]["words"], "Which color?");
+    });
 }

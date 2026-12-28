@@ -2,29 +2,28 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: plain(&short.pages)
 ---
- Build these 3 units?
- why: it was asked for, the move of the drive from crew
+ Build these 3 units?                                               7 points, because you asked
 
- boomdrivedev/flume
-   1  move to the next parser                                                    chore, 1 point
-      The words of move-to-the-next-parser.
-      Goes to main by itself once its checks pass.
+ flume
+ 1  move to the next parser                                                      chore, 1 point
+    The words of move-to-the-next-parser.
+    Goes to main by itself when it has passed its checks.
 
- boomdrivedev/rollway
-   The goal of a-drive-plans-in-rollway.
-     new
-     Goes to main by itself once its checks pass.
-     2  rollways commands                                                      change, 3 points
-        The words of rollways-commands.
-        rules: rollway-keeps-the-plan
-     3  signed answers                                                         change, 3 points
-        The words of signed-answers.
-        after: rollways commands
-        rules: rollway-keeps-the-plan
+ rollway
+ The goal of a-drive-plans-in-rollway
+ new bolt a-drive-plans-in-rollway
 
- The agents get more words than are shown here. To read them all:
-   rollway show 000000000000000000000000000000a1 --full
+ 2  rollways commands                                                          change, 3 points
+    The words of rollways-commands.
+    rule: rollway-keeps-the-plan
 
- 000000000000000000000000000000a1
+ 3  signed answers                                                             change, 3 points
+    The words of signed-answers.
+    rule: rollway-keeps-the-plan
+    after 2
 
- approve it with your key: rollway approve
+ The bolt goes to main by itself when both have passed their checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop

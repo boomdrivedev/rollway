@@ -1,7 +1,8 @@
 //! A window that watches the drive's run, wherever that run was started: it
 //! prints what the run writes to the drive's file ([`crate::background`]),
 //! as the run itself would, opens no store and asks flume nothing. Its end
-//! ends the watching and nothing else.
+//! ends the watching and nothing else. A record's text is drawn from its JSON
+//! and from its field `shown`, which no window prints.
 //!
 //! It is `rollway run --follow` beside a run, and what `rollway approve`
 //! goes on with in a terminal, and `rollway start` after its yes.
@@ -14,9 +15,8 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_terminal::Page;
 
-use super::follow::{
-    last_line, not_given, outcome_of, say, slow_line, Change, Doing, Live, Screen, What, SLOW,
-};
+use super::follow::{not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW};
+use super::record::Now;
 use super::run::AT_WORK;
 use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
@@ -67,7 +67,7 @@ pub(super) async fn beside(
     loop {
         if folder.is_amid_a_run() {
             if let Some(priority) = host.priority {
-                say(screen, &[not_given(priority, AT_WORK)]);
+                say(screen, &host.clock, &[not_given(priority, AT_WORK)]);
             }
             return watch(host, Since::LastYes, screen)
                 .await
@@ -191,6 +191,7 @@ impl Written {
         Ok(Answer {
             pages: outcome.map_or(words, |answer| answer.pages),
             json,
+            record: None,
         })
     }
 
@@ -258,7 +259,7 @@ struct Window {
     before: Vec<Line>,
     /// The last line that it took.
     last: Option<Line>,
-    doing: Vec<Doing>,
+    now: Now,
     /// When a slow flume is asked again, where nothing came since.
     asks_again: Option<OffsetDateTime>,
     /// When the window opened.
@@ -272,7 +273,7 @@ impl Window {
             has_begun: false,
             before: Vec::new(),
             last: None,
-            doing: Vec::new(),
+            now: Now::default(),
             asks_again: None,
             opened: Instant::now(),
         }
@@ -314,18 +315,23 @@ impl Window {
         match line {
             // The run looks at Rollway's store beside a slow flume too.
             Line::Read(_) => return,
-            Line::Doing(doing) => self.doing.clone_from(doing),
+            Line::Opens(works) => screen.opens(works),
+            Line::Now(now) => self.now.clone_from(now),
             Line::Record(change, value) if change.change == What::Slow => {
                 if screen.last.is_some() {
                     self.asks_again = again(change);
                     return;
                 }
-                says(screen, change.answer().pages, value);
+                says(screen, change, value);
             }
-            Line::Record(change, value) => says(screen, change.answer().pages, value),
+            Line::Record(change, value) => says(screen, change, value),
             // Another run goes on after it, or it is the window's outcome.
-            Line::Last(_) => self.doing.clear(),
-            Line::Unknown(value) => says(screen, Vec::new(), value),
+            Line::Last(_) => self.now = Now::default(),
+            Line::Unknown(value) => screen.says(&Answer {
+                pages: Vec::new(),
+                json: with_no_shown(value),
+                record: None,
+            }),
         }
         self.asks_again = None;
     }
@@ -337,7 +343,7 @@ impl Window {
         let slow = left.filter(|left| !left.is_zero());
         let slow = slow.map(|left| slow_line(left, SLOW.saturating_sub(left)));
         let watched = self.opened.elapsed();
-        let line = slow.or_else(|| last_line(self.doing.iter(), now, watched));
+        let line = slow.or_else(|| self.now.line(now, watched));
         line.map_or_else(
             || waiting(watched),
             |line| Live {
@@ -359,9 +365,21 @@ fn waiting(watched: Duration) -> Live {
     }
 }
 
-fn says(screen: &mut Screen, pages: Vec<Page>, value: &serde_json::Value) {
-    let json = value.clone();
-    screen.says(&Answer { pages, json });
+/// Says `change` on `screen`, with its JSON as the line `value` has it.
+fn says(screen: &mut Screen, change: &Change, value: &Value) {
+    screen.says(&Answer {
+        json: with_no_shown(value),
+        ..change.answer()
+    });
+}
+
+/// `value`, a line of the file, as `--json` prints it.
+fn with_no_shown(value: &Value) -> Value {
+    let mut value = value.clone();
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("shown");
+    }
+    value
 }
 
 /// When the slow flume of `change` is asked again.
@@ -401,6 +419,7 @@ mod tests {
     use crate::commands::follow::world::{
         begins_anew, screen, support_now, terminal, ticks, works, Step, World,
     };
+    use crate::commands::record::{Doing, Now};
     use crate::commands::support::{self, approved, flat, id, made_bolt, no_bolt, records, unit};
     use crate::commands::{moment, printed};
     use crate::flume::OwnTask;
@@ -639,6 +658,36 @@ mod tests {
         });
     }
 
+    /// The run's file holds what a record's text gives beside its JSON: a
+    /// window prints the text by it, and leaves it out with `--json`.
+    #[test]
+    fn a_window_prints_no_shown_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            let landed = Change {
+                branch: Some("bolt/the-bolt".into()),
+                commit: Some(A.into()),
+                ..Change::of("acme/atlas", "greeting", What::Landed).titled("Greet a friend")
+            };
+            run.lines.write(&landed.line());
+            let written =
+                std::fs::read_to_string(host.store.run().unwrap().path().join("lines.jsonl"));
+            assert!(written
+                .unwrap()
+                .contains("\"shown\":{\"title\":\"Greet a friend\""));
+            run.ends();
+            let (mut screen, told) = screen(pending());
+            watch(&host, Since::LastYes, &mut screen).await.unwrap();
+            assert_eq!(
+                text(&told),
+                "landed    Greet a friend  on the bolt, aaaaaaa\n"
+            );
+            assert_eq!(told.lock().unwrap()[0].json, landed.answer().json);
+            assert!(landed.answer().json.get("shown").is_none());
+        });
+    }
+
     fn is_dead(outcome: Outcome) {
         let printed = printed(&outcome, false);
         assert_eq!(printed.exit, 1);
@@ -671,9 +720,9 @@ mod tests {
                 let printed = printed(&gone, false);
                 assert_eq!(printed.exit, 0);
                 let said = text(&told);
-                let start = "Yes.\nstarted   tidy  from main\ncode      tidy  a Claude begins";
+                let start = "Yes.\nstarted   tidy  from main\ncode      tidy  a Claude writes";
                 assert!(said.starts_with(start), "{said}");
-                assert_eq!(said.contains("landed    tidy  aaaaaaa on main\n"), lands);
+                assert_eq!(said.contains("landed    tidy  on main, aaaaaaa\n"), lands);
                 if lands {
                     assert_eq!(flat(&printed.stdout()), flat(DONE));
                 } else {
@@ -717,7 +766,7 @@ mod tests {
             let said = text(&told);
             assert!(said.starts_with("Yes.\nstarted   tidy"), "{said}");
             assert!(
-                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
             );
             let (later, _) = watched(&host, Since::LastYes).await;
@@ -847,8 +896,9 @@ mod tests {
         });
     }
 
-    /// The live line of a window: an agent at work, one that waits for its
-    /// own task, none at work and a slow flume, each with the note on Ctrl-C.
+    /// The live line of a window: an agent at work beside what asks and what
+    /// is on hold, one that waits for its own task, none at work and a slow
+    /// flume, each with the note on Ctrl-C.
     #[test]
     fn the_live_line_of_a_window() {
         kit::run(Setup::default(), |kit| async move {
@@ -870,22 +920,39 @@ mod tests {
                 ..Change::of("", "flume", What::Slow).with_words(slow_words(BEGINS_WITHIN))
             };
             let slow = slow.answer().json;
-            for (does, is_slow, expected) in [
-                (vec![doing(None)], false, "code greeting: at work for 130s"),
+            let one = |waits| Now {
+                doing: vec![doing(waits)],
+                ..Now::default()
+            };
+            let waiting = Now {
+                asks_you: 1,
+                on_hold: 1,
+                ..one(None)
+            };
+            let idle = Now {
+                asks_you: 1,
+                asks_an_agent: 1,
+                idle_since: Some(began),
+                ..Now::default()
+            };
+            for (now, is_slow, expected) in [
+                (one(None), false, "1 at work for 130s"),
+                (waiting, false, "1 at work for 130s, 1 asks you, 1 on hold"),
+                (idle, false, "nothing at work for 130s, 1 asks you, 1 asks an agent"),
                 (
-                    vec![doing(Some(own))],
+                    one(Some(own)),
                     false,
-                    "code greeting: waits for what it started 130s ago: run the whole suite of the end-to-end tests",
+                    "1 waits for what it started 130s ago: run the whole suite of the end-to-end tests",
                 ),
-                (Vec::new(), false, "no agent works now, watched for 0s"),
+                (Now::default(), false, "no agent works now, watched for 0s"),
                 (
-                    vec![doing(None)],
+                    one(None),
                     true,
                     "Flume is slow to answer; asked again in 30 s, slow for 0s",
                 ),
             ] {
                 let mut run = Run::of(&host, 9).await;
-                run.lines.doing(&does);
+                run.lines.now(&now);
                 if is_slow {
                     run.lines.write(&slow);
                 }

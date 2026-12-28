@@ -126,7 +126,7 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     // answer names the proposal alone.
     let drawn = made.after.as_ref().ok().and_then(|after| {
         let statements = Statements::of(host, after, id);
-        let look = Look::of(host, id, false);
+        let look = Look::of(host, after, id, false, None);
         sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
     });
     let mut made = pages::plain(&format!("proposal {id} is made"));
@@ -277,32 +277,35 @@ mod tests {
                 }]
             );
             assert_eq!(
-                answer.text(),flat(&format!(
+                answer.text(),
+                flat(&format!(
                     "proposal {made} is made\n\
                      \n\
-                     Build these 3 units?\n\
-                     why: it was asked for, the move of the drive from crew\n\
+                     Build these 3 units?   9 points, because you asked\n\
                      \n\
-                     {ROLLWAY}\n\
-                     \x20 A drive plans with Rollway's commands.\n\
-                     \x20   new\n\
-                     \x20   Goes to main by itself once its checks pass.\n\
-                     \x20   1  rollways commands       change, 5 points\n\
-                     \x20       An agent proposes, and a member answers.\n\
-                     \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
-                     \x20   2  signed answers          change, 3 points\n\
-                     \x20       A member's key signs the answer.\n\
-                     \x20       after: rollways commands\n\
+                     rollway\n\
+                     A drive plans with Rollway's commands\n\
+                     new bolt a-drive-plans-in-rollway\n\
                      \n\
-                     {FLUME}\n\
-                     \x20 3  move to the next parser   chore, 1 point\n\
-                     \x20     Goes to main by itself once its checks pass.\n\
+                     1  rollways commands   change, 5 points\n\
+                     \x20  An agent proposes, and a member answers.\n\
+                     \x20  rule: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
                      \n\
-                     The agents get more words than are shown here. To read them all:\n\
-                     \x20 rollway show {made} --full\n\
+                     2  signed answers   change, 3 points\n\
+                     \x20  A member's key signs the answer.\n\
+                     \x20  after 1\n\
                      \n\
-                     {made}\n"
-                )));
+                     The bolt goes to main by itself when both have passed their checks.\n\
+                     \n\
+                     flume\n\
+                     3  move to the next parser   chore, 1 point\n\
+                     \x20  Goes to main by itself when it has passed its checks.\n\
+                     \n\
+                     waits for you  Approve it with your key: rollway approve\n\
+                     \x20 Every word that the agents get: rollway show --full\n\
+                     \x20 Not like this: rollway send-back, or rollway drop\n"
+                ))
+            );
         });
     }
 

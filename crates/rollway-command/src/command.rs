@@ -22,8 +22,9 @@ use std::rc::Rc;
 use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
-use crate::commands::follow::{Followed, Last, Screen};
+use crate::commands::follow::{Followed, Head, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
+use crate::commands::record::Scroll;
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
 use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refused, Stdout, Vars};
@@ -125,16 +126,18 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// The sheet of one proposal, or one unit whole: what it is part of,
-    /// and what waits on you there with the command that answers it
+    /// The sheet of one proposal, with how to approve it, send it back or
+    /// drop it; or one unit whole: what it is part of, and what waits on you
+    /// there with the command that answers it, or who holds it back and why
     Show {
         /// The proposal, by its id or a prefix of it, or the unit, by its
         /// id, its name, a prefix of its id, its title or the start of its
         /// title, else the proposal that waits
         #[arg(value_name = "PROPOSAL OR UNIT")]
         named: Option<String>,
-        /// Every word of a proposal, with each version, id, owner, part and
-        /// change. A unit's answer always gives them
+        /// Every word of a proposal, as it was and as it is now where it
+        /// changes, with each version, id, owner, part and change. A unit's
+        /// answer always gives them
         #[arg(long)]
         full: bool,
     },
@@ -148,7 +151,8 @@ enum Command {
         done: bool,
     },
     /// Approve one part of a waiting proposal, or with --bolt one head of a
-    /// bolt, signed by your security key
+    /// bolt, signed by your security key. It prints the sheet first, and
+    /// Ctrl-C before the touch of the key changes nothing
     Approve(Approving),
     /// Send one part of a waiting proposal back, signed by your security
     /// key
@@ -171,8 +175,9 @@ enum Command {
         #[arg(long, allow_negative_numbers = true)]
         priority: Option<i64>,
         /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a unit,
-        /// with --json as one object on a line
+        /// branch and ask for its landing, and say each change of a unit
+        /// under its title, or who holds it back and why. A program reads
+        /// --json, which gives each change as one object on a line
         #[arg(long)]
         follow: bool,
         /// The number of the yes that this run was started for, in the
@@ -407,7 +412,7 @@ fn run(
             show(terminal, &answer.pages);
             let mut host = host(build, offset, terminal, drive, json);
             return runtime()?.block_on(async {
-                let mut screen = screen(terminal, false);
+                let mut screen = screen(terminal, offset, false);
                 let outcome = commands::ask::wait(&mut host, &mut screen, &planning).await;
                 commands::as_last_read(&host.store, outcome)
             });
@@ -452,9 +457,18 @@ fn has_color(look: &Look) -> bool {
 /// the look's live line where it prints pages in color and the standard error,
 /// on which that line stands, is a terminal too. A program that the command
 /// runs is in a process group of its own, so the Ctrl-C ends none.
-fn screen(terminal: &Terminal, json: bool) -> Screen {
-    let has_last = !json && std::io::stderr().is_terminal() && has_color(&terminal.borrow().look());
+///
+/// In a terminal with color each record is drawn under its unit's title, with
+/// the time of day at `offset`; elsewhere it is one part, which begins with its
+/// first word and which the look wraps at its width.
+fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen {
+    let is_colored = !json && has_color(&terminal.borrow().look());
+    let has_last = is_colored && std::io::stderr().is_terminal();
     let (says, draws) = (Rc::clone(terminal), Rc::clone(terminal));
+    let heads = Rc::clone(terminal);
+    let head = is_colored
+        .then(|| -> Head { Box::new(move |page| show(&heads, std::slice::from_ref(page))) });
+    let mut scroll = is_colored.then(|| Scroll::at(offset));
     let last = has_last.then(|| -> Last {
         Box::new(move |line| {
             let mut terminal = draws.borrow_mut();
@@ -469,10 +483,13 @@ fn screen(terminal: &Terminal, json: bool) -> Screen {
             if json {
                 let mut out = std::io::stdout();
                 let _ = writeln!(out, "{}", answer.json).and_then(|()| out.flush());
+            } else if let (Some(scroll), Some(record)) = (&mut scroll, &answer.record) {
+                show(&says, &[scroll.page(record)]);
             } else {
                 show(&says, &answer.pages);
             }
         }),
+        head,
         last,
         lines: None,
         stop: ctrl_c(),
@@ -481,9 +498,9 @@ fn screen(terminal: &Terminal, json: bool) -> Screen {
 
 /// The screen on which an approval goes on with its work, or none where it
 /// returns: it goes on where it prints text to a terminal.
-fn window(terminal: &Terminal, json: bool) -> Option<Screen> {
+fn window(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Option<Screen> {
     let is_window = !json && std::io::stdout().is_terminal();
-    is_window.then(|| screen(terminal, false))
+    is_window.then(|| screen(terminal, offset, false))
 }
 
 /// Ends once the process gets a Ctrl-C.
@@ -501,6 +518,7 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
 fn unseen() -> Screen {
     Screen {
         say: Box::new(|_| ()),
+        head: None,
         last: None,
         lines: None,
         stop: ctrl_c(),
@@ -640,7 +658,10 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                 bolt,
                 key,
             };
-            commands::start::start(host, &session, &starting, &mut screen(terminal, json)).await
+            {
+                let mut screen = screen(terminal, host.offset, json);
+                commands::start::start(host, &session, &starting, &mut screen).await
+            }
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
         Command::Show { named, full } => commands::show::show(host, named.as_deref(), full).await,
@@ -661,7 +682,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             );
             let approved = approved.await?;
             approved
-                .goes_on(host, window(terminal, json).as_mut())
+                .goes_on(host, window(terminal, host.offset, json).as_mut())
                 .await
         }
         Command::Approve(Approving {
@@ -681,7 +702,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             };
             let approved = answer(host, Given::Approve, answering).await?;
             approved
-                .goes_on(host, window(terminal, json).as_mut())
+                .goes_on(host, window(terminal, host.offset, json).as_mut())
                 .await
         }
         Command::SendBack(answering) => answer(host, Given::SendBack, answering)
@@ -731,7 +752,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             for_yes: None,
         } => {
             host.priority = priority;
-            let mut screen = screen(terminal, json);
+            let mut screen = screen(terminal, host.offset, json);
             commands::follow::follow(host, recipient.as_deref(), &mut screen).await
         }
         Command::Planning(_) => Err(Refused::Words(

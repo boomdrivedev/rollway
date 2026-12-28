@@ -3,43 +3,44 @@ source: crates/rollway-command/src/commands/show.rs
 expression: plain(&sheet.pages)
 ---
  Build these 2 units, and change your plan like this?
- why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
+    6 points, because a claim does not hold yet and you asked
 
- boomdrivedev/rollway
-   The goal of the-new-bolt.
-     new
-     Goes to main by itself once its checks pass.
-     1  to move                                                         moved, change, 3 points
-        The words of to-move.
-        from: the open bolt
-        rules: rollway-keeps-the-plan
-     2  a long first line                                                      change, 3 points
-        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-        The rest.
-        rules: rollway-keeps-the-plan
-   The goal of the-open-bolt.
-     open already
-     Goes to main by itself once its checks pass.
-     3  A greeting says your name                                     changed, change, 3 points
-        was: to change
-        The words of to-change.
-        now: A greeting says your name
-        It reads the name.
-        It says it.
-        changed: its words are new
-        rules: rollway-keeps-the-plan
-     4  to drop                                                       dropped, change, 3 points
-        The words of to-drop.
-        rules: rollway-keeps-the-plan
-     5  no empty line                                                          change, 3 points
-        A first line
-        and a second.
-        after: A greeting says your name
-        rules: rollway-keeps-the-plan
+ rollway
+ The goal of the-new-bolt
+ new bolt the-new-bolt
 
- The agents get more words than are shown here. To read them all:
-   rollway show 000000000000000000000000000000a2 --full
+ 1  to move                                           moved here from The goal of the-open-bolt
+    The words of to-move.
+    rule: rollway-keeps-the-plan
 
- 000000000000000000000000000000a2
+ 2  a long first line                                                          change, 3 points
+    xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    The rest.
+    rule: rollway-keeps-the-plan
 
- approve it with your key: rollway approve
+ The bolt goes to main by itself when both have passed their checks.
+
+ The goal of the-open-bolt
+ open bolt the-open-bolt
+
+ 3  A greeting says your name                                          changed: 5 points, was 3
+    It reads the name.
+    It says it.
+    Its words are new too. "rollway show --full" shows both.
+    rule: rollway-keeps-the-plan
+
+ 4  to drop                                                                             dropped
+    The words of to-drop.
+    rule: rollway-keeps-the-plan
+
+ 5  no empty line                                                              change, 3 points
+    A first line
+    and a second.
+    rule: rollway-keeps-the-plan
+    after 3
+
+ The bolt goes to main by itself when each of its units has passed its checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop

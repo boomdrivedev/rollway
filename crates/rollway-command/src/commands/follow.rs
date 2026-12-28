@@ -14,12 +14,13 @@
 //! of the plan that run do, those alone, after 2 seconds, and up to 10 where
 //! nothing changes. Each place is read in a task of its own, in flume's
 //! short form where that says enough ([`super::places`]), so a slow place
-//! holds back no other and no launch. It reads from the host's clone the commits of a branch whose head moved
-//! ([`commits::new`]). At each look it reads how far Rollway's own store
-//! moved too, so that a yes that is given meanwhile starts its work. It
-//! needs nothing that it keeps: what it says comes from flume's store, the
-//! clone and Rollway's store, so one stopped at any point and started again
-//! starts no unit twice.
+//! holds back no other and no launch. It reads from the host's clone the
+//! commits of a branch whose head moved ([`commits::new`]), and asks sluice
+//! once for each submission that failed which checks failed it. At each look
+//! it reads how far Rollway's own store moved too, so that a yes that is given
+//! meanwhile starts its work. It needs nothing that it keeps: what it says
+//! comes from flume's store, the clone and Rollway's store, so one stopped at
+//! any point and started again starts no unit twice.
 //!
 //! One follow of a drive makes passes at a time, under the drive's lock
 //! ([`crate::background`]), whoever started it: a person, the service
@@ -28,12 +29,14 @@
 //! that ([`super::watch`]) and asks flume nothing.
 //!
 //! In a terminal the last line of a [`Screen`], the look's live line, counts
-//! how long an agent has been at work, or names what it waits for
-//! (each-wait-names-whom-or-what-it-waits-on). While flume is slow with a
-//! place, [`SLOW_WORK`] says so once. Where it does not answer a pass or the
-//! read of its launches in time, that is asked again after 30 seconds, and
-//! [`Silence`] says so and ends the waiting once flume answered nothing for
-//! 30 minutes.
+//! how many agents work, how long the first of them has, and how many places
+//! wait, for the person, for an agent or for the end of a hold
+//! (each-wait-names-whom-or-what-it-waits-on). A place on hold asks nothing:
+//! its record says who holds it, until when and why, with no command. While
+//! flume is slow with a place, [`SLOW_WORK`] says so once. Where it does not
+//! answer a pass or the read of its launches in time, that is asked again after
+//! 30 seconds, and [`Silence`] says so and ends the waiting once flume answered
+//! nothing for 30 minutes.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -48,21 +51,23 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::children::Run;
-use weir_terminal::{LiveLine, Page, Weight, Words};
+use weir_terminal::{LiveLine, Page};
 
-use super::bolts::{approval_awaited, as_told, change_of, is_unasked, Bolts};
+use super::bolts::{approval_awaited, as_told, change_of, goal_of, is_unasked, Bolts};
 use super::idle::Idle;
 use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
-use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
+use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
+use super::run::{has_no_cloud, pass, Clones, Made, Named, Unmade};
 use super::watch::{self, Beside};
 use super::{
     last_value, moment, next_command, refused_of, Answer, Host, Outcome, Refused, FOLLOW, WAITING,
 };
 use crate::background::{Folder, Lines, Lock, Read, Yes};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, Fix, OwnTask, Place, Queued, Waiting};
+use crate::flume::{self, stage_name, Fix, Place, Queued, Waiting};
 use crate::pages;
+use crate::sheet::title_of;
 use crate::store::drive_store::{MergeAsk, Reading};
 
 /// How long a look waits for the next where something changed.
@@ -83,6 +88,9 @@ const SILENT: Duration = Duration::from_secs(30 * 60);
 /// How often the last line of a terminal is drawn, so that its mark turns.
 const TICK: Duration = Duration::from_millis(100);
 
+/// The note of the last line of a run.
+const STOPS: &str = "Ctrl-C: nothing new starts, begun work goes on";
+
 /// How often a run in the background looks whether it can begin.
 const BEGINS: Duration = Duration::from_secs(1);
 
@@ -97,7 +105,7 @@ pub struct Live {
 }
 
 impl Live {
-    fn new(before: impl Into<String>, time: Duration, after: impl Into<String>) -> Live {
+    pub(super) fn new(before: impl Into<String>, time: Duration, after: impl Into<String>) -> Live {
         Live {
             before: before.into(),
             time,
@@ -116,6 +124,9 @@ impl Live {
     }
 }
 
+/// Prints a page that a terminal with color alone gives.
+pub type Head = Box<dyn FnMut(&Page)>;
+
 /// Draws the last line of a terminal in place, or takes it away.
 pub type Last = Box<dyn FnMut(Option<&Live>)>;
 
@@ -124,6 +135,9 @@ pub type Last = Box<dyn FnMut(Option<&Live>)>;
 pub struct Screen {
     /// Says one record or more, as pages or as JSON.
     pub say: Box<dyn FnMut(&Answer)>,
+    /// Prints what stands above the records, or none where they do not go to
+    /// a terminal with color.
+    pub head: Option<Head>,
     /// The last line, which says what goes on now, or none where the lines
     /// go to a file, to a pipe or to a program.
     pub last: Option<Last>,
@@ -138,8 +152,20 @@ impl Screen {
     /// Says `answer` in the place of the last line, and in the run's file.
     pub(crate) fn says(&mut self, answer: &Answer) {
         self.clear();
-        self.keeps(&answer.json);
+        let record = answer.record.as_ref();
+        self.keeps(&record.map_or_else(|| answer.json.clone(), |record| record.line()));
         (self.say)(answer);
+    }
+
+    /// Says how much a run works on, above its records.
+    pub(super) fn opens(&mut self, works: &Works) {
+        if let Some(lines) = &mut self.lines {
+            lines.opens(works);
+        }
+        self.clear();
+        if let (Some(head), Some(page)) = (&mut self.head, works.page()) {
+            head(&page);
+        }
     }
 
     /// Writes `value` to the run's file alone.
@@ -283,7 +309,7 @@ pub(super) fn silence() -> String {
     format!("flume gave no answer for {} minutes", SILENT.as_secs() / 60)
 }
 
-/// The time from `began` to `now` as a person reads it.
+/// The time from `began` to `now` in the words of a record's JSON.
 fn length(began: OffsetDateTime, now: OffsetDateTime) -> String {
     let seconds = (now - began).whole_seconds().max(0);
     let (minutes, hours) = (seconds / 60, seconds / 3600);
@@ -390,6 +416,9 @@ pub struct Change {
     pub finished_at: Option<String>,
     /// When a slow flume is asked again.
     pub asks_again_at: Option<String>,
+    /// What its text gives besides, which is no field of its JSON.
+    #[serde(default, skip_serializing, deserialize_with = "flume::or_none")]
+    pub shown: Shown,
 }
 
 impl Change {
@@ -411,6 +440,7 @@ impl Change {
             started_at: None,
             finished_at: None,
             asks_again_at: None,
+            shown: Shown::default(),
         }
     }
 
@@ -423,56 +453,16 @@ impl Change {
 
     /// The change as a record for a person, and as its JSON.
     pub fn answer(&self) -> Answer {
-        Answer::new(self.page(), json!(self))
+        Answer {
+            record: Some(Box::new(self.clone())),
+            ..Answer::new(self.plain(), json!(self))
+        }
     }
 
-    /// The change as a record, which begins with one word of what happened,
-    /// the same in each look, then the unit, the words and, last, the
-    /// command that answers it.
-    fn page(&self) -> Page {
-        let stage = self.stage.as_deref();
-        if self.change == What::Slow {
-            // It is of no unit.
-            return pages::plain(self.words.as_deref().unwrap_or_default());
-        }
-        let word = match self.change {
-            What::Started => "started",
-            What::Stage | What::Wrote | What::Tasks | What::Done => stage.unwrap_or("works"),
-            What::MergeRequested => "merging",
-            What::MergeCanceled => "taken back",
-            What::UnderTest => "checks",
-            What::SentBack => "sent back",
-            What::Landed => "landed",
-            What::Dropped => "dropped",
-            What::Waits => "waits",
-            What::NotStarted => "not started",
-            What::NotRecorded => "not recorded",
-            What::NotRead => "not read",
-            What::NotEnded => "not ended",
-            What::NotGiven => "not given",
-            What::Slow => "slow",
-        };
-        let mut text = columns(word, &self.unit);
-        let branch = self.branch.as_deref().unwrap_or_default();
-        match (self.change, &self.commit) {
-            (What::Started, _) if !branch.is_empty() => text.push_str(&format!("  from {branch}")),
-            (What::Landed, Some(commit)) => {
-                let short = commit.get(..7).unwrap_or(commit);
-                text.push_str(&format!("  {short} on {branch}"));
-            }
-            _ => {}
-        }
-        if let (What::Waits, Some(stage)) = (self.change, stage) {
-            text.push_str(&format!("  at {stage}"));
-        }
-        if let Some(words) = &self.words {
-            let words: Vec<&str> = words.split_whitespace().collect();
-            text.push_str(&format!("  {}", words.join(" ")));
-        }
-        match &self.command {
-            Some(command) => pages::one(pages::command(&format!("{text}: "), command)),
-            None => pages::one(Words::new(Weight::Plain, text)),
-        }
+    /// The change with the title `title`.
+    pub(super) fn titled(mut self, title: impl Into<String>) -> Change {
+        self.shown.title = title.into();
+        self
     }
 }
 
@@ -480,11 +470,6 @@ impl Change {
 /// person named, because of `words`.
 pub(super) fn not_given(priority: i64, words: &str) -> Change {
     Change::of("", &format!("priority {priority}"), What::NotGiven).with_words(words)
-}
-
-/// The first two columns of a line: `word`, and the name of its unit.
-fn columns(word: &str, unit: &str) -> String {
-    format!("{word:<9} {unit}")
 }
 
 /// What the agents of a place were given.
@@ -501,8 +486,12 @@ pub struct Given {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Followed {
     pub repository: String,
-    /// The name that its lines give.
+    /// The name that its records' JSON gives.
     pub name: String,
+    /// The title that their text gives.
+    pub title: String,
+    /// What stands above its records in a terminal, where that is no title.
+    pub heading: Option<String>,
     /// The place as flume's commands name it.
     pub place: String,
     /// Its id in flume's store.
@@ -515,7 +504,10 @@ pub struct Followed {
 
 impl Followed {
     fn change(&self, change: What) -> Change {
-        Change::of(&self.repository, &self.name, change)
+        let mut change = Change::of(&self.repository, &self.name, change);
+        change.shown.title.clone_from(&self.title);
+        change.shown.heading.clone_from(&self.heading);
+        change
     }
 
     /// The place of `fix`, which flume launched for this one, a bolt's.
@@ -599,6 +591,20 @@ enum Reached {
     Head(String),
 }
 
+impl Told {
+    /// What its place does now, or waits for.
+    pub(super) fn now(&self) -> Now {
+        let mut now = Now::default();
+        now.adds(self);
+        now
+    }
+
+    /// What its agent does, and what the place waits for.
+    pub(super) fn goes(&self) -> (Option<&Doing>, Option<&Change>) {
+        (self.doing.as_ref(), self.waits.as_ref())
+    }
+}
+
 impl Reached {
     /// The commits from here to `head`, or none where there are none to ask
     /// for.
@@ -621,16 +627,6 @@ impl Reached {
 struct Owed {
     stage: AtStage,
     span: Span,
-}
-
-/// What an agent does while nothing new comes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Doing {
-    pub unit: String,
-    pub stage: String,
-    pub began: Option<OffsetDateTime>,
-    /// What it waits for that it started, or none where it works.
-    pub waits: Option<OwnTask>,
 }
 
 /// The commits that the clone gives of a span.
@@ -783,7 +779,17 @@ pub fn changes(
         }));
         told.stage = Some(left);
     }
+    let queued = place.submission.as_ref().and_then(|given| given.queued());
+    let queued = queued.map(|(id, state)| (id.to_owned(), state));
+    let is_moved = queued != told.queued;
+    if let (true, Some((_, Queued::Failed(words)))) = (is_moved, &queued) {
+        // The agent that starts next mends it.
+        let mut sent_back = unit.change(What::SentBack).with_words(words);
+        sent_back.shown.failed.clone_from(&place.failed);
+        said.push(sent_back);
+    }
     if let Some((works, reached)) = turn.next {
+        let again = again(told, unit, place, &works);
         let is_seen = told.found.get(&works.start).copied().flatten();
         let mut stage = AtStage {
             began: place.began().or(is_seen),
@@ -797,7 +803,9 @@ pub fn changes(
             reached,
             is_over: false,
         };
-        said.push(stage.begins(unit, works.is_first, is_seen.is_some()));
+        let mut begins = stage.begins(unit, works.is_first, is_seen.is_some());
+        begins.shown.again = again;
+        said.push(begins);
         if stage.agent.is_some() {
             let head = place.head.as_deref();
             let span = stage.reached.to(head);
@@ -818,17 +826,9 @@ pub fn changes(
         said.extend(tasks(told, unit, place, stage));
     }
     told.doing = at.map(|stage| doing(unit, place, &stage));
-    let queued = place.submission.as_ref().and_then(|given| given.queued());
-    let queued = queued.map(|(id, state)| (id.to_owned(), state));
-    if queued != told.queued {
-        match &queued {
-            Some((_, Queued::UnderTest)) => {
-                said.push(unit.change(What::UnderTest).with_words("Sluice tests it"));
-            }
-            Some((_, Queued::Failed(words))) => {
-                said.push(unit.change(What::SentBack).with_words(words));
-            }
-            _ => {}
+    if is_moved {
+        if let Some((_, Queued::UnderTest)) = &queued {
+            said.push(unit.change(What::UnderTest).with_words("Sluice tests it"));
         }
         told.queued = queued;
     }
@@ -836,7 +836,33 @@ pub fn changes(
         said.extend(waits.clone());
         told.waits = waits;
     }
+    for change in &mut said {
+        change.shown.at.get_or_insert_with(|| moment(now));
+    }
     said
+}
+
+/// That the agent of `unit` starts again at `works`, and whether it mends
+/// what the merge queue failed; none where it starts for the first time, or
+/// where it plans, since each such start is given the same.
+fn again(told: &Told, unit: &Followed, place: &Place, works: &Work) -> Option<Again> {
+    let plans = unit.given.as_ref().is_some_and(|given| given.plans);
+    if plans || works.agent.is_none() {
+        return None;
+    }
+    let given = place.submission.as_ref();
+    let now = given.and_then(|given| given.queued());
+    let before = told.queued.as_ref().map(|(_, queued)| queued);
+    let is_failed = [before, now.as_ref().map(|(_, queued)| queued)]
+        .into_iter()
+        .flatten()
+        .any(|queued| matches!(queued, Queued::Failed(_)));
+    if is_failed {
+        let submits = given.map(|given| given.submits);
+        let submits = submits.filter(|submits| *submits > 0);
+        return Some(Again::Mends(submits.map(|submits| submits + 1)));
+    }
+    (works.start.1 > 1).then_some(Again::GoesOn)
 }
 
 /// Keeps the moment `now` for each start of a stage that no look found
@@ -895,48 +921,6 @@ fn doing(unit: &Followed, place: &Place, stage: &AtStage) -> Doing {
     }
 }
 
-/// The last line of a terminal while the agents `doing` work, or none where
-/// none does: that of the one at work longest, and how many more there are.
-/// Where nobody knows since when that one works, it says for how long this
-/// command has `watched`.
-pub(super) fn last_line<'a>(
-    doing: impl Iterator<Item = &'a Doing>,
-    now: OffsetDateTime,
-    watched: Duration,
-) -> Option<Live> {
-    let since = |began: OffsetDateTime| Duration::try_from(now - began).unwrap_or_default();
-    let mut doing: Vec<&Doing> = doing.collect();
-    doing.sort_by_key(|each| (each.began.is_none(), each.began));
-    let (first, more) = doing.split_first()?;
-    let who = format!("{} {}:", first.stage, first.unit);
-    let more = match more.len() {
-        0 => String::new(),
-        1 => ", and 1 more agent runs".to_owned(),
-        more => format!(", and {more} more agents run"),
-    };
-    Some(match (&first.waits, first.began) {
-        (Some(own), _) => {
-            let what = own.description.iter();
-            let what: String = what.map(|what| format!(": {what}")).collect();
-            let waits = format!("{who} waits for what it started");
-            match own.since {
-                Some(began) => Live::new(waits, since(began), format!(" ago{what}{more}")),
-                None => Live::new(format!("{waits}{what}, watched for"), watched, more),
-            }
-        }
-        (None, Some(began)) => Live::new(format!("{who} at work for"), since(began), more),
-        (None, None) => Live::new(format!("{who} at work, watched for"), watched, more),
-    })
-}
-
-impl Told {
-    /// The last line of a terminal while the agent of this unit alone
-    /// works.
-    pub(super) fn last_line(&self, now: OffsetDateTime, watched: Duration) -> Option<Live> {
-        last_line(self.doing.iter(), now, watched)
-    }
-}
-
 impl AtStage {
     fn change(&self, unit: &Followed, change: What) -> Change {
         Change {
@@ -978,14 +962,17 @@ impl AtStage {
                 (false, Some(rules)) => format!(", with the unit's words and the {rules}"),
             });
         }
-        Change {
+        let mut begins = Change {
             given: given.map(|given| GivenOf {
                 words: !given.plans,
                 claims: given.claims.clone(),
             }),
             started_at: self.began.filter(|_| self.agent.is_some()).map(moment),
             ..self.change(unit, What::Stage).with_words(words)
-        }
+        };
+        // A follow that comes later says when it began.
+        begins.shown.at = self.began.map(moment);
+        begins
     }
 
     fn wrote(&self, unit: &Followed, commit: &Commit) -> Change {
@@ -1057,17 +1044,6 @@ impl AtStage {
     }
 }
 
-/// `claims` as a line names them: the first one's name and how many more,
-/// or none for none.
-fn rules(claims: &[String]) -> Option<String> {
-    let (first, more) = claims.split_first()?;
-    let name = first.split_once('@').map_or(&**first, |(name, _)| name);
-    Some(match more.len() {
-        0 => format!("rule {name}"),
-        more => format!("rules {name} and {more} more"),
-    })
-}
-
 /// The work that goes on at `place`; none where no agent and no command
 /// works.
 fn works(place: &Place) -> Option<Work> {
@@ -1093,18 +1069,27 @@ fn works(place: &Place) -> Option<Work> {
     })
 }
 
-/// A stage's own name in its session's, `<region>.<stage>#<entry>/<session>`.
-fn stage_name(session: &str) -> &str {
-    let stage = session.split_once('#').map_or(session, |(stage, _)| stage);
-    stage.rsplit('.').next().unwrap_or(stage)
-}
-
-/// What `place` waits for from the person, with the command that answers
-/// it, or none.
+/// What `place` waits for: the end of the hold that covers its next move,
+/// with no command; else the answer of the person, or of the role that its
+/// agent asks, with the command that gives it; or none.
 pub fn waits(unit: &Followed, place: &Place) -> Option<Change> {
     if let Some(waiting) = &place.waiting_on {
         // A base place that nobody submitted waits for Rollway's own ask.
-        return (!waiting.is_for_a_request()).then(|| asks(unit, waiting));
+        if waiting.is_for_a_request() {
+            return None;
+        }
+        let mut waits = asks(unit, waiting);
+        if let Some(hold) = place.hold() {
+            let reason = hold.reason.iter().map(|reason| format!(": {reason}"));
+            let words: String = std::iter::once(hold.line()).chain(reason).collect();
+            (waits.words, waits.command) = (Some(words), None);
+            waits.shown.hold = Some(hold);
+        } else if let Some(role) = place.addressee() {
+            waits.shown.asks = Some(Asks::Role(role));
+        } else if waiting.is_question() {
+            waits.shown.asks = Some(Asks::You);
+        }
+        return Some(waits);
     }
     let current = place.current.as_deref()?;
     let stage = place.stages.iter().find(|stage| stage.name == current)?;
@@ -1124,7 +1109,7 @@ pub fn waits(unit: &Followed, place: &Place) -> Option<Change> {
     })
 }
 
-/// The record of the move that `waiting` asks of the person.
+/// The record of the move that `waiting` asks for.
 fn asks(unit: &Followed, waiting: &Waiting) -> Change {
     let stage = waiting.stage.as_deref().unwrap_or_default();
     let command = match (waiting.act.as_str(), waiting.why.as_str()) {
@@ -1279,10 +1264,8 @@ impl StoreRead {
             Err(why) => {
                 let name = "Rollway's store";
                 let change = Change::of("", name, What::NotRead).with_words(why);
-                say(
-                    screen,
-                    &once(told.entry(name.to_owned()).or_default(), change),
-                );
+                let said = once(told.entry(name.to_owned()).or_default(), change);
+                say(screen, &host.clock, &said);
                 false
             }
         }
@@ -1306,7 +1289,9 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut silence = Silence::new();
     let begun = Instant::now();
     let mut has_passed = false;
+    let mut has_opened = false;
     let mut has_hurried = false;
+    let mut idle_since = None;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
     loop {
@@ -1319,14 +1304,14 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                         continue;
                     }
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host)),
+                    Waited::Silent => return Err(silent(host, &told)),
                 }
             }
             // What runs goes on while flume refuses, so a later pass is
             // made again as a look is.
             Err(Unmade::Unread(why)) if has_passed => {
                 silence.is_broken();
-                say(screen, &unread(&mut told, why));
+                say(screen, &host.clock, &unread(&mut told, why));
                 wait = next_look(wait, false);
                 if screen.stopped_within(wait, &|| None).await {
                     return Ok(stopped(host));
@@ -1346,8 +1331,11 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 reads.forget(bolt);
             }
         }
-        say(screen, &ended(&mut fixes, &bolts));
-        say(screen, &passed(&made, &mut told));
+        if !std::mem::replace(&mut has_opened, true) {
+            screen.opens(&works_on(&made));
+        }
+        say(screen, &host.clock, &ended(&mut fixes, &bolts));
+        say(screen, &host.clock, &passed(&made, &mut told));
         if is_slow_pass(&made) {
             // What the pass did is not known whole, so nothing is judged by
             // it: a unit that it launched can read as left.
@@ -1357,7 +1345,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     continue;
                 }
                 Waited::Stopped => return Ok(stopped(host)),
-                Waited::Silent => return Err(silent(host)),
+                Waited::Silent => return Err(silent(host, &told)),
             }
         }
         if turned(&made, &bolts) {
@@ -1389,7 +1377,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             if looked.is_answered {
                 silence.is_answered();
             }
-            say(screen, &looked.said);
+            say(screen, &host.clock, &looked.said);
             if looked.is_slow {
                 silence.says(screen, &host.clock, SLOW_WORK.to_owned());
             } else if looked.is_whole {
@@ -1406,21 +1394,28 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             let live = live.map(|fix| &fix.unit.place);
             let ids = units.iter().map(|each| &each.id).chain(live);
             let told_of = ids.filter_map(|id| told.get(id));
-            let doing: Vec<Doing> = told_of.filter_map(|told| told.doing.clone()).collect();
+            let mut now = Now::default();
+            told_of.for_each(|told| now.adds(told));
+            idle_since = now
+                .doing
+                .is_empty()
+                .then(|| idle_since.unwrap_or_else(|| (host.clock)()));
+            now.idle_since = idle_since;
             if let Some(lines) = &mut screen.lines {
-                lines.doing(&doing);
+                lines.now(&now);
             }
             wait = next_look(wait, !looked.said.is_empty());
             let line = || {
-                if looked.is_slow {
-                    Some(Live::new(
-                        format!("{SLOW_WORK}, slow for"),
-                        silence.slow_for(),
-                        "",
-                    ))
+                let line = if looked.is_slow {
+                    let slow = format!("{SLOW_WORK}, slow for");
+                    Some(Live::new(slow, silence.slow_for(), ""))
                 } else {
-                    last_line(doing.iter(), (host.clock)(), begun.elapsed())
-                }
+                    now.line((host.clock)(), begun.elapsed())
+                };
+                line.map(|line| Live {
+                    note: Some(STOPS),
+                    ..line
+                })
             };
             if screen.stopped_within(wait, &line).await {
                 return Ok(stopped(host));
@@ -1443,13 +1438,13 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 Err(why) if flume::is_slow(&why) => match silence.wait(screen, &host.clock).await {
                     Waited::Over => {}
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host)),
+                    Waited::Silent => return Err(silent(host, &told)),
                 },
                 // flume's host can be starting again, and the next look
                 // asks it once more.
                 Err(why) => {
                     silence.is_broken();
-                    say(screen, &unread(&mut told, why));
+                    say(screen, &host.clock, &unread(&mut told, why));
                 }
             }
             if goes_on {
@@ -1459,10 +1454,28 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     }
 }
 
-/// The refusal of a follow that flume answers nothing.
-fn silent(host: &Host) -> Refused {
+/// How many units of the plan that `made` leaves have not ended.
+fn works_on(made: &Made) -> Works {
+    let units = &made.plan.standing.plan.units;
+    let of = |state: UnitState| units.iter().filter(|unit| unit.state == state).count();
+    Works {
+        at_work: of(UnitState::Started),
+        to_come: of(UnitState::Queued),
+    }
+}
+
+/// The refusal of a follow that flume answers nothing, with each place that
+/// was `told` of as on hold.
+fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
+    let waits = told.values().filter_map(|told| told.waits.as_ref());
+    let held = waits.filter(|waits| waits.shown.hold.is_some());
+    let held = held.map(|waits| {
+        let words = waits.words.as_deref().unwrap_or_default();
+        format!(" {} is {}.", waits.title(), words.trim_end_matches('.'))
+    });
+    let held: String = held.collect();
     Refused::Words(format!(
-        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on. Follow it again: {}",
+        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on.{held} Follow it again: {}",
         silence(),
         next_command(host, FOLLOW)
     ))
@@ -1515,8 +1528,12 @@ fn ended(fixes: &mut [LiveFix], bolts: &Bolts) -> Vec<Change> {
     said
 }
 
-pub(super) fn say(screen: &mut Screen, changes: &[Change]) {
+/// Says each of `changes` on `screen`, one with no time of its own at that of
+/// the `clock`.
+pub(super) fn say(screen: &mut Screen, clock: &dyn Fn() -> OffsetDateTime, changes: &[Change]) {
     for change in changes {
+        let mut change = change.clone();
+        change.shown.at.get_or_insert_with(|| moment(clock()));
         screen.says(&change.answer());
     }
 }
@@ -1547,6 +1564,12 @@ fn once(told: &mut Told, change: Change) -> Vec<Change> {
 /// flume did not answer in time is no change.
 fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
     let mut said = Vec::new();
+    let units = &made.plan.standing.plan;
+    let titled = |unit: &Named, change: What| {
+        let title = units.unit(&unit.unit);
+        let title = title.map(|held| title_of(&held.words, &held.name));
+        Change::of(&unit.repository, &unit.name, change).titled(title.unwrap_or_default())
+    };
     for unit in &made.pass.launched {
         told.entry(unit.clone()).or_default().is_watched = true;
     }
@@ -1572,16 +1595,17 @@ fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
         said.push(Change {
             branch: moved.branch.clone(),
             commit: moved.commit.clone(),
-            ..Change::of(&moved.unit.repository, &moved.unit.name, change)
+            ..titled(&moved.unit, change)
         });
     }
     of_bolts(usize::MAX, &mut said);
-    let units = made.pass.not_started.iter().map(|(unit, why)| {
-        let change = Change::of(&unit.repository, &unit.name, What::NotStarted);
-        (&unit.unit, change, why)
-    });
+    let units = made
+        .pass
+        .not_started
+        .iter()
+        .map(|(unit, why)| (&unit.unit, titled(unit, What::NotStarted), why));
     let unrecorded = made.pass.unrecorded.iter().map(|each| {
-        let change = Change::of(&each.unit.repository, &each.unit.name, What::NotRecorded);
+        let change = titled(&each.unit, What::NotRecorded);
         (&each.unit.unit, change, &each.why)
     });
     let answered = units.chain(unrecorded);
@@ -1629,7 +1653,7 @@ struct Running {
 fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Vec<Running> {
     let mut of = |id: &str,
                   repository: &str,
-                  name: String,
+                  (name, title): (String, String),
                   place: String,
                   at: &str,
                   given: Option<Given>| {
@@ -1637,12 +1661,16 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
             Ok(folder) => Ok(Followed {
                 repository: repository.to_owned(),
                 name,
+                title,
+                heading: None,
                 place,
                 id: Some(at.to_owned()),
                 folder,
                 given,
             }),
-            Err(why) => Err(Change::of(repository, &name, What::NotRead).with_words(why)),
+            Err(why) => Err(Change::of(repository, &name, What::NotRead)
+                .titled(title)
+                .with_words(why)),
         };
         Running {
             id: id.to_owned(),
@@ -1659,7 +1687,8 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         }
         if let Some(unit) = standing.plan.unit(id) {
             let place = flume::place_name(&unit.kind, &unit.name);
-            let name = unit.name.clone();
+            let title = title_of(&unit.words, &unit.name);
+            let name = (unit.name.clone(), title);
             let given = Given {
                 plans: false,
                 claims: unit.claims.clone(),
@@ -1686,7 +1715,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
             running.push(of(
                 &bolt.bolt,
                 &bolt.repository,
-                branch(&bolt.name),
+                (branch(&bolt.name), goal_of(bolt)),
                 name,
                 at,
                 None,
@@ -2042,6 +2071,9 @@ pub(super) mod world {
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
         pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
+        /// The checks that sluice says failed any submission, as it gives
+        /// them.
+        pub(in crate::commands) failed: Value,
     }
 
     /// The words by which [`State::answers`] says that a call was stopped.
@@ -2390,7 +2422,13 @@ pub(super) mod world {
                 "sluice" => {
                     let folder = command.get_current_dir();
                     assert_eq!(folder, Some("/clones/rollway".as_ref()));
-                    state.withdraws(&arguments)
+                    if arguments[0] == "status" {
+                        // The calls of `status` are flume's.
+                        "failed".clone_into(&mut arguments[0]);
+                        Ok(json!({"id": 1, "failed": state.failed}).to_string())
+                    } else {
+                        state.withdraws(&arguments)
+                    }
                 }
                 // This host has no Boom, so each brief goes without an intent.
                 "boom" => return Err(io::ErrorKind::NotFound.into()),
@@ -2459,6 +2497,7 @@ pub(super) mod world {
         let kept = Arc::clone(&told);
         let screen = Screen {
             say: Box::new(move |answer| kept.lock().unwrap().push(answer.clone())),
+            head: None,
             last: None,
             lines: None,
             stop: Box::pin(stop),
@@ -2493,6 +2532,7 @@ pub(super) mod world {
         let (said, drawn) = (Arc::clone(&shown), Arc::clone(&shown));
         let screen = Screen {
             say: Box::new(move |answer| said.lock().unwrap().push(Some(record(answer)))),
+            head: None,
             last: Some(Box::new(move |line| {
                 let (line, mut drawn) = (line.map(words_of), drawn.lock().unwrap());
                 if drawn.last() != Some(&line) {
@@ -2530,12 +2570,13 @@ mod tests {
     };
     use super::*;
     use crate::background::{Line, Reader};
-    use crate::commands::run;
+    use crate::commands::record::{Scroll, Shown};
     use crate::commands::support::{
-        self, approved, flat, id, made_bolt, no_bolt, record, records, unit,
+        self, approved, flat, id, made_bolt, no_bolt, record, records, tagged, unit,
     };
+    use crate::commands::{made_up, run};
     use crate::events::Event;
-    use crate::flume::Launch;
+    use crate::flume::{FailedCheck, FailedChecks, Hold, Launch};
     use crate::store::DriveStore;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -2602,18 +2643,18 @@ mod tests {
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(
                 said,
-                "started   bolt/the-bolt  from main\n\
+                "started   The goal of the-bolt  from main\n\
                  started   first  from bolt/the-bolt\n\
-                 code      first  a Claude begins, with the unit's words and the rule rollway-keeps-the-plan\n\
-                 code      first  a Claude is done, in 0s\n\
+                 code      first  a Claude writes, with your words and the rule rollway-keeps-the-plan\n\
+                 code      first  done, in 0 s\n\
                  checks    first  Sluice tests it\n\
-                 landed    first  aaaaaaa on bolt/the-bolt\n\
+                 landed    first  on the bolt, aaaaaaa\n\
                  started   second  from bolt/the-bolt\n\
-                 code      second  a Claude begins, with the unit's words and the rule rollway-keeps-the-plan\n\
-                 landed    second  bbbbbbb on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
-                 checks    bolt/the-bolt  Sluice tests it\n\
-                 landed    bolt/the-bolt  ccccccc on main\n"
+                 code      second  a Claude writes, with your words and the rule rollway-keeps-the-plan\n\
+                 landed    second  on the bolt, bbbbbbb\n\
+                 merging   The goal of the-bolt  Sluice is asked to merge it\n\
+                 checks    The goal of the-bolt  Sluice tests it\n\
+                 landed    The goal of the-bolt  on main, ccccccc\n"
             );
             done(outcome);
             assert_eq!(world.calls("retry").len(), 1, "one ask for the merge");
@@ -2660,14 +2701,14 @@ mod tests {
             assert_eq!(
                 said,
                 "started   tidy  from main\n\
-                 code      tidy  a Claude begins, with the unit's words\n\
-                 code      tidy  a Claude is done, in 0s\n\
+                 code      tidy  a Claude writes, with your words\n\
+                 code      tidy  done, in 0 s\n\
                  checks    tidy  Sluice tests it\n\
                  sent back tidy  #1 failed on main: sh check.sh.\n\
-                 code      tidy  a Claude works again\n\
-                 code      tidy  a Claude is done, in 0s\n\
+                 code      tidy  a Claude mends it\n\
+                 code      tidy  done, in 0 s\n\
                  checks    tidy  Sluice tests it\n\
-                 landed    tidy  aaaaaaa on main\n"
+                 landed    tidy  on main, aaaaaaa\n"
             );
             done(outcome);
         });
@@ -2697,7 +2738,7 @@ mod tests {
                  This goes on with it.\n"
             );
             assert!(
-                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
             );
             done(outcome);
@@ -2725,12 +2766,12 @@ mod tests {
                 said,
                 "started   asks  from main\n\
                  started   tidy  from main\n\
-                 waits     asks  at code  Which color is it?: \
+                 waits     asks  asks you: \"Which color is it?\": \
                  flume retry chore--asks --stage code --words \"<your answer>\" --repository /clones/rollway\n\
-                 code      tidy  a Claude begins, with the unit's words\n\
-                 landed    tidy  aaaaaaa on main\n\
-                 code      asks  a Claude works again\n\
-                 landed    asks  bbbbbbb on main\n"
+                 code      tidy  a Claude writes, with your words\n\
+                 landed    tidy  on main, aaaaaaa\n\
+                 code      asks  a Claude goes on\n\
+                 landed    asks  on main, bbbbbbb\n"
             );
             done(outcome);
         });
@@ -2829,11 +2870,11 @@ mod tests {
                 assert_eq!(
                     said,
                     [
-                        "taken back bolt/the-bolt  a new unit joined it, so the ask for its merge is taken back",
+                        "taken back The goal of the-bolt  a new unit joined it, so it is not merged yet",
                         "started   second  from bolt/the-bolt",
-                        "landed    second  bbbbbbb on bolt/the-bolt",
-                        "merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it",
-                        "landed    bolt/the-bolt  ccccccc on main",
+                        "landed    second  on the bolt, bbbbbbb",
+                        "merging   The goal of the-bolt  Sluice is asked to merge it",
+                        "landed    The goal of the-bolt  on main, ccccccc",
                     ]
                 );
                 done(outcome);
@@ -2864,7 +2905,7 @@ mod tests {
             world.0.lock().unwrap().landed = Some(C);
             let (said, outcome) = followed(&mut host).await;
             assert!(
-                said.contains("landed    bolt/the-bolt  ccccccc on main\n"),
+                said.contains("landed    The goal of the-bolt  on main, ccccccc\n"),
                 "{said}"
             );
             let words = "its bolt has landed without it, so a new plan moves it";
@@ -2977,7 +3018,7 @@ mod tests {
             let (said, outcome) = followed(&mut host).await;
             assert!(said.contains(words) && said.contains(retry), "{said}");
             assert!(
-                said.ends_with("landed    bolt/the-bolt  ccccccc on main\n"),
+                said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
                 "{said}"
             );
             done(outcome);
@@ -3028,18 +3069,18 @@ mod tests {
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(
                 said,
-                "started   bolt/the-bolt  from main\n\
+                "started   The goal of the-bolt  from main\n\
                  started   first  from bolt/the-bolt\n\
-                 landed    first  aaaaaaa on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
-                 sent back bolt/the-bolt  #3 failed on main.\n\
-                 waits     fix/the-bolt-1  at fix  Which one holds?: \
+                 landed    first  on the bolt, aaaaaaa\n\
+                 merging   The goal of the-bolt  Sluice is asked to merge it\n\
+                 sent back The goal of the-bolt  #3 failed on main.\n\
+                 waits     The goal of the-bolt  asks you: \"Which one holds?\": \
                  flume retry /places/fix--the-bolt-1 --stage fix --words \"<your answer>\" --repository /clones/rollway\n\
-                 code      fix/the-bolt-1  a Claude works again\n\
-                 landed    fix/the-bolt-1  bbbbbbb on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
-                 checks    bolt/the-bolt  Sluice tests it\n\
-                 landed    bolt/the-bolt  ccccccc on main\n"
+                 code      The goal of the-bolt  a Claude goes on\n\
+                 landed    The goal of the-bolt  on the bolt, bbbbbbb\n\
+                 merging   The goal of the-bolt  Sluice is asked to merge it\n\
+                 checks    The goal of the-bolt  Sluice tests it\n\
+                 landed    The goal of the-bolt  on main, ccccccc\n"
             );
             done(outcome);
             assert_eq!(world.calls("retry").len(), 2);
@@ -3061,7 +3102,7 @@ mod tests {
                 let hour = Duration::from_secs(3600);
                 let (said, outcome) = tokio::time::timeout(hour, follow).await.unwrap();
                 assert!(
-                    said.ends_with("landed    bolt/the-bolt  ccccccc on main\n"),
+                    said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
                     "{said}"
                 );
                 done(outcome);
@@ -3089,7 +3130,7 @@ mod tests {
                 said,
                 "started   tidy  from main\n\
                  not read  flume's store  the store is held\n\
-                 landed    tidy  aaaaaaa on main\n"
+                 landed    tidy  on main, aaaaaaa\n"
             );
             done(outcome);
         });
@@ -3414,6 +3455,8 @@ mod tests {
         let unit = Followed {
             repository: "acme/atlas".into(),
             name: "tidy".into(),
+            title: "tidy".into(),
+            heading: None,
             place: "chore--tidy".into(),
             id: None,
             folder: "/my clones/atlas".into(),
@@ -3432,7 +3475,7 @@ mod tests {
         let said = changes(&mut told, &unit, &at("starting", "no"), &[], now);
         assert_eq!(
             record(&said[0].answer()),
-            "waits     tidy  at code  no terminal of flume's opens it, so start it in one: \
+            "waits     tidy  no terminal of flume's opens it, so start it in one: \
              sh -c \"$(flume status chore--tidy --json --repository '/my clones/atlas' | jq -r '.status.places[0].agent.printed')\"\n"
         );
         assert_eq!(
@@ -3463,6 +3506,8 @@ mod tests {
                 unit: Followed {
                     repository: "acme/atlas".into(),
                     name: "greeting".into(),
+                    title: "greeting".into(),
+                    heading: None,
                     place: "change--greeting".into(),
                     id: None,
                     folder: "/clones/atlas".into(),
@@ -3502,7 +3547,7 @@ mod tests {
 
         fn line(&self, seconds: i64) -> Option<String> {
             let now = support_now() + time::Duration::seconds(seconds);
-            let line = self.told.last_line(now, Duration::from_secs(9));
+            let line = self.told.now().line(now, Duration::from_secs(9));
             line.as_ref().map(words_of)
         }
     }
@@ -3530,11 +3575,11 @@ mod tests {
             let mut looks = Looks::new(claims, true);
             assert_eq!(
                 looks.sees(0, code("begun", 1, "base")),
-                format!("code      greeting  a Claude begins, with the unit's words{given}\n")
+                format!("code      greeting  a Claude writes, with your words{given}\n")
             );
             assert_eq!(looks.sees(2, code("begun", 1, "base")), "");
             let again = looks.sees(4, code("begun", 2, "base"));
-            assert_eq!(again, "code      greeting  a Claude works again\n");
+            assert_eq!(again, "code      greeting  a Claude goes on\n");
         }
     }
 
@@ -3554,7 +3599,7 @@ mod tests {
         let start = said.last().unwrap();
         assert_eq!(
             record(&start.answer()),
-            "apply     greeting  a Claude begins\n"
+            "apply     greeting  a Claude writes\n"
         );
         assert_eq!(start.given, None);
     }
@@ -3564,7 +3609,7 @@ mod tests {
     #[test]
     fn an_agents_start_that_a_later_follow_finds() {
         let works =
-            "greeting  a Claude works, with the unit's words and the rule a-greeting-is-friendly\n";
+            "greeting  a Claude writes, with your words and the rule a-greeting-is-friendly\n";
         let mut looks = Looks::new(&[FRIENDLY], false);
         let said = looks.sees(0, code("begun", 1, "base"));
         assert_eq!(said, format!("code      {works}"));
@@ -3576,7 +3621,7 @@ mod tests {
         }]});
         let said = looks.sees(0, place);
         assert_eq!(said, format!("code      {works}"));
-        assert_eq!(looks.line(5).unwrap(), "code greeting: at work for 65s");
+        assert_eq!(looks.line(5).unwrap(), "1 at work for 65s");
     }
 
     /// A fix that a bolt names begins with nothing given.
@@ -3596,7 +3641,7 @@ mod tests {
             world.goes("bolt--the-bolt", &steps);
             world.goes(FIX, &[works(1), Step::Lands(B)]);
             let (said, _) = followed(&mut host).await;
-            let begins = "code      fix/the-bolt-1  a Claude begins\n";
+            let begins = "code      The goal of the-bolt  a Claude writes\n";
             assert!(said.contains(begins), "{said}");
         });
     }
@@ -3622,11 +3667,11 @@ mod tests {
             assert_eq!(
                 said,
                 "started   greeting  from main\n\
-                 code      greeting  a Claude begins, with the unit's words\n\
-                 code      greeting  a Claude wrote: test: greet a friend\n\
-                 code      greeting  a Claude wrote: feat: say hello friend\n\
-                 code      greeting  a Claude is done, 2 commits in 0s\n\
-                 landed    greeting  bbbbbbb on main\n"
+                 code      greeting  a Claude writes, with your words\n\
+                 code      greeting  wrote: test: greet a friend\n\
+                 code      greeting  wrote: feat: say hello friend\n\
+                 code      greeting  done, 2 commits in 0 s\n\
+                 landed    greeting  on main, bbbbbbb\n"
             );
             done(outcome);
             // At the start and where the head moved, and at no other look.
@@ -3657,9 +3702,9 @@ mod tests {
             assert_eq!(
                 said,
                 "started   greeting  from main\n\
-                 code      greeting  a Claude begins, with the unit's words\n\
-                 code      greeting  a Claude wrote: test: greet a friend\n\
-                 landed    greeting  aaaaaaa on main\n"
+                 code      greeting  a Claude writes, with your words\n\
+                 code      greeting  wrote: test: greet a friend\n\
+                 landed    greeting  on main, aaaaaaa\n"
             );
         });
 
@@ -3667,10 +3712,10 @@ mod tests {
         looks.branch = vec![(A, "test: greet a friend")];
         looks.sees(0, code("begun", 1, "base"));
         looks.gives = false;
-        let end = "code      greeting  a Claude is done, in 4s\n";
+        let end = "code      greeting  done, in 4 s\n";
         assert_eq!(looks.sees(4, code("delivered", 1, A)), end);
         looks.gives = true;
-        let wrote = "code      greeting  a Claude wrote: test: greet a friend\n";
+        let wrote = "code      greeting  wrote: test: greet a friend\n";
         assert_eq!(looks.sees(8, code("delivered", 1, A)), wrote);
         assert_eq!(looks.sees(12, code("delivered", 1, A)), "");
     }
@@ -3690,7 +3735,7 @@ mod tests {
         assert_eq!(
             said,
             [
-                "apply     greeting  a Claude begins, with the unit's words\n",
+                "apply     greeting  a Claude writes, with your words\n",
                 "apply     greeting  3 of 13 tasks done\n",
                 "",
                 "apply     greeting  4 of 13 tasks done\n",
@@ -3705,8 +3750,8 @@ mod tests {
         looks.sees(0, code("begun", 1, "base"));
         assert_eq!(
             looks.sees(92, code("delivered", 1, A)),
-            "code      greeting  a Claude wrote: feat: say hello friend\n\
-             code      greeting  a Claude is done, 1 commit in 1m 32s\n"
+            "code      greeting  wrote: feat: say hello friend\n\
+             code      greeting  done, 1 commit in 1 min 32 s\n"
         );
         assert_eq!(looks.sees(94, code("delivered", 1, A)), "");
     }
@@ -3717,12 +3762,12 @@ mod tests {
     fn an_agents_end_with_no_commit() {
         let mut looks = Looks::new(&[], true);
         looks.sees(0, code("begun", 1, "base"));
-        let end = "code      greeting  a Claude is done, no commit in 2h 5m\n";
+        let end = "code      greeting  done, no commit in 2 h 5 min\n";
         assert_eq!(looks.sees(7_509, code("delivered", 1, "base")), end);
 
         let mut looks = Looks::new(&[], true);
         looks.sees(0, code("begun", 1, "base"));
-        let end = "code      greeting  a Claude is done, in 45s\n";
+        let end = "code      greeting  done, in 45 s\n";
         assert_eq!(looks.sees(45, code("delivered", 1, C)), end);
     }
 
@@ -3733,7 +3778,7 @@ mod tests {
         let mut looks = Looks::new(&[], false);
         looks.branch = vec![(A, "feat: say hello friend")];
         looks.sees(0, code("begun", 1, A));
-        let end = "code      greeting  a Claude is done, 1 commit\n";
+        let end = "code      greeting  done, 1 commit\n";
         assert_eq!(looks.sees(92, code("delivered", 1, A)), end);
 
         let mut looks = Looks::new(&[], false);
@@ -3745,7 +3790,7 @@ mod tests {
         }]});
         looks.sees(0, place);
         let stages = [("main.code#1/1", "delivered", 1, Some(A))];
-        let end = "code      greeting  a Claude is done, 1 commit in 1m 32s\n";
+        let end = "code      greeting  done, 1 commit in 1 min 32 s\n";
         assert_eq!(looks.sees(32, at(&stages, "claude", A)), end);
     }
 
@@ -3759,7 +3804,7 @@ mod tests {
             json!({"act": "retry", "stage": "code", "why": "answer", "words": "Which color?"});
         assert_eq!(
             looks.sees(4, place),
-            "waits     greeting  at code  Which color?: flume retry change--greeting \
+            "waits     greeting  asks you: \"Which color?\": flume retry change--greeting \
              --stage code --words \"<your answer>\" --repository /clones/atlas\n"
         );
         assert_eq!(looks.line(5), None);
@@ -3780,10 +3825,10 @@ mod tests {
         ];
         assert_eq!(
             looks.sees(10, at(&stages, "claude", B)),
-            "propose   greeting  a Claude wrote: docs: propose\n\
-             propose   greeting  a Claude is done, 1 commit in 10s\n\
-             apply     greeting  a Claude begins\n\
-             apply     greeting  a Claude wrote: feat: say hello\n"
+            "propose   greeting  wrote: docs: propose\n\
+             propose   greeting  done, 1 commit in 10 s\n\
+             apply     greeting  a Claude writes\n\
+             apply     greeting  wrote: feat: say hello\n"
         );
     }
 
@@ -3799,8 +3844,8 @@ mod tests {
                 world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
                 let records = [
                     "started   tidy  from main\n",
-                    "code      tidy  a Claude begins, with the unit's words\n",
-                    "landed    tidy  aaaaaaa on main\n",
+                    "code      tidy  a Claude writes, with your words\n",
+                    "landed    tidy  on main, aaaaaaa\n",
                 ];
                 if !is_terminal {
                     let (said, _) = followed(&mut host).await;
@@ -3812,7 +3857,8 @@ mod tests {
                 drop(screen);
                 let shown = shown.lock().unwrap().clone();
                 let lines: Vec<&str> = shown.iter().flatten().map(String::as_str).collect();
-                let counts = ["code tidy: at work for 0s", "code tidy: at work for 1s"];
+                let counts = [0, 1].map(|time| format!("1 at work for {time}s | {STOPS}"));
+                let counts = [&*counts[0], &*counts[1]];
                 assert!(
                     lines.starts_with(&[&records[..2], &counts].concat()),
                     "{lines:?}"
@@ -3826,38 +3872,504 @@ mod tests {
         }
     }
 
-    /// A record begins with its word, in color and in plain text: the word is
-    /// what an eye and a search find, and no mark stands before it.
+    /// Each record in both looks. The plain one begins with
+    /// its word, which a search finds, and the unit's title; the one in color
+    /// stands under the title, with a mark of its state and no stage.
     #[test]
     fn a_record_keeps_its_first_word() {
-        let of = |change: What, command: Option<&str>| Change {
+        let of = |change: What| Change {
             stage: Some("code".into()),
+            agent: Some("claude".into()),
             branch: Some("main".into()),
             commit: Some(A.into()),
-            command: command.map(str::to_owned),
-            ..Change::of("example/anchor", "tidy", change)
+            ..Change::of("example/bakery", "rye", change).titled("Bake the rye")
         };
-        for (change, word) in [
-            (of(What::Started, None), "started"),
-            (of(What::Done, None), "code"),
-            (of(What::UnderTest, None), "checks"),
-            (of(What::SentBack, None), "sent back"),
-            (of(What::Landed, None), "landed"),
-            (of(What::Waits, Some("flume retry chore--tidy")), "waits"),
+        let shows = |change: What, shown: Shown| Change {
+            shown: Shown {
+                title: "Bake the rye".into(),
+                ..shown
+            },
+            ..of(change)
+        };
+        let answered = |change: Change| Change {
+            command: Some("flume retry rye".into()),
+            ..change.with_words("Which tin?")
+        };
+        let asks = |asks: Option<Asks>| {
+            answered(shows(
+                What::Waits,
+                Shown {
+                    asks,
+                    ..Shown::default()
+                },
+            ))
+        };
+        let hold = Hold {
+            who: Some("planner".into()),
+            until: "it is started".into(),
+            reason: Some("Not yet.\nThe oven is cold.".into()),
+            question: None,
+        };
+        let check = |check: &str, why: Option<&str>| FailedCheck {
+            check: check.into(),
+            why: why.map(str::to_owned),
+        };
+        let failed = |checks: Vec<FailedCheck>| {
+            let failed = Some(FailedChecks {
+                submission: "7".into(),
+                checks,
+            });
+            let shown = Shown {
+                failed,
+                ..Shown::default()
+            };
+            shows(What::SentBack, shown).with_words("#7 failed on main.")
+        };
+        let took = |seconds: i64| moment(support_now() + time::Duration::seconds(seconds));
+        for (change, plain, color) in [
+            (of(What::Started), "started   Bake the rye  from main", ""),
+            (
+                of(What::Stage),
+                "code      Bake the rye  a Claude writes",
+                "  <cyan>▶</> a Claude writes",
+            ),
+            (
+                Change {
+                    subject: Some("fix: the crust".into()),
+                    ..of(What::Wrote)
+                },
+                "code      Bake the rye  wrote: fix: the crust",
+                "    wrote: fix: the crust",
+            ),
+            (
+                Change {
+                    tasks: Some(Tally { done: 3, total: 9 }),
+                    ..of(What::Tasks)
+                },
+                "code      Bake the rye  3 of 9 tasks done",
+                "    3 of 9 tasks done",
+            ),
+            (
+                Change {
+                    commits: Some(1),
+                    started_at: Some(took(0)),
+                    finished_at: Some(took(220)),
+                    ..of(What::Done)
+                },
+                "code      Bake the rye  done, 1 commit in 3 min 40 s",
+                "  <green>✓</> done, 1 commit in 3 min 40 s",
+            ),
+            (
+                of(What::MergeRequested),
+                "merging   Bake the rye  Sluice is asked to merge it",
+                "  <cyan>▶</> Sluice is asked to merge it",
+            ),
+            (
+                of(What::MergeCanceled),
+                "taken back Bake the rye  a new unit joined it, so it is not merged yet",
+                "  <dim>·</> a new unit joined it, so it is not merged yet",
+            ),
+            (
+                of(What::UnderTest),
+                "checks    Bake the rye  Sluice tests it",
+                "  <cyan>▶</> Sluice tests it",
+            ),
+            (
+                failed(Vec::new()),
+                "sent back Bake the rye  #7 failed on main.",
+                "  <red>✗</> sent back: #7 failed on main.",
+            ),
+            (
+                failed(vec![
+                    check("lint", None),
+                    check("specs", Some("could not run, no host took it")),
+                ]),
+                "sent back Bake the rye  lint failed; specs failed: could not run, no host took it; why: sluice wait 7",
+                "  <red>✗</> lint failed\n         <dim>why: </><cyan>sluice wait 7</>\n       <red>✗</> specs failed: could not run, no host took it",
+            ),
+            (
+                of(What::Landed),
+                "landed    Bake the rye  on main, aaaaaaa",
+                "  <green>✓</> landed on main, aaaaaaa",
+            ),
+            (
+                Change {
+                    branch: Some("bolt/bread-by-noon".into()),
+                    ..of(What::Landed)
+                },
+                "landed    Bake the rye  on the bolt, aaaaaaa",
+                "  <green>✓</> landed on the bolt, aaaaaaa",
+            ),
+            (
+                of(What::Dropped),
+                "dropped   Bake the rye",
+                "  <red>✗</> dropped",
+            ),
+            (
+                asks(Some(Asks::You)),
+                "waits     Bake the rye  asks you: \"Which tin?\": flume retry rye",
+                "  <yellow>?</> <bold>asks you: \"Which tin?\"</>\n         <dim>answer: </><cyan>flume retry rye</>",
+            ),
+            (
+                asks(Some(Asks::Role("design".into()))),
+                "waits     Bake the rye  asks design: \"Which tin?\"",
+                "  <dim>·</> asks design: \"Which tin?\"",
+            ),
+            (
+                asks(None),
+                "waits     Bake the rye  Which tin?: flume retry rye",
+                "  <yellow>?</> <bold>waits for you: Which tin?</>\n         <dim>run: </><cyan>flume retry rye</>",
+            ),
+            (
+                shows(
+                    What::Waits,
+                    Shown {
+                        hold: Some(hold),
+                        ..Shown::default()
+                    },
+                ),
+                "waits     Bake the rye  on hold, by planner, until it is started: Not yet. The oven is cold.",
+                "  <dim>·</> on hold, by planner, until it is started\n         Not yet.\n         The oven is cold.",
+            ),
+            (
+                of(What::NotStarted).with_words("no clone"),
+                "not started Bake the rye  no clone",
+                "  <red>✗</> not started: no clone",
+            ),
+            (
+                of(What::NotRecorded).with_words("no store"),
+                "not recorded Bake the rye  no store",
+                "  <red>✗</> not recorded: no store",
+            ),
+            (
+                of(What::NotRead).with_words("no store"),
+                "not read  Bake the rye  no store",
+                "  <red>✗</> not read: no store",
+            ),
+            (
+                of(What::NotEnded).with_words("no store"),
+                "not ended Bake the rye  no store",
+                "  <red>✗</> not ended: no store",
+            ),
+            (
+                of(What::NotGiven).with_words("no store"),
+                "not given Bake the rye  no store",
+                "  <red>✗</> not given: no store",
+            ),
         ] {
-            let page = change.page();
-            let (plain, color) = (
-                weir_terminal::Look::plain(80),
-                weir_terminal::Look::color(80),
-            );
-            for look in [plain, color] {
-                let line = page.render(&look);
-                assert!(line.starts_with(&format!(" {word:<9} tidy")), "{line:?}");
-                // A command alone has a color.
-                let is_dressed = look == color && change.command.is_some();
-                assert_eq!(line.contains('\u{1b}'), is_dressed, "{line:?}");
+            assert_eq!(record(&change.answer()), format!("{plain}\n"));
+            let mut page = Page::new();
+            change.lines(&mut page, "3:52");
+            let shown = match color {
+                "" => String::new(),
+                color => format!(" <dim>3:52</>{color}\n"),
+            };
+            assert_eq!(tagged(&[page], 80), shown, "{plain}");
+        }
+        // It is of no unit, and has no time.
+        let slow = Change::of("", "flume", What::Slow).with_words(SLOW_WORK);
+        assert_eq!(record(&slow.answer()), format!("{SLOW_WORK}\n"));
+        let page = Scroll::at(None).page(&slow);
+        assert_eq!(tagged(&[page], 80), format!(" {SLOW_WORK}\n"));
+    }
+
+    /// The records of two units in turn: the title stands above them where the
+    /// unit changes, and the time where it is another than the last.
+    #[test]
+    fn two_units_in_turn() {
+        let wrote = |title: &str, at: &str, subject: &str| {
+            let mut wrote = Change {
+                subject: Some(subject.into()),
+                ..Change::of("example/bakery", title, What::Wrote).titled(title)
+            };
+            wrote.shown.at = Some(format!("2026-12-11T{at}Z"));
+            wrote
+        };
+        let mut scroll = Scroll::at(None);
+        let pages = [
+            wrote("Bake the rye", "09:05:01", "feat: the dough"),
+            wrote("Bake the rolls", "09:05:40", "feat: the rolls"),
+            wrote("Bake the rye", "21:06:00", "feat: the crust"),
+            wrote("Bake the rye", "21:06:59", "fix: the crust"),
+            wrote("Bake the rye", "21:07:00", "docs: the crust"),
+        ]
+        .map(|change| scroll.page(&change));
+        assert_eq!(
+            tagged(&pages, 80),
+            "\n <dim>9:05</>  <bold>Bake the rye</>\n         wrote: feat: the dough\n\
+             \n <dim>9:05</>  <bold>Bake the rolls</>\n         wrote: feat: the rolls\n\
+             \n <dim>9:06</>  <bold>Bake the rye</>\n         wrote: feat: the crust\n         \
+             wrote: fix: the crust\n <dim>9:07</>    wrote: docs: the crust\n"
+        );
+    }
+
+    /// An agent that starts once the merge queue failed its unit mends it, at
+    /// the try that flume's number of submissions gives, or at none. The
+    /// checks that failed come before it, in both of the looks' values.
+    #[test]
+    fn the_try_that_mends() {
+        for (submits, says) in [
+            (Some(1), "a Claude mends it, second try"),
+            (Some(2), "a Claude mends it, third try"),
+            (None, "a Claude mends it"),
+        ] {
+            for is_one_look in [false, true] {
+                let mut looks = Looks::new(&[FRIENDLY], true);
+                looks.sees(0, code("begun", 1, "base"));
+                let submission = json!({
+                    "read": {"found": {"submission": {
+                        "id": "7", "state": {"failed": {"words": "#7 failed."}},
+                    }}},
+                    "submits": submits,
+                });
+                if !is_one_look {
+                    let mut failed = code("delivered", 1, "base");
+                    failed["submission"] = submission.clone();
+                    let said = looks.sees(60, failed);
+                    assert!(said.ends_with("sent back greeting  #7 failed.\n"), "{said}");
+                }
+                let mut works = code("begun", 2, "base");
+                works["submission"] = submission;
+                let said = looks.sees(90, works);
+                let starts = format!("code      greeting  {says}\n");
+                assert!(said.ends_with(&starts), "{is_one_look}: {said}");
+                assert_eq!(said.contains("sent back"), is_one_look, "{said}");
             }
         }
+    }
+
+    /// The place `chore--<name>` waits at `code` for the answer to `words`,
+    /// which its agent asks `role`, or nobody.
+    fn asking(words: &str, role: Option<&str>) -> Step {
+        Step::Is(json!({
+            "current": "code",
+            "stages": [{
+                "name": "code", "state": "stopped", "starts": 1, "end": {"addressee": role},
+            }],
+            "waiting_on": {"act": "retry", "stage": "code", "why": "answer", "words": words},
+        }))
+    }
+
+    /// Follows the units `first` and `second` in a terminal, whose places
+    /// stand so for some looks and then land. Gives the records as JSON, and
+    /// what the terminal gave.
+    async fn two_that_wait(kit: &Kit, first: Step, second: Step) -> (Vec<Value>, Vec<String>) {
+        let (mut host, world) = host(kit);
+        ticks(&mut host);
+        let units = [no_bolt(&id(0xc1), "first"), no_bolt(&id(0xc2), "second")];
+        approved(&host, id(0xa1), &[], &units).await;
+        for (place, waits) in [("chore--first", first), ("chore--second", second)] {
+            world.goes(
+                place,
+                &[waits.clone(), waits.clone(), waits, Step::Lands(A)],
+            );
+        }
+        let (mut screen, shown) = terminal(pending());
+        done(follow(&mut host, None, &mut screen).await);
+        drop(screen);
+        let records = lines(&host, |line| matches!(line, Line::Record(..)));
+        let records = records.into_iter().map(|line| match line {
+            Line::Record(change, _) => change.answer().json,
+            _ => unreachable!(),
+        });
+        let waits = records.filter(|value| value["change"] == "waits").collect();
+        let shown = shown.lock().unwrap().iter().flatten().cloned().collect();
+        (waits, shown)
+    }
+
+    /// A unit that a role holds back beside one whose agent asks the person:
+    /// the hold is said once, with its reason and no command.
+    #[test]
+    fn a_hold_beside_a_question_in_a_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = Step::Is(json!({
+                "current": "code",
+                "stages": [{"name": "code", "state": "waiting", "starts": 0}],
+                "holds": [{
+                    "on": "stage", "stage": "code", "by": "example/planner",
+                    "words": "Not before Monday.",
+                }],
+                "waiting_on": {"act": "retry", "stage": "code", "why": "on_hold", "words": "on hold"},
+            }));
+            let (waits, shown) = two_that_wait(&kit, held, asking("Which color?", None)).await;
+            let said: Vec<&String> = shown
+                .iter()
+                .filter(|each| each.starts_with("waits"))
+                .collect();
+            assert_eq!(
+                said,
+                [
+                    "waits     first  on hold, by planner, until it is started: Not before Monday.\n",
+                    "waits     second  asks you: \"Which color?\": flume retry chore--second --stage code \
+                     --words \"<your answer>\" --repository /clones/rollway\n",
+                ]
+            );
+            assert_eq!(waits.len(), 2, "{waits:?}");
+            assert_eq!(waits[0]["command"], Value::Null);
+            assert_eq!(
+                waits[0]["words"],
+                "on hold, by planner, until it is started: Not before Monday."
+            );
+            assert!(waits[0].get("shown").is_none(), "{}", waits[0]);
+            let live = format!("nothing at work for 0s, 1 asks you, 1 on hold | {STOPS}");
+            assert!(shown.contains(&live), "{shown:?}");
+        });
+    }
+
+    /// An agent that asks a role beside one that names nobody: one waits for
+    /// the person, and the JSON of both is that of a question.
+    #[test]
+    fn a_question_to_a_role_beside_one_to_nobody() {
+        kit::run(Setup::default(), |kit| async move {
+            let role = asking("Which font?", Some("example/design"));
+            let (waits, shown) = two_that_wait(&kit, role, asking("Which color?", None)).await;
+            let said: Vec<&String> = shown
+                .iter()
+                .filter(|each| each.starts_with("waits"))
+                .collect();
+            assert_eq!(said[0], "waits     first  asks design: \"Which font?\"\n");
+            assert!(
+                said[1].starts_with("waits     second  asks you: \"Which color?\": flume retry")
+            );
+            assert_eq!(said.len(), 2, "{said:?}");
+            for (value, words) in waits.iter().zip(["Which font?", "Which color?"]) {
+                assert_eq!(value["words"], words);
+                let command = value["command"].as_str().unwrap();
+                assert!(command.starts_with("flume retry chore--"), "{command}");
+            }
+            let live = format!("nothing at work for 0s, 1 asks you, 1 asks an agent | {STOPS}");
+            assert!(shown.contains(&live), "{shown:?}");
+        });
+    }
+
+    /// The checks that sluice says failed a submission are asked for once, and
+    /// each is said with the reason that it gives.
+    #[test]
+    fn a_unit_sent_back_with_its_checks() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.0.lock().unwrap().failed = json!([
+                {"task": "check-static"},
+                {"task": "check-openspec", "not_run": "no host took it"},
+            ]);
+            let failed = queued("7", json!({"failed": {"words": "#7 failed on main."}}));
+            let steps = [
+                works(1),
+                failed.clone(),
+                failed.clone(),
+                failed,
+                Step::Lands(A),
+            ];
+            world.goes("chore--tidy", &steps);
+            let (said, outcome) = followed(&mut host).await;
+            done(outcome);
+            let line =
+                "sent back tidy  check-static failed; check-openspec failed: could not run, \
+                        no host took it; why: sluice wait 7\n";
+            assert_eq!(said.matches(line).count(), 1, "{said}");
+            assert_eq!(world.calls("failed").len(), 1);
+        });
+    }
+
+    /// The first line of a run in a terminal with color: how many units it
+    /// works on, of a plan that has some left.
+    #[test]
+    fn the_heading_of_a_run() {
+        for (at_work, to_come, expected) in [
+            (
+                3,
+                3,
+                Some(("Rollway works on 6 units", "3 at work, 3 to come")),
+            ),
+            (0, 1, Some(("Rollway works on 1 unit", "1 to come"))),
+            (2, 0, Some(("Rollway works on 2 units", "2 at work"))),
+            (0, 0, None),
+        ] {
+            let page = Works { at_work, to_come }.page();
+            let shown = page.map(|page| tagged(&[page], 80));
+            let expected = expected.map(|(title, note)| {
+                let between = " ".repeat(78 - title.len() - note.len());
+                format!(" <bold>{title}</>{between}<dim>{note}</>\n")
+            });
+            assert_eq!(shown, expected);
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[works(1), Step::Lands(A)]);
+            world.goes("change--second", &[works(1), Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            let heads: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::default();
+            let kept = std::rc::Rc::clone(&heads);
+            let (mut screen, _) = screen(pending());
+            screen.head = Some(Box::new(move |page| {
+                let page = support::plain(std::slice::from_ref(page));
+                kept.borrow_mut().push(flat(&page));
+            }));
+            done(follow(&mut host, None, &mut screen).await);
+            let expected = "Rollway works on 2 units 1 at work, 1 to come";
+            assert_eq!(*heads.borrow(), [expected]);
+            let opens = lines(&host, |line| matches!(line, Line::Opens(_)));
+            let works = Works {
+                at_work: 1,
+                to_come: 1,
+            };
+            assert_eq!(opens, [Line::Opens(works)]);
+        });
+    }
+
+    /// The made-up run, in color and plain, in a narrow terminal and in one
+    /// wider than a page grows. That in color names no stage but in a command.
+    /// Each record of the plain one begins with its word, and wraps at the
+    /// width.
+    #[test]
+    fn the_run_at_a_glance() {
+        let records = made_up::run();
+        let mut scroll = Scroll::at(None);
+        let mut color = vec![made_up::WORKS.page().unwrap()];
+        color.extend(records.iter().map(|change| scroll.page(change)));
+        let plain: Vec<Page> = records.iter().map(Change::plain).collect();
+        let look = |width: usize| -> String {
+            let look = weir_terminal::Look::plain(width);
+            plain.iter().map(|page| page.render(&look)).collect()
+        };
+        for width in [80, 120] {
+            let run = tagged(&color, width);
+            let told = run.lines().filter(|line| !line.contains("--"));
+            let told: Vec<&str> = told.collect();
+            for stage in ["code", "propose", "apply"] {
+                assert!(!told.join("\n").contains(stage), "{stage}: {run}");
+            }
+            insta::assert_snapshot!(format!("the-run-at-a-glance-in-color-at-{width}"), run);
+            let run = look(width);
+            insta::assert_snapshot!(format!("the-run-at-a-glance-plain-at-{width}"), run);
+        }
+        let words = [
+            "started",
+            "code",
+            "started",
+            "propose",
+            "code",
+            "code",
+            "checks",
+            "sent back",
+            "code",
+            "landed",
+            "apply",
+            "waits",
+            "started",
+            "waits",
+        ];
+        for (page, word) in plain.iter().zip(words) {
+            for (width, most) in [(80, 80), (120, 96)] {
+                let record = page.render(&weir_terminal::Look::plain(width));
+                assert!(record.starts_with(&format!(" {word:<9} ")), "{record}");
+                let is_within = record.lines().all(|line| line.chars().count() <= most);
+                assert!(is_within, "{record}");
+            }
+        }
+        assert_eq!(plain.len(), words.len());
     }
 
     /// The live line of an agent at work, with and without a known start,
@@ -3868,10 +4380,10 @@ mod tests {
         let mut looks = Looks::new(&[], true);
         looks.sees(0, code("begun", 1, "base"));
         let line = |looks: &Looks| looks.line(130).unwrap();
-        assert_eq!(line(&looks), "code greeting: at work for 130s");
+        assert_eq!(line(&looks), "1 at work for 130s");
         let mut late = Looks::new(&[], false);
         late.sees(0, code("begun", 1, "base"));
-        assert_eq!(line(&late), "code greeting: at work, watched for 9s");
+        assert_eq!(line(&late), "1 at work, watched for 9s");
 
         let since = |seconds: i64| {
             (support_now() + time::Duration::seconds(130 - seconds)).unix_timestamp()
@@ -3890,39 +4402,62 @@ mod tests {
             place["agent"]["own_work"] = json!("yes");
             place["agent"]["own_tasks"] = tasks;
             looks.sees(120, place);
-            let expected = format!("code greeting: waits for what it started{waits}");
+            let expected = format!("1 waits for what it started{waits}");
             assert_eq!(line(&looks), expected);
         }
     }
 
-    /// Of several agents the last line is that of the one at work longest.
+    /// How many agents work and for how long the longest, then what asks and
+    /// what is on hold; and since when nothing works.
     #[test]
     fn the_last_line_of_several_agents() {
+        let at = |seconds: i64| support_now() + time::Duration::seconds(seconds);
         let doing = |unit: &str, began: Option<i64>| Doing {
             unit: unit.into(),
             stage: "code".into(),
-            began: began.map(|began| support_now() + time::Duration::seconds(began)),
+            began: began.map(at),
             waits: None,
         };
-        let all = [
+        let all = vec![
             doing("late", Some(30)),
             doing("unknown", None),
             doing("first", Some(10)),
         ];
-        let line = |doing: &[Doing]| {
-            last_line(
-                doing.iter(),
-                support_now() + time::Duration::seconds(60),
-                Duration::ZERO,
-            )
-            .as_ref()
-            .map(words_of)
+        let one = Now {
+            doing: all.clone(),
+            asks_you: 1,
+            on_hold: 1,
+            ..Now::default()
         };
-        let expected = "code first: at work for 50s, and 2 more agents run";
-        assert_eq!(line(&all).as_deref(), Some(expected));
-        let expected = "code late: at work for 30s, and 1 more agent runs";
-        assert_eq!(line(&all[..2]).as_deref(), Some(expected));
-        assert_eq!(line(&[]), None);
+        let both = Now {
+            doing: all[..2].to_vec(),
+            asks_you: 2,
+            asks_an_agent: 1,
+            ..Now::default()
+        };
+        let idle = Now {
+            asks_you: 1,
+            asks_an_agent: 2,
+            idle_since: Some(at(20)),
+            ..Now::default()
+        };
+        let unknown = Now {
+            doing: vec![doing("unknown", None), doing("another", None)],
+            ..Now::default()
+        };
+        for (now, expected) in [
+            (one, Some("3 at work for 50s, 1 asks you, 1 on hold")),
+            (both, Some("2 at work for 30s, 2 ask you, 1 asks an agent")),
+            (
+                idle,
+                Some("nothing at work for 40s, 1 asks you, 2 ask an agent"),
+            ),
+            (unknown, Some("2 at work, watched for 9s")),
+            (Now::default(), None),
+        ] {
+            let line = now.line(at(60), Duration::from_secs(9));
+            assert_eq!(line.as_ref().map(words_of).as_deref(), expected);
+        }
     }
 
     const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
@@ -3955,8 +4490,8 @@ mod tests {
                 said,
                 format!(
                     "started   tidy  from main\n\
-                     code      tidy  a Claude begins, with the unit's words\n\
-                     {GOES_ON}landed    tidy  aaaaaaa on main\n"
+                     code      tidy  a Claude writes, with your words\n\
+                     {GOES_ON}landed    tidy  on main, aaaaaaa\n"
                 )
             );
             done(outcome);
@@ -3997,8 +4532,8 @@ mod tests {
             let said: String = records(&told);
             for line in [
                 GOES_ON,
-                "code      tidy  a Claude begins, with the unit's words\n",
-                "landed    tidy  aaaaaaa on main\n",
+                "code      tidy  a Claude writes, with your words\n",
+                "landed    tidy  on main, aaaaaaa\n",
             ] {
                 assert!(said.contains(line), "{line}: {said}");
             }
@@ -4040,13 +4575,13 @@ mod tests {
                 for line in [
                     format!("started   {name}  from main\n"),
                     format!("code      {name}  a Claude "),
-                    format!("landed    {name}  {commit} on main\n"),
+                    format!("landed    {name}  on main, {commit}\n"),
                 ] {
                     assert_eq!(said.matches(&line).count(), 1, "{line}: {said}");
                 }
             }
             assert!(
-                said.contains("at code  Which color?: flume retry"),
+                said.contains("asks you: \"Which color?\": flume retry"),
                 "{said}"
             );
             assert_eq!(said.matches("Flume is slow").count(), 1, "{said}");
@@ -4106,8 +4641,8 @@ mod tests {
                     said,
                     format!(
                         "{SLOWLY}started   tidy  from main\n\
-                         code      tidy  a Claude begins, with the unit's words\n\
-                         landed    tidy  aaaaaaa on main\n"
+                         code      tidy  a Claude writes, with your words\n\
+                         landed    tidy  on main, aaaaaaa\n"
                     ),
                     "{stops:?}"
                 );
@@ -4226,11 +4761,17 @@ mod tests {
                     usize::from(!is_terminal)
                 );
                 let records = lines(&host, |line| matches!(line, Line::Record(..)));
-                let mut kept = records.iter().map(|line| match line {
-                    Line::Record(_, value) => value.clone(),
+                let kept = records.iter().map(|line| match line {
+                    Line::Record(_, value) => {
+                        // The file alone gives what its text says besides.
+                        let mut value = value.clone();
+                        let shown = value.as_object_mut().unwrap().remove("shown");
+                        assert!(shown.is_some() || value["change"] == "slow", "{value}");
+                        value
+                    }
                     _ => unreachable!(),
                 });
-                let kept: Vec<Value> = kept.by_ref().collect();
+                let kept: Vec<Value> = kept.collect();
                 assert_eq!(kept.iter().filter(is_slow).count(), 1);
                 let rest = |of: &[Value]| -> Vec<Value> {
                     of.iter().filter(|each| !is_slow(each)).cloned().collect()
@@ -4239,7 +4780,7 @@ mod tests {
                 let file = lines(&host, |_| true);
                 assert!(matches!(&file[0], Line::Read(read) if read.yes == 2));
                 assert_eq!(file.last(), Some(&Line::Last(answer.json)));
-                let does = |line: &Line| matches!(line, Line::Doing(does) if !does.is_empty());
+                let does = |line: &Line| matches!(line, Line::Now(now) if !now.doing.is_empty());
                 assert_eq!(file.iter().filter(|line| does(line)).count(), 1);
             });
         }
@@ -4251,7 +4792,7 @@ mod tests {
             std::fs::create_dir_all(folder.path().join("lines.jsonl")).unwrap();
             let (said, outcome) = followed(&mut host).await;
             assert!(
-                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
             );
             done(outcome);
@@ -4359,8 +4900,8 @@ mod tests {
                 said,
                 format!(
                     "started   tidy  from main\n\
-                     code      tidy  a Claude begins, with the unit's words\n\
-                     {GOES_ON}landed    tidy  aaaaaaa on main\n"
+                     code      tidy  a Claude writes, with your words\n\
+                     {GOES_ON}landed    tidy  on main, aaaaaaa\n"
                 )
             );
             done(outcome);

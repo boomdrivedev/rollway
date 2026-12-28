@@ -701,8 +701,8 @@ mod tests {
                 format!(
                     "signed {TYPO} flume/chore in {ROLLWAY}, with no bolt\n\
                      started   {TYPO}  from main\n\
-                     code      {TYPO}  a Claude begins, with the unit's words\n\
-                     landed    {TYPO}  aaaaaaa on main\n"
+                     code      {TYPO}  a Claude writes, with your words\n\
+                     landed    {TYPO}  on main, aaaaaaa\n"
                 )
             );
             assert_eq!(

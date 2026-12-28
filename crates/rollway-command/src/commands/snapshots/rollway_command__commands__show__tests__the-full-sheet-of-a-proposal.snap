@@ -2,32 +2,36 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: plain(&sheet.pages)
 ---
- Build these 3 units?
+ Build these 3 units?                                               7 points, because you asked
  made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
  why: it was asked for, the move of the drive from crew
 
- boomdrivedev/flume
-   1  move to the next parser                                                    chore, 1 point
-      unit: move-to-the-next-parser, 000000000000000000000000000000c3
-      The words of move-to-the-next-parser.
-      Goes to main by itself once its checks pass.
+ flume
+ 1  move to the next parser                                                      chore, 1 point
+    unit: move-to-the-next-parser, 000000000000000000000000000000c3
+    The words of move-to-the-next-parser.
+    Goes to main by itself when it has passed its checks.
 
- boomdrivedev/rollway
-   The goal of a-drive-plans-in-rollway.
-     bolt: a-drive-plans-in-rollway, new, 000000000000000000000000000000b1
-     Goes to main by itself once its checks pass.
-     2  rollways commands                                                      change, 3 points
-        unit: rollways-commands, 000000000000000000000000000000c1
-        The words of rollways-commands.
-        rule: rollway-keeps-the-plan@0123456789ab
-            Rollway keeps the plan.
-     3  signed answers                                                         change, 3 points
-        unit: signed-answers, 000000000000000000000000000000c2
-        The words of signed-answers.
-        after: rollways commands
-        rule: rollway-keeps-the-plan@0123456789ab
-            Rollway keeps the plan.
+ rollway
+ The goal of a-drive-plans-in-rollway
+ new bolt a-drive-plans-in-rollway, 000000000000000000000000000000b1
+
+ 2  rollways commands                                                          change, 3 points
+    unit: rollways-commands, 000000000000000000000000000000c1
+    The words of rollways-commands.
+    rule: rollway-keeps-the-plan@0123456789ab
+        Rollway keeps the plan.
+
+ 3  signed answers                                                             change, 3 points
+    unit: signed-answers, 000000000000000000000000000000c2
+    The words of signed-answers.
+    rule: rollway-keeps-the-plan@0123456789ab
+        Rollway keeps the plan.
+    after 2
+
+ The bolt goes to main by itself when both have passed their checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Not like this: rollway send-back, or rollway drop
 
  000000000000000000000000000000a1
-
- approve it with your key: rollway approve

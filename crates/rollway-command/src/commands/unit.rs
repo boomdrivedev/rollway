@@ -1,6 +1,7 @@
 //! `rollway show <unit>`: one unit of the plan whole, for the agent that
 //! builds it and for a person: where it stands, with the question of its
-//! agent or the merge queue's words and the command that answers them; its
+//! agent or the merge queue's words and the command that answers them, or the
+//! hold on it with its whole reason and nothing to answer; its
 //! outcome, the intents that it serves with how to read each whole, its
 //! claims, its bolt with the goal, the policy, the approval and the owner,
 //! the units beside it with their state, what merged before it and what
@@ -16,12 +17,14 @@ use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
 use super::bolts::{self, Stands, Unanswered};
-use super::follow::{What, SLOW_WORK};
+use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
 use super::plan::{approved, name_in, owner_words, policy_words, state_words};
+use super::record::Asks;
 use super::run::Clones;
 use super::{Answer, Host, Refused, PLAN};
 use crate::boom;
+use crate::flume::Hold;
 use crate::intents::{Intents, Purpose, Served};
 use crate::pages;
 use crate::passed;
@@ -155,10 +158,25 @@ impl On<'_> {
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
         }
+        if let Some(stands) = self.stands {
+            add_hold(page, "It", stands.hold.as_ref());
+            add_hold(page, "A fix of it", stands.fix_hold.as_ref());
+        }
         let stands = self.stands.into_iter();
         for change in stands.flat_map(|stands| &stands.said) {
             let is_sent_back = self.stands.is_some_and(|stands| stands.is_sent_back);
             let is_of_a_fix = change.unit.starts_with("fix/");
+            if let (What::Waits, Some(Asks::Role(role))) = (change.change, &change.shown.asks) {
+                let who = if is_of_a_fix {
+                    "The agent of a fix"
+                } else {
+                    "Its agent"
+                };
+                page.blank();
+                page.push(Item::new(State::Next, format!("{who} asks {role}")).bold());
+                add_words(page, change);
+                continue;
+            }
             let (state, says) = match change.change {
                 What::SentBack => (State::Failed, "The merge queue sent it back"),
                 What::Waits if is_sent_back && !is_of_a_fix => (State::Waits, "It waits for you"),
@@ -170,17 +188,8 @@ impl On<'_> {
             };
             page.blank();
             page.push(Item::new(state, says).bold());
-            let words = change.words.as_deref().unwrap_or_default();
             if change.change != What::UnderTest {
-                pages::add(page, Weight::Plain, 2, words);
-            }
-            if let Some(command) = &change.command {
-                let does = if command.starts_with("flume status ") {
-                    "Read it: "
-                } else {
-                    "Answer it: "
-                };
-                page.push(pages::command(does, command).inset(2));
+                add_words(page, change);
             }
         }
         if let Some(why) = self.unverified {
@@ -188,6 +197,40 @@ impl On<'_> {
             page.push(Item::new(State::Failed, "A yes does not verify").bold());
             pages::add(page, Weight::Plain, 2, why);
         }
+    }
+}
+
+/// Adds to `page` that `what` is on hold, with the whole reason, and the
+/// question that the hold keeps back with no command: nobody is to answer it
+/// now.
+fn add_hold(page: &mut Page, what: &str, hold: Option<&Hold>) {
+    let Some(hold) = hold else { return };
+    page.blank();
+    page.push(Item::new(State::Next, format!("{what} is {}", hold.line())).bold());
+    pages::add(
+        page,
+        Weight::Plain,
+        2,
+        hold.reason.as_deref().unwrap_or_default(),
+    );
+    if let Some(question) = &hold.question {
+        let asked = format!("its question: {question}");
+        pages::add(page, Weight::Plain, 2, &asked);
+    }
+}
+
+/// Adds to `page` the words of `change`, whole, with the command that answers
+/// them.
+fn add_words(page: &mut Page, change: &Change) {
+    let words = change.words.as_deref().unwrap_or_default();
+    pages::add(page, Weight::Plain, 2, words);
+    if let Some(command) = &change.command {
+        let does = if command.starts_with("flume status ") {
+            "Read it: "
+        } else {
+            "Answer it: "
+        };
+        page.push(pages::command(does, command).inset(2));
     }
 }
 
@@ -873,6 +916,59 @@ mod tests {
             let text = answer.text();
             assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
             assert!(!text.contains("does not say"), "{text}");
+        });
+    }
+
+    /// A unit that a role holds back: who put it and until when, its whole
+    /// reason, the question that it keeps back with no command, and nothing
+    /// that waits for the person.
+    #[test]
+    fn a_unit_on_hold_gives_its_reason_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = begun(&kit, false).await;
+            let reason = "One.\nTwo.\nThree.\nFour.\nFive.";
+            let held = json!({
+                "current": "code",
+                "stages": [{"name": "code", "state": "stopped", "starts": 1}],
+                "holds": [{
+                    "on": "waiting", "by": "example/planner", "words": reason,
+                }],
+                "waiting_on": {
+                    "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
+                },
+            });
+            world.goes("change--first", &[Step::Is(held)]);
+            let text = show(&mut host, Some("first"), false).await.unwrap().text();
+            let whole = "next It is on hold, by planner, until its question is answered \
+                         One. Two. Three. Four. Five. its question: Which color? outcome";
+            assert!(text.contains(whole), "{text}");
+            for no in ["waits for you", "Answer it", "flume retry"] {
+                assert!(!text.contains(no), "{no}: {text}");
+            }
+        });
+    }
+
+    /// The question that a unit's agent asks a role: whom it asks, its words
+    /// and the command, and nothing that waits for the person.
+    #[test]
+    fn a_unit_that_asks_a_role() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = begun(&kit, false).await;
+            let asks = json!({
+                "current": "code",
+                "stages": [{
+                    "name": "code", "state": "stopped", "starts": 1,
+                    "end": {"addressee": "example/design"},
+                }],
+                "waiting_on": {
+                    "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
+                },
+            });
+            world.goes("change--first", &[Step::Is(asks)]);
+            let text = show(&mut host, Some("first"), false).await.unwrap().text();
+            let whole = "next Its agent asks design Which color? Answer it: flume retry";
+            assert!(text.contains(whole), "{text}");
+            assert!(!text.contains("waits for you"), "{text}");
         });
     }
 

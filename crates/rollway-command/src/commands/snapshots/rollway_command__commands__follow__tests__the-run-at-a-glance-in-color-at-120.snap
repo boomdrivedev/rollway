@@ -1,0 +1,32 @@
+---
+source: crates/rollway-command/src/commands/follow.rs
+expression: run
+---
+ <bold>Rollway works on 6 units</>                                                  <dim>3 at work, 3 to come</>
+
+ <dim>3:52</>  <bold>List what came out today</>
+       <cyan>▶</> a Claude writes, with your words
+
+ <dim>3:52</>  <bold>Bake the rye at ten</>
+       <cyan>▶</> a Claude plans, with your words and the rule bread-names-its-flour
+
+ <dim>3:55</>  <bold>List what came out today</>
+         wrote: feat: list the loaves of the day
+ <dim>3:56</>  <green>✓</> done, 1 commit in 3 min 40 s
+       <cyan>▶</> Sluice tests it
+ <dim>3:58</>  <red>✗</> check-static failed
+         <dim>why: </><cyan>sluice wait 7</>
+       <red>✗</> check-openspec failed: could not run, no host took it
+       <cyan>▶</> a Claude mends it, second try
+ <dim>4:02</>  <green>✓</> landed on the bolt, 5f1c0ae
+
+ <dim>4:03</>  <bold>Bake the rye at ten</>
+         3 of 9 tasks done
+ <dim>4:05</>  <yellow>?</> <bold>asks you: "Does the rye cool on the rack or in the tin?"</>
+         <dim>answer: </><cyan>flume retry change--rye --stage apply --words "<your answer>" --repository \</>
+                 <cyan>/clones/bakery</>
+
+ <dim>4:06</>  <bold>Count the crates at the gate</>
+       <dim>·</> on hold, by planner, until it is started
+         The orchard gets no new crates before Monday.
+         Then it goes on.
