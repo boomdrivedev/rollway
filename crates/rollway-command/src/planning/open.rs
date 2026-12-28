@@ -118,7 +118,8 @@ impl OpenPlan {
             .filter_map(|unit| {
                 let stands = match unit.state {
                     UnitState::Queued => UnitStands::Queued,
-                    UnitState::Started => UnitStands::Started,
+                    // No plan changes a unit that waits for its answer.
+                    UnitState::Started | UnitState::CameBack => UnitStands::Started,
                     UnitState::Merged => {
                         let bolt = unit.bolt.as_ref().and_then(|bolt| plan.bolt(bolt))?;
                         bolt.is_open().then_some(UnitStands::Merged)?

@@ -213,6 +213,7 @@ fn drawn(
                 BoltState::Open if bolt.held => "open   held",
                 BoltState::Open => "open",
                 BoltState::Closed => "closed",
+                BoltState::Dropped => "dropped",
             };
             let goal = format!("  goal: {}\n", bolt.goal);
             section(&format!("bolt {}   {state}", bolt.name), goal);

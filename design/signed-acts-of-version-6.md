@@ -57,16 +57,17 @@ approval; Rollway keeps the bolt's policy alone
 
 ## A unit that came back or was started
 
-`v2.UnitDropped` takes a started unit out of the plan today, as
-`v1.UnitDropped` did. Rollway's run writes it from flume's record that the
-unit's place was dropped, with the unit, the place, the time and the
-record's number. It carries no signature, and nothing says which member
-dropped the place. The rules take it for a unit that is started, and for no
-other.
+A unit whose place was dropped comes back, by `v5.WorkAttemptFinished`,
+which Rollway's run writes from flume's record of the end. It carries no
+signature, since it drops nothing: the unit waits for an answer
+(`a-unit-that-came-back-is-tried-again-or-dropped@7f9df7f963fc`). No command
+writes `v1.UnitDropped` or `v2.UnitDropped`. Where a store holds one, the
+rules take it for a unit that is started, and for no other.
 
 `v5.WorkRemoved` is the signed act of a member who removes work that came
 back or never started. It is of the form `rollway-act/1` already, with the
-work's hash. No command writes it, and the rules read it as no act.
+work's hash. `rollway drop --unit` and `rollway drop --bolt` write it, and it
+counts by the check that the answers of version 5 have.
 
 ## The older events
 

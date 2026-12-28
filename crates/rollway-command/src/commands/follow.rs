@@ -45,7 +45,8 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::children::Run;
 
-use super::bolts::{approval_awaited, as_told, change_of, Bolts};
+use super::back;
+use super::bolts::{approval_awaited, as_told, change_of, drops, Bolts};
 use super::idle::Idle;
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
@@ -262,6 +263,9 @@ pub enum What {
     SentBack,
     Landed,
     Dropped,
+    /// Its launch ended with nothing merged, and it waits for a person:
+    /// `command` tries it again, and `drop_command` drops it.
+    CameBack,
     /// It waits for the person, and `command` answers it.
     Waits,
     /// flume did not start it.
@@ -304,6 +308,8 @@ pub struct Change {
     pub commit: Option<String>,
     /// The command that answers it.
     pub command: Option<String>,
+    /// The command that drops the work instead, where that answers it too.
+    pub drop_command: Option<String>,
     /// The program of the agent that the record is of.
     pub agent: Option<String>,
     pub given: Option<GivenOf>,
@@ -330,6 +336,7 @@ impl Change {
             branch: None,
             commit: None,
             command: None,
+            drop_command: None,
             agent: None,
             given: None,
             subject: None,
@@ -345,6 +352,16 @@ impl Change {
         Change {
             words: Some(words.into()),
             ..self
+        }
+    }
+
+    /// The commands that answer it, as the end of its line.
+    fn answered_by(&self) -> String {
+        match (&self.command, &self.drop_command) {
+            (Some(again), Some(drop)) => format!("; try it again: {again}, or drop it: {drop}"),
+            (Some(command), None) => format!(": {command}"),
+            (None, Some(drop)) => format!("; drop it: {drop}"),
+            (None, None) => String::new(),
         }
     }
 
@@ -367,6 +384,7 @@ impl Change {
             What::SentBack => "sent back",
             What::Landed => "landed",
             What::Dropped => "dropped",
+            What::CameBack => "came back",
             What::Waits => "waits",
             What::NotStarted => "not started",
             What::NotRecorded => "not recorded",
@@ -389,9 +407,7 @@ impl Change {
             let words: Vec<&str> = words.split_whitespace().collect();
             text.push_str(&format!("  {}", words.join(" ")));
         }
-        if let Some(command) = &self.command {
-            text.push_str(&format!(": {command}"));
-        }
+        text.push_str(&self.answered_by());
         text.push('\n');
         Answer {
             text,
@@ -429,6 +445,8 @@ pub struct Followed {
     pub folder: PathBuf,
     /// What its agents were given, or none for a bolt and a fix.
     pub given: Option<Given>,
+    /// The command that drops the bolt, or none where it is none.
+    pub drop_command: Option<String>,
 }
 
 impl Followed {
@@ -443,6 +461,7 @@ impl Followed {
             place: fix.place.clone(),
             id: None,
             given: None,
+            drop_command: None,
             ..self.clone()
         }
     }
@@ -486,6 +505,8 @@ pub struct Told {
     waits: Option<Change>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
+    /// The launch after which it was last said that the unit came back.
+    back: Option<String>,
 }
 
 /// One start of a stage, as it was said.
@@ -1068,9 +1089,11 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
         _ => unit.flume("status", ""),
     };
     let words = waiting.words.clone().unwrap_or_else(|| waiting.why.clone());
+    let is_of_its_merge = waiting.act == "retry" && stage.is_empty();
     Change {
         stage: (!stage.is_empty()).then(|| stage_name(stage).to_owned()),
         command: Some(command),
+        drop_command: unit.drop_command.clone().filter(|_| is_of_its_merge),
         ..unit.change(What::Waits).with_words(words)
     }
 }
@@ -1266,7 +1289,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         store.count += made.pass.events;
         wait = SOON;
         say(screen, &ended(&mut fixes, &bolts));
-        say(screen, &passed(&made, &mut told));
+        say(screen, &passed(host, &made, &mut told));
         if is_slow_pass(&made) {
             // What the pass did is not known whole, so nothing is judged by
             // it: a unit that it launched can read as left.
@@ -1439,12 +1462,31 @@ fn once(told: &mut Told, change: Change) -> Vec<Change> {
 }
 
 /// The changes that a pass made, with what flume refused, said once. What
-/// flume did not answer in time is no change.
-fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
+/// flume did not answer in time is no change. What came back before the pass
+/// is first.
+fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
     let mut said = Vec::new();
     for unit in &made.pass.launched {
         told.entry(unit.clone()).or_default().is_watched = true;
     }
+    let mut back: BTreeMap<String, Change> = BTreeMap::new();
+    for (id, change) in back::units(host, &made.plan.standing) {
+        let last = made.plan.standing.came_back(&id);
+        let last = last.map(|last| last.launch.clone());
+        let told = told.entry(id.clone()).or_default();
+        if told.back != last {
+            told.back = last;
+            back.insert(id, change);
+        }
+    }
+    let moved = &made.pass.moved;
+    back.retain(|id, change| {
+        let has_moved = moved.iter().any(|each| each.unit.unit == *id);
+        if !has_moved {
+            said.push(change.clone());
+        }
+        has_moved
+    });
     let mut bolts = made.pass.bolts.iter().peekable();
     let mut of_bolts = |moved: usize, said: &mut Vec<Change>| {
         while let Some((_, id, change)) = bolts.next_if(|(at, _, _)| *at <= moved) {
@@ -1461,10 +1503,14 @@ fn passed(made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
         of_bolts(at, &mut said);
         let change = match moved.state {
             UnitState::Merged => What::Landed,
-            UnitState::Dropped => What::Dropped,
+            UnitState::CameBack => {
+                said.extend(back.remove(&moved.unit.unit));
+                continue;
+            }
             _ => What::Started,
         };
         said.push(Change {
+            words: moved.words().map(str::to_owned),
             branch: moved.branch.clone(),
             commit: moved.commit.clone(),
             ..Change::of(&moved.unit.repository, &moved.unit.name, change)
@@ -1527,7 +1573,8 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                   name: String,
                   place: String,
                   at: &str,
-                  given: Option<Given>| {
+                  given: Option<Given>,
+                  drop_command: Option<String>| {
         let unit = match clones.folder(run, repository) {
             Ok(folder) => Ok(Followed {
                 repository: repository.to_owned(),
@@ -1536,6 +1583,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 id: Some(at.to_owned()),
                 folder,
                 given,
+                drop_command,
             }),
             Err(why) => Err(Change::of(repository, &name, What::NotRecorded).with_words(why)),
         };
@@ -1566,6 +1614,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 place,
                 &started.place,
                 Some(given),
+                None,
             ));
         }
     }
@@ -1585,6 +1634,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 name,
                 at,
                 None,
+                Some(drops(bolt, &made.plan.drive)),
             ));
         }
     }
@@ -1730,6 +1780,8 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let mut left: Vec<String> = ended
         .map(|each| format!("{}: {}", each.unit.name, each.why))
         .collect();
+    let back = back::units(host, standing).into_iter();
+    left.splice(0..0, back.map(|(_, change)| left_of(&change)));
     let queued = |unit: &&Unit| unit.state == UnitState::Queued;
     for unit in standing.plan.units.iter().filter(queued) {
         let refused = made.pass.not_started.iter();
@@ -1756,18 +1808,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         };
         left.push(format!("{}: {why}", unit.name));
     }
-    let mut of_bolt = |change: &Change| {
-        let command = change
-            .command
-            .as_deref()
-            .map(|command| format!(": {command}"));
-        left.push(format!(
-            "{}: {}{}",
-            change.unit,
-            change.words.as_deref().unwrap_or_default(),
-            command.unwrap_or_default()
-        ));
-    };
+    let mut of_bolt = |change: &Change| left.push(left_of(change));
     bolts.refused.values().for_each(&mut of_bolt);
     for place in &made.places {
         let bolt = standing.plan.bolt(&place.bolt);
@@ -1787,10 +1828,16 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
     Err(Refused::Words(format!(
-        "nothing of the plan runs, and this is left:\n  {}\nonce that is mended, go on with: {}",
+        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, go on with: {}",
         left.join("\n  "),
         next_command(host, FOLLOW)
     )))
+}
+
+/// What is left of the unit of `change`, with the commands that answer it.
+fn left_of(change: &Change) -> String {
+    let words = change.words.as_deref().unwrap_or_default();
+    format!("{}: {words}{}", change.unit, change.answered_by())
 }
 
 /// The answer that nothing is left, with the command `next` where a proposal
@@ -1862,7 +1909,7 @@ pub(super) mod world {
         /// It landed at this commit.
         Lands(&'static str),
         Drops,
-        /// It ended done, which is no unit's end.
+        /// It ended done, with nothing left to do.
         Done,
         /// It ended before this look.
         Gone,
@@ -1977,12 +2024,23 @@ pub(super) mod world {
             commit: Option<&str>,
         ) {
             let number = self.records.len() + 1;
+            let id = self.id_now(place);
             self.records
-                .push(json!({"number": number, "place": id_of(place), "end": {
+                .push(json!({"number": number, "place": id, "end": {
                     "outcome": outcome,
                     "commit": commit,
                     "ended_at": format!("2026-12-12T11:00:{number:02}Z"),
                 }}));
+        }
+
+        /// The id of the newest place named `place`: each launch makes
+        /// another.
+        fn id_now(&self, place: &str) -> String {
+            let launches = self.records.iter().filter_map(|each| each.get("launch"));
+            match launches.filter(|launch| place_of(launch) == place).count() {
+                0 | 1 => id_of(place),
+                n => format!("{n:x}{}", &id_of(place)[1..]),
+            }
         }
 
         /// Whether this call of `act`, which is not kept yet, is stopped.
@@ -2069,15 +2127,17 @@ pub(super) mod world {
                             kind => format!("flume/{kind}@5"),
                         },
                         "repository": (!self.no_repository).then_some(ROLLWAY),
+                        "branch": format!("branch/{}", after("--name").unwrap()),
                         "base": after("--base").unwrap_or_else(|| "main".into()),
                         "launched_at": "2026-12-12T10:00:00Z",
                     });
                     let place = place_of(&launch);
                     let launch_kind = launch["kind"].clone();
-                    let id = id_of(&place);
                     let number = self.records.len() + 1;
-                    let record = json!({"number": number, "place": id, "launch": launch});
+                    let record = json!({"number": number, "place": null, "launch": launch});
                     self.records.push(record);
+                    let id = self.id_now(&place);
+                    self.records[number - 1]["place"] = json!(id);
                     Ok(
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
@@ -2685,21 +2745,6 @@ mod tests {
         });
     }
 
-    /// A bolt whose units were all dropped is asked for no merge, and the
-    /// follow ends.
-    #[test]
-    fn a_bolt_whose_units_were_all_dropped() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            one_unit(&host).await;
-            world.goes("change--first", &[Step::Drops]);
-            let (said, outcome) = followed(&mut host).await;
-            assert!(said.ends_with("dropped   first\n"), "{said}");
-            done(outcome);
-            assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
-        });
-    }
-
     /// A bolt that Sluice sends back is said with its words, by the follow
     /// and by the plan, with the command that flume waits for.
     #[test]
@@ -2941,9 +2986,8 @@ mod tests {
         });
     }
 
-    /// A started unit whose place ended done is said by each pass after,
-    /// with what to do, and a follow ends and names it, however often it is
-    /// started, though later runs moved Rollway's position past the end.
+    /// A unit whose work was there already has merged, and says so in one
+    /// line; the follow goes on with the other and ends done.
     #[test]
     fn a_unit_whose_place_ended_done() {
         kit::run(Setup::default(), |kit| async move {
@@ -2952,18 +2996,11 @@ mod tests {
             approved(&host, id(0xa1), &[], &units).await;
             world.goes("chore--asks", &[Step::Done]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
-            let todo = "propose its work again under another name";
-            for _ in 0..2 {
-                let (said, outcome) = followed(&mut host).await;
-                assert_eq!(said.matches("not recorded asks").count(), 1, "{said}");
-                let words = left(outcome);
-                for part in ["asks: its place ended done", todo] {
-                    assert!(words.contains(part), "{part}: {words}");
-                }
-            }
-            let answer = super::super::run::run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["unrecorded"][0]["name"], "asks");
-            assert!(answer.text.contains(todo), "{}", answer.text);
+            let (said, outcome) = followed(&mut host).await;
+            let line =
+                "landed    asks  its work was there already, so it counts as merged with nothing to merge\n";
+            assert_eq!(said.matches(line).count(), 1, "{said}");
+            done(outcome);
         });
     }
 
@@ -3057,6 +3094,7 @@ mod tests {
             id: None,
             folder: "/my clones/atlas".into(),
             given: None,
+            drop_command: None,
         };
         let now = support_now();
         let at = |state: &str, started: &str| -> Place {
@@ -3109,6 +3147,7 @@ mod tests {
                         plans: false,
                         claims: claims.collect(),
                     }),
+                    drop_command: None,
                 },
                 told: Told {
                     is_watched: is_launched,
@@ -4045,7 +4084,7 @@ mod tests {
     fn whole(fields: Value) -> Value {
         let mut whole = json!({
             "repository": "acme/atlas", "unit": "greeting", "change": null, "stage": null,
-            "words": null, "branch": null, "commit": null, "command": null, "agent": null,
+            "words": null, "branch": null, "commit": null, "command": null, "drop_command": null, "agent": null,
             "given": null, "subject": null, "tasks": null, "commits": null,
             "started_at": null, "finished_at": null, "asks_again_at": null,
         });

@@ -168,6 +168,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
             plans: true,
             claims,
         }),
+        drop_command: None,
     };
     Ok((answer, run))
 }
@@ -1660,6 +1661,7 @@ mod tests {
                     plans: true,
                     claims: vec![GREETS_ACCEPTED.to_owned()],
                 }),
+                drop_command: None,
             }
         }
 

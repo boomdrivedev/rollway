@@ -18,7 +18,7 @@ pub struct Members;
 
 impl Ledger for Members {
     fn named(&self) -> String {
-        "the tests' members".to_owned()
+        "the members of the tests".to_owned()
     }
 
     fn holder(&self, asked: &PublicKey) -> Result<Option<Holder>, String> {

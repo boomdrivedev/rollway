@@ -178,7 +178,12 @@ test("the module takes a yes of one of two parts, and gives the part's yes with 
   const [taken] = verdict.taken.proposals;
   expect(taken.state).toBe("waiting");
   expect(taken.answers).toEqual([
-    { owner: act.args.owner, answer: "approved", changes: act.args.changes },
+    {
+      owner: act.args.owner,
+      answer: "approved",
+      changes: act.args.changes,
+      part_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    },
   ]);
   expect(verdict.taken.plan).toEqual(standing.plan);
 });

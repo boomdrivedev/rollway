@@ -1,7 +1,7 @@
 # unit-runs Specification
 
 ## Purpose
-How Rollway runs a drive's units through flume where the drive has no cloud: whose turn has come, what flume is asked to run and from which branch, and how each launch and end in flume's store becomes a unit's start, merge or drop in Rollway's.
+How Rollway runs a drive's units through flume where the drive has no cloud: whose turn has come, what flume is asked to run and from which branch, and how each launch and end in flume's store becomes a unit's start, merge or return in Rollway's.
 
 ## Requirements
 
@@ -73,12 +73,17 @@ Rollway SHALL ask flume to run a unit under the unit's name and kind, in the uni
 
 ### Requirement: A launch's brief carries its unit alone
 
-The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL hold nothing of another unit.
+The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL say how each earlier try of the unit ended, with the words of that end and those of the retry after it. It SHALL hold nothing of another unit.
 
 #### Scenario: The brief of a unit
 
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
 - **THEN** the brief holds the unit's words, the claim as `<name>@<version>` and the bolt's name, and neither the merged unit's name nor its words
+
+#### Scenario: The brief of a unit tried again
+
+- **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
+- **THEN** the brief says that its place was dropped, and holds the words of the retry
 
 #### Scenario: The same brief from both builds
 
@@ -151,7 +156,7 @@ Rollway SHALL ask flume for the folder of a unit's repository by its address, `<
 
 ### Requirement: Each run is recorded from flume's store with its number
 
-Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch, nor from an answer of sluice. A merge SHALL name the commit that the end gives and the branch that the unit started from.
+Rollway SHALL write a unit's start and its landing as `v2.UnitStarted` and `v2.UnitMerged`, and each other end of its launch as `v5.WorkAttemptFinished`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch that flume took, nor from an answer of sluice. A merge SHALL name the commit that the end gives and the branch that the unit started from.
 
 #### Scenario: A start
 
@@ -166,11 +171,48 @@ Rollway SHALL write a unit's start, merge and drop as `v2.UnitStarted`, `v2.Unit
 #### Scenario: A drop
 
 - **WHEN** flume's store holds, as number 32, the end of a started unit's place, dropped
-- **THEN** the pass writes `v2.UnitDropped` of the unit with the place, the end's time and `seq` 32
+- **THEN** the pass writes `v5.WorkAttemptFinished` of the unit with its launch, the outcome `dropped`, the end's time and `seq` 32, and the unit came back
+
+### Requirement: A refusal that flume holds no record of is recorded with its words
+
+Where flume refuses a launch and its store holds no record of it, Rollway SHALL write the end of the launch as refused, with flume's words, the moment of the refusal and no `seq`.
+
+#### Scenario: A launch that flume refuses
+
+- **WHEN** flume refuses the launch of a unit in its answer
+- **THEN** the pass writes one `v5.WorkAttemptFinished` of the unit with the outcome `refused`, flume's words and a null `seq`
+
+### Requirement: A unit ends with its launch
+
+A unit whose place landed, or ended done with nothing left to do, SHALL be merged. A unit whose place ended done SHALL say in one line that its work was there already. A unit whose place was dropped, or whose launch was refused or canceled, SHALL come back: it is not finished, its bolt SHALL wait, each unit that waits for it SHALL wait on, and no pass SHALL start it again without an answer. A landing SHALL merge a unit that came back since, or that runs in a later try.
+
+#### Scenario: A bolt with a unit that came back
+
+- **WHEN** one unit of a bolt has merged and another came back
+- **THEN** no pass asks for the bolt's merge, and one does after a member drops the unit that came back
+
+#### Scenario: A place with nothing left to do
+
+- **WHEN** one unit's place ends done, and another unit waits for it
+- **THEN** the pass says that the first counts as merged with nothing to merge, and starts the second
+
+#### Scenario: A landing after a drop
+
+- **WHEN** flume's store ends a unit's place dropped, and then gives a landing of the same place
+- **THEN** the unit is merged at that landing's commit
+
+### Requirement: A unit tried again takes up the branch that flume kept
+
+The launch of a unit that is tried again SHALL name the head of the branch of its last try, from that try's end, else from the host's clone, where either gives one. A launch in flume's store from before the retry SHALL NOT start the unit.
+
+#### Scenario: A second try
+
+- **WHEN** a unit whose place was dropped is tried again, and the host's clone holds its branch
+- **THEN** flume is asked once to run it, with that branch's head to take up
 
 ### Requirement: A launch in flume's store is matched to its unit by what Rollway asked
 
-Rollway SHALL take a launch in flume's store as a queued unit's where it holds the unit's repository, name and kind, whatever the kind's version, and the unit's bolt's branch as its base, was made no earlier than the unit entered the plan, and did not end `refused` in the same read. Rollway SHALL take an end as a unit's where it ends the place that the unit started in. It SHALL pass over every other record.
+Rollway SHALL take a launch in flume's store as a queued unit's where it holds the unit's repository, name and kind, whatever the kind's version, and the unit's bolt's branch as its base, was made no earlier than the unit entered the plan or was last tried again, and did not end `refused` in the same read. Rollway SHALL take an end as a unit's where it ends the place that the unit started in. It SHALL pass over every other record.
 
 #### Scenario: Launches of other places
 
@@ -190,7 +232,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 #### Scenario: A launch that made no place
 
 - **WHEN** one read gives a launch of a queued unit and the end of its place, refused
-- **THEN** the pass records no start from it
+- **THEN** the pass records no start from it, and the unit came back
 
 #### Scenario: Places of no unit
 
@@ -214,16 +256,16 @@ Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs
 #### Scenario: The position reads every run that carries a number
 
 - **WHEN** the tests read which events of the Rust's list of names carry `seq`, among those that the rules read as an act
-- **THEN** they are the events that move the position once the rules take them, `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped`
+- **THEN** they are the events that move the position once the rules take them, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
 
 ### Requirement: A record that no run can hold is named and changes nothing
 
-Where a started unit's place ended with an outcome other than `landed` or `dropped`, or landed with no commit, or where the rules refuse the run that a record gives, Rollway SHALL write no event for that record and SHALL name it in the answer with its number and why. The other runs of the read SHALL be written.
+Where a started unit's place ended with an outcome that Rollway does not know, or landed with no commit, or where the rules refuse the run that a record gives, Rollway SHALL write no event for that record and SHALL name it in the answer with its number and why. The other runs of the read SHALL be written.
 
-#### Scenario: A place that ended done
+#### Scenario: A landing with no commit
 
-- **WHEN** one read gives the end of a started unit's place, done, and the landed end of another's
-- **THEN** the pass writes the other's merge alone, and the answer names the first unit, the number and the outcome `done`
+- **WHEN** one read gives the landed end of a started unit's place with no commit, and the landed end of another's with one
+- **THEN** the pass writes the other's merge alone, and the answer names the first unit, the number and that the end names no commit
 
 #### Scenario: A launch before the unit's turn
 
@@ -236,17 +278,17 @@ Where a started unit's place ended and Rollway holds no run for that end, each p
 
 #### Scenario: A pass after the end
 
-- **WHEN** a started unit's place ended done, another unit's merge was recorded since, and `rollway run` or a follow is started
-- **THEN** the answer names the unit, the outcome `done` and the `rollway ask` or `rollway propose` that asks for its work again
+- **WHEN** a started unit's place landed with no commit, another unit's merge was recorded since, and `rollway run` or a follow is started
+- **THEN** the answer names the unit, that the end names no commit and the `rollway ask` or `rollway propose` that asks for its work again
 
 ### Requirement: A unit that flume does not start stops no other
 
-Where flume refuses to run a unit, the unit SHALL stay queued, and the answer SHALL name it with flume's words. Rollway SHALL go on to the next unit whose turn has come. A later pass SHALL ask for the unit again.
+Where flume refuses to run a unit, the unit SHALL come back, and the answer SHALL name it with flume's words. Where flume did not run or gave no answer, or where a person first locks the unit's kind, the unit SHALL stay queued, and a later pass SHALL ask for it again. Rollway SHALL go on to the next unit whose turn has come.
 
 #### Scenario: A bolt whose branch does not stand
 
 - **WHEN** flume refuses the launch of one unit because its base is gone, and takes the launch of the next
-- **THEN** the first unit is queued and the answer gives flume's words for it, and the second is started
+- **THEN** the first unit came back and the answer gives flume's words for it, and the second is started
 
 ### Requirement: A launch names a recipient where flume finds none
 
@@ -259,7 +301,7 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
-`rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each unit that is left and why.
+`rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 saying that only a person can take the plan further, and naming each unit and bolt that is left, with why and the commands that answer it, those that came back first.
 
 #### Scenario: A unit that waits for another
 
@@ -302,7 +344,7 @@ Each look of a follow SHALL ask flume for the records past the last that it read
 
 ### Requirement: A follow says each change of a unit once
 
-A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, its merge asked for, under test, sent back with the merge queue's words, landed with the commit, dropped, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
+A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, its merge asked for, under test, sent back with the merge queue's words, landed with the commit, came back with the words of its end and the two commands that answer it, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
 
 #### Scenario: A unit sent back
 
@@ -434,7 +476,7 @@ Where flume's store holds the landed end of a bolt's place, a pass SHALL write `
 
 ### Requirement: A pass names each unit that its bolt landed without
 
-A queued unit of a bolt that closes SHALL stay queued, and no pass SHALL start it there. Each pass SHALL name it, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
+A queued unit of a bolt that closes SHALL stay queued, and one that came back SHALL stay so with its drop as its one command, and no pass SHALL start it there. Each pass SHALL name it, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
 
 #### Scenario: A unit moved to the next bolt
 

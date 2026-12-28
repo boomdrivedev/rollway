@@ -87,10 +87,11 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 /// which raises the position in the store's tables once the rules took it. A test holds them to
 /// the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const RUNS: [&str; 3] = [
+pub(crate) const RUNS: [&str; 4] = [
     v2::UnitStarted::NAME,
     v2::UnitMerged::NAME,
     v2::UnitDropped::NAME,
+    v5::WorkAttemptFinished::NAME,
 ];
 
 /// The names of the ask for a bolt's merge and of its cancel, by their
@@ -120,6 +121,11 @@ pub struct Runs {
     pub started: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
+    /// Where each try that merged nothing ran, with its unit's id.
+    pub earlier: Vec<(String, Started)>,
+    /// When each unit that was tried again was last asked for, in RFC 3339,
+    /// by its id.
+    pub retried: BTreeMap<String, String>,
     /// The newest ask for the merge of each bolt, by its id.
     pub merge_asks: BTreeMap<String, MergeAsk>,
 }
@@ -139,7 +145,7 @@ impl Runs {
         let lacks = units.iter().find(|unit| match unit.state {
             UnitState::Started => !self.started.contains_key(&unit.id),
             UnitState::Queued => !self.entered.contains_key(&unit.id),
-            UnitState::Merged | UnitState::Dropped => false,
+            UnitState::CameBack | UnitState::Merged | UnitState::Dropped => false,
         });
         match lacks {
             Some(unit) => Err(format!(
@@ -520,14 +526,16 @@ impl Reading<'_> {
     }
 
     /// The number of the newest yes of the store's log, or 0: the last
-    /// answer that approves, of a proposal or of a part, or approval of a
-    /// bolt.
+    /// answer that approves, of a proposal or of a part, approval of a bolt,
+    /// or answer to work that came back, each of which a run goes on from.
     pub fn newest_yes(&self) -> Result<i64, String> {
         let answers = [WHOLE_ANSWERS, PART_ANSWERS].concat().join("', '");
         let rows = self.log(&format!(
-            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name = '{}' \
+            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name IN ('{}', '{}', '{}') \
              OR (name IN ('{answers}') AND json_extract(argsJson, '$.answer') = 'approved')",
-            v2::BoltApproved::NAME
+            v2::BoltApproved::NAME,
+            v5::WorkRetryRequested::NAME,
+            v5::WorkRemoved::NAME
         ))?;
         let newest = rows.first().and_then(|row| row["newest"].as_i64());
         Ok(newest.unwrap_or_default())
@@ -617,10 +625,28 @@ impl Reading<'_> {
                     })?;
                     runs.entered.insert(unit.unit, at);
                 }
-                UnitState::Merged | UnitState::Dropped => {}
+                UnitState::CameBack | UnitState::Merged | UnitState::Dropped => {}
+            }
+        }
+        for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
+            if let (Some(place), Some(branch)) = (each.place, each.branch) {
+                let ran = Started { place, branch };
+                runs.earlier.push((each.unit.clone(), ran));
+            }
+            if let Some(at) = each.retried {
+                runs.retried.insert(each.unit, at);
             }
         }
         Ok(runs)
+    }
+
+    /// When each unit entered the plan, in RFC 3339, by its id.
+    pub fn entered(&self) -> Result<BTreeMap<String, String>, String> {
+        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
+        let entered = units
+            .into_iter()
+            .map(|unit| Some((unit.unit, unit.entered?)));
+        Ok(entered.flatten().collect())
     }
 
     /// The plan that a run acts on, with what the store holds of its units'

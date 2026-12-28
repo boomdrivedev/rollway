@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: twenty-seven events of versions 1, 2, 4 and 5 of
+//! next elaboration: thirty events of versions 1, 2, 4 and 5 of
 //! Rollway's store, each read with the arguments that the rules judge, the
 //! rest ignored. Version 2's unit runs are version 1's acts. The events of
 //! the form `rollway-act/1`, and `v5.BoltOwnerSet` and `v5.BoltOwnerRemoved`,
@@ -41,6 +41,14 @@ pub enum Act {
     MergeUnit(OnUnit),
     /// `v1.UnitDropped` or `v2.UnitDropped`.
     DropUnit(OnUnit),
+    /// `v5.WorkAttemptFinished`: a launch of the plan's work ended
+    /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+    FinishTry(FinishTry),
+    /// `v5.WorkRetryRequested`: work that came back is to be tried again
+    /// (a-unit-that-came-back-is-tried-again-or-dropped).
+    Retry(Retry),
+    /// `v5.WorkRemoved`: a member's removal of work from the plan.
+    Remove(Remove),
     /// `v1.ElaborationProposed`: an intent's next elaboration proposed
     /// (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
     ProposeElaboration(ProposeElaboration),
@@ -143,6 +151,77 @@ pub struct OnBolt {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnUnit {
     pub unit: String,
+}
+
+/// A unit or a bolt of the plan, by its type and its id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: WorkType,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkType {
+    Unit,
+    Bolt,
+}
+
+/// The arguments of `v5.WorkAttemptFinished` that the rules read: neither
+/// where it landed nor its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinishTry {
+    pub work: Work,
+    /// The launch that ended, by its id.
+    pub launch: String,
+    pub outcome: Outcome,
+    /// The words of the end, or none.
+    #[serde(deserialize_with = "present")]
+    pub words: Option<String>,
+    /// The head of the branch that flume kept, or none.
+    #[serde(deserialize_with = "present")]
+    pub head: Option<String>,
+}
+
+/// How a launch ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    Landed,
+    Done,
+    Dropped,
+    Refused,
+    Canceled,
+}
+
+/// The arguments of `v5.WorkRetryRequested` that the rules read: neither
+/// who asked nor when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retry {
+    pub work: Work,
+    /// The launch whose end it answers.
+    pub launch: String,
+    /// The words that it gives the next try, or none.
+    #[serde(deserialize_with = "present")]
+    pub words: Option<String>,
+}
+
+/// The arguments of `v5.WorkRemoved` that the rules read: neither its
+/// signature nor its time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remove {
+    pub work: Work,
+    /// The work as its maker read it, by [`Standing::work_hash`].
+    ///
+    /// [`Standing::work_hash`]: crate::Standing::work_hash
+    pub work_hash: String,
+    /// The launch whose end it answers, or none for work that no launch of
+    /// has ended.
+    #[serde(deserialize_with = "present")]
+    pub launch: Option<String>,
+    /// Each unit that goes with the work.
+    pub dependents: Vec<String>,
 }
 
 /// The arguments of `v1.ElaborationProposed` that the rules read.
@@ -269,6 +348,9 @@ impl Act {
             v1::UnitStarted::NAME | v2::UnitStarted::NAME => Act::StartUnit(read(name, args)?),
             v1::UnitMerged::NAME | v2::UnitMerged::NAME => Act::MergeUnit(read(name, args)?),
             v1::UnitDropped::NAME | v2::UnitDropped::NAME => Act::DropUnit(read(name, args)?),
+            v5::WorkAttemptFinished::NAME => Act::FinishTry(read(name, args)?),
+            v5::WorkRetryRequested::NAME => Act::Retry(read(name, args)?),
+            v5::WorkRemoved::NAME => Act::Remove(read(name, args)?),
             v1::ElaborationProposed::NAME => Act::ProposeElaboration(read(name, args)?),
             v1::ElaborationAnswered::NAME => Act::AnswerElaboration(read(name, args)?),
             v2::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),

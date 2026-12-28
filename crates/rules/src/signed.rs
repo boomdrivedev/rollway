@@ -1,10 +1,12 @@
-//! The form of a signed act on a proposal, `rollway-act/1`: the bytes that
+//! The form of a signed act on a proposal or on the plan's work,
+//! `rollway-act/1`: the bytes that
 //! a member signs, the hash of a proposal and of a part, the making of an
 //! act and its check. The command line and the cloud call this one maker and
 //! this one check, so no two tools write or read the form apart
 //! (a-rule-two-tools-apply-has-one-owner).
 //!
-//! An act names the drive, the proposal and the part by their hashes, how
+//! An act names the drive, the proposal and the part, or the work that it
+//! removes, by their hashes, how
 //! far its maker had read the store, and the member's signed act before it,
 //! and the member signs every field but `signature`. [`crate::counted`]
 //! checks the signature and whose key made it. The store's hash tree is its
@@ -14,9 +16,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::act::{Act, Answer, AnswerPart};
+use crate::act::{Act, Answer, AnswerPart, Work};
 use crate::plan::Standing;
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
+use crate::tries;
 use crate::verdict::{Refusal, Rule};
 
 /// The form of a signed act, with its version.
@@ -57,7 +60,7 @@ pub struct Log {
 }
 
 /// `value` in RFC 8785's JSON.
-fn canonical(value: &Value) -> Vec<u8> {
+pub(crate) fn canonical(value: &Value) -> Vec<u8> {
     serde_json_canonicalizer::to_vec(value).expect("a JSON value has an RFC 8785 form")
 }
 
@@ -208,10 +211,19 @@ pub(crate) fn part_unchanged(
 /// with its own fields `own` and every field of the form, as `maker` read
 /// the store whose standing is `standing`: `signature` is null, for the
 /// member's key to sign over the others, or to stay for an agent's change.
-/// It is refused where `own` names no proposal of `standing`, or no part of
-/// it.
+/// It is refused where `own` names no proposal of `standing`, no part of
+/// it, or no work of its plan. Of `WorkRemoved` it gives `dependents` too.
 pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result<Value, String> {
     let mut args = own;
+    if act == "WorkRemoved" {
+        let work: Work = serde_json::from_value(args["work"].clone())
+            .map_err(|error| format!("the work does not read: {error}"))?;
+        let hash = standing.work_hash(&work);
+        let hash = hash.ok_or_else(|| format!("the plan holds no work {:?}", work.id))?;
+        args["dependents"] = json!(standing.dependents(&work));
+        args["work_hash"] = json!(hash);
+        return Ok(formed(args, act, maker));
+    }
     let proposal = args["proposal"].as_str().unwrap_or_default().to_owned();
     let hash = proposal_hash(standing, &proposal)
         .ok_or_else(|| format!("no proposal {proposal:?} is made"))?;
@@ -223,20 +235,25 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
         })?;
         args["part_hash"] = json!(part);
     }
+    args["proposal_hash"] = json!(hash);
+    Ok(formed(args, act, maker))
+}
+
+/// `args` of the act `act` with the fields that each act of the form has.
+fn formed(mut args: Value, act: &str, maker: &Maker) -> Value {
     args["format"] = json!(FORMAT);
     args["act"] = json!(act);
     args["drive"] = json!(maker.drive);
-    args["proposal_hash"] = json!(hash);
     args["read_up_to"] = json!(maker.read_up_to);
     args["signers_last_act"] = json!(maker.signers_last_act);
     args["signature"] = Value::Null;
-    Ok(args)
+    args
 }
 
 /// Checks the act of the event `name` with the arguments `args` against
 /// `standing`, which the events before it leave, and `log`: its form and its
 /// name, its drive, the proposal and the part by their hashes, or the part
-/// alone for a send back and a drop, how far its
+/// alone for a send back and a drop, or the work by its hash, how far its
 /// maker had read, and the member's act before it. It says the first that
 /// does not hold. The signature over [`signed_bytes`] is checked by
 /// [`crate::counted`].
@@ -254,34 +271,28 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
             args["drive"], log.drive
         ),
     )?;
-    let (proposal, whole, part) = match Act::from_event(name, args.clone()) {
-        Ok(Act::Change(change)) => (change.proposal, Some((change.proposal_hash, None)), None),
-        Ok(Act::Answer(answer)) => (
-            answer.proposal,
-            Some((answer.proposal_hash, Some(answer.changes))),
-            None,
-        ),
-        Ok(Act::AnswerPart(answer)) => {
-            let whole = !is_held_to_its_part(&answer);
-            (
-                answer.proposal,
-                whole.then_some((answer.proposal_hash, Some(answer.changes))),
-                Some((answer.owner, answer.part_hash)),
-            )
+    let read = match Act::from_event(name, args.clone()) {
+        Ok(Act::Change(change)) => {
+            let whole = Some((change.proposal_hash, None));
+            as_read(standing, &change.proposal, whole, None)
         }
-        Ok(_) => return Err(format!("{name} is no act on a proposal")),
-        Err(unreadable) => return Err(unreadable.to_string()),
+        Ok(Act::Answer(answer)) => {
+            let whole = Some((answer.proposal_hash, Some(answer.changes)));
+            as_read(standing, &answer.proposal, whole, None)
+        }
+        Ok(Act::AnswerPart(answer)) => {
+            let is_whole = !is_held_to_its_part(&answer);
+            let whole = is_whole.then_some((answer.proposal_hash, Some(answer.changes)));
+            let part = Some((answer.owner, answer.part_hash));
+            as_read(standing, &answer.proposal, whole, part)
+        }
+        Ok(Act::Remove(remove)) => {
+            tries::unchanged(standing, &remove).map_err(|refusal| refusal.words)
+        }
+        Ok(_) => Err(format!("{name} is no act that a member signs in this form")),
+        Err(unreadable) => Err(unreadable.to_string()),
     };
-    let Some(on) = standing.proposal(&proposal) else {
-        return Err(format!("no proposal {proposal} is made before it"));
-    };
-    if let Some((named, read)) = whole {
-        unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
-    }
-    if let Some((owner, named)) = part {
-        part_unchanged(standing, &proposal, owner.as_deref(), named.as_deref())
-            .map_err(|refusal| refusal.words)?;
-    }
+    read?;
     let read = &args["read_up_to"];
     held(
         read["number"]
@@ -301,4 +312,26 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
             json!(log.signers_last_act)
         ),
     )
+}
+
+/// That an act on `proposal` read it as it stands: the whole of it where
+/// `whole` gives the hash that the act names it by, with the changes that its
+/// maker had read, and its part `part`, an owner and the part's hash.
+fn as_read(
+    standing: &Standing,
+    proposal: &str,
+    whole: Option<(Option<String>, Option<u64>)>,
+    part: Option<(Option<String>, Option<String>)>,
+) -> Result<(), String> {
+    let Some(on) = standing.proposal(proposal) else {
+        return Err(format!("no proposal {proposal} is made before it"));
+    };
+    if let Some((named, read)) = whole {
+        unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
+    }
+    if let Some((owner, named)) = part {
+        part_unchanged(standing, proposal, owner.as_deref(), named.as_deref())
+            .map_err(|refusal| refusal.words)?;
+    }
+    Ok(())
 }

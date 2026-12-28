@@ -343,7 +343,7 @@ On a drive with no cloud, `rollway run` runs the plan's units through
 flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
-   pass, and records each unit's start, merge and drop.
+   pass, and records each unit's start and each end.
 2. It closes in the plan each bolt that has merged.
 3. It asks flume for the place of each new bolt, which makes the bolt's
    branch, for each unit whose turn has come, and for the merge of each
@@ -392,9 +392,18 @@ The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` gives each, with the command that answers it, and its
 JSON gives them as a unit's `asks`.
 
-The answer names each unit started, merged and dropped. It names each
-unit that flume did not start, with flume's words, and the next pass asks
-for it again. It names each record that Rollway could not record, with
+A unit whose place landed, or had nothing left to do, is merged. One
+whose place was dropped or whose launch was refused came back: its bolt
+and what waits for it wait until someone answers. `rollway status` gives
+each first, with its words and two commands. `rollway retry <unit>`, with
+`--words "<what to do otherwise>"`, tries it again, and you may run it with
+your place. `rollway drop --unit <unit>` is the member's alone, as their
+key signs it. A bolt whose merge failed stands there in the same way, and
+its answer is the member's.
+
+The answer names each unit started, merged and back. It names each
+unit that nothing started for another reason, with why, and the next pass
+asks for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
 person runs `flume kinds lock --host rollway/plan@3 rollway/bolt@1`.

@@ -94,6 +94,9 @@ fn row(
     rule: String,
     words: String,
 ) -> PassedOver {
+    // Work is named as the bolt or the unit that its type says.
+    let of_work = |kind: &str| (args["work"]["type"] == kind).then_some("/work/id");
+    let (of_bolt, of_unit) = (of_work("bolt"), of_work("unit"));
     // The proposal, the bolt, the unit, the place, the member and the
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
@@ -149,6 +152,16 @@ fn row(
             [None, None, Some("/unit"), None, None, None]
         }
         v5::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
+        v5::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
+        v5::WorkRetryRequested::NAME => [
+            None,
+            of_bolt,
+            of_unit,
+            Some("/place"),
+            Some("/member"),
+            None,
+        ],
+        v5::WorkRemoved::NAME => [None, of_bolt, of_unit, None, None, Some("/signature")],
         v2::BoltApproved::NAME => [
             None,
             Some("/bolt"),
@@ -321,7 +334,7 @@ fn a_proposal_worked_and_one_refused() {
             ..Seed::default()
         },
         Seed {
-            kind: 0xe7,
+            kind: 0xe1,
             a: 1,
             ..Seed::default()
         },

@@ -23,6 +23,7 @@ use crate::draft::is_id;
 use crate::events::{v2, Event};
 use crate::ledger;
 use crate::settings;
+use crate::sign::Signer;
 use crate::store::drive_store::WriteError;
 
 /// Sets the promotion policy of the bolt that `given` names, of
@@ -99,6 +100,19 @@ pub async fn policy(
 /// signs nothing. Refused naming `--place`, the settings' `key` and the
 /// settings file where the settings name no key.
 async fn member(host: &Host) -> Result<String, Refused> {
+    let signer = signer(host, "no one sets the policy")?;
+    ledger::member(
+        &*host.store.ledger().await,
+        signer.public_key(),
+        "give --place to set the policy as a place",
+    )
+    .map_err(Refused::Words)
+}
+
+/// The signer of the key of Rollway's settings, which says who acts and signs
+/// nothing. Refused in the words `nobody`, naming `--place`, the settings'
+/// `key` and the settings file, where the settings name no key.
+pub(super) fn signer<'a>(host: &'a Host, nobody: &str) -> Result<Box<dyn Signer + 'a>, Refused> {
     let key = settings::key(&host.vars)
         .map_err(Refused::Words)?
         .ok_or_else(|| {
@@ -107,19 +121,11 @@ async fn member(host: &Host) -> Result<String, Refused> {
                 |file| file.display().to_string(),
             );
             Refused::Words(format!(
-                "no one sets the policy: give --place <place id>, or name key.path in Rollway's settings {file}, whose key the host's copy of its account's ledger holds for you"
+                "{nobody}: give --place <place id>, or name key.path in Rollway's settings {file}, whose key the host's copy of its account's ledger holds for you"
             ))
         })?;
-    let signer = host
-        .keys
-        .signer(&key)
-        .map_err(|error| Refused::Words(error.to_string()))?;
-    ledger::member(
-        &*host.store.ledger().await,
-        signer.public_key(),
-        "give --place to set the policy as a place",
-    )
-    .map_err(Refused::Words)
+    let signer = host.keys.signer(&key);
+    signer.map_err(|error| Refused::Words(error.to_string()))
 }
 
 #[cfg(test)]

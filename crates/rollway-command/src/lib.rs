@@ -117,10 +117,7 @@ mod tests {
                         | Event::BoltMergeCancelRequested(_)
                         | Event::BoltMergeRequested(_)
                         | Event::BoltMergeStatusChanged(_)
-                        | Event::WorkAttemptFinished(_)
                         | Event::WorkAttemptStarted(_)
-                        | Event::WorkRemoved(_)
-                        | Event::WorkRetryRequested(_)
                 ) {
                     assert_eq!(
                         Act::from_event(name, example.clone()),
@@ -170,10 +167,10 @@ mod tests {
                     | Event::BoltMergeCancelRequested(_)
                     | Event::BoltMergeRequested(_)
                     | Event::BoltMergeStatusChanged(_)
-                    | Event::WorkAttemptFinished(_)
-                    | Event::WorkAttemptStarted(_)
-                    | Event::WorkRemoved(_)
-                    | Event::WorkRetryRequested(_) => unreachable!("it reads as no act"),
+                    | Event::WorkAttemptStarted(_) => unreachable!("it reads as no act"),
+                    Event::WorkAttemptFinished(_) => (matches!(act, Act::FinishTry(_)), None),
+                    Event::WorkRemoved(_) => (matches!(act, Act::Remove(_)), None),
+                    Event::WorkRetryRequested(_) => (matches!(act, Act::Retry(_)), None),
                     Event::BoltOwned(_) | Event::BoltOwnerSet(_) => {
                         (matches!(act, Act::OwnBolt(_)), None)
                     }

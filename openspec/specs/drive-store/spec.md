@@ -74,7 +74,7 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+- **THEN** `v3.RepositoriesPlanned` and version 5's starts of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
 
 ### Requirement: The store holds each ask for a bolt's merge by its number
 
@@ -263,6 +263,15 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 - **WHEN** any sequence of acts is committed to a store in turn, each whether the rules take it or not
 - **THEN** after each event, the plan, the proposals with their parts and answers, and the owners that the tables give equal those that the rules give, judging the same acts in the same order and passing over each act that they refuse
 
+### Requirement: The tables hold each try that merged nothing
+
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it.
+
+#### Scenario: A try read back
+
+- **WHEN** a started unit's launch ends dropped, and the unit is tried again with words
+- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its place and the retry's words and time
+
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
 Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words, the client id of the copy that committed it, the proposal, bolt and unit that it names, and the place, the member and the signature that it gives.
@@ -288,7 +297,7 @@ The store's tree, by whose heads a signed act says how far its member read, SHAL
 
 #### Scenario: An event that Rollway reads nowhere
 
-- **WHEN** the store's order holds a `v5.WorkRemoved` and then a `v1.ProposalMade`
+- **WHEN** the store's order holds a `v5.WorkAttemptStarted` and then a `v1.ProposalMade`
 - **THEN** the tables hold the proposal, waiting, and a yes that reads up to the last of them counts
 
 #### Scenario: An event of a later version

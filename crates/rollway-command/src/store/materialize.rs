@@ -31,9 +31,9 @@ use livestore_schema::{
     Column, Event as _, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement,
     SqlValue, Table,
 };
-use rollway_rules::act::AnswerPart;
+use rollway_rules::act::{AnswerPart, Work, WorkType};
 use rollway_rules::counted::{judge_checked, Checked, Place};
-use rollway_rules::{Act, Standing, Unreadable};
+use rollway_rules::{Act, Standing, UnitState, Unreadable};
 use serde_json::Value;
 use weir_resident::store::DriveId;
 use weir_tree::RightEdge;
@@ -96,9 +96,9 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v5::BoltBranchCreated, _>(|_, context| grown(context))
         .materialize::<v5::BoltMergeStatusChanged, _>(|_, context| grown(context))
         .materialize::<v5::WorkAttemptStarted, _>(|_, context| grown(context))
-        .materialize::<v5::WorkAttemptFinished, _>(|_, context| grown(context))
-        .materialize::<v5::WorkRemoved, _>(|_, context| grown(context))
-        .materialize::<v5::WorkRetryRequested, _>(|_, context| grown(context))
+        .materialize::<v5::WorkAttemptFinished, _>(judging(&by))
+        .materialize::<v5::WorkRemoved, _>(judging(&by))
+        .materialize::<v5::WorkRetryRequested, _>(judging(&by))
 }
 
 /// The statements of an event: those of [`ruled`], then the store's tree.
@@ -279,8 +279,9 @@ type Named = [Option<&'static [&'static str]>; 6];
 
 /// What each event names, by the path of each argument, each event by its
 /// generated name; none where the event is none of the store's. The member
-/// is who took the act: a hold's, a release's and a policy's `by`, and an
-/// approval's `approver`. The owner of a bolt or a part, and the member who
+/// is who took the act: a hold's, a release's and a policy's `by`, an
+/// approval's `approver` and a retry's `member`. An event about work names
+/// it as its bolt or its unit, by its type. The owner of a bolt or a part, and the member who
 /// left a bolt with no owner, took no act, so they are not named. A test
 /// holds each event of the definition to its schema's examples
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
@@ -292,6 +293,8 @@ fn named_at(name: &str) -> Option<Named> {
     const BY: Option<&[&str]> = Some(&["by"]);
     const APPROVER: Option<&[&str]> = Some(&["approver"]);
     const SIGNATURE: Option<&[&str]> = Some(&["signature"]);
+    const MEMBER: Option<&[&str]> = Some(&["member"]);
+    const WORK: Option<&[&str]> = Some(&["work", "id"]);
     Some(match name {
         v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
         v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => {
@@ -325,6 +328,9 @@ fn named_at(name: &str) -> Option<Named> {
         | v1::UnitDropped::NAME
         | v2::UnitDropped::NAME => [None, None, UNIT, PLACE, None, None],
         v1::UnitMerged::NAME | v2::UnitMerged::NAME => [None, None, UNIT, None, None, None],
+        v5::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
+        v5::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
+        v5::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
         v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
         v1::ElaborationAnswered::NAME => [None, None, None, None, None, SIGNATURE],
         _ => return None,
@@ -339,7 +345,10 @@ pub(crate) fn named(name: &str, args: &Value) -> Vec<SqlValue> {
     named_at(name)
         .unwrap_or_default()
         .iter()
-        .map(|path| {
+        .zip(["proposal", "bolt", "unit", "place", "member", "signature"])
+        .map(|(path, column)| {
+            let is_of_work = path.is_some_and(|path| path[0] == "work");
+            let path = path.filter(|_| !is_of_work || args["work"]["type"] == column);
             path.and_then(|path| {
                 path.iter()
                     .try_fold(args, |value, step| value.get(step))
@@ -456,8 +465,9 @@ fn taken_away(
 /// time; and a part's answer's row, with its owner, answer, the change that it
 /// was taken at, the hash and the units of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
-/// A bolt moved, held or released and a unit dropped set no column of their
-/// own.
+/// The end of a unit's launch sets where that try ran, or the revision at
+/// which it merged, and a retry sets when it was asked for. A bolt moved,
+/// held or released and work dropped set no column of their own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -614,9 +624,47 @@ fn event_columns(
             "UPDATE units SET entered = ? WHERE unit = ?",
             [argument(args, "at"), argument(&args["unit"], "id")],
         )],
+        Act::FinishTry(end) => finished(&end.work, args, before, after),
+        Act::Retry(retry) => {
+            let (unit, launch) = (retry.work.id.clone(), retry.launch.clone());
+            vec![SqlStatement::new(
+                "UPDATE unit_tries SET retried = ? WHERE unit = ? AND launch = ?",
+                [
+                    argument(args, "at"),
+                    SqlValue::Text(unit),
+                    SqlValue::Text(launch),
+                ],
+            )]
+        }
         Act::MoveBolt(_)
         | Act::HoldBolt(_)
         | Act::ReleaseBolt(_)
-        | Act::DropUnit(_) => Vec::new(),
+        | Act::DropUnit(_)
+        | Act::Remove(_) => Vec::new(),
+    }
+}
+
+/// The statements that the end of a launch of `work` sets, with `args`: on
+/// a unit that merged, its revision, and on the try of one that came back
+/// from a place, that place and its branch.
+fn finished(work: &Work, args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatement> {
+    let state = |standing: &Standing| {
+        let unit = standing.plan.unit(&work.id);
+        unit.filter(|_| work.kind == WorkType::Unit)
+            .map(|unit| unit.state)
+    };
+    let id = SqlValue::Text(work.id.clone());
+    match (state(before), state(after)) {
+        (_, Some(UnitState::Merged)) => vec![SqlStatement::new(
+            "UPDATE units SET revision = ? WHERE unit = ?",
+            [argument(args, "revision"), id],
+        )],
+        (Some(UnitState::Started), Some(UnitState::CameBack)) => vec![SqlStatement::new(
+            "UPDATE unit_tries SET (place, branch) = \
+             (SELECT place, branch FROM units WHERE units.unit = unit_tries.unit) \
+             WHERE unit = ? AND launch = ?",
+            [id, argument(args, "launch")],
+        )],
+        _ => Vec::new(),
     }
 }

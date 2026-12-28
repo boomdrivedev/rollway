@@ -331,3 +331,44 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 
 - **WHEN** `rollway plan` prints to a pipe on a drive whose work nothing runs
 - **THEN** its first line holds no code of a color
+
+### Requirement: rollway status gives first what waits for a person
+
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL then give each bolt whose place was dropped or whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
+
+#### Scenario: A unit that came back
+
+- **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
+- **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
+
+### Requirement: rollway retry tries a unit again
+
+`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key in Rollway's settings, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+
+#### Scenario: An agent tries a unit again
+
+- **WHEN** an agent with a place runs `rollway retry` on a unit that came back
+- **THEN** the store gains `v5.WorkRetryRequested` with that place and no member, and the unit is queued
+
+#### Scenario: A key of no member
+
+- **WHEN** a person runs `rollway retry`, and the drive's ledger holds the key in Rollway's settings for no member
+- **THEN** the retry is refused, naming the key's fingerprint and `--place`, and the unit stays as it came back
+
+### Requirement: rollway drop takes work out of the plan
+
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's security key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+
+#### Scenario: A drop with a unit that waits
+
+- **WHEN** a member drops a unit that came back, and a queued unit waits for it
+- **THEN** the words before the signature name the queued unit, and the store gains one `v5.WorkRemoved` that names it
+
+### Requirement: A dropped bolt's place is given up by its command
+
+Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` SHALL be refused, as the broker launches its bolts.
+
+#### Scenario: A bolt with a place
+
+- **WHEN** a member drops a bolt whose place flume still holds
+- **THEN** the answer names the units that went with it and the `flume drop` of its place

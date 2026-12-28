@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::missing::missing;
 use crate::plan::{Standing, Unit};
 use crate::proposal::{Proposal, ProposalState};
+use crate::tries::Try;
 
 /// The drive that each tool of the family reaches where none is named.
 const LOCAL: &str = "local";
@@ -28,8 +29,9 @@ pub struct Serves {
 /// The brief of the launch of `unit` on `drive`, in Markdown: what its words
 /// say is missing, which its first stage asks for, its words, the intents
 /// that it serves with how to read each whole, its claims by version and its
-/// bolt's name, each left out where empty, then the path to the rest. It
-/// holds nothing of another unit (a-units-launch-carries-only-its-unit;
+/// bolt's name, and how each earlier try of it ended, each left out where
+/// empty, then the path to the rest. It holds nothing of another unit
+/// (a-units-launch-carries-only-its-unit;
 /// an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 ///
 /// `serves` gives the intents of the unit's claims, as Boom holds them.
@@ -47,6 +49,7 @@ pub fn unit_brief(
         .map(|claim| format!("- {claim}"))
         .collect();
     let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
+    let tried: Vec<String> = standing.tries(&unit.id).iter().map(tried).collect();
     let (lacks, words) = missing(&unit.words);
     let parts = [
         (!lacks.is_empty()).then(|| ask(&lacks)),
@@ -54,10 +57,20 @@ pub fn unit_brief(
         purpose(standing, unit, drive, serves),
         (!claims.is_empty()).then(|| format!("Claims:\n\n{}", claims.join("\n"))),
         bolt.map(|bolt| format!("Bolt: {}", bolt.name)),
+        (!tried.is_empty()).then(|| format!("Tried before:\n\n{}", tried.join("\n"))),
         Some(path(&unit.id, drive)),
     ];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
     parts.join("\n\n")
+}
+
+/// How one try ended, with the words that its end and its retry gave.
+fn tried(each: &Try) -> String {
+    let said = each.said();
+    match &each.asked {
+        Some(asked) => format!("- {said}\n  For the next try: {asked}"),
+        None => format!("- {said}"),
+    }
 }
 
 impl Standing {
