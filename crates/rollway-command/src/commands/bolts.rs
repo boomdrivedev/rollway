@@ -301,27 +301,6 @@ impl Bolts {
         }
     }
 
-    /// Holds back the merge of `bolt`, whose units an approval that does not
-    /// verify changed because of `why`, for the person to ask for.
-    pub(super) fn unverified(
-        &mut self,
-        run: &dyn Run,
-        bolt: &Bolt,
-        why: &str,
-        clones: &mut Clones,
-    ) {
-        let words = format!(
-            "{why}; it changed which units the bolt holds, so read what it holds and ask for its merge yourself"
-        );
-        let change = Change {
-            command: followed(bolt, run, clones)
-                .ok()
-                .map(|unit| unit.flume("retry", "--submission")),
-            ..change_of(bolt, What::Waits).with_words(words)
-        };
-        self.refused.insert(bolt.bolt.clone(), change);
-    }
-
     /// Asks flume for the merge of `bolt`, whose ask Rollway's store holds.
     pub(super) fn request_merge(
         &mut self,
@@ -411,19 +390,9 @@ impl Bolts {
 }
 
 /// The record that the manual bolt `bolt` waits for an approval of its head
-/// `head`, with the command that gives it, and says where an approval that
-/// it has does not verify.
-pub(super) fn approval_awaited(
-    host: &Host,
-    bolt: &Bolt,
-    head: Option<&str>,
-    is_refused: bool,
-) -> Change {
-    let words = if is_refused {
-        "its units have merged, and an approval of it does not verify, so it waits for yours"
-    } else {
-        "its units have merged, and it waits for your approval"
-    };
+/// `head`, with the command that gives it.
+pub(super) fn approval_awaited(host: &Host, bolt: &Bolt, head: Option<&str>) -> Change {
+    let words = "its units have merged, and it waits for your approval";
     let head = head.unwrap_or("<commit>");
     let yes = format!("rollway approve --bolt {} --artifact {head}", bolt.name);
     Change {

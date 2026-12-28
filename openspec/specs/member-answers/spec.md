@@ -1,7 +1,7 @@
 # member-answers Specification
 
 ## Purpose
-How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's security key and checked before Rollway records it, and how a reader checks the signature of an answer that the store holds.
+How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's security key and checked before Rollway records it, and which answers count.
 
 ## Requirements
 
@@ -168,12 +168,17 @@ Rollway SHALL check the answer's signature with weir-sign's check in the namespa
 
 ### Requirement: An answer names what the member read and the member's last act
 
-Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive, the proposal and the part by their hashes as the member read them, how far the store was read by its number and its head, and the hash of the last act that the same key signed in the store, or none. One library of rules SHALL make the bytes that are signed and the hashes, and SHALL check them.
+Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive, the proposal and the part by their hashes as the member read them, how far the store was read by its number and its head, and the hash of the last act that the member signed in the store, by any of their keys, a revoked one too, or none. One library of rules SHALL make the bytes that are signed and the hashes, and SHALL check them.
 
 #### Scenario: A member's second answer
 
 - **WHEN** a member approves one part of a proposal and then the other, with one key
-- **THEN** the first answer names no act before it, the second names the first by its hash, and both verify
+- **THEN** the first answer names no act before it, the second names the first by its hash, and both count
+
+#### Scenario: A member with two keys
+
+- **WHEN** a member signs one answer with one of their keys, the ledger revokes that key, and the member signs the next with another
+- **THEN** the second counts where it names the first by its hash, and not where it names none
 
 #### Scenario: An answer to a proposal that changed since
 
@@ -183,21 +188,76 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 #### Scenario: A field changed after its signature
 
 - **WHEN** any field of a signed answer is changed and the answer is checked
-- **THEN** it does not verify
+- **THEN** it does not count
 
-### Requirement: The sheet checks the signature of each answer that it gives
+### Requirement: Only an act that follows its member's last act becomes the last
 
-The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not. The sheet without `--full` SHALL give an answer that does not verify, and why.
+An act SHALL become its member's last act only where it names this drive and names the member's last act before it, whether or not it then counts. A copy of an older act, and an act on another drive, SHALL change nothing of what the member's next act names.
+
+#### Scenario: A copy of an older act
+
+- **WHEN** a member answers one proposal and then sends a part of another back, and the store's order then holds a copy of the first answer and a yes to the part that names it
+- **THEN** each is passed over under `act-not-counted`, the part stays sent back, and the member's last act is the send back
+
+### Requirement: An answer counts only by its member's own signature
+
+An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash as it stands, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
+
+#### Scenario: A yes that is not the member's own
+
+- **WHEN** a yes is judged that names another drive, holds other words than were signed, or carries the signature of a key that the ledger holds for no member
+- **THEN** it is passed over under `act-not-counted` saying why, the proposal waits, and the member's own yes after it is taken
+
+#### Scenario: A yes to an older reading
+
+- **WHEN** a proposal changes after a member signed a yes to it, and the yes is judged
+- **THEN** it is passed over under `act-not-counted`, and the proposal waits
+
+#### Scenario: A drive whose ledger does not read
+
+- **WHEN** a member approves a proposal of the drive `local` on a host whose own ledger Rollway does not read, with the key that its settings name
+- **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
+
+### Requirement: An answer of the older events does not count
+
+`v1.ProposalAnswered` and `v5.PartAnswered` name neither a drive nor a proposal's hash, so none of them SHALL count.
+
+#### Scenario: A signed answer of the older form
+
+- **WHEN** a `v1.ProposalAnswered` that a member's key signed is judged
+- **THEN** it is passed over under `act-not-counted`, saying that nothing says what its member read, and the proposal waits
+
+### Requirement: A key counts for the acts of its time
+
+A key SHALL count for an act where it stood when the first head that holds the act entered the ledger, and for an act that no head holds while the key stands.
+
+#### Scenario: An act after its key was revoked
+
+- **WHEN** the ledger revoked a key after it held a head of the store's first 4 events, and the event numbered 5 is an answer by that key that names its member's last act
+- **THEN** the answer does not count, and it is its member's last act still
+
+### Requirement: A ledger that is not read to its end counts no later act
+
+Where the ledger holds an entry that Rollway's build cannot read, a key SHALL count only for the acts that the largest of the store's heads before that entry holds. A later act by the key SHALL not count, saying at which entry the read stopped, and no command SHALL ask the key to sign.
+
+#### Scenario: An entry of a later version
+
+- **WHEN** the ledger holds a head of the store's first 3 events and then an entry that the build cannot read, and the events numbered 3 and 4 are answers by one member's key
+- **THEN** the first counts, and the second is passed over under `act-not-counted`, naming the entry before which the read stopped
+
+### Requirement: The sheet gives the key of each answer that it gives
+
+The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. Each answer that it gives counts, by the one check that the store's tables and a write make. It SHALL give an answer that does not count among the acts passed over, with why.
 
 #### Scenario: An answer that verifies
 
 - **WHEN** a proposal whose one part a member approved with a security key is shown with `--full`
 - **THEN** the sheet gives the part approved, the key's fingerprint, and that the signature verifies
 
-#### Scenario: An answer that does not verify
+#### Scenario: An answer that does not count
 
-- **WHEN** a proposal is shown whose part's answer the store holds with a signature over other bytes
-- **THEN** the full sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
+- **WHEN** a proposal is shown for which the store's log holds an answer with a signature over other bytes
+- **THEN** the sheet gives the proposal waiting, and the answer among its acts passed over under `act-not-counted`, with the key's fingerprint and why
 
 ### Requirement: A command names a part by its owner
 

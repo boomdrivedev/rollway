@@ -45,8 +45,12 @@ clap.workspace = true
 # A member's signature of an answer, made by their security key and
 # checked in the namespace `rollway`, through weir's signing crate.
 weir-sign.workspace = true
+# The drive's ledger, which says whose key signed an act.
+weir-ledger.workspace = true
 # The head of the store's hash tree, which a signed act names.
 weir-tree.workspace = true
+# The roots of the store's heads as the ledger holds them.
+base64.workspace = true
 # Rollway's settings.
 toml.workspace = true
 # The moment of a proposal and of an answer, and of a launch.
@@ -73,6 +77,8 @@ weir-resident = { workspace = true, features = ["kit"] }
 # An event built from its name and arguments alone, as a commit of another
 # version gives it.
 livestore-schema = { workspace = true, features = ["testing"] }
+# A row that a test writes into a store's tables past its log.
+rusqlite.workspace = true
 # The rules' generator of act sequences, and proptest, which runs the
 # store's property over them: the plan that the tables give is the plan
 # that the rules alone give (a-rule-over-every-input-is-one-property-test).

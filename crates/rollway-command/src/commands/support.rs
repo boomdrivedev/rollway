@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rollway_rules::signed;
 use serde_json::{json, Value};
@@ -16,8 +17,8 @@ use weir_resident::kit::{Answer, Kit, Scripted};
 use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
-use crate::ledger::Ledger;
-use crate::sign::soft::{Made, SoftKey};
+use crate::ledger::given::{Given, ADA};
+use crate::sign::soft::SoftKey;
 use crate::sign::{Key, Keys, PublicKey, SignError, Signer, NAMESPACE};
 use crate::store::drive_store::Reading;
 use crate::store::open::{
@@ -26,6 +27,7 @@ use crate::store::open::{
 };
 use crate::store::DriveStore;
 
+pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
     client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
 };
@@ -61,26 +63,20 @@ pub(crate) fn store(kit: &Kit) -> DriveStore {
         None,
         build(),
     )
+    .by_ledger(Arc::new(Given::members()))
 }
 
-/// A copy of the ledger that holds each key of `members` for its member,
-/// and no other key, as a test gives it.
-pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
-    let members: Vec<(PublicKey, String)> = members
-        .iter()
-        .map(|(key, member)| (key.clone(), (*member).to_owned()))
-        .collect();
-    Box::new(move |key: &PublicKey| {
-        Ok(members
-            .iter()
-            .find(|(held, _)| held.key_data() == key.key_data())
-            .map(|(_, member)| member.clone()))
-    })
+/// Makes the store of `host` count by a ledger that holds each key of
+/// `members` for its member, the key of the plan's approver, and no other.
+pub(crate) fn by_ledger(host: &mut Host, members: &[(PublicKey, &str)]) {
+    let mut members = members.to_vec();
+    members.push((a_key().public_key(), ADA));
+    let ledger = Arc::new(Given::standing(&members));
+    host.store = host.store.clone().by_ledger(ledger);
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
-/// id from a counter from `0xe0`, no key, a copy of the ledger that holds
-/// no key, and a child call with [`empty_flume`]. A test that scripts it
+/// id from a counter from `0xe0`, no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
@@ -98,7 +94,6 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
             Ok(format!("{n:032x}"))
         }),
         keys: Box::new(NoKeys),
-        ledger: ledger(&[]),
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
@@ -128,7 +123,7 @@ pub(crate) fn last_ran(host: &Host, at: &str) {
 }
 
 /// Attaches the drive `local` of `host` to a cloud that does not answer.
-pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
+pub(crate) fn with_a_silent_cloud(kit: &Kit, host: &mut Host) {
     let accounts = open::tests::accounts(&kit.state().join("accounts"));
     open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
     host.store = DriveStore::new(
@@ -137,7 +132,16 @@ pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
         local(),
         Some(accounts),
         build(),
-    );
+    )
+    .by_ledger(Arc::new(Given::members()));
+}
+
+/// Attaches the drive `local` of `host` to a stand-in for the cloud that
+/// answers, as [`synced`] does, and gives the stand-in.
+pub(crate) async fn with_the_cloud(kit: &Kit, host: &mut Host) -> Cloud {
+    let (store, cloud) = synced(kit).await;
+    host.store = store;
+    cloud
 }
 
 /// The drive `local`'s store, attached to a stand-in for the cloud that
@@ -163,7 +167,8 @@ pub(crate) async fn synced(kit: &Kit) -> (DriveStore, Cloud) {
         local(),
         Some(accounts),
         build(),
-    );
+    )
+    .by_ledger(Arc::new(Given::members()));
     (store, cloud)
 }
 
@@ -280,6 +285,7 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
         &folders(kit),
         build(),
         &local(),
+        Arc::new(Given::members()),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -312,6 +318,7 @@ pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
         &folders(kit),
         build(),
         &local(),
+        Arc::new(Given::members()),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -339,11 +346,6 @@ pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], uni
     made(host, &proposal, bolts, units).await;
     let yes = yes_of(host, &proposal, &a_key()).await;
     write(host, "v5.ProposalAnswered", yes).await;
-}
-
-/// A security key of a member, made in software.
-pub(crate) fn a_key() -> SoftKey {
-    SoftKey::new(Made::Ed25519Sk, 1)
 }
 
 /// The arguments of the `v5.ProposalAnswered` that approves the whole

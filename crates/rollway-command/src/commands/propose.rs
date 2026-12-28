@@ -120,13 +120,16 @@ pub(super) fn made(
 pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     host.store.write_all(&made.events).await?;
     let id = &made.proposal;
+    let unread = host.store.ledger().await.unread();
     // The sheet is drawn from the standing that the read gave with the
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
     let drawn = made.after.as_ref().ok().and_then(|after| {
         let statements = Statements::of(host, after, id);
         let look = Look::of(host, id, false);
-        sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
+        let sheet = sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)?;
+        let unread = unread.as_deref();
+        Some(sheet::with_unread_ledger(sheet, unread, host.width))
     });
     let words = format!("proposal {id} is made\n");
     Ok(match drawn {

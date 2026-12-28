@@ -26,8 +26,9 @@ use rollway_rules::{
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use weir_tree::TreeHash;
 
-/// The store's eighteen tables, in the order in which a materializer gives
+/// The store's twenty tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -152,7 +153,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable()),
         // Each answer of a part of a proposal, by its number in the store's
         // order, with the owner that names the part, what it answered, the
-        // last change that it read, its notes, signature and time
+        // last change that it read, the hash of the part that it read, its
+        // notes, signature and time
         // (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
         // The standing keeps each part's newest answer alone, so the
         // materializer of a taken answer writes its row whole, and no
@@ -163,6 +165,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("owner").nullable())
             .column(Column::text("answer"))
             .column(Column::integer("changes"))
+            .column(Column::text("part_hash"))
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
@@ -209,7 +212,73 @@ pub fn tables() -> Vec<Table> {
         Table::new("flume_position")
             .column(Column::integer("id").primary_key())
             .column(Column::integer("seq")),
+        // The store's hash tree over its events up to each, by the event's
+        // number: the roots of its perfect subtrees, the largest first, as
+        // weir-tree keeps them. A signed act names a head of it, by which
+        // the materializers say how far its member had read
+        // (each-stores-log-is-proved-by-a-hash-tree).
+        Table::new("store_tree")
+            .column(Column::integer("number").primary_key())
+            .column(Column::json("subtrees")),
+        // The hash of each member's last signed act, whichever of their keys
+        // signed it, which their next act names.
+        Table::new("last_acts")
+            .column(Column::text("member").primary_key())
+            .column(Column::text("act")),
     ]
+}
+
+/// The statement that keeps the store's tree of `number` events, whose
+/// perfect subtrees have the roots `subtrees`.
+pub fn grown(number: i64, subtrees: &[TreeHash]) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT OR REPLACE INTO store_tree (number, subtrees) VALUES (?, ?)",
+        [SqlValue::Integer(number), json(&subtrees)],
+    )
+}
+
+/// The roots of the perfect subtrees of the store's tree of `number` events,
+/// read through `query`: none for the tree of no event, and nothing where the
+/// tables hold no event of that number.
+pub fn subtrees<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+    number: u64,
+) -> Result<Option<Vec<TreeHash>>, String> {
+    if number == 0 {
+        return Ok(Some(Vec::new()));
+    }
+    let table = "store_tree";
+    let sql = "SELECT subtrees FROM store_tree WHERE number = ?";
+    let binds = [SqlValue::Integer(i64::try_from(number).unwrap_or(i64::MAX))];
+    let rows = query(sql, &binds).map_err(|error| format!("{table} does not read: {error}"))?;
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let held = match &row["subtrees"] {
+        Value::String(text) => serde_json::from_str(text),
+        held => serde_json::from_value(held.clone()),
+    };
+    held.map(Some).map_err(|error| unread(table, error))
+}
+
+/// The statement that keeps `act`, its hash, as the last act of `member`.
+pub fn last_act(member: &str, act: &str) -> SqlStatement {
+    SqlStatement::new(
+        "INSERT OR REPLACE INTO last_acts (member, act) VALUES (?, ?)",
+        [text(member), text(act)],
+    )
+}
+
+/// The hash of each member's last signed act, by the member's id, read
+/// through `query`.
+pub fn last_acts<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<BTreeMap<String, String>, String> {
+    let table = "last_acts";
+    let rows = read(&query, table, "SELECT member, act FROM last_acts")?;
+    rows.iter()
+        .map(|row| Ok((text_of(table, row, "member")?, text_of(table, row, "act")?)))
+        .collect()
 }
 
 /// The statement that raises the position to `seq` where that is greater.
@@ -963,13 +1032,14 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, number, owner, answer, changes FROM part_answers ORDER BY proposal, number",
+        "SELECT proposal, number, owner, answer, changes, part_hash FROM part_answers ORDER BY proposal, number",
     )? {
         let answer = PartAnswer {
             owner: optional_of(table, &row, "owner")?,
             answer: word_of::<Answer>(table, &row, "answer")?,
             changes: u64::try_from(number_of(table, &row, "changes")?)
                 .map_err(|error| unread(table, format!("changes: {error}")))?,
+            part_hash: text_of(table, &row, "part_hash")?,
         };
         let newest = answers.entry(text_of(table, &row, "proposal")?).or_default();
         newest.retain(|each| each.owner != answer.owner);
@@ -1344,6 +1414,7 @@ pub(crate) mod tests {
             &folders(kit),
             build(),
             &local(),
+            std::sync::Arc::new(crate::ledger::given::Given::members()),
             None,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
@@ -1391,10 +1462,11 @@ pub(crate) mod tests {
         query(store, &format!("SELECT * FROM {table} ORDER BY 1, 2"), &[]).unwrap()
     }
 
-    /// Every row of every table.
+    /// Every row of every table but the store's tree, which each event grows.
     fn every_row(store: &OpenStore) -> Vec<(String, Vec<Value>)> {
         tables()
             .iter()
+            .filter(|table| table.name != "store_tree")
             .map(|table| (table.name.clone(), rows(store, &table.name)))
             .collect()
     }
@@ -1585,6 +1657,41 @@ pub(crate) mod tests {
                 .await
                 .unwrap_or_else(|error| panic!("the commit was refused: {error}"));
             assert_eq!(logged(&store), ["v2.BoltPolicySet", "v2.BoltApproved"]);
+        });
+    }
+
+    /// Each event of the definition has a materializer, so the store's tree
+    /// grows with it: one that the store takes and Rollway reads nowhere is
+    /// followed by a proposal, which the store folds.
+    #[test]
+    fn a_proposal_after_an_event_that_rollway_reads_nowhere() {
+        let ledger = std::sync::Arc::new(crate::ledger::given::Given::members());
+        let schema = materialize::schema(&local(), ledger).build();
+        for name in events::NAMES {
+            let event = schema.event(name);
+            assert!(
+                event.is_some_and(|event| event.materializer.is_some()),
+                "{name}"
+            );
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let nowhere = [
+                "v5.BoltBranchCreated",
+                "v5.BoltMergeStatusChanged",
+                "v5.WorkAttemptStarted",
+                "v5.WorkAttemptFinished",
+                "v5.WorkRemoved",
+                "v5.WorkRetryRequested",
+            ];
+            for name in nowhere {
+                committed(&store, name, example(name)).await;
+            }
+            let bolt = id(0xb1);
+            let made = proposal_made(&id(0xa1), &bolt, &[unit(&id(0xc1), &bolt, "one", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            assert_eq!(held(&store).proposals.len(), 1);
+            assert_eq!(rows(&store, "store_tree").len(), nowhere.len() + 1);
         });
     }
 
@@ -1814,12 +1921,16 @@ pub(crate) mod tests {
             assert_eq!(parts[0]["units"], format!("[\"{one}\"]"));
             assert_eq!(parts[1]["owner"], sam);
             assert_eq!(parts[1]["units"], format!("[\"{two}\"]"));
+            let read = |owner| {
+                let made = judged(&events[..2]);
+                rollway_rules::signed::part_hash(&made, &proposal, Some(owner))
+            };
             assert_eq!(
                 rows(&store, "part_answers"),
                 [
-                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
-                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "notes": "", "signature": SIGNATURE, "at": yes}),
-                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
+                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "notes": notes, "signature": SIGNATURE, "at": back}),
+                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "notes": "", "signature": SIGNATURE, "at": yes}),
+                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "notes": "Yes.", "signature": SIGNATURE, "at": last}),
                 ]
             );
             let units = rows(&store, "units");

@@ -16,7 +16,7 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. They SHALL judge an event alike whatever its other arguments hold, such as its signature, its notes, its place, its time and a unit run's `seq`.
+The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
 
 #### Scenario: A change with its signature and its time
 
@@ -50,12 +50,57 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 ### Requirement: The module makes and checks a signed act
 
-The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. The caller SHALL check the signature itself over that text.
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
 
 #### Scenario: An act made and checked in a JavaScript host
 
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
+
+### Requirement: The module judges a store's event with its signature
+
+The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`.
+
+#### Scenario: A yes with other words than were signed
+
+- **WHEN** a member's signed yes is judged as it was signed, and again with other notes
+- **THEN** the first verdict takes it and names the member, and the second refuses it under `act-not-counted` and names no member
+
+### Requirement: The caller of `judge_event` gives the store's place and the ledger
+
+The caller of `judge_event` SHALL give the standing before the event, the drive, the event's number, the store's head at the number that the act says it read, and each member's last act. It SHALL give each key that the drive's ledger ever held for a member, with the entries that registered and revoked it, and the heads of the store that the ledger holds.
+
+#### Scenario: A revoked key
+
+- **WHEN** the ledger revoked a key after it held a head of the store of size 4, and an act numbered 5 that the key signed and that names its member's last act is judged
+- **THEN** the verdict refuses it under `act-not-counted`, and names the act's hash as its member's last act
+
+### Requirement: The module says what the caller of `judge_event` proves
+
+The module's text SHALL say that the head comes from the caller's own tree and never from the event, that the heads are only those that the store's own object wrote and that the caller's own tree has, and that the keys are complete up to a head of the ledger that the caller checked.
+
+#### Scenario: The text of the export
+
+- **WHEN** the author of a caller reads the module's declaration of `judge_event`
+- **THEN** it names each of the three, and what `incomplete` says where the keys are not complete
+
+### Requirement: A caller says where its list of keys is not complete
+
+The ledger's text SHALL always have `incomplete`: null, or why the ledger can hold more keys than the list. Where it says why, a key SHALL count only for the acts that the largest of the heads holds, and an act by a key that the list lacks SHALL be refused with that reason.
+
+#### Scenario: A list of keys that is not complete
+
+- **WHEN** the caller's `incomplete` says that an entry of the ledger does not read, and an act by a key that the list lacks is judged
+- **THEN** the verdict refuses it under `act-not-counted`, with those words
+
+### Requirement: An event that does not read never stops the caller of `judge_event`
+
+`judge_event` SHALL refuse an event that is not JSON, that lacks a field or that is no act, under `unreadable`, with why. It SHALL throw only where the standing, the place or the ledger cannot be read, a key of the ledger among them.
+
+#### Scenario: One bad event in a log
+
+- **WHEN** `judge_event` is given an event whose arguments do not read
+- **THEN** it gives a verdict that refuses the event under `unreadable`, with a null last act, and throws nothing
 
 ### Requirement: Text that the rules cannot read is refused with its reason
 

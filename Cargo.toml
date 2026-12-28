@@ -47,6 +47,9 @@ weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f0
 # that the sync's tokens are asked with
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+# The reader of the host's copy of an account's ledger, by which a member's
+# act counts (timbers-ledger-is-one-object-for-each-account).
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
 # A member's answer signed on the host by their security key through
 # ssh-keygen, and the check of that signature, in the namespace `rollway`
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
@@ -110,6 +113,12 @@ serde_json_canonicalizer = "=0.4.1"
 sha2 = "0.11"
 # Rollway's settings, which are TOML.
 toml = "1"
+# A test's own write to a store's tables, at the version that LiveStore
+# takes so that one build holds one copy of SQLite.
+rusqlite = "0.37"
+# The root of a store's head, which the ledger holds in base64, at the
+# version that weir takes so that one build holds one copy.
+base64 = "0.22"
 # The moment of a launch and of a unit's entry, read from RFC 3339; the
 # command line adds the writing of one, and the host's clock.
 time = { version = "0.3", features = ["parsing"] }

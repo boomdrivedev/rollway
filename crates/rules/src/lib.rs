@@ -20,6 +20,7 @@
 
 pub mod act;
 mod brief;
+pub mod counted;
 mod due;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
@@ -48,8 +49,8 @@ pub use act::{Act, Unreadable};
 pub use brief::{unit_brief, Serves};
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, judge_json, made_act_json, part_standings_json, proposed_json,
-    unit_brief_json,
+    check_act_json, due_json, judge_event_json, judge_json, made_act_json, part_standings_json,
+    proposed_json, unit_brief_json,
 };
 pub use judge::{judge, verdict};
 pub use missing::{missing, with_missing, MISSING};

@@ -132,11 +132,18 @@ pub enum Rule {
     /// A whole answer to a proposal that holds a parts set or a part's
     /// answer (a-proposal-takes-a-yes-for-each-owners-part).
     ProposalHasParts,
+    /// A member's act whose signature does not verify with a key that the
+    /// drive's ledger holds for them, over what the store holds
+    /// (a-carried-act-counts-only-by-its-makers-own-signature).
+    ActNotCounted,
+    /// An event of a store that the rules cannot read, or that is no act on
+    /// the plan or a proposal: the store passes it over, and goes on.
+    Unreadable,
 }
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 39] = [
+    pub const ALL: [Rule; 41] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -176,5 +183,7 @@ impl Rule {
         Rule::PartsDiffer,
         Rule::PartUnknown,
         Rule::ProposalHasParts,
+        Rule::ActNotCounted,
+        Rule::Unreadable,
     ];
 }

@@ -111,6 +111,15 @@ The first line of a waiting proposal's sheet SHALL be a question that promises n
 - **WHEN** a waiting proposal that adds two units, changes one and drops one is shown
 - **THEN** the first line is `Build these 2 units, and change your plan like this?`
 
+### Requirement: A sheet says first that the drive's ledger does not read
+
+Where the drive's ledger does not read, or not to its end, a line above the first line of the sheet SHALL say that no answer, or no new answer, counts on the drive now, and why. The JSON's `unread_ledger` SHALL give the same words, and SHALL be absent where the ledger reads.
+
+#### Scenario: A ledger whose head was refused
+
+- **WHEN** `rollway show` prints the sheet of a proposal on a drive whose ledger does not read since its head was refused
+- **THEN** the first line begins `! No answer counts on this drive now`, names the refused head, and the line that asks the person comes after it
+
 ### Requirement: The sheet shows each repository's bolts and their units
 
 The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.

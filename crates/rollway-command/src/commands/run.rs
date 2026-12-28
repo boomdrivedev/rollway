@@ -139,17 +139,11 @@ pub(super) async fn pass(
 ) -> Result<Made, Unmade> {
     let drive = host.store.drive().as_str().to_owned();
     has_no_cloud(host)?;
-    let (mut standing, runs, position) = host
+    let ((standing, runs), position) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.runs()?, reading.position()?)))
+        .reading(|reading| Ok((reading.plan()?, reading.position()?)))
         .await
         .map_err(Refused::Words)?;
-    // An approval that does not verify lets no head through.
-    for bolt in &mut standing.plan.bolts {
-        let refused = runs.refused_approvals.get(&bolt.bolt);
-        bolt.approvals
-            .retain(|each| refused.is_none_or(|refused| !refused.contains(each)));
-    }
     let mut plan = Plan { standing, runs };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -240,17 +234,7 @@ pub(super) async fn pass(
         take_back(host, &id, &mut plan, clones, bolts, &mut places, &mut pass).await;
     }
     let next = plan.due(&places);
-    pass.not_started.extend(plan.unverified(host));
     pass.not_started.extend(plan.landed());
-    for next in due(&plan.standing, &places) {
-        let Due::RequestMerge(id) = next else {
-            continue;
-        };
-        let bolt = plan.standing.plan.bolt(&id);
-        if let Some((bolt, why)) = bolt.zip(plan.runs.unverified_bolts.get(&id)) {
-            bolts.unverified(&*host.run, bolt, why, clones);
-        }
-    }
     let mut asked = plan.launch(host, &drive, recipient, clones, &next, &mut pass);
     asked.any |= any;
     for next in next {
@@ -495,39 +479,9 @@ impl Named {
 }
 
 impl Plan {
-    /// What is due, where `places` is what is known of the bolts: nothing
-    /// starts from an approval that does not verify, no unit and no bolt
-    /// that only such units wait in, no merge is taken back for one, and no
-    /// bolt whose units one changed is merged.
+    /// What is due, where `places` is what is known of the bolts.
     pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
-        let verifies = |unit: &Unit| !self.runs.unverified.contains_key(&unit.id);
-        let mut next = due(&self.standing, places);
-        next.retain(|next| match next {
-            Due::StartUnit(id) => self.standing.plan.unit(id).is_some_and(verifies),
-            Due::StartBolt(id) | Due::CancelMerge(id) => {
-                self.standing.plan.units.iter().any(|unit| {
-                    unit.bolt.as_ref() == Some(id)
-                        && unit.state == UnitState::Queued
-                        && verifies(unit)
-                })
-            }
-            Due::RequestMerge(id) => !self.runs.unverified_bolts.contains_key(id),
-        });
-        next
-    }
-
-    /// Each queued unit whose approval does not verify, with why and what a
-    /// person does about it.
-    fn unverified(&self, host: &Host) -> Vec<(Named, String)> {
-        let units = self.standing.plan.units.iter();
-        let queued = units.filter(|unit| unit.state == UnitState::Queued);
-        let units = queued.filter_map(|unit| {
-            let why = self.runs.unverified.get(&unit.id)?;
-            let named = Named::of(unit);
-            let again = again(host, &self.standing, &named);
-            Some((named, format!("{why}; nothing starts from it, so {again}")))
-        });
-        units.collect()
+        due(&self.standing, places)
     }
 
     /// Each queued unit whose bolt has landed without it, with what a person
@@ -536,9 +490,7 @@ impl Plan {
         let units = self.standing.plan.units.iter().filter(|unit| {
             let bolt = unit.bolt.as_deref();
             let bolt = bolt.and_then(|bolt| self.standing.plan.bolt(bolt));
-            unit.state == UnitState::Queued
-                && bolt.is_some_and(|bolt| !bolt.is_open())
-                && !self.runs.unverified.contains_key(&unit.id)
+            unit.state == UnitState::Queued && bolt.is_some_and(|bolt| !bolt.is_open())
         });
         units
             .map(|unit| (Named::of(unit), LANDED.to_owned()))
@@ -771,12 +723,6 @@ fn launch_of(
 /// What a person does about the started unit `unit`, whose place ended in a
 /// way that no run holds, with the command where its claims give one.
 fn todo(host: &Host, standing: &Standing, unit: &Named) -> String {
-    let again = again(host, standing, unit);
-    format!("; it stays started and nothing that waits for it starts, so {again}")
-}
-
-/// How a person brings the work of `unit` into the plan again.
-fn again(host: &Host, standing: &Standing, unit: &Named) -> String {
     let claims = standing.plan.unit(&unit.unit).map(|unit| &unit.claims[..]);
     let (by, command) = match claims {
         Some(claims @ [_, ..]) => (
@@ -786,7 +732,7 @@ fn again(host: &Host, standing: &Standing, unit: &Named) -> String {
         _ => ("propose", "propose <draft>".to_owned()),
     };
     format!(
-        "{by} its work again under another name: {}",
+        "; it stays started and nothing that waits for it starts, so {by} its work again under another name: {}",
         next_command(host, &format!("rollway {command}"))
     )
 }
@@ -817,7 +763,7 @@ impl Pass {
     /// made from, and each bolt that waits for the person or that flume
     /// refused.
     fn end(&mut self, host: &Host, bolts: &Bolts, plan: &Plan, places: &[BoltPlace]) {
-        let (standing, refused) = (&plan.standing, &plan.runs.refused_approvals);
+        let standing = &plan.standing;
         for (_, id, change) in &mut self.bolts {
             if change.change == What::Started {
                 let bolt = standing.plan.bolt(id);
@@ -837,8 +783,7 @@ impl Pass {
             if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place))
             {
                 let head = place.head_commit.as_deref();
-                let is_refused = refused.contains_key(&bolt.bolt);
-                self.of_bolt(&bolt.bolt, approval_awaited(host, bolt, head, is_refused));
+                self.of_bolt(&bolt.bolt, approval_awaited(host, bolt, head));
             }
         }
     }
@@ -1608,27 +1553,60 @@ mod pass {
         });
     }
 
-    /// A yes whose signature names no key, as another program could write
-    /// it: nothing starts, and the pass names the unit, why and what a
-    /// person does.
+    /// A yes whose words changed after its signature, as another program could
+    /// write it: the plan takes no unit of it, nothing starts, and its
+    /// proposal waits.
     #[test]
-    fn an_approval_that_does_not_verify() {
+    fn a_yes_that_does_not_count() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
-            let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
-            let units = [unit(&first, Some(&bolt), "first", &[])];
+            let (proposal, bolt) = (id(0xa1), id(0xb1));
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
             support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
             let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
-            yes["signature"] = json!(support::SIGNATURE);
+            yes["notes"] = json!("Another's.");
             support::commit(&kit, "v5.ProposalAnswered", yes).await;
             flume.holds(0, 5, &[]);
-            let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(flume.asked(), ["launches 0"]);
-            assert_eq!(names(&answer, "not_started"), ["first"]);
-            for words in ["does not verify", "under another name: rollway ", &proposal] {
-                assert!(answer.text.contains(words), "{}", answer.text);
-            }
-            assert_eq!(state(&host, &first).await, UnitState::Queued);
+            let _ = run(&mut host, None).await;
+            assert!(flume
+                .asked()
+                .iter()
+                .all(|asked| !asked.starts_with("launch ")));
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units, []);
+            assert!(standing.proposal(&proposal).unwrap().waits());
+        });
+    }
+
+    /// A unit that another program wrote into the store's tables, queued in an
+    /// approved bolt, and that no event of its log made: the run starts the
+    /// approved unit alone.
+    #[test]
+    fn a_unit_that_the_log_does_not_hold() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            one_unit(&host).await;
+            let folder = kit.data().join("stores/rollway_local");
+            let tables = std::fs::read_dir(folder).unwrap();
+            let tables = tables.map(|entry| entry.unwrap().path()).find(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                name.starts_with("state") && name.ends_with(".db")
+            });
+            let tables = rusqlite::Connection::open(tables.unwrap()).unwrap();
+            let written = tables.execute(
+                "INSERT INTO units (unit, repository, bolt, name, kind, words, points, state, proposal, entered) \
+                 SELECT ?1, repository, bolt, 'second', kind, words, points, 'queued', proposal, entered FROM units",
+                [id(0xc2)],
+            );
+            assert_eq!(written, Ok(1));
+            drop(tables);
+            assert_eq!(state(&host, &id(0xc2)).await, UnitState::Queued);
+
+            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.clones(Some(super::scripts::CLONE));
+            run(&mut host, None).await.unwrap();
+            let asked = ["launches 0", "clone", "launch first", "launches 5"];
+            assert_eq!(flume.asked(), asked);
         });
     }
 
@@ -2011,6 +1989,7 @@ mod fails {
             None,
             build(),
         )
+        .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
         .waiting(Duration::ZERO, Duration::ZERO);
         let read = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
