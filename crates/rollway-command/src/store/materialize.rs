@@ -423,7 +423,7 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, last change
-/// read, notes, signature and time, and the proposal on each bolt and unit
+/// read, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// A bolt moved, held or released and a unit dropped set no column of their
 /// own.
@@ -492,15 +492,19 @@ fn event_columns(
             &["at"],
             &["proposal", "change"],
         )],
-        Act::AnswerPart(_) => {
+        Act::AnswerPart(answer) => {
+            let taken = after.proposal(&answer.proposal);
+            let taken = taken.and_then(|made| made.answer_of(answer.owner.as_deref()));
+            let part_hash = taken.map_or("", |taken| &taken.part_hash);
             let mut statements = vec![SqlStatement::new(
-                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     argument(args, "proposal"),
                     SqlValue::Integer(number),
                     argument(args, "owner"),
                     argument(args, "answer"),
                     argument(args, "changes"),
+                    SqlValue::Text(part_hash.to_owned()),
                     argument(args, "notes"),
                     argument(args, "signature"),
                     argument(args, "at"),

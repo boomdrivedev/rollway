@@ -768,8 +768,11 @@ mod tests {
                 owner: Some(ada.to_owned()),
                 answer: Answer::SentBack,
                 changes: 0,
+                part_hash: String::new(),
             }],
         });
+        let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));
+        standing.proposals[0].answers[0].part_hash = part_hash.unwrap();
         let answers = [PartAnswerColumns {
             proposal,
             number: 3,

@@ -16,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::act::Act;
 use crate::plan::Standing;
-use crate::proposal::{Proposal, ProposedBolt, ProposedUnit};
+use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::verdict::{Refusal, Rule};
 
 /// The form of a signed act, with its version.
@@ -132,14 +132,20 @@ pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Op
     let last = standing.proposal(proposal)?.last_change();
     let parts = standing.parts(proposal, last)?;
     let part = parts.iter().find(|part| part.owner.as_deref() == owner)?;
-    Some(sha256(&canonical(&json!({
+    Some(hash_of(proposal, part))
+}
+
+/// The hash of `part` of the proposal `proposal`: its owner, its intents, its
+/// bolts and its units.
+pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
+    sha256(&canonical(&json!({
         "format": "rollway-part/1",
         "proposal": proposal,
         "owner": part.owner,
         "intents": sorted(&part.intents),
         "bolts": bolts_of(&part.bolts),
         "units": units_of(&part.units),
-    }))))
+    })))
 }
 
 /// That an act on `proposal`, a waiting proposal of `standing`, which names

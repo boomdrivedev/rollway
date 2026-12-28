@@ -153,7 +153,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable()),
         // Each answer of a part of a proposal, by its number in the store's
         // order, with the owner that names the part, what it answered, the
-        // last change that it read, its notes, signature and time
+        // last change that it read, the hash of the part that it read, its
+        // notes, signature and time
         // (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
         // The standing keeps each part's newest answer alone, so the
         // materializer of a taken answer writes its row whole, and no
@@ -164,6 +165,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("owner").nullable())
             .column(Column::text("answer"))
             .column(Column::integer("changes"))
+            .column(Column::text("part_hash"))
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
@@ -1030,13 +1032,14 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, number, owner, answer, changes FROM part_answers ORDER BY proposal, number",
+        "SELECT proposal, number, owner, answer, changes, part_hash FROM part_answers ORDER BY proposal, number",
     )? {
         let answer = PartAnswer {
             owner: optional_of(table, &row, "owner")?,
             answer: word_of::<Answer>(table, &row, "answer")?,
             changes: u64::try_from(number_of(table, &row, "changes")?)
                 .map_err(|error| unread(table, format!("changes: {error}")))?,
+            part_hash: text_of(table, &row, "part_hash")?,
         };
         let newest = answers.entry(text_of(table, &row, "proposal")?).or_default();
         newest.retain(|each| each.owner != answer.owner);
@@ -1918,12 +1921,16 @@ pub(crate) mod tests {
             assert_eq!(parts[0]["units"], format!("[\"{one}\"]"));
             assert_eq!(parts[1]["owner"], sam);
             assert_eq!(parts[1]["units"], format!("[\"{two}\"]"));
+            let read = |owner| {
+                let made = judged(&events[..2]);
+                rollway_rules::signed::part_hash(&made, &proposal, Some(owner))
+            };
             assert_eq!(
                 rows(&store, "part_answers"),
                 [
-                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
-                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "notes": "", "signature": SIGNATURE, "at": yes}),
-                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
+                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "notes": notes, "signature": SIGNATURE, "at": back}),
+                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "notes": "", "signature": SIGNATURE, "at": yes}),
+                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "notes": "Yes.", "signature": SIGNATURE, "at": last}),
                 ]
             );
             let units = rows(&store, "units");

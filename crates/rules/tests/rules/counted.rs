@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rollway_rules::counted::{judge_event, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE};
 use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
-use rollway_rules::{judge_event_json, Rule, Standing};
+use rollway_rules::{judge_event_json, PartState, Rule, Standing};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -161,13 +161,15 @@ impl Store {
         last: Option<String>,
         key: &SoftKey,
     ) -> Value {
-        let units = self.standing.part_yes_units(&id(n), Some(owner), 0);
+        let made = self.standing.proposal(&id(n)).unwrap();
+        let changes = made.last_change();
+        let units = self.standing.part_yes_units(&id(n), Some(owner), changes);
         let units = units.filter(|_| answer == "approved").unwrap_or_default();
         let own = json!({
             "proposal": id(n),
             "owner": owner,
             "answer": answer,
-            "changes": 0,
+            "changes": changes,
             "units": units,
             "notes": "",
             "at": "2026-12-10T10:00:00Z",
@@ -303,6 +305,61 @@ fn a_copy_of_an_older_act() {
     assert_eq!(store.takes(PART, &sams_back), Ok(()));
     let again = store.of_part(2, ADA, "approved", Some(act_hash(&back)), &key);
     assert_eq!(store.takes(PART, &again), Ok(()));
+}
+
+/// Ada approves her part of a proposal of two units. Another parts set at the
+/// same change, which takes no signature, then moves Sam's unit into Ada's
+/// part. Her part waits again, so Sam's yes to the rest starts nothing, and
+/// her own yes to what the part now holds does.
+#[test]
+fn a_part_that_another_set_fills() {
+    let [_, key, sams] = keys();
+    let mut store = Store::new();
+    let unit = json!({
+        "id": id(0xc3), "repository": "acme/site", "bolt": id(0xb1), "name": "more",
+        "kind": "chore", "words": "More.", "points": 1, "claims": [], "waits": [],
+    });
+    let mut third = unit.clone();
+    third["id"] = json!(id(0xc4));
+    third["name"] = json!("yet-more");
+    for (number, unit) in [(1, unit), (2, third)] {
+        let change = json!({
+            "proposal": id(1), "number": number, "change": {"act": "add", "unit": unit},
+            "place": null, "signature": null, "at": "2026-12-10T09:05:00Z",
+        });
+        assert_eq!(store.takes("v1.ProposalChanged", &change), Ok(()));
+    }
+    let set = |adas: &[u8], sams: &[u8]| {
+        let part = |owner: &str, units: &[u8]| {
+            let units: Vec<String> = units.iter().map(|unit| id(*unit)).collect();
+            json!({"owner": owner, "intents": [], "bolts": [id(0xb1)], "units": units})
+        };
+        json!({
+            "proposal": id(1), "change": 2, "parts": [part(ADA, adas), part(SAM, sams)],
+            "at": "2026-12-10T09:10:00Z",
+        })
+    };
+    let first = set(&[0xc1], &[0xc3, 0xc4]);
+    assert_eq!(store.takes("v5.ProposalPartsSet", &first), Ok(()));
+    let yes = store.of_part(1, ADA, "approved", None, &key);
+    assert_eq!(store.takes(PART, &yes), Ok(()));
+    let states = |store: &Store| -> Vec<PartState> {
+        let parts = store.standing.part_standings(&id(1), 2).unwrap();
+        parts.iter().map(|part| part.state).collect()
+    };
+    assert_eq!(states(&store), [PartState::Approved, PartState::Waiting]);
+
+    let filled = set(&[0xc1, 0xc3], &[0xc4]);
+    assert_eq!(store.takes("v5.ProposalPartsSet", &filled), Ok(()));
+    assert_eq!(states(&store), [PartState::Waiting, PartState::Waiting]);
+    let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
+    assert_eq!(store.takes(PART, &sams_yes), Ok(()));
+    assert!(store.standing.proposals[0].waits());
+    assert_eq!(store.standing.plan.units, []);
+
+    let again = store.of_part(1, ADA, "approved", Some(act_hash(&yes)), &key);
+    assert_eq!(store.takes(PART, &again), Ok(()));
+    assert_eq!(store.standing.plan.units.len(), 3);
 }
 
 /// A proposal that changed after its member read it takes no yes to what it

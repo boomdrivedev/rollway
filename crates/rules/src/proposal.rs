@@ -54,13 +54,20 @@ pub struct Part {
 }
 
 /// A part's newest answer: the owner that names the part, what it
-/// answered and the last change that it read.
+/// answered, the last change that it read and the part that it read, by its
+/// hash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartAnswer {
     #[serde(deserialize_with = "present")]
     pub owner: Option<String>,
     pub answer: Answer,
     pub changes: u64,
+    /// The part as the answer read it, by [`crate::signed::part_hash`]: the
+    /// answer stands only while the part has this hash. Empty in a standing
+    /// written before the rules kept it, and then the answer stands for no
+    /// part.
+    #[serde(default)]
+    pub part_hash: String,
 }
 
 /// One part of a proposal as one of its changes leaves it: its owner, its
