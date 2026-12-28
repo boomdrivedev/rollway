@@ -193,6 +193,20 @@ A rule that a run had which wrote a plan, and that no unit of the plan or of a p
 - **WHEN** a run that wrote a plan had a rule, and no unit names the rule
 - **THEN** the rule is given as `no-work`, and where a unit that was dropped names it, as planned
 
+### Requirement: A rule that lost its unit by an approved plan waits again
+
+A caller SHALL give the state `dropped-by-plan` for a unit that an approved proposal dropped from the plan. A rule that such a unit names, and that no unit still in the plan or in a waiting proposal names, SHALL wait again, whatever run or entry of Boom took it before, unless a later run found that it needs no work (`a-member-shapes-a-waiting-proposal-before-answering-it`). A caller SHALL give a run that wrote a plan and found that a rule needs no work once for each.
+
+#### Scenario: The other rule of a cancelled unit
+
+- **WHEN** a run planned a rule on a unit, and an approved proposal cancels the unit for the new version of another rule that it names
+- **THEN** the first rule waits, and a run is started for it
+
+#### Scenario: A later run that found no work
+
+- **WHEN** a run after that found that the rule needs no work
+- **THEN** the rule is given as `no-work`
+
 ### Requirement: A rule that no run can plan now is later
 
 A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
@@ -260,7 +274,7 @@ A rule that a unit names which a waiting proposal adds or changes in a part whos
 
 ### Requirement: What a run leaves and what waits for later are one list
 
-For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. The same SHALL hold for each state of the rule's intents.
+For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. A rule that is later since a sent-back part touches its unit is the exception: the run that the send back starts asks of the unit. The same SHALL hold for each state of the rule's intents.
 
 #### Scenario: Each state of a unit and of a proposal
 

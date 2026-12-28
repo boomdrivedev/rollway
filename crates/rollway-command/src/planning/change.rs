@@ -531,7 +531,7 @@ impl<'a> One<'a> {
         match due.map(|due| due.is) {
             Some(Is::New) => {}
             Some(Is::Changed) => self.say(format!(
-                "{what} names {rule}, which planned work covers at another version: a packet asks what becomes of that work, so leave the rule out"
+                "{what} names {rule}, which planned work names: a packet asks what becomes of that work, so leave the rule out"
             )),
             None => self.say(format!(
                 "{what} names {rule}, which is not due in {}: name a due rule by its version, as given.md gives it",

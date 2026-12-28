@@ -13,6 +13,7 @@ use rollway_rules::{Act, Standing};
 use serde_json::Value;
 use weir_tree::{leaf, RightEdge};
 
+use super::tables::PartAnswerColumns;
 use crate::events::{self, v1, v5};
 use crate::ledger::Ledger;
 use crate::sign::PublicKey;
@@ -34,6 +35,8 @@ pub struct Signed {
     pub args: Value,
     /// The fingerprint of the key that signed it.
     pub key: Option<String>,
+    /// The member who holds that key.
+    pub member: Option<String>,
     /// Why nothing says whether it counts, or none where it does.
     pub not_judged: Option<String>,
 }
@@ -107,11 +110,14 @@ impl Acts {
         let is_answer =
             WHOLE_ANSWERS.contains(&&*event.name) || PART_ANSWERS.contains(&&*event.name);
         if let Some(not_judged) = answered.filter(|_| is_answer) {
+            let (key, member) =
+                checked.map_or((None, None), |checked| (checked.key, checked.member));
             self.answers.push(Signed {
                 not_judged,
                 name: event.name,
                 args: event.args,
-                key: checked.and_then(|checked| checked.key),
+                key,
+                member,
             });
         }
     }
@@ -216,6 +222,20 @@ impl Acts {
             read_up_to: self.read_up_to(),
             signers_last_act: last.cloned(),
         }
+    }
+
+    /// `rows`, the store's rows of the parts' answers, each with the member
+    /// who signed it, where the drive's ledger says who.
+    pub fn signed(&self, mut rows: Vec<PartAnswerColumns>) -> Vec<PartAnswerColumns> {
+        for row in &mut rows {
+            let mut answers = self.answers.iter();
+            let signed = answers.find(|act| {
+                let signature = act.args["signature"].as_str();
+                act.is_of_a_part() && signature.is_some() && signature == row.signature.as_deref()
+            });
+            row.by = signed.and_then(|act| act.member.clone());
+        }
+        rows
     }
 
     /// The answers of the proposal `proposal` that the store took and that

@@ -60,8 +60,8 @@ pub struct Due {
     /// The rule by the brief's version.
     pub rule: String,
     pub is: Is,
-    /// The units that name it at another version, or that a part sent back
-    /// changes to name it.
+    /// The units that name it at another version, and those that name it in a
+    /// part that was sent back.
     pub on: Vec<On>,
 }
 
@@ -73,14 +73,15 @@ pub enum Is {
     Changed,
 }
 
-/// A unit that names a due rule at another version.
+/// A unit that names a due rule at another version, or in a part that was sent
+/// back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct On {
     pub unit: String,
     /// Its bolt by name, or none.
     pub bolt: Option<String>,
-    /// The rule at the version that it names.
+    /// The rule at the version that it names in the plan.
     pub names: String,
     pub started: bool,
 }
@@ -173,7 +174,9 @@ pub type Read = BTreeMap<String, Whole>;
 ///
 /// A unit that the waiting proposal touches counts as the proposal leaves it
 /// and as the plan holds it, since either can stand once the proposal has
-/// ended. One that a part sent back changes makes no rule hold that way.
+/// ended. One that a part sent back changes, moves or drops counts as the plan
+/// holds it alone, and the run says what becomes of it, so a rule that it
+/// names is changed also at the version that is due.
 pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
     let (mut due, mut unplanned) = (Vec::new(), Vec::new());
     for (repository, plan) in brief.repositories.iter().zip(plans) {
@@ -191,12 +194,13 @@ pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
                 units.filter(|held| held.covers())
             };
             let is_named = |held: &OpenUnit| held.unit.claims.contains(&claim.claim);
-            let is_back = |held: &OpenUnit| {
-                plan.changes_back(&held.unit.id) && !plan.until_then.contains(held)
+            // A unit of a part sent back is asked of, whatever else covers the
+            // rule.
+            let is_asked_here = |held: &OpenUnit| {
+                plan.again.contains(&held.unit.id)
+                    && walk::asked_at(&repository.claims, &held.unit) == Some(claim.claim.as_str())
             };
-            if covering().any(|held| is_named(held) && !is_back(held)) {
-                continue;
-            }
+            let is_covered = covering().any(|held| is_named(held) && !is_asked_here(held));
             let begun = |id: &str| {
                 covering().any(|held| held.unit.id == id && held.stands == UnitStands::Started)
             };
@@ -207,17 +211,7 @@ pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
                 let Some(names) = claims.find(|cited| same_rule(cited, &claim.claim)) else {
                     continue;
                 };
-                // The plan's own unit says what a part sent back changes.
-                let mut own = plan
-                    .until_then
-                    .iter()
-                    .filter(|own| own.unit.id == held.unit.id);
-                let is_said = is_back(held)
-                    && own.any(|own| {
-                        let mut claims = own.unit.claims.iter();
-                        claims.any(|cited| same_rule(cited, &claim.claim))
-                    });
-                if is_said || (is_back(held) && !is_named(held)) || !seen.insert(&held.unit.id) {
+                if is_covered && !is_asked_here(held) || !seen.insert(&held.unit.id) {
                     continue;
                 }
                 let bolt = held.unit.bolt.as_ref();
@@ -227,6 +221,9 @@ pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
                     names: names.clone(),
                     started: begun(&held.unit.id),
                 });
+            }
+            if is_covered && on.is_empty() {
+                continue;
             }
             due.push(Due {
                 repository: repository.repository.clone(),
@@ -248,7 +245,8 @@ pub fn same_rule(one: &str, other: &str) -> bool {
 /// of a queued unit, those of one bolt together, numbered from 1, and no
 /// other. Each gives the lines that differ between the version that the
 /// unit was planned on and the due one, as `read` holds them, and why the
-/// change crosses a context's edge, where it does.
+/// change crosses a context's edge, where it does. Beside them stands each
+/// sent-back part whose units they ask of, whole and once.
 pub fn packets(
     brief: &Brief,
     standing: &Standing,
@@ -280,6 +278,20 @@ pub fn packets(
         question.differs = differing(&text(names), &text(&question.claim));
         question.crosses = crosses(question, due, read);
     }
+    let mut asked: Vec<&str> = Vec::new();
+    for question in questions.iter_mut() {
+        if !std::mem::take(&mut question.back).is_empty() {
+            asked.push(&question.repository);
+        }
+    }
+    let waiting = standing.proposals.iter().filter(|proposal| {
+        proposal.waits() && asked.iter().any(|repository| proposal.covers(repository))
+    });
+    let parts = waiting.flat_map(|one| walk::sent_back(standing, &one.proposal, answers));
+    walked.sent_back = parts
+        .filter(|part| !part.touched.is_empty())
+        .map(|part| part.whole)
+        .collect();
     walked
 }
 

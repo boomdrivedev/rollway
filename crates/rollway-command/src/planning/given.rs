@@ -10,11 +10,11 @@
 use std::collections::BTreeMap;
 
 use rollway_brief::Brief;
-use rollway_rules::{Change, Standing};
+use rollway_rules::{Change, Does, Standing};
 
 use super::find::{differing, same_rule, Due, Found, Is, Read};
 use super::open::{MembersChange, OpenPlan, UnitStands};
-use super::walk::record_name;
+use super::walk::{record_name, BackPart, WholeUnit};
 use crate::boom::{self, Intent, IntentVersion};
 
 /// What Boom gives of the drive and of the due rules.
@@ -305,8 +305,10 @@ fn listed(items: &[String]) -> String {
     }
 }
 
-/// The waiting proposal of `plan`: what the person sent back, and each
-/// change that a member made to it.
+/// The waiting proposal of `plan`: each part that a member sent back, whole,
+/// and each change that a member made to it. A proposal of several due
+/// repositories gives its parts under the first alone, so each note is there
+/// once.
 fn waiting(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
     let Some(proposal) = &plan.proposal else {
         return;
@@ -321,29 +323,96 @@ fn waiting(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
         .map(|held| held.unit.name.clone())
         .collect::<Vec<_>>();
     text.push_str(&format!("- it adds: {}\n", listed(&adds)));
-    for part in &plan.back {
-        let units: Vec<String> = part.units.iter().map(|unit| unit.name.clone()).collect();
-        text.push_str(&format!(
-            "- sent back by {}: {}. The notes: {}\n",
-            part.owner.as_deref().unwrap_or("a member"),
-            listed(&units),
-            if part.notes.trim().is_empty() {
-                "none"
-            } else {
-                part.notes.trim()
-            }
-        ));
-    }
     for made in giving
         .members
         .iter()
         .filter(|made| made.proposal == *proposal)
+        .filter(|made| !unit_of(&made.change).is_some_and(|unit| plan.again.contains(unit)))
     {
         let words = change_words(giving.standing, plan, made);
         text.push_str(&format!(
             "- a member changed it, and it stays so: {words}\n"
         ));
     }
+    let mut plans = giving.plans.iter();
+    let first = plans.find(|one| one.proposal.as_ref() == Some(proposal));
+    match first.filter(|first| first.repository != plan.repository) {
+        Some(first) if !plan.back.is_empty() => text.push_str(&format!(
+            "- a part of it was sent back, which stands under {}\n",
+            first.repository
+        )),
+        Some(_) => {}
+        None => {
+            for part in &plan.back {
+                sent_back(text, &part.whole);
+            }
+        }
+    }
+}
+
+/// The unit of the plan or the proposal that `change` changes, by its id.
+fn unit_of(change: &Change) -> Option<&String> {
+    match change {
+        Change::Move { unit, .. }
+        | Change::RenameUnit { unit, .. }
+        | Change::Kind { unit, .. }
+        | Change::Points { unit, .. }
+        | Change::Waits { unit, .. }
+        | Change::Drop { unit } => Some(unit),
+        Change::Add { unit } => Some(&unit.id),
+        Change::NewBolt { .. } | Change::RenameBolt { .. } => None,
+    }
+}
+
+/// A part that was sent back, whole: who sent it back, their note word for
+/// word, and what the part did to each of its units.
+fn sent_back(text: &mut String, part: &BackPart) {
+    let whose = part.owner.as_ref();
+    let whose = whose.map_or_else(|| "no owner".to_owned(), String::clone);
+    let by = part.by.as_deref().unwrap_or("a member");
+    text.push_str(&format!(
+        "\n#### The part of {whose}, which {by} sent back\n\n"
+    ));
+    if part.note.trim().is_empty() {
+        text.push_str("They wrote no note.\n");
+    } else {
+        text.push_str("They wrote:\n\n");
+        for line in part.note.lines() {
+            text.push_str(format!("> {line}").trim_end());
+            text.push('\n');
+        }
+    }
+    text.push_str(
+        "\nWhat this run plans takes the part's place. A unit that it changed, moved or dropped stands in the plan above as it stood before. The part had:\n\n",
+    );
+    for unit in &part.units {
+        let was = unit.was.as_ref().or(unit.now.as_ref());
+        let name = was.map_or("", |was| was.name.as_str());
+        let now = unit.now.as_ref().map(unit_words).unwrap_or_default();
+        text.push_str(&match unit.does {
+            Does::Add => format!("- it added {name}: {now}\n"),
+            Does::Change => format!("- it changed {name} to: {now}\n"),
+            Does::Move => format!("- it moved {name}, to: {now}\n"),
+            Does::Drop => format!("- it dropped {name}\n"),
+        });
+    }
+}
+
+/// A unit whole, in one line.
+fn unit_words(unit: &WholeUnit) -> String {
+    let words: Vec<&str> = unit.words.split_whitespace().collect();
+    format!(
+        "{}, in {}; kind: {}, points: {}, rules: {}, waits for: {}. Its words: {}",
+        unit.name,
+        unit.bolt
+            .as_ref()
+            .map_or_else(|| "no bolt".to_owned(), |bolt| format!("the bolt {bolt}")),
+        unit.kind,
+        unit.points,
+        listed(&unit.claims),
+        listed(&unit.waits),
+        words.join(" ")
+    )
 }
 
 /// The name of the unit `id`, as the plan, the proposal as it was made or
@@ -411,7 +480,7 @@ fn due(text: &mut String, giving: &Giving<'_>) {
         let is = match due.is {
             Is::New => "new: no unit makes it hold",
             Is::Changed => {
-                "changed: a unit was planned on another version, and this session plans nothing for it"
+                "changed: a unit was planned on another version, or is in a part that was sent back, and this session plans nothing for it"
             }
         };
         text.push_str(&format!(
@@ -427,6 +496,13 @@ fn due(text: &mut String, giving: &Giving<'_>) {
                 || "in no bolt".to_owned(),
                 |bolt| format!("of the bolt {bolt}"),
             );
+            if on.names == due.rule {
+                text.push_str(&format!(
+                    "\nThe unit {} {bolt} names it, and is in a part that was sent back.\n",
+                    on.unit
+                ));
+                continue;
+            }
             let started = if on.started { ", has started and" } else { "" };
             text.push_str(&format!(
                 "\nThe unit {} {bolt}{started} names {}. The lines that differ:\n\n```diff\n",
