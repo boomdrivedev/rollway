@@ -32,13 +32,13 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | To read | Run |
 |---|---|
 | The plan whole: each repository's line of open bolts, each with its owner, its policy, its approved head, where its merge stands and its units, its units with no bolt, and the bolts that merged last | `rollway --json plan` |
-| The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands | `rollway plan` |
+| The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands, or who holds it back, until when and why | `rollway plan` |
 | The done units, each with where it landed | `rollway plan --done` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
+| The sheet of one proposal: what it asks of a member, the intents that it is for, its units by number, and how the member approves it, sends it back or drops it | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
-| One unit whole: what its agent asks or why its merge came back, with the command that answers it, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
+| One unit whole: what its agent asks or why its merge came back, with the command that answers it, or the hold on it with its whole reason, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
 
 Add `--json` to any command for one JSON object that a program reads.
 Read the plan with `--json`. Its text is for a member at a glance, so it
@@ -76,11 +76,11 @@ The draft's fields:
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
     the unit's name, and the first two lines of the words after it. Of a
-    unit whose words the proposal changes it shows the title and the first
-    two sentences, before and after, where they changed. Where the unit's
+    unit whose words the proposal changes it shows the new words so and says
+    that they are new, and `--full` shows both. Where the unit's
     agent needs to know something that nobody has said, open the words
     with a line `Missing: <one sentence>` for each such thing. The sheet
-    shows it above the unit, always whole, and the unit's first stage asks
+    shows it under the unit's title, always whole, and the unit's first stage asks
     for it before it plans or writes.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
@@ -377,15 +377,19 @@ each bolt is on its repository's branch. Two commands take an ask to main:
 in the background after a yes. A run at work takes up a later yes by itself.
 
 In a terminal the approval stays open as a window: it prints each change of
-a unit on a line until the run ends. Ctrl-C ends the window alone, and the
+a unit under the unit's title until the run ends. Ctrl-C ends the window alone, and the
 work goes on. With `--json`, or with no terminal, the approval returns once
 a run has read the yes, or after 30 seconds: `starts` counts the units that
 start now, `from_before` names those of them that an earlier yes approved,
 `not_begun` says why nothing started or that no run has read the yes yet,
 and `next` names the command that shows the work or starts it.
 
-`rollway run --follow` shows the run again, with `--json` as one object on a
-line. It says what waits for a person with the command that answers it.
+`rollway run --follow` shows the run again. Read it with `--json`, which
+gives each change as one object on a line. Its text is for a member, so in a
+terminal with color it leaves out the stages and the names. It says what waits
+for a person with the command that answers it. It says of a place on hold who
+holds it, until when and why, and its `command` is then `null`: tell the member
+nothing to answer, and start nothing on that place yourself.
 While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.
@@ -401,7 +405,9 @@ the member.
 The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the
 question whole with the command that answers it, and `rollway --json plan`
-gives both as a unit's `asks`.
+gives both as a unit's `asks`. A unit on hold asks nothing, so its `asks` is
+empty, and `rollway show <unit>` gives the hold with its whole reason. A
+question that names a role reads `asks <role>` and does not wait for the member.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks
