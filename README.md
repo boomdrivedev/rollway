@@ -214,7 +214,9 @@ one itself, and there the owner's plain SSH key counts too. Such a key
 asks for no touch, so any program that runs as you can sign with it: the
 command says so, and its JSON holds `touch` as false. Rollway keeps in
 `ledgers/own/` of its data folder how far it last took that ledger, and
-refuses another ledger, a shorter one and a changed one.
+refuses another ledger, a shorter one and a changed one, and any ledger
+once that record is gone. Where an account's `host.toml` does not read, a
+drive that no other account names has no ledger until it does.
 
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
