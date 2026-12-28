@@ -159,7 +159,12 @@ input_file: crates/rules/tests/cases/one-part-dropped-and-one-approved.json
             "changes": 0,
             "part_hash": "8614b388e1032b2b4e427a8f4487ed68895911ad181845032043f887deb9e67a"
           }
-        ]
+        ],
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

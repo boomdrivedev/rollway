@@ -1,0 +1,77 @@
+---
+source: crates/rules/tests/rules/readings.rs
+expression: "answer(rollway_rules::part_standings_json(&standing))"
+input_file: crates/rules/tests/readings/a-bolt-in-work-gets-more-less-and-other-work.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "changes": 0,
+    "parts": [
+      {
+        "part": {
+          "owner": null,
+          "intents": [],
+          "bolts": [
+            {
+              "bolt": "b0000000000000000000000000000001",
+              "repository": "example/garden",
+              "name": "the-garden-has-a-guide",
+              "goal": "The garden has a guide.",
+              "new": false
+            }
+          ],
+          "units": [
+            {
+              "does": "change",
+              "id": "a0000000000000000000000000000001",
+              "repository": "example/garden",
+              "bolt": "b0000000000000000000000000000001",
+              "name": "the-guide-lists-each-plant",
+              "kind": "change",
+              "words": "The guide shows every plant, by name and picture, and each links to its page.",
+              "points": 3,
+              "claims": [
+                "the-guide-lists-every-plant@222222222222"
+              ],
+              "waits": []
+            },
+            {
+              "does": "drop",
+              "id": "a0000000000000000000000000000002",
+              "repository": "example/garden",
+              "bolt": "b0000000000000000000000000000001",
+              "name": "a-sign-names-each-plant",
+              "kind": "change",
+              "words": "A sign at the gate names each plant.",
+              "points": 1,
+              "claims": [
+                "a-sign-names-each-plant@333333333333"
+              ],
+              "waits": []
+            },
+            {
+              "does": "add",
+              "id": "a0000000000000000000000000000007",
+              "repository": "example/garden",
+              "bolt": "b0000000000000000000000000000001",
+              "name": "each-plant-has-a-page",
+              "kind": "change",
+              "words": "A visitor opens a plant from the guide and reads when it blooms.",
+              "points": 3,
+              "claims": [
+                "each-plant-has-a-page@444444444444"
+              ],
+              "waits": [
+                "a0000000000000000000000000000001"
+              ]
+            }
+          ]
+        },
+        "state": "waiting",
+        "answer": null,
+        "stands": false
+      }
+    ]
+  }
+]

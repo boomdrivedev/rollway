@@ -14,6 +14,7 @@ use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
 use crate::brief::{unit_brief, Serves};
+use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
@@ -107,8 +108,8 @@ pub fn judge_event_json(
 
 /// A proposal as its changes leave the plan, an entry of `proposed_json`:
 /// the proposal's id, the repositories that it covers and where it
-/// stands, each as the standing holds it, its last change, and its bolts
-/// and units at that change. The rules alone set its repositories, when it
+/// stands, each as the standing holds it, its last change, its bolts
+/// and units at that change, and what it changes of each. The rules alone set its repositories, when it
 /// is made, and its state, at each answer to it or to one of its parts
 /// (a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one;
 /// a-proposal-takes-a-yes-for-each-owners-part), so a reader takes both
@@ -137,10 +138,18 @@ struct PartStandingsEntry<'a> {
 /// last change, 0 where it holds none, as its changes leave the plan. It
 /// gives the text of a list of one entry for each proposal, in the
 /// standing's order, `{ "proposal", "repositories", "state", "changes",
-/// "bolts", "units" }`, or the words that say why the text cannot be
-/// read.
-pub fn proposed_json(standing: &str) -> Result<String, String> {
+/// "bolts", "units", "bolt_changes", "unit_changes" }`, or the words that say
+/// why a text cannot be read. `replaced` is the text of what the caller knows
+/// from Boom of the rules that were replaced, a list of `{ "claim", "by" }`,
+/// each `<name>@<version>`, or none where nobody asked Boom.
+pub fn proposed_json(standing: &str, replaced: Option<&str>) -> Result<String, String> {
     let standing = read_standing(standing)?;
+    let replaced: Vec<Replaced> = replaced
+        .map(|text| {
+            serde_json::from_str(text).map_err(|error| unread("the replaced rules", &error))
+        })
+        .transpose()?
+        .unwrap_or_default();
     let entries: Vec<ProposedEntry> = standing
         .proposals
         .iter()
@@ -150,7 +159,7 @@ pub fn proposed_json(standing: &str) -> Result<String, String> {
             state: proposal.state,
             changes: proposal.last_change(),
             proposed: standing
-                .proposed(&proposal.proposal, proposal.last_change())
+                .proposed_with(&proposal.proposal, proposal.last_change(), &replaced)
                 .expect("each proposal of a standing is read from it"),
         })
         .collect();

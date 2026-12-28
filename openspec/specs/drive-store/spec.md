@@ -291,6 +291,15 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 - **WHEN** any sequence of acts is committed to a store in turn, each whether the rules take it or not
 - **THEN** after each event, the plan, the proposals with their parts and answers, and the owners that the tables give equal those that the rules give, judging the same acts in the same order and passing over each act that they refuse
 
+### Requirement: The tables hold what an answered proposal found
+
+The store's tables SHALL hold, for each proposal that an answer ended, what the proposal touches of the plan as that answer found it, and nothing of it while the proposal waits.
+
+#### Scenario: A yes read back
+
+- **WHEN** a proposal that changes a queued unit's words is approved
+- **THEN** the tables give the unit with its new words, and the proposal with the unit's words before
+
 ### Requirement: The tables hold each try that merged nothing
 
 The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it.

@@ -73,6 +73,16 @@ pub struct Said {
     /// The intents that it names, or none where Boom's answer does not say.
     #[serde(default)]
     pub intents: Option<Vec<NamedIntent>>,
+    /// The version of another claim that it replaces, or none.
+    #[serde(default)]
+    pub supersedes: Option<Superseded>,
+}
+
+/// A version of a claim that a version of another claim replaces.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Superseded {
+    pub claim: String,
+    pub version: String,
 }
 
 /// What Boom holds for Rollway's drive `drive` of the claim `claim`,

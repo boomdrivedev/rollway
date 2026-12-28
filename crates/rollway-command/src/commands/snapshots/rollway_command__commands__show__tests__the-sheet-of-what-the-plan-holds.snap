@@ -36,6 +36,7 @@ boomdrivedev/rollway
         and a second.
         after: A greeting says your name
         rules: rollway-keeps-the-plan
+    1 unit moves to the new bolt
 
 The agents get more words than are shown here. To read them all:
   rollway show 000000000000000000000000000000a2 --full

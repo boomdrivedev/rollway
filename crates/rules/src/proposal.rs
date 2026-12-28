@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::act::Answer;
-use crate::plan::{present, NewUnit};
+use crate::changes::{BoltChange, UnitChange};
+use crate::plan::{present, NewUnit, Plan};
 
 /// A proposal: the repositories that it covers, its bolts and units as it
 /// was made, each change to it in its order, where it stands, each set of
@@ -35,6 +36,12 @@ pub struct Proposal {
     /// none, as in a standing written before the rules kept it.
     #[serde(default, skip_serializing_if = "is_none")]
     pub must_read: u64,
+    /// What it touches of the plan, as the answer that ended it found it, by
+    /// which a reader says what it changed once the plan has gone on. It holds
+    /// no line and no approval. Absent and left out while it waits, and in a
+    /// standing written before the rules kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Plan>,
 }
 
 /// Whether `number` is that of no event.
@@ -160,12 +167,17 @@ pub struct ProposedUnit {
 /// A proposal as its changes up to one leave it, which a proposal's sheet
 /// draws: the bolts that it makes or names, in the proposal's order, and
 /// the units that it touches, in the order of their ids, each with what
-/// the proposal does to it
-/// (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+/// the proposal does to it; and what it changes of each bolt and each unit
+/// that it touches, the bolts that it makes or names first and the units in
+/// the same order
+/// (a-bolt-plans-change-is-computed-by-code;
+/// a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposed {
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
+    pub bolt_changes: Vec<BoltChange>,
+    pub unit_changes: Vec<UnitChange>,
 }
 
 /// What a proposal does to a unit.
@@ -277,6 +289,10 @@ impl Proposal {
         self.units.sort_by(|a, b| a.id.cmp(&b.id));
         self.changes.sort_by_key(|change| change.number);
         self.parts.sort_by_key(|set| set.change);
+        if let Some(found) = &mut self.found {
+            found.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
+            found.units.sort_by(|a, b| a.id.cmp(&b.id));
+        }
     }
 
     /// Keeps `answer` in place of its owner's part's answer before it, and

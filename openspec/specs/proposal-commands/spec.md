@@ -156,6 +156,15 @@ A sheet SHALL say beside a unit that the proposal changes, moves or drops `chang
 - **WHEN** a proposal is shown that changes, moves and drops a unit of an open bolt whose policy is `auto`
 - **THEN** each unit stands with its word, and the bolt as open already and going to main by itself
 
+### Requirement: The sheet's JSON says what the proposal changes
+
+The sheet's JSON SHALL give as `bolt_changes` and `unit_changes` what the rules' one reading of the proposal says that it changes of the plan, before its answer and after, and the sheet's text SHALL say what a unit was from that reading alone. Where Boom says that a rule of the proposal replaces another, the entry of a dropped unit of the other SHALL name both.
+
+#### Scenario: A proposal shown before its yes and after
+
+- **WHEN** a proposal that adds, changes and drops units of an open bolt is shown, is then approved, and is shown again
+- **THEN** both give the same `bolt_changes` and `unit_changes`, and the text gives the changed unit's words as they were
+
 ### Requirement: A sheet says what goes to main by itself
 
 A sheet SHALL say of a bolt whose policy is `manual` that it waits for the person's send. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
@@ -172,7 +181,7 @@ A sheet SHALL say of a bolt whose policy is `manual` that it waits for the perso
 
 ### Requirement: A sheet shows what changed in a unit's words
 
-Where a waiting proposal gives a unit of the plan another title, or other words in its first two sentences, the sheet SHALL give what changed of these, as it was and as it is now, in place of the unit's words. Where its words change past these alone, the sheet SHALL say so. The full sheet SHALL give the whole of the title and the words, as they were and as they are now, and the sheet's JSON the name and the words that the plan holds.
+Where a proposal, waiting or answered, gives a unit another title, or other words in its first two sentences, the sheet SHALL give what changed of these, as it was and as it is now, in place of the unit's words. Where its words change past these alone, the sheet SHALL say so. The full sheet SHALL give the whole of the title and the words, as they were and as they are now, and the sheet's JSON the name and the words before the proposal.
 
 #### Scenario: Three units changed
 
@@ -295,7 +304,7 @@ The text of a sheet SHALL hold no control character but the end of a line and th
 
 ### Requirement: A moved unit shows the bolt that it came from
 
-Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the units with no bolt, with the name in plain words of the bolt that it is in now.
+Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the units with no bolt, with the name in plain words of the bolt that it was in before the proposal. Where the sheet draws that bolt too, one line under it SHALL say how many of its units move to which bolt.
 
 #### Scenario: A unit moved by a change
 

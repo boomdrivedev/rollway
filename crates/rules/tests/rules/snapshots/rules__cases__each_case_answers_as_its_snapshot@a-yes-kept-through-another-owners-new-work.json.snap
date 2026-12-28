@@ -230,7 +230,12 @@ input_file: crates/rules/tests/cases/a-yes-kept-through-another-owners-new-work.
             "changes": 1,
             "part_hash": "619a2b1d0d7181302d0e7dba2b18c9cbbee389eb24dd5ce0c238d60c43db9963"
           }
-        ]
+        ],
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

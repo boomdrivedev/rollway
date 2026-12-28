@@ -129,7 +129,12 @@ input_file: crates/rules/tests/cases/each-part-dropped.json
             "changes": 0,
             "part_hash": "e31478361e2f87ed40998ee7d2b1018df6ee92eb44aabd91deb09cd492ccbd78"
           }
-        ]
+        ],
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

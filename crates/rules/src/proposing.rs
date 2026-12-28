@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
+use crate::changes::{self, Replaced};
 use crate::judge::{
     across, bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
     waits_hold,
@@ -240,15 +241,26 @@ impl Standing {
     /// The proposal `proposal` as its changes up to the one numbered
     /// `changes` leave it: its bolts in its order, then each open bolt that
     /// a change names, and its units in the order of their ids, each unit
-    /// of the plan that a change touches read from the plan as it stands.
-    /// None where no proposal `proposal` is made.
+    /// of the plan that a change touches read from the plan before the
+    /// proposal; and what it changes of each. None where no proposal
+    /// `proposal` is made.
     pub fn proposed(&self, proposal: &str, changes: u64) -> Option<Proposed> {
+        self.proposed_with(proposal, changes, &[])
+    }
+
+    /// The proposal as [`Standing::proposed`] gives it, where `replaced` is
+    /// what the caller knows from Boom of the rules that were replaced, by
+    /// which it says why a unit is dropped.
+    pub fn proposed_with(
+        &self,
+        proposal: &str,
+        changes: u64,
+        replaced: &[Replaced],
+    ) -> Option<Proposed> {
         let proposal = self.proposal(proposal)?;
-        let view = View::of(proposal, &self.plan, changes);
-        Some(Proposed {
-            bolts: view.bolts,
-            units: view.units.into_values().collect(),
-        })
+        let before = changes::before(proposal, &self.plan);
+        let view = View::of(proposal, before.unwrap_or(&self.plan), changes);
+        Some(changes::read(view, before, &self.plan, replaced))
     }
 }
 
@@ -341,6 +353,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         state: ProposalState::Waiting,
         parts: Vec::new(),
         answers: Vec::new(),
+        found: None,
     });
     Ok(())
 }
@@ -886,6 +899,8 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             ),
         ));
     }
+    let last = View::of(proposal, &standing.plan, proposal.last_change());
+    let found = changes::found(&last, &standing.plan);
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -916,6 +931,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
         }
     };
     standing.proposals[index].state = state;
+    standing.proposals[index].found = Some(found);
     Ok(())
 }
 

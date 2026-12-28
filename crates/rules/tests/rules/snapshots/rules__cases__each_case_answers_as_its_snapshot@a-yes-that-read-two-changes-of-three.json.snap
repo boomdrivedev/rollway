@@ -157,7 +157,12 @@ input_file: crates/rules/tests/cases/a-yes-that-read-two-changes-of-three.json
             }
           }
         ],
-        "state": "approved"
+        "state": "approved",
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }
