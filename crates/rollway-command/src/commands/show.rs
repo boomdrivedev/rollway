@@ -315,8 +315,8 @@ mod tests {
     /// A proposal that changes the words of three units with no bolt: one
     /// past its first two sentences, one in its second sentence, and one in
     /// its title alone. The sheet gives what changed, as it was and as it is
-    /// now, and the full sheet the whole of both. Once the plan has moved on
-    /// from the proposal it compares nothing.
+    /// now, and the full sheet the whole of both. The proposal that made the
+    /// units compares nothing.
     #[test]
     fn a_sheet_of_changed_words() {
         kit::run(Setup::default(), |kit| async move {
@@ -356,6 +356,63 @@ mod tests {
             insta::assert_snapshot!("a-sheet-of-changed-words", sheets);
             let first = show(&mut host, Some(&id(0xa1)), false).await.unwrap();
             assert!(!first.text.contains("was:"), "{}", first.text);
+        });
+    }
+
+    /// A proposal that changes, adds and drops units of an open bolt: the
+    /// sheet's JSON gives what the rules' one reading says of it, the same
+    /// before its yes and after it, and why the unit is dropped, as Boom says
+    /// which rule another replaces; and the sheet gives the words as they were
+    /// after the yes too.
+    #[test]
+    fn a_sheet_says_what_a_plan_changes_before_its_yes_and_after() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            let [old, new] = ["the-old-rule@111111111111", "the-new-rule@222222222222"];
+            let mut changed = unit(&id(0xc1), Some(&bolt), "changed", &[]);
+            changed["claims"] = json!([]);
+            let mut dropped = unit(&id(0xc2), Some(&bolt), "dropped", &[]);
+            dropped["claims"] = json!([old]);
+            let stays = unit(&id(0xc3), Some(&bolt), "stays", &[]);
+            let held = [changed.clone(), dropped.clone(), stays];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &held).await;
+            changed["does"] = json!("change");
+            changed["words"] = json!("Other words.");
+            changed["points"] = json!(5);
+            dropped["does"] = json!("drop");
+            let mut added = unit(&id(0xc4), Some(&bolt), "added", &[]);
+            added["claims"] = json!([new]);
+            let units = [changed, dropped, added];
+
+            let boom = Scripted::default();
+            let said = json!({
+                "statement": "The new rule.",
+                "supersedes": {"claim": "the-old-rule", "version": "111111111111"},
+            });
+            for (claim, said) in [(new, said), (old, json!({"statement": "The old rule."}))] {
+                let said = kit::Answer::code(0).stdout(said.to_string());
+                boom.script("boom", &["show", claim, "--json"], said);
+            }
+            host.run = Box::new(boom);
+            support::made(&host, &id(0xa2), &[], &units).await;
+            let before = show(&mut host, Some(&id(0xa2)), false).await.unwrap();
+            let guide = &before.json["bolt_changes"][0];
+            assert_eq!(guide["is"], "changed");
+            assert_eq!(guide["more_points"], 5);
+            assert_eq!(guide["stays"][0]["name"], "stays");
+            let why = json!({"claim": old, "by": new});
+            assert_eq!(before.json["unit_changes"][1]["why"], why);
+            assert!(before.text.contains("was: "), "{}", before.text);
+
+            let yes = support::yes_of(&host, &id(0xa2), &support::a_key()).await;
+            support::write(&host, "v5.ProposalAnswered", yes).await;
+            let after = show(&mut host, Some(&id(0xa2)), false).await.unwrap();
+            assert_eq!(after.json["state"], "approved");
+            for changes in ["bolt_changes", "unit_changes"] {
+                assert_eq!(after.json[changes], before.json[changes]);
+            }
+            assert!(after.text.contains("was: "), "{}", after.text);
         });
     }
 

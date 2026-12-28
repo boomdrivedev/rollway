@@ -1,0 +1,139 @@
+---
+source: crates/rules/tests/rules/readings.rs
+expression: answer(proposed(&standing))
+input_file: crates/rules/tests/readings/a-bolt-in-work-gets-more-less-and-other-work.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "repositories": [
+      "example/garden"
+    ],
+    "state": "waiting",
+    "changes": 0,
+    "bolts": [],
+    "units": [
+      {
+        "does": "change",
+        "id": "a0000000000000000000000000000001",
+        "repository": "example/garden",
+        "bolt": "b0000000000000000000000000000001",
+        "name": "the-guide-lists-each-plant",
+        "kind": "change",
+        "words": "The guide shows every plant, by name and picture, and each links to its page.",
+        "points": 3,
+        "claims": [
+          "the-guide-lists-every-plant@222222222222"
+        ],
+        "waits": []
+      },
+      {
+        "does": "drop",
+        "id": "a0000000000000000000000000000002",
+        "repository": "example/garden",
+        "bolt": "b0000000000000000000000000000001",
+        "name": "a-sign-names-each-plant",
+        "kind": "change",
+        "words": "A sign at the gate names each plant.",
+        "points": 1,
+        "claims": [
+          "a-sign-names-each-plant@333333333333"
+        ],
+        "waits": []
+      },
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000007",
+        "repository": "example/garden",
+        "bolt": "b0000000000000000000000000000001",
+        "name": "each-plant-has-a-page",
+        "kind": "change",
+        "words": "A visitor opens a plant from the guide and reads when it blooms.",
+        "points": 3,
+        "claims": [
+          "each-plant-has-a-page@444444444444"
+        ],
+        "waits": [
+          "a0000000000000000000000000000001"
+        ]
+      }
+    ],
+    "bolt_changes": [
+      {
+        "bolt": "b0000000000000000000000000000001",
+        "repository": "example/garden",
+        "name": "the-garden-has-a-guide",
+        "goal": "The garden has a guide.",
+        "is": "changed",
+        "was": {
+          "name": "the-garden-has-a-guide",
+          "goal": "The garden has a guide."
+        },
+        "more_points": 4,
+        "stays": [
+          {
+            "id": "a0000000000000000000000000000003",
+            "name": "the-guide-opens-fast",
+            "words": "The guide opens within a second.",
+            "points": 2
+          },
+          {
+            "id": "a0000000000000000000000000000004",
+            "name": "the-guide-prints",
+            "words": "The guide prints on one sheet.",
+            "points": 1
+          }
+        ]
+      }
+    ],
+    "unit_changes": [
+      {
+        "id": "a0000000000000000000000000000001",
+        "is": "changed",
+        "was": {
+          "id": "a0000000000000000000000000000001",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-lists-each-plant",
+          "kind": "change",
+          "words": "The guide shows five plants, by name.",
+          "points": 2,
+          "claims": [
+            "the-guide-lists-every-plant@111111111111"
+          ],
+          "waits": [],
+          "state": "queued"
+        },
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000002",
+        "is": "dropped",
+        "was": {
+          "id": "a0000000000000000000000000000002",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "a-sign-names-each-plant",
+          "kind": "change",
+          "words": "A sign at the gate names each plant.",
+          "points": 1,
+          "claims": [
+            "a-sign-names-each-plant@333333333333"
+          ],
+          "waits": [],
+          "state": "queued"
+        },
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000007",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      }
+    ]
+  }
+]

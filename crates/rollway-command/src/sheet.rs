@@ -34,8 +34,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::act::Answer as Given;
 use rollway_rules::{
-    missing, Does, PartStanding, PartState, Plan, Policy, Proposal, ProposalState, Proposed,
-    ProposedUnit, Standing, MISSING,
+    missing, BoltChange, BoltIs, CameFrom, Does, PartStanding, PartState, Plan, Policy, Proposal,
+    ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
 };
 use serde_json::{json, Value};
 
@@ -54,6 +54,8 @@ use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 pub struct Statements {
     pub said: BTreeMap<String, String>,
     pub intents: Intents,
+    /// Each claim that one of these replaces, as Boom gives it.
+    pub replaced: Vec<Replaced>,
     /// Why Boom gave none for a claim, the first time.
     pub unsaid: Option<String>,
 }
@@ -72,6 +74,11 @@ impl Statements {
             match boom::claim(&*host.run, claim, host.store.drive().as_str()) {
                 Ok(said) => {
                     statements.intents.gave(claim, &said);
+                    let old = said.supersedes.iter().map(|old| Replaced {
+                        claim: format!("{}@{}", old.claim, old.version),
+                        by: claim.clone(),
+                    });
+                    statements.replaced.extend(old);
                     statements.said.insert(claim.clone(), said.statement);
                 }
                 Err(boom::Unsaid::Refused(why)) => {
@@ -338,7 +345,7 @@ pub fn drawn(
     look: &Look<'_>,
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
-    let proposed = standing.proposed(id, proposal.last_change())?;
+    let proposed = standing.proposed_with(id, proposal.last_change(), &statements.replaced)?;
     let plan = &standing.plan;
     let (_, state_json) = state_words(proposal.state);
     let shown_parts = parts_shown(standing, proposal).map(|(_, parts)| parts);
@@ -384,7 +391,6 @@ pub fn drawn(
     let mut drawing = Drawing {
         proposed: &proposed,
         plan,
-        waits: proposal.waits(),
         statements,
         purposes: &purposes,
         // Where each unit is for all of it, the lines at the top say so.
@@ -412,12 +418,13 @@ pub fn drawn(
     for repository in &proposal.repositories {
         text.push_str(&format!("\n{repository}\n"));
         let mut bolts = Vec::new();
-        for shown in bolts_of(&proposed, plan, repository) {
+        for shown in bolts_of(&proposed, repository) {
+            let is_new = shown.is == BoltIs::New;
             let units: Vec<&ProposedUnit> = proposed
                 .units
                 .iter()
                 .filter(|unit| {
-                    unit.repository == *repository && unit.bolt.as_ref() == Some(&shown.id)
+                    unit.repository == *repository && unit.bolt.as_ref() == Some(&shown.bolt)
                 })
                 .collect();
             let goal = if shown.goal.is_empty() {
@@ -427,18 +434,18 @@ pub fn drawn(
             };
             text.push_str(&under("  ", &goal, look.width));
             if look.full {
-                let made = if shown.new { "new" } else { "open" };
-                let named = format!("{}, {made}, {}", shown.name, shown.id);
+                let made = if is_new { "new" } else { "open" };
+                let named = format!("{}, {made}, {}", shown.name, shown.bolt);
                 text.push_str(&under("    bolt: ", &named, look.width));
-                if standing.owner(&shown.id).is_some() {
-                    let owner = owner_words(standing, &shown.id, repository);
+                if standing.owner(&shown.bolt).is_some() {
+                    let owner = owner_words(standing, &shown.bolt, repository);
                     text.push_str(&under("    ", &owner, look.width));
                 }
             } else {
-                let made = if shown.new { "new" } else { "open already" };
+                let made = if is_new { "new" } else { "open already" };
                 text.push_str(&format!("    {made}\n"));
             }
-            let held = plan.bolt(&shown.id);
+            let held = plan.bolt(&shown.bolt);
             if held.and_then(|bolt| bolt.policy) == Some(Policy::Manual) {
                 text.push_str("    Waits for your send.\n");
             } else if !held.is_some_and(|bolt| bolt.held) {
@@ -448,12 +455,12 @@ pub fn drawn(
                 text.push_str(&drawing.unit("    ", unit));
             }
             bolts.push(json!({
-                "bolt": shown.id,
+                "bolt": shown.bolt,
                 "name": shown.name,
                 "goal": shown.goal,
-                "new": shown.new,
-                "owner": owner_json(standing, &shown.id),
-                "units": units_json(&proposed, plan, proposal.waits(), &purposes, &units),
+                "new": is_new,
+                "owner": owner_json(standing, &shown.bolt),
+                "units": units_json(&proposed, plan, &purposes, &units),
             }));
         }
         let no_bolt: Vec<&ProposedUnit> = proposed
@@ -470,7 +477,7 @@ pub fn drawn(
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "no_bolt": units_json(&proposed, plan, proposal.waits(), &purposes, &no_bolt),
+            "no_bolt": units_json(&proposed, plan, &purposes, &no_bolt),
         }));
     }
 
@@ -548,6 +555,8 @@ pub fn drawn(
         "reasons": reasons_json(&columns.reasons),
         "intents": serves.iter().map(Served::json).collect::<Vec<_>>(),
         "sections": sections,
+        "bolt_changes": proposed.bolt_changes,
+        "unit_changes": proposed.unit_changes,
         "statements": statements.said,
         "unsaid": statements.unsaid,
         "changes": changes,
@@ -831,49 +840,19 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
     }
 }
 
-/// A bolt of a section of the sheet.
-struct Shown {
-    id: String,
-    name: String,
-    goal: String,
-    /// Whether the proposal makes it.
-    new: bool,
-}
-
 /// Each bolt of `repository` that the sheet shows: those that the
 /// proposal makes or names, in its order, then each bolt of the plan that
 /// a unit of the proposal is in.
-fn bolts_of(proposed: &Proposed, plan: &Plan, repository: &str) -> Vec<Shown> {
-    let mut shown: Vec<Shown> = proposed
-        .bolts
-        .iter()
-        .filter(|named| named.repository == repository)
-        .map(|named| Shown {
-            id: named.bolt.clone(),
-            name: named.name.clone(),
-            goal: named.goal.clone(),
-            new: named.new,
-        })
-        .collect();
-    let mut seen: BTreeSet<String> = shown.iter().map(|named| named.id.clone()).collect();
-    for unit in proposed
-        .units
-        .iter()
-        .filter(|unit| unit.repository == repository)
-    {
-        if let Some(id) = &unit.bolt {
-            if seen.insert(id.clone()) {
-                let held = plan.bolt(id);
-                shown.push(Shown {
-                    id: id.clone(),
-                    name: held.map_or_else(|| id.clone(), |held| held.name.clone()),
-                    goal: held.map(|held| held.goal.clone()).unwrap_or_default(),
-                    new: false,
-                });
-            }
-        }
-    }
-    shown
+fn bolts_of<'a>(
+    proposed: &'a Proposed,
+    repository: &'a str,
+) -> impl Iterator<Item = &'a BoltChange> {
+    let is_shown = |bolt: &str| {
+        let is_in = |unit: &ProposedUnit| unit.bolt.as_deref() == Some(bolt);
+        proposed.bolts.iter().any(|named| named.bolt == bolt) || proposed.units.iter().any(is_in)
+    };
+    let bolts = proposed.bolt_changes.iter();
+    bolts.filter(move |bolt| bolt.repository == repository && is_shown(&bolt.bolt))
 }
 
 /// The name of the unit `id`, as the proposal or the plan holds it, else
@@ -888,25 +867,21 @@ fn unit_name(proposed: &Proposed, plan: &Plan, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-/// Where the plan holds a unit that the proposal moves: the id and the
-/// name of its bolt, or none where it has no bolt; none at all where the proposal
-/// does not move it or the plan does not hold it.
-fn moved_from(plan: &Plan, unit: &ProposedUnit) -> Option<(Option<String>, Option<String>)> {
-    if unit.does != Does::Move {
-        return None;
-    }
-    let held = plan.unit(&unit.id)?;
-    let name = held.bolt.as_ref().map(|id| {
-        plan.bolt(id)
-            .map_or_else(|| id.clone(), |held| held.name.clone())
-    });
-    Some((held.bolt.clone(), name))
+/// `unit` as the plan held it before the proposal, or none where it is new.
+fn before<'a>(proposed: &'a Proposed, unit: &ProposedUnit) -> Option<&'a Unit> {
+    proposed.unit_change(&unit.id)?.was.as_ref()
 }
 
-/// What the proposal changes of a unit that the plan holds, in words; none
-/// where it does not change it or the plan does not hold it.
-fn changed(plan: &Plan, unit: &ProposedUnit) -> Vec<String> {
-    let held = plan.unit(&unit.id).filter(|_| unit.does == Does::Change);
+/// Where a unit that the proposal moves came from, or none where it does not
+/// move it.
+fn moved_from<'a>(proposed: &'a Proposed, unit: &ProposedUnit) -> Option<&'a CameFrom> {
+    proposed.unit_change(&unit.id)?.from.as_ref()
+}
+
+/// What the proposal changes of a unit, in words; none where it does not
+/// change it or nothing says how the plan held it.
+fn changed(proposed: &Proposed, unit: &ProposedUnit) -> Vec<String> {
+    let held = before(proposed, unit).filter(|_| unit.does == Does::Change);
     let Some(held) = held else {
         return Vec::new();
     };
@@ -1137,10 +1112,10 @@ impl Words {
     }
 }
 
-/// The words of `unit` as `plan` holds it, where `unit` gives it another
-/// title or other words, what is missing among them.
-fn words_before(plan: &Plan, unit: &ProposedUnit) -> Option<Words> {
-    let held = plan.unit(&unit.id)?;
+/// The words of `unit` as the plan held it before the proposal, where `unit`
+/// gives it another title or other words, what is missing among them.
+fn words_before(proposed: &Proposed, unit: &ProposedUnit) -> Option<Words> {
+    let held = before(proposed, unit)?;
     let was = Words::of(&held.words, &held.name);
     let differs = held.words.trim() != unit.words.trim() || was.title != unit_title(unit);
     differs.then_some(was)
@@ -1163,9 +1138,6 @@ fn kind_words(unit: &ProposedUnit) -> String {
 struct Drawing<'a> {
     proposed: &'a Proposed,
     plan: &'a Plan,
-    /// Whether the proposal waits, so that the plan still holds each unit as
-    /// it was before it.
-    waits: bool,
     statements: &'a Statements,
     /// What each unit is for, by its id.
     purposes: &'a BTreeMap<&'a str, Purpose>,
@@ -1208,7 +1180,7 @@ impl Drawing<'_> {
         if full {
             text.push_str(&labelled("unit", &format!("{}, {}", unit.name, unit.id)));
         }
-        let before = words_before(self.plan, unit).filter(|_| self.waits);
+        let before = words_before(self.proposed, unit);
         let compared = before.and_then(|was| self.change(&was, &now));
         if let Some(Change::Shown { was, now }) = &compared {
             text.push_str(&labelled("was", was));
@@ -1241,12 +1213,12 @@ impl Drawing<'_> {
                 text.push_str(&labelled("for", &shown(named)));
             }
         }
-        let changed = changed(self.plan, unit);
+        let changed = changed(self.proposed, unit);
         if !changed.is_empty() {
             text.push_str(&labelled("changed", &changed.join("; ")));
         }
-        if let Some((_, from)) = moved_from(self.plan, unit) {
-            let from = from.map_or_else(|| "no bolt".to_owned(), |from| title(&from));
+        if let Some(CameFrom { name: from, .. }) = moved_from(self.proposed, unit) {
+            let from = from.as_deref().map_or_else(|| "no bolt".to_owned(), title);
             text.push_str(&labelled("from", &from));
         }
         let waits: Vec<String> = unit
@@ -1330,12 +1302,11 @@ enum Change {
 
 /// `units` as JSON, each unit that a unit waits for by its id and its
 /// name, the intents that it serves by `purposes`, each moved unit with where
-/// the plan holds it, and, while the proposal `waits`, each unit whose title
-/// or words it changes with those that the plan holds.
+/// it came from, and each unit whose title or words the proposal changes with
+/// those that the plan held.
 fn units_json(
     proposed: &Proposed,
     plan: &Plan,
-    waits: bool,
     purposes: &BTreeMap<&str, Purpose>,
     units: &[&ProposedUnit],
 ) -> Vec<Value> {
@@ -1347,12 +1318,11 @@ fn units_json(
                 .iter()
                 .map(|id| json!({"id": id, "name": unit_name(proposed, plan, id)}))
                 .collect();
-            let from = moved_from(plan, unit).map(|(id, name)| json!({"bolt": id, "name": name}));
+            let from = moved_from(proposed, unit);
             let purpose = purposes.get(unit.id.as_str());
             let intents = purpose.into_iter().flat_map(|purpose| &purpose.intents);
-            let was = plan
-                .unit(&unit.id)
-                .filter(|_| waits && words_before(plan, unit).is_some())
+            let was = before(proposed, unit)
+                .filter(|_| words_before(proposed, unit).is_some())
                 .map(|held| json!({"name": held.name, "words": held.words}));
             json!({
                 "does": unit.does,
@@ -1361,7 +1331,7 @@ fn units_json(
                 "kind": unit.kind,
                 "words": unit.words,
                 "missing": missing(&unit.words).0,
-                "changed": changed(plan, unit),
+                "changed": changed(proposed, unit),
                 "points": unit.points,
                 "claims": unit.claims,
                 "intents": intents.map(|each| &each.intent).collect::<Vec<_>>(),

@@ -120,7 +120,12 @@ input_file: crates/rules/tests/cases/a-parts-answer-with-other-notes-signature-a
             "changes": 0,
             "part_hash": "cf1faa9debd279a117308dc32479a8b1bc9d976d5f18112ed995afc15e9e6539"
           }
-        ]
+        ],
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

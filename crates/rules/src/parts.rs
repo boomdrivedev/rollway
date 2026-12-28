@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, SetParts};
+use crate::changes;
 use crate::plan::{Plan, Standing};
 use crate::proposal::{
     Does, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart, ProposalState,
@@ -408,6 +409,8 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             .iter()
             .all(|part| matches!(part.state, PartState::Approved | PartState::Dropped));
         if ended {
+            let last = View::of(proposal, plan, proposal.last_change());
+            next.found = Some(changes::found(&last, plan));
             let dropped: BTreeSet<&str> = standings
                 .iter()
                 .filter(|part| part.state == PartState::Dropped)

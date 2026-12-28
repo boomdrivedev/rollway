@@ -234,6 +234,33 @@ test("the module reads a changed proposal, with its unit under its new name", ()
   expect(entry.units.find((unit) => unit.id === change.unit).name).toBe(change.name);
 });
 
+test("the module says what a plan changes alike before its yes and after it, and why a unit is dropped", () => {
+  const standing = standingOf("a-bolt-in-work-gets-more-less-and-other-work.json");
+  const [{ proposal, units }] = standing.proposals;
+  const claims = units.find((unit) => unit.does === "drop").claims;
+  const replaced = [{ claim: claims[0], by: "each-plant-has-a-page@444444444444" }];
+  const changesOf = (read) => {
+    const [entry] = JSON.parse(rules.proposed(JSON.stringify(read), JSON.stringify(replaced)));
+    return { bolts: entry.bolt_changes, units: entry.unit_changes };
+  };
+  const yes = {
+    name: "v1.ProposalAnswered",
+    args: {
+      proposal,
+      answer: "approved",
+      changes: 0,
+      units: units
+        .filter((unit) => unit.does !== "drop")
+        .map((unit) => ({ unit: unit.id, claims: unit.claims })),
+    },
+  };
+  const { taken } = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(yes)));
+  const before = changesOf(standing);
+  expect(before.bolts[0].more_points).toBe(4);
+  expect(before.units.find((unit) => unit.is === "dropped").why).toEqual(replaced[0]);
+  expect(changesOf(taken)).toEqual(before);
+});
+
 test("the module reads a standing with no proposal as no entry", () => {
   const standing = standingOf("a-standing-with-no-proposal.json");
   expect(standing.proposals).toEqual([]);

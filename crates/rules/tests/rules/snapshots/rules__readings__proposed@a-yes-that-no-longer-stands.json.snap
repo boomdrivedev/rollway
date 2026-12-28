@@ -1,6 +1,6 @@
 ---
 source: crates/rules/tests/rules/readings.rs
-expression: "answer(rollway_rules::proposed_json(&standing))"
+expression: answer(proposed(&standing))
 input_file: crates/rules/tests/readings/a-yes-that-no-longer-stands.json
 ---
 [
@@ -48,6 +48,34 @@ input_file: crates/rules/tests/readings/a-yes-that-no-longer-stands.json
           "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
         ],
         "waits": []
+      }
+    ],
+    "bolt_changes": [
+      {
+        "bolt": "b0000000000000000000000000000009",
+        "repository": "boomdrivedev/rollway",
+        "name": "the-page-draws-a-proposal",
+        "goal": "The the page draws a proposal lands.",
+        "is": "new",
+        "was": null,
+        "more_points": 8,
+        "stays": []
+      }
+    ],
+    "unit_changes": [
+      {
+        "id": "a0000000000000000000000000000008",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000009",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
       }
     ]
   }

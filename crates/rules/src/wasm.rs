@@ -73,14 +73,32 @@ pub fn judge_event(
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
-/// "state", "changes", "bolts", "units" }`: the repositories that it
-/// covers and where it stands, `waiting`, `approved`, `sent-back` or
-/// `dropped`, as the rules left them. A materializer calls it once for each event that it folds
+/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes" }`:
+/// the repositories that it covers and where it stands, `waiting`,
+/// `approved`, `sent-back` or `dropped`, as the rules left them, and what it
+/// changes of the plan, before its answer and after, which whoever shows it
+/// only draws (a-bolt-plans-change-is-computed-by-code):
+///
+/// - each of `unit_changes`, one for each of `units`, is `{ "id", "is",
+///   "was", "from", "why" }`: `new`, `changed` or `dropped`; the whole unit as
+///   the plan held it before; `{ "bolt", "name" }` of where it came from, if
+///   it moved; and `{ "claim", "by" }`, the rule for which it was dropped and
+///   the one that replaced that;
+/// - each of `bolt_changes`, one for each bolt that the proposal touches, is
+///   `{ "bolt", "repository", "name", "goal", "is", "was", "more_points",
+///   "stays" }`: `new`, `changed` or `named`; its `{ "name", "goal" }` before;
+///   the points that the proposal adds to it; and `{ "id", "name", "words",
+///   "points" }` of each unit in work that stays as it is.
+///
+/// Each of these is null where there is none. `replaced`, which a host can
+/// leave out, is the JSON text of what Boom says of replaced rules, a list of
+/// `{ "claim", "by" }`, each `<name>@<version>`. Without it `why` knows only
+/// the newer versions that the proposal itself names. A materializer calls it once for each event that it folds
 /// (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
-/// Throws an `Error` whose words say why where the text cannot be read.
+/// Throws an `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
-pub fn proposed(standing: &str) -> Result<String, JsError> {
-    crate::proposed_json(standing).map_err(|words| JsError::new(&words))
+pub fn proposed(standing: &str, replaced: Option<String>) -> Result<String, JsError> {
+    crate::proposed_json(standing, replaced.as_deref()).map_err(|words| JsError::new(&words))
 }
 
 /// Reads where each part of each proposal of the standing whose JSON text

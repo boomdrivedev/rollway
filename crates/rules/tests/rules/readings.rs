@@ -31,12 +31,17 @@ fn answer(reading: Result<String, String>) -> String {
     reading.unwrap_or_else(|words| format!("error: {words}"))
 }
 
+/// The proposed reading of a caller that asked Boom nothing.
+fn proposed(standing: &str) -> Result<String, String> {
+    rollway_rules::proposed_json(standing, None)
+}
+
 #[test]
 fn each_case_reads_as_its_snapshots() {
     insta::glob!("../readings", "*.json", |path| {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let standing = text(&case["standing"]);
-        insta::assert_snapshot!("proposed", answer(rollway_rules::proposed_json(&standing)));
+        insta::assert_snapshot!("proposed", answer(proposed(&standing)));
         insta::assert_snapshot!(
             "part_standings",
             answer(rollway_rules::part_standings_json(&standing))
@@ -112,7 +117,7 @@ fn each_answer_leaves_the_state_that_the_proposed_reading_gives() {
     for (file, parts_before, state, parts_after) in table {
         let case = case(file);
         let before = &case["standing"];
-        let [entry] = &read(rollway_rules::proposed_json, before)[..] else {
+        let [entry] = &read(proposed, before)[..] else {
             panic!("{file} holds one proposal");
         };
         assert_eq!(entry["state"], "waiting", "{file} before its answer");
@@ -126,7 +131,7 @@ fn each_answer_leaves_the_state_that_the_proposed_reading_gives() {
         )
         .unwrap();
         let after = &verdict["taken"];
-        let [entry] = &read(rollway_rules::proposed_json, after)[..] else {
+        let [entry] = &read(proposed, after)[..] else {
             panic!("{file}: the rules take its answer");
         };
         assert_eq!(entry["proposal"], after["proposals"][0]["proposal"]);
@@ -151,7 +156,7 @@ fn the_proposed_reading_gives_the_repositories_that_the_standing_holds() {
     let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let standing = &case["standing"];
     let held = &standing["proposals"][0]["repositories"];
-    let [entry] = &read(rollway_rules::proposed_json, standing)[..] else {
+    let [entry] = &read(proposed, standing)[..] else {
         panic!("the case holds one proposal");
     };
     assert_eq!(&entry["repositories"], held);

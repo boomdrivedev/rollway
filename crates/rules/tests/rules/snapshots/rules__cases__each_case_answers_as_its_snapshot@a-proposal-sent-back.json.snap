@@ -126,7 +126,12 @@ input_file: crates/rules/tests/cases/a-proposal-sent-back.json
             }
           }
         ],
-        "state": "sent-back"
+        "state": "sent-back",
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

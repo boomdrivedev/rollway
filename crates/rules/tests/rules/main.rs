@@ -7,6 +7,7 @@
 
 mod brief;
 mod cases;
+mod changes;
 mod counted;
 mod due;
 mod properties;

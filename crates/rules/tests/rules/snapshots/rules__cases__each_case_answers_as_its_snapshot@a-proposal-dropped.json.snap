@@ -126,7 +126,12 @@ input_file: crates/rules/tests/cases/a-proposal-dropped.json
             }
           }
         ],
-        "state": "dropped"
+        "state": "dropped",
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

@@ -205,6 +205,52 @@ The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON t
 - **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
 - **THEN** each gives JSON text of an empty list
 
+### Requirement: The module says what each proposal changes of the plan
+
+Each entry of the module's `proposed` SHALL hold, beside its `bolts` and `units`, one entry of `unit_changes` for each unit that the proposal touches and one of `bolt_changes` for each bolt that it makes, names, puts a unit in or takes one from (`a-bolt-plans-change-is-computed-by-code`). Once an answer ends the proposal, each entry SHALL stay as that answer found it, however the plan goes on.
+
+#### Scenario: A bolt in work that gets more, less and other work
+
+- **WHEN** a JavaScript host gives the module's `proposed` a waiting proposal that adds a unit of 3 points to an open bolt, changes one from 2 points to 3 and drops one, where two other units of the bolt are in work, one has merged and one was dropped before
+- **THEN** the bolt is changed with 4 more points and the two units in work that stay, the changed unit gives its words and its 2 points before, and the dropped unit is dropped
+
+#### Scenario: The same proposal after its yes
+
+- **WHEN** the module's `judge` takes a yes of that proposal, and the plan it leaves goes on
+- **THEN** `proposed` gives the same `bolt_changes` and `unit_changes` as before the yes
+
+#### Scenario: A moved unit
+
+- **WHEN** a waiting proposal's change moves a unit from one open bolt to another
+- **THEN** the unit is changed and names the bolt that it came from, both bolts are changed, and the second gets no points by it
+
+### Requirement: The module says how each changed unit was
+
+A unit's entry of `unit_changes` SHALL say whether the unit is new, changed or dropped, a moved one being changed. It SHALL give the unit as the plan held it before the proposal, and the bolt that a moved one came from.
+
+#### Scenario: A changed unit and a new one
+
+- **WHEN** a JavaScript host gives the module's `proposed` a proposal that changes the words of one unit and adds another
+- **THEN** the first unit's entry is changed and gives its words before, and the second's is new and gives none
+
+### Requirement: The module says what each touched bolt gets
+
+A bolt's entry of `bolt_changes` SHALL say whether the bolt is new, changed or only named. It SHALL give its name and goal before, the points of its new units with those that its changed units gained, and each of its units in work that the proposal leaves as it is.
+
+#### Scenario: A bolt that the proposal only names
+
+- **WHEN** a JavaScript host gives the module's `proposed` a proposal that names an open bolt and changes neither it nor a unit of it
+- **THEN** the bolt's entry is only named, with no more points
+
+### Requirement: The module says why a unit is dropped only where it is known
+
+Where a rule that a dropped unit names was replaced, the unit's entry of `unit_changes` SHALL give that rule and the one that replaced it, each by its name and version. A rule was replaced where the host gives the module's `proposed`, as its second text, that another rule or a newer version replaced it, or where the proposal newly gives another version of it to a unit that it adds, changes or moves. Else the entry SHALL give null, and a host SHALL be able to leave the second text out.
+
+#### Scenario: A rule that another replaced
+
+- **WHEN** a JavaScript host gives `proposed` a proposal that drops a unit, and the text that another rule replaced the unit's rule
+- **THEN** the unit's entry gives both rules, and without that text it gives null
+
 ### Requirement: The module gives each proposal's repositories and state as the rules left them
 
 Each entry of the module's `proposed` SHALL hold as `repositories` the repositories that the standing holds for the proposal, in the standing's order, and SHALL derive none from the proposal's bolts and units. It SHALL hold as `state` where the proposal stands, `waiting`, `approved`, `sent-back` or `dropped`, as the rules left it at the last act that they took on it, and SHALL compute no state of its own.

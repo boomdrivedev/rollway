@@ -92,12 +92,14 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("waits_for")),
         // Each proposal, with the number of the event that a yes and a drop
         // of a part must have read, as the rules leave it, 0 where none
-        // (a-proposal-takes-a-yes-for-each-owners-part).
+        // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
+        // the plan as the answer that ended it found it, null while it waits.
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
             .column(Column::text("state"))
             .column(Column::integer("must_read"))
+            .column(Column::json("found").nullable())
             .column(Column::text("place").nullable())
             .column(Column::integer("point").nullable())
             .column(Column::integer("changes").nullable())
@@ -422,7 +424,7 @@ const SHAPES: [Shape; 14] = [
     Shape {
         table: "proposals",
         keys: &["proposal"],
-        columns: &["repositories", "state", "must_read"],
+        columns: &["repositories", "state", "must_read", "found"],
     },
     Shape {
         table: "proposal_bolts",
@@ -600,6 +602,7 @@ fn rows(standing: &Standing) -> [Rows; 14] {
                 json(&proposal.repositories),
                 word(&proposal.state),
                 SqlValue::Integer(number(proposal.must_read)),
+                proposal.found.as_ref().map_or(SqlValue::Null, json),
             ],
         );
         for bolt in &proposal.bolts {
@@ -1112,7 +1115,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, found FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
@@ -1125,6 +1128,10 @@ pub fn standing<E: Display>(
             answers: answers.remove(&id).unwrap_or_default(),
             must_read: u64::try_from(number_of(table, &row, "must_read")?)
                 .map_err(|error| unread(table, format!("must_read: {error}")))?,
+            found: match optional_of(table, &row, "found")? {
+                Some(_) => Some(json_of(table, &row, "found")?),
+                None => None,
+            },
             proposal: id,
         });
     }

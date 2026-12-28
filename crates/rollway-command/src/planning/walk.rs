@@ -633,6 +633,7 @@ mod tests {
             parts: Vec::new(),
             answers: Vec::new(),
             must_read: 0,
+            found: None,
         });
         assert_eq!(
             walk(&brief(claims, Vec::new()), &waiting, 1, &[]).questions,
@@ -780,6 +781,7 @@ mod tests {
                 part_hash: String::new(),
             }],
             must_read: 3,
+            found: None,
         });
         let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));
         standing.proposals[0].answers[0].part_hash = part_hash.unwrap();
