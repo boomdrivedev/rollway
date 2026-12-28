@@ -1,4 +1,4 @@
-//! Which record of flume's store belongs to which piece of the plan: the
+//! Which record of flume's store belongs to which unit or bolt of the plan: the
 //! unit that a launch starts, the unit that an end ends and how, and a
 //! bolt's places. It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.

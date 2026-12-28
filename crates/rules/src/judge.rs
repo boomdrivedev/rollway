@@ -312,7 +312,7 @@ fn add_unit(plan: &mut Plan, unit: &NewUnit) -> Result<(), Refusal> {
     let Some(bolt) = &unit.bolt else {
         return Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{named} is in no bolt: a unit is added to an open bolt, and a piece with no bolt comes in a proposal"),
+            format!("{named} is in no bolt: a unit is added to an open bolt, and a unit with no bolt comes in a proposal"),
         ));
     };
     let bolt = bolt_open(plan, bolt)?;
@@ -584,7 +584,7 @@ pub(crate) fn circles(plan: &Plan, unit: &Unit) -> bool {
 /// bolt nor merged.
 pub(crate) fn across(unit: &Unit, waited: &Unit) -> Refusal {
     let beside = unit.bolt.as_ref().map_or_else(
-        || "one of its repository's pieces with no bolt".to_owned(),
+        || "one of its repository's units with no bolt".to_owned(),
         |bolt| format!("in bolt {bolt}"),
     );
     Refusal::new(

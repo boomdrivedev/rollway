@@ -6,11 +6,11 @@ use weir_resident::kit::Answer as Gives;
 
 use super::*;
 
-/// The rule that `name-the-reader`, a queued piece of `greetings`, names at
+/// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
 const NAMES: &str = "a-greeting-names-its-reader@111111111111";
 const NAMES_OLD: &str = "a-greeting-names-its-reader@000000000000";
-/// The rule that both pieces of `mails` make hold.
+/// The rule that both units of `mails` make hold.
 const SENDS: &str = "a-mail-goes-once@222222222222";
 const LANGUAGE: &str = "a-greeting-is-in-the-readers-language@333333333333";
 const RETRIES: &str = "a-mail-that-fails-goes-again@444444444444";
@@ -144,10 +144,10 @@ impl Run3 {
     }
 }
 
-fn piece(name: &str, rules: &[&str], paths: &[&str], waits: &[&str]) -> Value {
+fn unit(name: &str, rules: &[&str], paths: &[&str], waits: &[&str]) -> Value {
     json!({
         "repository": ROLLWAY,
-        "piece": name,
+        "unit": name,
         "outcome": format!("Once {name} is done, a reader sees it."),
         "kind": "change",
         "points": 3,
@@ -157,30 +157,30 @@ fn piece(name: &str, rules: &[&str], paths: &[&str], waits: &[&str]) -> Value {
     })
 }
 
-fn place(piece: &str, bolt: Option<&str>) -> Value {
-    json!({"repository": ROLLWAY, "piece": piece, "bolt": bolt, "why": "It belongs there."})
+fn place(unit: &str, bolt: Option<&str>) -> Value {
+    json!({"repository": ROLLWAY, "unit": unit, "bolt": bolt, "why": "It belongs there."})
 }
 
 fn answer(bolt: &str, answer: &str) -> Value {
     json!({"repository": ROLLWAY, "bolt": bolt, "answer": answer, "why": "It fits."})
 }
 
-/// What the pieces `of` lack, which no rule asks for.
+/// What the units `of` lack, which no rule asks for.
 fn missing(of: &[&str], says: &str) -> Value {
-    json!({"repository": ROLLWAY, "pieces": of, "missing": says})
+    json!({"repository": ROLLWAY, "units": of, "missing": says})
 }
 
 /// The four new rules of [`FOUR`], each its own way: into the bolt that
-/// waits, into the one in progress behind a piece of it, into a new bolt,
-/// and named on a queued piece.
+/// waits, into the one in progress behind a unit of it, into a new bolt,
+/// and named on a queued unit.
 const FOUR: [&str; 4] = [LANGUAGE, RETRIES, PRICES, STORED];
 fn four_ways() -> Value {
     json!({
         "work": {
-            "pieces": [
-                piece("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[]),
-                piece("send-again", &[RETRIES], &["src/mail/"], &["send-a-mail"]),
-                piece("show-the-tax", &[PRICES], &["src/price.rs"], &[]),
+            "units": [
+                unit("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[]),
+                unit("send-again", &[RETRIES], &["src/mail/"], &["send-a-mail"]),
+                unit("show-the-tax", &[PRICES], &["src/price.rs"], &[]),
             ],
             "made": [{
                 "repository": ROLLWAY, "rule": STORED, "by": "name-the-reader",
@@ -254,7 +254,7 @@ fn a_rule_that_boom_does_not_give() {
 }
 
 /// Which stage runs next, by the walk's exit, and what it asks: of a
-/// changed rule the queued piece alone, with the lines that differ.
+/// changed rule the queued unit alone, with the lines that differ.
 #[test]
 fn the_ways_of_the_find() {
     for (rules, exit, asks) in [
@@ -282,8 +282,8 @@ fn the_ways_of_the_find() {
 
 /// Four rules, four ways, in one proposal, with the reason of each choice
 /// under its bolt's goal. What is missing opens the words of each new and
-/// each waiting piece that needs it, stands above it on the sheet and in its
-/// JSON, and is said apart for the piece that has started.
+/// each waiting unit that needs it, stands above it on the sheet and in its
+/// JSON, and is said apart for the unit that has started.
 #[test]
 fn four_rules_four_ways() {
     kit::run(Setup::default(), |kit| async move {
@@ -299,7 +299,7 @@ fn four_rules_four_ways() {
         ] {
             assert!(shown.stdout.contains(says), "{says}: {}", shown.stdout);
         }
-        // The answer of a bolt that takes pieces says no more than they do.
+        // The answer of a bolt that takes units says no more than they do.
         assert!(!shown.stdout.contains("It fits."), "{}", shown.stdout);
         let (standing, _) = support::store(&kit).read().await.unwrap();
         let waiting: Vec<_> = standing
@@ -373,38 +373,38 @@ fn each_refusal() {
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
-                plan["work"]["pieces"][2]["rules"] = json!([LANGUAGE]);
+                plan["work"]["units"][2]["rules"] = json!([LANGUAGE]);
             },
         ),
         ("a-greeting-is-stored-once@666666666666 has more than one answer", |plan| {
-            plan["work"]["pieces"][0]["rules"] = json!([LANGUAGE, STORED]);
+            plan["work"]["units"][0]["rules"] = json!([LANGUAGE, STORED]);
         }),
         ("which is not due in boomdrivedev/rollway", |plan| {
-            plan["work"]["pieces"][0]["rules"] = json!([LANGUAGE, SENDS]);
+            plan["work"]["units"][0]["rules"] = json!([LANGUAGE, SENDS]);
         }),
         ("the outcome of show-the-tax is only its rules said again", |plan| {
             let words = format!("the words of {};", PRICES.to_uppercase());
-            plan["work"]["pieces"][2]["outcome"] = json!(words);
+            plan["work"]["units"][2]["outcome"] = json!(words);
         }),
         ("the outcome of show-the-tax has 401 characters", |plan| {
-            plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(401));
+            plan["work"]["units"][2]["outcome"] = json!("é".repeat(401));
         }),
-        ("the piece show-the-tax has no outcome", |plan| {
-            plan["work"]["pieces"][2]["outcome"] = json!(" ");
+        ("the unit show-the-tax has no outcome", |plan| {
+            plan["work"]["units"][2]["outcome"] = json!(" ");
         }),
-        ("the piece \"Show the tax\" is not named in kebab case", |plan| {
-            plan["work"]["pieces"][2]["piece"] = json!("Show the tax");
+        ("the unit \"Show the tax\" is not named in kebab case", |plan| {
+            plan["work"]["units"][2]["unit"] = json!("Show the tax");
         }),
-        ("the plan has a piece log-a-mail already", |plan| {
-            plan["work"]["pieces"][2]["piece"] = json!("log-a-mail");
+        ("the plan has a unit log-a-mail already", |plan| {
+            plan["work"]["units"][2]["unit"] = json!("log-a-mail");
         }),
         ("the kinds are change, chore", |plan| {
-            plan["work"]["pieces"][2]["kind"] = json!("spike");
+            plan["work"]["units"][2]["kind"] = json!("spike");
         }),
-        ("the piece show-the-tax has 4 points", |plan| {
-            plan["work"]["pieces"][2]["points"] = json!(4);
+        ("the unit show-the-tax has 4 points", |plan| {
+            plan["work"]["units"][2]["points"] = json!(4);
         }),
-        ("the piece show-the-tax has no place", |plan| {
+        ("the unit show-the-tax has no place", |plan| {
             plan["plan"]["places"].as_array_mut().unwrap().pop();
         }),
         ("the place of show-the-tax has no reason", |plan| {
@@ -419,35 +419,35 @@ fn each_refusal() {
         ("the bolt mails has no answer", |plan| {
             plan["plan"]["bolts"].as_array_mut().unwrap().pop();
         }),
-        ("the answer of the bolt mails is keep, and a new piece goes into it", |plan| {
+        ("the answer of the bolt mails is keep, and a new unit goes into it", |plan| {
             plan["plan"]["bolts"][1]["answer"] = json!("keep");
         }),
         ("a member decides whether the bolt mails is split or cancelled", |plan| {
             plan["plan"]["bolts"][1]["answer"] = json!("cancel");
         }),
-        ("the piece show-the-tax waits for name-the-reader, which is of the bolt greetings and has not merged", |plan| {
-            plan["work"]["pieces"][2]["waits"] = json!(["name-the-reader"]);
+        ("the unit show-the-tax waits for name-the-reader, which is of the bolt greetings and has not merged", |plan| {
+            plan["work"]["units"][2]["waits"] = json!(["name-the-reader"]);
         }),
-        ("the piece show-the-tax waits for nothing-at-all, which is no new piece", |plan| {
-            plan["work"]["pieces"][2]["waits"] = json!(["nothing-at-all"]);
+        ("the unit show-the-tax waits for nothing-at-all, which is no new unit", |plan| {
+            plan["work"]["units"][2]["waits"] = json!(["nothing-at-all"]);
         }),
         ("the outcome of show-the-tax opens with `Missing:`", |plan| {
-            plan["work"]["pieces"][2]["outcome"] = json!("Missing: Which tax.\nIt shows.");
+            plan["work"]["units"][2]["outcome"] = json!("Missing: Which tax.\nIt shows.");
         }),
         ("an entry of `missing` does not say what is missing", |plan| {
             plan["work"]["missing"][0]["missing"] = json!(" ");
         }),
-        ("names no piece that needs it", |plan| {
-            plan["work"]["missing"][0]["pieces"] = json!([]);
+        ("names no unit that needs it", |plan| {
+            plan["work"]["missing"][0]["units"] = json!([]);
         }),
-        ("`missing` names nothing-at-all, which is no new piece and no open piece", |plan| {
-            plan["work"]["missing"][0]["pieces"] = json!(["nothing-at-all"]);
+        ("`missing` names nothing-at-all, which is no new unit and no open unit", |plan| {
+            plan["work"]["missing"][0]["units"] = json!(["nothing-at-all"]);
         }),
         ("which is not due in boomdrivedev/rollway: leave `rule` out", |plan| {
             plan["work"]["missing"][0]["rule"] = json!(SENDS);
         }),
         ("mails and prices can run side by side, and both touch src/mail/", |plan| {
-            plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
+            plan["work"]["units"][2]["paths"] = json!([MAIL_FILE]);
         }),
     ];
     kit::run(Setup::default(), move |kit| async move {
@@ -459,13 +459,13 @@ fn each_refusal() {
             let refused = run.refuses(&kit, &plan).await;
             assert!(refused.contains(says), "{says}: {refused}");
         }
-        let refused = run.refuses(&kit, &json!({"pieces": []})).await;
+        let refused = run.refuses(&kit, &json!({"units": []})).await;
         assert!(refused.contains("the file does not read"), "{refused}");
 
         // A reason takes the last one back, and 400 characters are not over.
         let mut plan = four_ways();
-        plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(400));
-        plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
+        plan["work"]["units"][2]["outcome"] = json!("é".repeat(400));
+        plan["work"]["units"][2]["paths"] = json!([MAIL_FILE]);
         plan["plan"]["beside"] = json!([{
             "repository": ROLLWAY, "bolts": ["mails", "prices"], "paths": ["src/mail/"],
             "why": "Each adds a function of its own.",
@@ -494,7 +494,7 @@ fn a_second_refusal() {
 }
 
 /// One new rule and one changed: the packet's answer and the session's work
-/// are in one proposal, and a rule that the session names on the piece that
+/// are in one proposal, and a rule that the session names on the unit that
 /// the packet amends is there too.
 #[test]
 fn new_and_changed_work_together() {
@@ -505,7 +505,7 @@ fn new_and_changed_work_together() {
             json!({"question": 1, "answer": "amend", "words": "Name the reader in each mail."});
         answered(&run.folder, vec![amends]);
         let mut plan = four_ways();
-        plan["work"]["pieces"].as_array_mut().unwrap().truncate(1);
+        plan["work"]["units"].as_array_mut().unwrap().truncate(1);
         plan["work"]["missing"] = json!([missing(&["name-the-reader"], "Whose name.")]);
         plan["plan"] = json!({
             "places": [place("greet-in-a-language", Some("greetings"))],
@@ -513,7 +513,7 @@ fn new_and_changed_work_together() {
         });
         // The changed rule is the packet's.
         let mut both = plan.clone();
-        both["work"]["pieces"][0]["rules"] = json!([LANGUAGE, NAMES]);
+        both["work"]["units"][0]["rules"] = json!([LANGUAGE, NAMES]);
         let refused = run.refuses(&kit, &both).await;
         assert!(refused.contains("a packet asks"), "{refused}");
 
@@ -558,7 +558,7 @@ fn a_change_across_a_contexts_edge() {
     });
 }
 
-/// A packet's answer that gives a piece words over the bound clashes, with
+/// A packet's answer that gives a unit words over the bound clashes, with
 /// the count, and the larger model settles it.
 #[test]
 fn a_packets_words_over_the_bound() {
@@ -609,11 +609,11 @@ fn nothing_due() {
     });
 }
 
-/// A rule named on a piece that a waiting proposal adds: the piece comes
-/// again with it, and the piece that waits for it still does. A name that a
+/// A rule named on a unit that a waiting proposal adds: the unit comes
+/// again with it, and the unit that waits for it still does. A name that a
 /// member dropped from the proposal does not come back.
 #[test]
-fn a_rule_on_a_piece_of_a_waiting_proposal() {
+fn a_rule_on_a_unit_of_a_waiting_proposal() {
     kit::run(Setup::default(), |kit| async move {
         let host = support::host(&kit, "");
         let (proposal, bolt) = (support::id(0xa1), support::id(0xb1));
@@ -652,7 +652,7 @@ fn a_rule_on_a_piece_of_a_waiting_proposal() {
         assert_eq!(shown.exit, 0, "{shown:?}");
         let mut plan = json!({
             "work": {
-                "pieces": [piece("greet-twice", &[LANGUAGE], &[], &[])],
+                "units": [unit("greet-twice", &[LANGUAGE], &[], &[])],
                 "made": [{"repository": ROLLWAY, "rule": STORED, "by": "name-the-reader", "why": "It does."}],
             },
             "plan": {
@@ -665,8 +665,8 @@ fn a_rule_on_a_piece_of_a_waiting_proposal() {
             refused.contains("a member dropped greet-twice"),
             "{refused}"
         );
-        plan["work"]["pieces"][0]["piece"] = json!("greet-in-a-language");
-        plan["plan"]["places"][0]["piece"] = json!("greet-in-a-language");
+        plan["work"]["units"][0]["unit"] = json!("greet-in-a-language");
+        plan["plan"]["places"][0]["unit"] = json!("greet-in-a-language");
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
 
@@ -760,7 +760,7 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         }
 
         let plan = json!({
-            "work": {"pieces": [piece("wish-well", &[WELL], &["src/greet.rs"], &[])]},
+            "work": {"units": [unit("wish-well", &[WELL], &["src/greet.rs"], &[])]},
             "plan": {
                 "new_bolts": [{
                     "repository": ROLLWAY, "bolt": "welcomes", "goal": "A mail welcomes its reader.",
@@ -904,7 +904,7 @@ fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
         }
         let mut plan = four_ways();
         plan["work"] = json!({
-            "pieces": [piece("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[])],
+            "units": [unit("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[])],
             "none": [{"repository": ROLLWAY, "rule": PRICES, "why": "Each price shows it."}],
         });
         plan["plan"] = json!({

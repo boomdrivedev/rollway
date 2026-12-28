@@ -9,7 +9,7 @@ use crate::plan::{Standing, Unit, UnitState};
 
 /// Each unit of `standing` whose turn has come, in the order of the
 /// repositories' names, each repository's bolts in the order of its line
-/// and then its pieces with no bolt, and the units of one bolt in the order
+/// and then its units with no bolt, and the units of one bolt in the order
 /// of the plan.
 ///
 /// The judge takes a start in a held bolt, since a place that started just

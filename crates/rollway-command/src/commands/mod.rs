@@ -34,6 +34,7 @@ pub mod ask;
 mod bolts;
 pub mod follow;
 mod idle;
+mod places;
 pub mod plan;
 mod planned;
 pub mod planning;

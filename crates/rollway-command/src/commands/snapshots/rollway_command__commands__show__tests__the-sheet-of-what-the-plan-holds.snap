@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheet.text
 ---
-Build these 2 pieces, and change your plan like this?
+Build these 2 units, and change your plan like this?
 why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
 
 boomdrivedev/rollway

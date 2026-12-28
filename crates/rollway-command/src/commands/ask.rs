@@ -31,7 +31,7 @@ use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use super::follow::{
-    changed, next_look, not_given, say, silence, Change, Given, Piece, Screen, Silence, Told,
+    changed, next_look, not_given, say, silence, Change, Followed, Given, Screen, Silence, Told,
     Waited,
 };
 use super::planned::proposal_of;
@@ -133,7 +133,7 @@ struct Place {
 /// Asks for the work that `asked` names: composes the brief, finds the
 /// repository's folder and launches a planning run in it. It gives its
 /// answer, and the run as a person follows it.
-pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refused> {
+pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Refused> {
     let due = claimed(asking, asked)?;
     let folder = match &asked.folder {
         Some(folder) => folder.clone(),
@@ -172,7 +172,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
             .push_str(&not_given(priority, &words).answer().text);
         answer.json["priority_refused"] = json!(why);
     }
-    let run = Piece {
+    let run = Followed {
         repository: asked.repository.clone(),
         place: flume::place_name(KIND, &name),
         name: "planning".to_owned(),
@@ -192,7 +192,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
 /// build. It is refused in the run's own words where the run ends with
 /// neither, and where flume stays silent.
 /// A person who stops the waiting stops that alone.
-pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome {
+pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Followed) -> Outcome {
     let mut told = Told::default();
     let mut failed = None;
     let mut unread: Option<String> = None;
@@ -311,7 +311,7 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 /// `why`.
 async fn made(
     host: &mut Host,
-    run: &Piece,
+    run: &Followed,
     folder: Option<&Path>,
     why: &str,
     is_over: bool,
@@ -1708,8 +1708,8 @@ mod tests {
 
         const RUN: &str = "plan--ask-1";
 
-        fn run() -> Piece {
-            Piece {
+        fn run() -> Followed {
+            Followed {
                 repository: REPOSITORY.to_owned(),
                 name: "planning".to_owned(),
                 place: RUN.to_owned(),
@@ -1819,7 +1819,7 @@ mod tests {
                 assert_eq!(said, format!("{PLANS}{SLOWLY}"));
                 let text = outcome.unwrap().text;
                 assert!(
-                    text.starts_with("the plan is here:\n\nBuild this piece?\n"),
+                    text.starts_with("the plan is here:\n\nBuild this unit?\n"),
                     "{text}"
                 );
             });
@@ -1883,10 +1883,10 @@ mod tests {
                     "new": {
                         "work": {
                             "none": [{"repository": REPOSITORY, "rule": GREETS_ACCEPTED, "why": "Each mail names its reader."}],
-                            "missing": [{"repository": REPOSITORY, "pieces": ["greet"], "missing": "the reader's language"}],
+                            "missing": [{"repository": REPOSITORY, "units": ["greet"], "missing": "the reader's language"}],
                         },
                         "plan": {
-                            "places": [{"repository": REPOSITORY, "piece": "tidy", "bolt": null, "why": "It stands alone."}],
+                            "places": [{"repository": REPOSITORY, "unit": "tidy", "bolt": null, "why": "It stands alone."}],
                             "bolts": [{"repository": REPOSITORY, "bolt": "greetings", "answer": "split", "why": "It has two goals."}],
                         },
                     },
@@ -1915,10 +1915,10 @@ mod tests {
                      \"A reader is greeted\" could be split: It has two goals.\n\
                      Missing for work that has begun, whose agent is not told:\n  \
                      Greet a reader: the reader's language\n\n\
-                     Build this piece?\n";
+                     Build this unit?\n";
                 assert!(answer.text.starts_with(reasons), "{}", answer.text);
                 assert_eq!(
-                    answer.json["planned"]["new"]["plan"]["places"][0]["piece"],
+                    answer.json["planned"]["new"]["plan"]["places"][0]["unit"],
                     "tidy"
                 );
                 assert_eq!(answer.json["nothing_to_build"], json!([nothing()]));

@@ -41,7 +41,7 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
-use super::follow::{not_given, Change, What};
+use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
@@ -52,6 +52,10 @@ use crate::store::drive_store::{MergeAsk, Runs, WriteError};
 /// does about it.
 pub(super) const LANDED: &str =
     "its bolt has landed without it, so a new plan moves it to another bolt or drops it";
+
+/// What Rollway does about a start or an end that flume's store holds and
+/// its own does not yet.
+const NEXT: &str = "; the next pass reads it again and records it";
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -213,7 +217,9 @@ pub(super) async fn pass(
             }
             Ok(_) => {}
             Err(why) => {
-                let why = format!("it has merged, and stays open in the plan: {why}");
+                let why = format!(
+                    "it has merged, and stays open in the plan: {why}; the next pass tries again"
+                );
                 let change = change_of(&bolt, What::NotRecorded).with_words(why);
                 bolts.refused.insert(bolt.bolt.clone(), change);
             }
@@ -308,10 +314,16 @@ pub(super) async fn pass(
         }
     }
     pass.end(host, bolts, &plan, &places);
-    let left = planned::end(host, &bolts.places).await;
+    let left = match &mut bolts.endings {
+        None => planned::end(host, &bolts.places).await,
+        Some(endings) => match planned::answered(host, &bolts.places).await {
+            Ok(answered) => Ok(endings.ask(answered).await),
+            Err(why) => Err(why),
+        },
+    };
     let left = left.unwrap_or_else(|why| {
-        let piece = "the planning runs' places";
-        let change = Change::of("", piece, What::NotRecorded).with_words(why);
+        let unit = "the planning runs' places";
+        let change = Change::of("", unit, What::NotEnded).with_words(why);
         vec![(String::new(), change)]
     });
     for (place, change) in left {
@@ -884,7 +896,7 @@ impl Pass {
             .extend(taken.moved.into_iter().map(|run| Unrecorded {
                 unit: run.unit,
                 number: Some(run.number),
-                why: why.to_owned(),
+                why: format!("{why}{NEXT}"),
                 is_end: false,
             }));
     }
@@ -900,7 +912,7 @@ impl Pass {
                 self.unrecorded.push(Unrecorded {
                     unit: unit.clone(),
                     number: None,
-                    why: format!("flume launched it, and its start is not recorded: {why}"),
+                    why: format!("flume launched it, and its start is not recorded: {why}{NEXT}"),
                     is_end: false,
                 });
             }
@@ -931,8 +943,10 @@ impl Pass {
         let mut listed = Vec::new();
         for (unit, why) in &self.not_started {
             text.push_str(&format!(
-                "not started {} {}: {why}\n",
-                unit.repository, unit.name
+                "not started {} {}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "why": why })));
         }
@@ -945,15 +959,29 @@ impl Pass {
             let record =
                 number.map_or_else(String::new, |number| format!(", flume's record {number}"));
             text.push_str(&format!(
-                "not recorded {} {}{record}: {why}\n",
-                unit.repository, unit.name
+                "not recorded {} {}{record}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
         let bolts = self.bolts.iter().map(|(_, _, change)| change.answer());
         let bolts: Vec<Answer> = bolts.collect();
-        bolts.iter().for_each(|bolt| text.push_str(&bolt.text));
+        let slow = |bolt: &&(usize, String, Change)| {
+            let words = bolt.2.words.as_deref();
+            bolt.2.change == What::NotRead && words.is_some_and(flume::is_slow)
+        };
+        let is_slow = self.bolts.iter().any(|bolt| slow(&bolt));
+        if is_slow {
+            text.push_str(&format!("{SLOW_WORK}\n"));
+        }
+        for (told, bolt) in self.bolts.iter().zip(&bolts) {
+            if !slow(&told) {
+                text.push_str(&flume::plainly(&bolt.text));
+            }
+        }
         json["bolts"] = bolts.into_iter().map(|bolt| bolt.json).collect();
         if text.is_empty() {
             text.push_str(
@@ -1104,9 +1132,9 @@ mod launches {
         );
     }
 
-    /// The launch of a piece with no bolt names no base.
+    /// The launch of a unit with no bolt names no base.
     #[test]
-    fn the_launch_of_a_piece_with_no_bolt() {
+    fn the_launch_of_a_unit_with_no_bolt() {
         let plan = plan(Vec::new(), vec![unit(1, None, "tidy", &[])]);
         let asked = launch(&plan, &plan.standing.plan.units[0]);
         assert_eq!(asked.base, None);
@@ -1401,12 +1429,12 @@ mod scripts {
         unit_brief(&plan.standing, &plan.standing.plan.units[0], "local", None)
     }
 
-    /// The brief of the piece `0xc0 + n` named `name`, as
+    /// The brief of the unit `0xc0 + n` named `name`, as
     /// `support::no_bolt` writes it.
     pub(super) fn brief_of_no_bolt(n: u8, name: &str) -> String {
-        let mut piece = super::tests::unit(n, None, name, &[]);
-        piece.claims.clear();
-        unit_brief(&Standing::default(), &piece, "local", Some(&[]))
+        let mut unit = super::tests::unit(n, None, name, &[]);
+        unit.claims.clear();
+        unit_brief(&Standing::default(), &unit, "local", Some(&[]))
     }
 
     /// The host of a test over the kit's store, and flume's script.
@@ -1668,7 +1696,7 @@ mod pass {
     }
 
     #[test]
-    fn two_bolts_and_a_piece_with_no_bolt() {
+    fn two_bolts_and_a_unit_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             // The ids run against the order of the line.
@@ -1699,14 +1727,14 @@ mod pass {
         });
     }
 
-    /// The launch of a piece with no bolt names no base, and its start
+    /// The launch of a unit with no bolt names no base, and its start
     /// holds the one that flume's launch record gives.
     #[test]
     fn a_start_with_no_bolt_holds_flumes_base() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
-            let pieces = [no_bolt(&id(0xc1), "tidy")];
-            approved(&host, id(0xa1), &[], &pieces).await;
+            let units = [no_bolt(&id(0xc1), "tidy")];
+            approved(&host, id(0xa1), &[], &units).await;
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
             let brief = brief_of_no_bolt(1, "tidy");

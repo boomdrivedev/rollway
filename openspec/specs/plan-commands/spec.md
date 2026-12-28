@@ -39,12 +39,12 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives each repository's line of open bolts
 
-`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each piece of the repository with no bolt that is queued or started.
+`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
 
 #### Scenario: Two open bolts and a chore
 
-- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a piece of the repository with no bolt is queued
-- **THEN** the plan gives A, then B marked held, each with its units, and the piece with no bolt under the repository's pieces with no bolt
+- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a unit of the repository with no bolt is queued
+- **THEN** the plan gives A, then B marked held, each with its units, and the unit with no bolt under the repository's units with no bolt
 
 #### Scenario: A manual bolt approved at its head
 
@@ -53,7 +53,7 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan stands in the order in which it was made
 
-`rollway plan` SHALL give a bolt's units, and a repository's pieces with no bolt, in the order of their ids, which sort in the order in which Rollway made them. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
 
 #### Scenario: An approved draft in the plan
 
@@ -83,19 +83,28 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 - **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
 - **THEN** each gives the unit under the merged bolt, with the words that its bolt has landed without it
 
-### Requirement: The plan gives what a piece's agent asks
+### Requirement: The plan gives what a unit's agent asks
 
-On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the pieces with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the units with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`.
 
 #### Scenario: A question of an agent
 
 - **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
 - **THEN** the plan gives the question with the `flume retry` that answers it, and the unit's `asks` holds the same
 
+### Requirement: A slow flume makes nothing of the plan read as lost
+
+`rollway plan` SHALL ask for a unit's place by its one line first, and for its whole status only where the place can wait for a person. Where flume gives no answer in time, the plan SHALL say once, first, `Flume is slow to answer; the work goes on`, and SHALL give nothing of it as not recorded. Where a one line got no answer, it SHALL ask flume for no other unit.
+
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says so of the first, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives neither as not recorded, and flume is not asked for the second
+
+#### Scenario: A question whose words come late
+
+- **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
+- **THEN** the plan says once that flume is slow, and gives that the unit waits on an answer with the `flume status` that shows it
 
 ### Requirement: The plan gives the priority that a unit was launched with
 
@@ -108,7 +117,7 @@ The JSON of `rollway plan` SHALL give each unit as `priority` the number that it
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
-`rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give that Rollway records no owner for it.
+`rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give that Rollway records no owner for it.
 
 #### Scenario: A bolt that a member owns
 
@@ -173,7 +182,7 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 ### Requirement: A unit's read gives the units about it
 
-`rollway show` given a unit SHALL give each other unit of its bolt with its state, or, for a piece with no bolt, each other piece with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as. It SHALL give each unit that waits for it.
+`rollway show` given a unit SHALL give each other unit of its bolt with its state, or, for a unit with no bolt, each other unit with no bolt of its repository in work. It SHALL give each unit of its bolt, and each unit that it waited for, that merged before it, with the commit that it merged as. It SHALL give each unit that waits for it.
 
 #### Scenario: The units about a started unit
 
@@ -185,9 +194,9 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 - **WHEN** `rollway --json show` is given a merged unit, and another unit of its bolt merged after it
 - **THEN** `merged_before` is empty, and `beside` gives the other unit
 
-#### Scenario: A piece with no bolt
+#### Scenario: A unit with no bolt
 
-- **WHEN** `rollway --json show` is given a piece with no bolt whose repository's one other such piece merged
+- **WHEN** `rollway --json show` is given a unit with no bolt whose repository's one other such unit merged
 - **THEN** `bolt` is null, and `beside` is empty
 
 ### Requirement: A unit's read gives the acts passed over on it
@@ -286,14 +295,14 @@ A command line that Rollway does not understand SHALL print why and its usage as
 
 ### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where no run is at work and approved work waits for one, `rollway plan`, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, in one line. It SHALL give when a run was last at work, with the day where that is not today, how many pieces and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on with the work. With `--json` no command SHALL print the line, and the plan and the proposals SHALL give the same as `run`.
+On a drive with no cloud, where no run is at work and approved work waits for one, `rollway plan`, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, in one line. It SHALL give when a run was last at work, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on with the work. With `--json` no command SHALL print the line, and the plan and the proposals SHALL give the same as `run`.
 
-#### Scenario: Two pieces and a run that died
+#### Scenario: Two units and a run that died
 
 - **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
-- **THEN** its first line is `Nothing runs on this drive since 3:51 PM, and 2 pieces wait for it. Start it: rollway run --follow`
+- **THEN** its first line is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it. Start it: rollway run --follow`
 
-#### Scenario: Three pieces and no run ever
+#### Scenario: Three units and no run ever
 
 - **WHEN** three queued units have their turn, no run was ever at work, and `rollway --json plan` is run
 - **THEN** its `run` gives `at_work` false, `since_at` null, `with_turn` 3, `started` 0, `merges` 0 and the command in `next`
@@ -325,7 +334,7 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 ### Requirement: Work waits for a run where a run would take it further
 
-A queued unit whose turn has come and whose approval verifies SHALL count as a piece that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
+A queued unit whose turn has come and whose approval verifies SHALL count as a unit that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
 
 #### Scenario: A bolt whose units have landed
 

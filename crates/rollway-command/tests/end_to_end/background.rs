@@ -66,7 +66,11 @@ launches)
   ;;
 status)
   [ -e "$here/place--$of" ] || refuses "no place $of stands on this host"
-  if [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then
+  if [ "$3" = --line ]; then
+    state=working
+    if [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then state='1 on its branch · open'; fi
+    echo "{\"lines\": {\"lines\": [{\"stage\": \"code\", \"run\": 1, \"tasks\": null, \"state\": \"$state\"}]}}"
+  elif [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then
     echo '{"status": {"places": [{"waiting_on": {"act": "retry", "why": "unsubmitted"}}]}}'
   else
     echo '{"status": {"places": [{"current": "code", "stages": [{"name": "code", "state": "begun", "starts": 1}], "agent": {"program": "claude", "started": "yes"}}]}}'
@@ -243,7 +247,7 @@ fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Writes a second proposal, of the piece `second`, and its yes.
+/// Writes a second proposal, of the unit `second`, and its yes.
 fn second_yes(home: &Path) {
     let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
     let at = "2026-12-10T09:00:00Z";
@@ -324,7 +328,7 @@ fn a_killed_run_loses_nothing() {
         line.starts_with("Nothing runs on this drive since "),
         "{text}"
     );
-    let rest = "M, and 1 piece waits for it. Start it: rollway run --follow";
+    let rest = "M, and 1 unit waits for it. Start it: rollway run --follow";
     assert!(line.replace(" UTC", "").ends_with(rest), "{text}");
 
     runs.lands("first");

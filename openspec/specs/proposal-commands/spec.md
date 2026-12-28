@@ -11,8 +11,8 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 #### Scenario: A draft across two repositories
 
-- **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a piece with no bolt in `boomdrivedev/flume`, on standard input
-- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the last piece in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three pieces, and the answer names the proposal's id
+- **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a unit with no bolt in `boomdrivedev/flume`, on standard input
+- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the last unit in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three units, and the answer names the proposal's id
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
@@ -99,26 +99,26 @@ A draft's order of its repositories, as it first names them, of its new bolts, o
 
 ### Requirement: The sheet's first line asks the person
 
-The first line of a waiting proposal's sheet SHALL be a question that promises nothing: `Build these <n> pieces?`, or `Build this piece?`, of the units that it adds; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of that part, and the second line SHALL say whose part it is, with its units. The first line of an answered proposal's sheet SHALL say how it was answered.
+The first line of a waiting proposal's sheet SHALL be a question that promises nothing: `Build these <n> units?`, or `Build this unit?`, of the units that it adds; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of that part, and the second line SHALL say whose part it is, with its units. The first line of an answered proposal's sheet SHALL say how it was answered.
 
 #### Scenario: Three units wait
 
 - **WHEN** a waiting proposal that adds three units in two repositories is shown
-- **THEN** the first line is `Build these 3 pieces?`
+- **THEN** the first line is `Build these 3 units?`
 
 #### Scenario: A plan that adds, changes and drops
 
 - **WHEN** a waiting proposal that adds two units, changes one and drops one is shown
-- **THEN** the first line is `Build these 2 pieces, and change your plan like this?`
+- **THEN** the first line is `Build these 2 units, and change your plan like this?`
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its pieces with no bolt, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.
 
 #### Scenario: The sheet of a proposal across two repositories
 
-- **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a piece with no bolt in another repository, is shown
-- **THEN** the sheet gives a section for each repository, both units under the bolt's goal, the waiting unit after the other, and the last piece under its repository
+- **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a unit with no bolt in another repository, is shown
+- **THEN** the sheet gives a section for each repository, both units under the bolt's goal, the waiting unit after the other, and the last unit under its repository
 
 ### Requirement: A unit's title is the first line of its words
 
@@ -140,11 +140,11 @@ A sheet SHALL say beside a unit that the proposal changes, moves or drops `chang
 
 ### Requirement: A sheet says what goes to main by itself
 
-A sheet SHALL say of a bolt whose policy is `manual` that it waits for the person's send. Of each other bolt that is not held, and of each piece with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
+A sheet SHALL say of a bolt whose policy is `manual` that it waits for the person's send. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
 
-#### Scenario: A new bolt and a piece with no bolt
+#### Scenario: A new bolt and a unit with no bolt
 
-- **WHEN** a proposal is shown that makes a bolt, which no policy names, and adds a piece with no bolt
+- **WHEN** a proposal is shown that makes a bolt, which no policy names, and adds a unit with no bolt
 - **THEN** the sheet says under each that it goes to main by itself once its checks pass
 
 #### Scenario: A manual bolt
@@ -156,9 +156,9 @@ A sheet SHALL say of a bolt whose policy is `manual` that it waits for the perso
 
 Where a waiting proposal gives a unit of the plan another title, or other words in its first two sentences, the sheet SHALL give what changed of these, as it was and as it is now, in place of the unit's words. Where its words change past these alone, the sheet SHALL say so. The full sheet SHALL give the whole of the title and the words, as they were and as they are now, and the sheet's JSON the name and the words that the plan holds.
 
-#### Scenario: Three pieces changed
+#### Scenario: Three units changed
 
-- **WHEN** a waiting proposal is shown that changes one piece in its title, one in its second sentence and one in its third
+- **WHEN** a waiting proposal is shown that changes one unit in its title, one in its second sentence and one in its third
 - **THEN** the sheet gives the first's two titles, the second's first two sentences before and after, and of the third that the change is further on; and `--full` gives the whole of each before and after
 
 #### Scenario: A change of what is missing alone
@@ -250,7 +250,7 @@ A sheet's text SHALL give no line for a place where no place made the proposal a
 
 ### Requirement: The sheet's words fit the terminal
 
-A sheet SHALL break its text between two words where a line would pass the terminal's width, or 100 columns where no terminal shows it. Each piece SHALL stand under the start of the first.
+A sheet SHALL break its text between two words where a line would pass the terminal's width, or 100 columns where no terminal shows it. Each unit SHALL stand under the start of the first.
 
 #### Scenario: A narrow terminal
 
@@ -263,7 +263,7 @@ The sheet that a command gives with `--full` SHALL hold, beside each claim that 
 
 #### Scenario: A sheet with its statements
 
-- **WHEN** a proposal with a bolt of two units of one claim and a piece with no bolt is shown with `--full`
+- **WHEN** a proposal with a bolt of two units of one claim and a unit with no bolt is shown with `--full`
 - **THEN** the sheet gives the bolt's goal, each unit's words and waits, and the claim's statement under each unit, and `boom` is asked for the claim once
 
 ### Requirement: A sheet hides no words from the person who signs
@@ -277,7 +277,7 @@ The text of a sheet SHALL hold no control character but the end of a line and th
 
 ### Requirement: A moved unit shows the bolt that it came from
 
-Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the pieces with no bolt, with the name in plain words of the bolt that it is in now.
+Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the units with no bolt, with the name in plain words of the bolt that it is in now.
 
 #### Scenario: A unit moved by a change
 

@@ -41,7 +41,7 @@ impl BoltStands {
             BoltStands::WaitsForAYes => "waits for a yes",
             BoltStands::Waits => "waits, nothing of it has started",
             BoltStands::InProgress => "in progress",
-            BoltStands::MergeAskedFor => "its merge is asked for, so it takes no new piece",
+            BoltStands::MergeAskedFor => "its merge is asked for, so it takes no new unit",
         }
     }
 }
