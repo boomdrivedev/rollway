@@ -167,34 +167,54 @@ pub struct MemberKey {
     pub revoked: Option<u64>,
 }
 
+impl MemberKey {
+    fn read(&self) -> Result<PublicKey, String> {
+        PublicKey::from_openssh(&self.key)
+            .map_err(|error| format!("the ledger's key of {} does not read: {error}", self.member))
+    }
+}
+
 /// What a drive's ledger gives, in the JSON form that the cloud speaks:
-/// each key that it ever held for a member, a revoked one too, and each head
-/// of this store that it holds.
+/// each key that it ever held for a member, a revoked one too, and the heads
+/// of this store that prove how far its log had come at an entry. Its caller
+/// proves both: `heads` are only those that the store's own object wrote, or
+/// its own host where it has no object, each checked against the store's own
+/// tree, and `keys` are complete up to a head of the ledger that the caller
+/// checked.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
     pub keys: Vec<MemberKey>,
     pub heads: Vec<StoreHead>,
+    /// Why `keys` are not complete, such as an entry that the caller cannot
+    /// read, with `heads` those before it; or none where they are. The caller
+    /// says one of the two, so it is never left out.
+    #[serde(deserialize_with = "crate::plan::present")]
+    pub incomplete: Option<String>,
 }
 
 impl Ledger {
+    /// That each key of the ledger reads, or why one does not.
+    pub fn reads(&self) -> Result<(), String> {
+        self.keys
+            .iter()
+            .try_for_each(|held| held.read().map(|_| ()))
+    }
+
     /// Who holds `key`, by its key data and never by its comment.
     pub fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String> {
         for held in &self.keys {
-            let read = PublicKey::from_openssh(&held.key).map_err(|error| {
-                format!("the ledger's key of {} does not read: {error}", held.member)
-            })?;
-            if read.key_data() == key.key_data() {
+            if held.read()?.key_data() == key.key_data() {
                 let member = held.member.clone();
                 return Ok(Some(Holder::of(
                     member,
                     held.registered,
                     held.revoked,
                     &self.heads,
-                    None,
+                    self.incomplete.as_deref(),
                 )));
             }
         }
-        Ok(None)
+        self.incomplete.clone().map_or(Ok(None), Err)
     }
 }
 
@@ -207,6 +227,8 @@ pub struct Place {
     pub number: u64,
     /// The head of the store's tree at the number that the act says its
     /// maker had read, or none where the store holds no such event before it.
+    /// It comes from the caller's own tree over its log, and never from the
+    /// event: the check compares the two.
     pub head: Option<String>,
     /// The hash of each member's last signed act before the event, by the
     /// member's id.
@@ -398,16 +420,26 @@ pub fn judge_checked(
 
 /// Judges the event `name` with `args` at `place` of its store against
 /// `standing`, by the drive's ledger, `holders`. A taken act leaves
-/// `standing` as it leaves it, and a refused one as it was.
+/// `standing` as it leaves it, and a refused one as it was. An event that
+/// does not read, or that is no act, is refused as [`Rule::Unreadable`], so
+/// that no event of a store stops its caller.
 pub fn judge_event(
     standing: &mut Standing,
     name: &str,
     args: &Value,
     place: &Place,
     holders: Holders<'_>,
-) -> Result<Judged, crate::act::Unreadable> {
-    let act = Act::from_event(name, args.clone())?;
+) -> Judged {
+    let act = match Act::from_event(name, args.clone()) {
+        Ok(act) => act,
+        Err(unreadable) => {
+            return Judged {
+                checked: None,
+                taken: Err(Refusal::new(Rule::Unreadable, unreadable.to_string())),
+            }
+        }
+    };
     let checked = checked(standing, name, args, place, holders);
     let taken = judge_checked(standing, &act, checked.as_ref());
-    Ok(Judged { checked, taken })
+    Judged { checked, taken }
 }

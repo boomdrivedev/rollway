@@ -45,6 +45,7 @@ fn ledger() -> Ledger {
             StoreHead { entry: 5, size: 4 },
             StoreHead { entry: 7, size: 9 },
         ],
+        incomplete: None,
     }
 }
 
@@ -111,7 +112,7 @@ impl Store {
             head: read.filter(|read| *read <= before).map(head),
             last_acts: self.last_acts.clone(),
         };
-        let judged = judge_event(&mut self.standing, name, args, &place, holders).unwrap();
+        let judged = judge_event(&mut self.standing, name, args, &place, holders);
         if let Some(checked) = &judged.checked {
             let last = checked.member.clone().zip(checked.last_act.clone());
             self.last_acts.extend(last);
@@ -482,4 +483,56 @@ fn the_json_of_an_event_judged() {
     assert!(passed["verdict"].to_string().contains("act-not-counted"));
     assert_eq!(passed["member"], Value::Null);
     assert_eq!(passed["last_act"], Value::Null);
+}
+
+/// An event that does not read is refused, and never stops the caller, which
+/// is stopped by a text of its own alone.
+#[test]
+fn an_event_that_does_not_read() {
+    let standing = serde_json::to_string(&Store::new().standing).unwrap();
+    let place = json!({"drive": DRIVE, "number": 3, "head": null, "last_acts": {}}).to_string();
+    let held = serde_json::to_string(&ledger()).unwrap();
+    for event in [
+        "{",
+        "[]",
+        r#"{"name": "v5.ProposalAnswered"}"#,
+        r#"{"name": "v5.ProposalAnswered", "args": {"proposal": 7}}"#,
+        r#"{"name": "v9.Unknown", "args": {}}"#,
+    ] {
+        let judged = judge_event_json(&standing, event, &place, &held).unwrap();
+        let judged: Value = serde_json::from_str(&judged).unwrap();
+        let refused = &judged["verdict"]["refused"];
+        assert_eq!(refused["rule"], "unreadable", "{event}");
+        assert_eq!(judged["last_act"], Value::Null, "{event}");
+    }
+
+    let mut unsaid: Value = serde_json::from_str(&held).unwrap();
+    unsaid.as_object_mut().unwrap().remove("incomplete");
+    let mut no_key = ledger();
+    no_key.keys[0].key = "no key".to_owned();
+    let no_key = serde_json::to_string(&no_key).unwrap();
+    let event = r#"{"name": "v9.Unknown", "args": {}}"#;
+    for (standing, place, ledger) in [
+        ("{", &*place, &*held),
+        (&*standing, "{}", &*held),
+        (&*standing, &*place, &*unsaid.to_string()),
+        (&*standing, &*place, &*no_key),
+    ] {
+        assert!(judge_event_json(standing, event, place, ledger).is_err());
+    }
+}
+
+/// A caller whose list of keys is not complete says so: a key that it does
+/// not hold is an error, and one that it holds counts for the acts that the
+/// largest head holds.
+#[test]
+fn a_ledger_whose_keys_are_not_complete() {
+    let [_, second, sams] = keys();
+    let mut ledger = ledger();
+    ledger.keys.pop();
+    ledger.incomplete = Some("entry 8 does not read".to_owned());
+    let unknown = ledger.holder(&sams.public_key());
+    assert_eq!(unknown, Err("entry 8 does not read".to_owned()));
+    let held = ledger.holder(&second.public_key()).unwrap().unwrap();
+    assert_eq!(held.unsure.map(|unsure| unsure.past), Some(9));
 }

@@ -441,7 +441,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
-        | Rule::ActNotCounted => None,
+        | Rule::ActNotCounted
+        | Rule::Unreadable => None,
     }
 }
 
@@ -833,6 +834,7 @@ mod tests {
                     "elaboration-unknown",
                     "elaboration-not-waiting",
                     "act-not-counted",
+                    "unreadable",
                 ],
             ),
         ];
