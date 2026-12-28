@@ -17,6 +17,7 @@ use serde_json::json;
 
 use super::proposals::own;
 use super::{next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
+use crate::ledger::Told;
 use crate::passed;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::PassedOver;
@@ -42,21 +43,22 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
             let client = reading.client().to_owned();
-            let told = reading.told_of_ledger();
+            let ledger = reading.ledger();
             let acts = reading.acts()?;
-            Ok(Ok((standing, id, columns, acts, over, client, told)))
+            Ok(Ok((standing, id, columns, acts, over, client, ledger)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client, told) = match read {
+    let (standing, id, columns, acts, over, client, ledger) = match read {
         Ok(proposal) => proposal,
         Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
+    let told = Told::of(&*ledger);
     if standing.proposal(&id).is_none() {
         let sheet = sheet::never_taken(&id, &over, &standing.plan, &client);
         return Ok(sheet::with_ledger(sheet, &told, host.width));
     }
-    let statements = Statements::of(host, &standing, &id);
+    let statements = Statements::of(host, &standing, &id, &*ledger);
     let mut sheet = sheet::drawn(
         &standing,
         &id,
@@ -1113,6 +1115,98 @@ mod tests {
             assert_eq!(parts[1]["state"], "waiting");
             assert_eq!(parts[1]["units"][0]["name"], "second");
             assert_eq!(parts[1]["answer"], Value::Null);
+        });
+    }
+
+    /// The answer of `boom log` with the accept of each intent of `accepts`,
+    /// signed by the key made in software of its seed.
+    fn accepts(accepts: &[(&str, u8)]) -> kit::Answer {
+        let entries = accepts.iter().map(|(intent, seed)| {
+            let (name, version) = intent.split_once('@').unwrap();
+            let signed = json!({
+                "act": "intent_answered", "actor": {"person": "a-name"},
+                "name": name, "version": version, "answer": "accept",
+            })
+            .to_string();
+            let signature = SoftKey::new(Made::Ed25519Sk, *seed).sign("boom", signed.as_bytes());
+            json!({
+                "act": "intent_answered", "counted": true, "signed": signed,
+                "signature": signature,
+            })
+        });
+        let entries: Vec<Value> = entries.collect();
+        kit::Answer::code(0).stdout(json!({"entries": entries}).to_string())
+    }
+
+    /// The child call that gives a claim of no intent, and `log` as Boom's log.
+    fn with_log(log: kit::Answer) -> Scripted {
+        let boom = Scripted::default();
+        let said = kit::Answer::code(0).stdout(r#"{"statement": "A rule.", "intents": []}"#);
+        boom.script("boom", &["show", support::CLAIM, "--json"], said);
+        boom.script("boom", &["log", "--json"], log);
+        boom
+    }
+
+    /// A proposal of one part of no member that names an intent: the sheet
+    /// gives the member whose key signed the intent's accept in Boom, and none
+    /// where the ledger holds the key for nobody or Boom gives no log.
+    #[test]
+    fn a_plan_is_wanted_by_the_member_whose_yes_began_its_intent() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            let first = unit(&id(0xc1), Some(&bolt), "first", &[]);
+            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &[first]).await;
+            let part = json!({
+                "owner": null, "intents": [INTENT], "bolts": [bolt], "units": [id(0xc1)],
+            });
+            let parts = json!({"proposal": made, "change": 0, "parts": [part], "at": AT});
+            support::write(&host, "v5.ProposalPartsSet", parts).await;
+
+            let member = crate::ledger::given::member_of(1);
+            host.run = Box::new(with_log(accepts(&[(INTENT, 1)])));
+            for full in [false, true] {
+                let sheet = show(&mut host, Some(&made), full).await.unwrap();
+                let line = format!("\nwanted by: {member}\n");
+                assert!(sheet.text.contains(&line), "{}", sheet.text);
+                assert_eq!(sheet.json["owner"], json!(member));
+                assert_eq!(sheet.json["parts"][0]["owner"], Value::Null);
+                assert_eq!(sheet.json["parts"][0]["wanted_by"], json!(member));
+            }
+
+            let refused = kit::Answer::code(1).stderr("no store");
+            for (log, is_read) in [(accepts(&[(INTENT, 77)]), true), (refused, false)] {
+                host.run = Box::new(with_log(log));
+                let sheet = show(&mut host, Some(&made), true).await.unwrap();
+                assert!(!sheet.text.contains("wanted by"), "{}", sheet.text);
+                assert_eq!(sheet.json["owner"], Value::Null);
+                assert_eq!(sheet.json["unowned"].is_null(), is_read);
+            }
+        });
+    }
+
+    /// A proposal with a part for each of two intents: each part gives the
+    /// member who wanted it, and the proposal none.
+    #[test]
+    fn each_part_is_wanted_by_the_member_of_its_intent() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            let units = [
+                unit(&id(0xc1), Some(&bolt), "first", &[]),
+                unit(&id(0xc2), Some(&bolt), "second", &[]),
+            ];
+            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &units).await;
+            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            host.run = Box::new(with_log(accepts(&[(INTENT, 1), (OTHER_INTENT, 2)])));
+            let sheet = show(&mut host, Some(&made), false).await.unwrap();
+            assert_eq!(sheet.json["owner"], Value::Null);
+            for (part, seed) in [(0, 1), (1, 2)] {
+                let member = crate::ledger::given::member_of(seed);
+                let line = format!("\n    wanted by: {member}\n");
+                assert!(sheet.text.contains(&line), "{}", sheet.text);
+                assert_eq!(sheet.json["parts"][part]["wanted_by"], json!(member));
+            }
         });
     }
 
