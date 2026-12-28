@@ -460,9 +460,6 @@ fn run(
     };
     let runtime = runtime()?;
     let mut host = host(build, ledger, offset, drive, json);
-    if !json && std::io::stdout().is_terminal() {
-        tell_not_taken(&host);
-    }
     let outcome = runtime.block_on(dispatch(&mut host, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
@@ -496,11 +493,10 @@ fn giving(store: DriveStore) -> DriveStore {
     }))
 }
 
-/// Tells the person at `host` once why timber did not take the store's last
+/// Tells the person at `host` once why the ledger lacks the store's newest
 /// head. A program that reads the answer finds it in the JSON.
-fn tell_not_taken(host: &Host) {
-    let untold = host.store.heads().ok().and_then(|heads| heads.untold());
-    if let Some(words) = untold {
+async fn tell_not_taken(host: &Host) {
+    if let Some(words) = crate::heads::untold(&host.store).await {
         (host.warn)(&words);
     }
 }
@@ -728,6 +724,9 @@ fn variable(name: &str) -> Option<String> {
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
     if only_reads(&command) {
         host.store = host.store.clone().at_once();
+    }
+    if !json && std::io::stdout().is_terminal() {
+        tell_not_taken(host).await;
     }
     let outcome = dispatched(host, json, command).await;
     commands::as_read(&host.store, outcome)

@@ -6,7 +6,7 @@
 //!
 //! No command waits for it, since timber can take half a minute. A command
 //! that wrote starts this same program again, with the hidden `give-head`, in
-//! a session of its own, and ends. That process reads the store, gives its
+//! a process group of its own, and ends. That process reads the store, gives its
 //! newest head and ends too. What is owed is kept nowhere: the ledger's last
 //! head of the store says it at each read, so where the process ended before
 //! it gave the head, the next write or the next read starts another. The head
@@ -50,6 +50,10 @@ const TURN_WITHIN: Duration = Duration::from_secs(600);
 
 /// How often it looks for its turn.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
+
+/// Why no head is given where the ledger's last is of another store of the
+/// drive, with what the person does.
+pub const ANOTHER: &str = "this computer's ledger of keys holds a head of another store of this drive, as after the store was begun anew or put back from an earlier backup, and timber takes none that does not go on from it. To have what you sign count for good, put back the drive's store that the ledger knows, from a later backup of Rollway's data folder";
 
 /// The folder of a drive in Rollway's state folder that holds who gives its
 /// head now, and why the last one was not taken.
@@ -117,19 +121,10 @@ impl Folder {
         Ok(())
     }
 
-    /// Why timber did not take the last head, in words for the person, once:
-    /// none where they were told the same, and where it was taken.
-    pub fn untold(&self) -> Option<String> {
-        let last = self.last()?;
-        if std::fs::read_to_string(self.told()).is_ok_and(|told| told == last.why) {
-            return None;
-        }
-        // One that is not kept is told again, and hides nothing.
-        let _ = std::fs::write(self.told(), &last.why);
-        Some(format!(
-            "What you sign on this drive counts, and is not for good yet, as timber did not write it into this computer's ledger of keys: {}. Rollway gives it again by itself.",
-            last.why.trim_end_matches('.')
-        ))
+    /// Whether the person was told `why` already, since the last head that
+    /// was taken.
+    fn is_told(&self, why: &str) -> bool {
+        std::fs::read_to_string(self.told()).is_ok_and(|told| told == why)
     }
 
     /// Takes the lock `name` where nobody holds it.
@@ -192,10 +187,7 @@ pub async fn give(
                 not_taken = None;
                 break;
             }
-            Some(ToGive::Another(size)) => (
-                size,
-                "the ledger holds a head of another store of this drive, as after the store was begun anew or put back from an earlier backup, and nothing goes on from that head".to_owned(),
-            ),
+            Some(ToGive::Another(size)) => (size, ANOTHER.to_owned()),
             Some(ToGive::Head(head)) => match timber.give(&head) {
                 Taken::Held | Taken::NoLedger => {
                     not_taken = None;
@@ -225,6 +217,43 @@ pub async fn give(
     });
     let kept = folder.keep(last.as_ref());
     kept.map_err(|error| format!("{} keeps nothing: {error}", folder.0.display()))
+}
+
+/// Why the ledger lacks the newest head of `store`, in words for the person,
+/// once: none where they were told the same. The store and the ledger say
+/// first that it lacks it still, since timber can have taken a head whose
+/// answer went astray, and the drive can count by an account's ledger since.
+pub async fn untold(store: &DriveStore) -> Option<String> {
+    let folder = store.heads().ok()?;
+    let last = folder.last()?;
+    if folder.is_told(&last.why) {
+        return None;
+    }
+    let owed = store.reading(|reading| reading.to_give(None)).await.ok()?;
+    let words = match owed {
+        Some(ToGive::Head(_)) => format!(
+            "What you sign on this drive counts, and is not for good yet, as timber did not write it into this computer's ledger of keys: {}. Rollway gives it again by itself.",
+            last.why.trim_end_matches('.')
+        ),
+        Some(ToGive::Another(_)) => format!(
+            "What you sign on this drive counts only while your key stands, and is not for good yet: {ANOTHER}."
+        ),
+        Some(ToGive::Nothing) => {
+            let _ = folder.keep(None);
+            return None;
+        }
+        None => {
+            // The computer's own ledger that does not read now can lack the
+            // head still, and an account's holds none of this computer.
+            if !store.ledger().await.is_own() {
+                let _ = folder.keep(None);
+            }
+            return None;
+        }
+    };
+    // One that is not kept is told again, and hides nothing.
+    let _ = std::fs::write(folder.told(), &last.why);
+    Some(words)
 }
 
 #[cfg(test)]
@@ -443,13 +472,17 @@ mod tests {
         });
     }
 
+    /// What the next command in a terminal tells the person.
+    async fn tells(kit: &Kit, timber: &Timber) -> Option<String> {
+        untold(&store(kit, timber)).await
+    }
+
     /// Why timber did not take a head is told once, however often it says the
     /// same, and again after one that it took.
     #[test]
     fn a_refusal_is_told_once() {
         kit::run(Setup::default(), |kit| async move {
             let timber = Timber::new();
-            let folder = store(&kit, &timber).heads().unwrap();
             let refused = || Taken::Refused {
                 why: "no machine's key is here".to_owned(),
                 last: None,
@@ -458,17 +491,60 @@ mod tests {
                 says_yes(&kit, &timber, n).await;
                 timber.says(refused());
                 gives(&kit, &timber).await;
-                let told = folder.untold();
+                let told = tells(&kit, &timber).await;
                 let says = |told: String| told.contains("no machine's key is here");
                 assert_eq!(told.is_some_and(says), is_told, "{n}");
-                assert_eq!(folder.untold(), None);
+                assert_eq!(tells(&kit, &timber).await, None);
             }
             gives(&kit, &timber).await;
-            assert_eq!(folder.untold(), None);
+            assert_eq!(tells(&kit, &timber).await, None);
             says_yes(&kit, &timber, 3).await;
             timber.says(refused());
             gives(&kit, &timber).await;
-            assert!(folder.untold().is_some());
+            assert!(tells(&kit, &timber).await.is_some());
+        });
+    }
+
+    /// timber wrote the head into the ledger, and its answer went astray: the
+    /// person is told nothing, and what was kept of it goes.
+    #[test]
+    fn a_head_that_was_taken_with_no_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            says_yes(&kit, &timber, 1).await;
+            gives(&kit, &timber).await;
+            let folder = store(&kit, &timber).heads().unwrap();
+            let astray = Last {
+                size: 2,
+                at: NOW.to_owned(),
+                why: "it gave no answer".to_owned(),
+            };
+            folder.keep(Some(&astray)).unwrap();
+            assert_eq!(tells(&kit, &timber).await, None);
+            assert_eq!(folder.last(), None);
+        });
+    }
+
+    /// What was kept of a head says nothing of a drive that counts by an
+    /// account's ledger since, and goes. It stays where the computer's own
+    /// ledger does not read for now, and is told once that does.
+    #[test]
+    fn a_kept_refusal_and_a_ledger_that_is_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            says_yes(&kit, &timber, 1).await;
+            timber.says(Taken::Unread("it is busy".to_owned()));
+            gives(&kit, &timber).await;
+            let folder = store(&kit, &timber).heads().unwrap();
+            let unread = crate::ledger::UnreadOwn::new("timber is gone".to_owned());
+            let unread = support::store(&kit).by_ledger(Arc::new(unread));
+            assert_eq!(untold(&unread).await, None);
+            assert!(folder.last().is_some());
+            assert!(tells(&kit, &timber).await.is_some());
+
+            std::fs::remove_file(folder.told()).unwrap();
+            assert_eq!(untold(&support::store(&kit)).await, None);
+            assert_eq!(folder.last(), None);
         });
     }
 
@@ -564,6 +640,10 @@ mod tests {
                 let last = store(&kit, &timber).heads().unwrap().last().unwrap();
                 assert!(last.why.contains("another store"), "{}", last.why);
             }
+            let told = tells(&kit, &timber).await.unwrap();
+            assert!(told.contains("later backup"), "{told}");
+            assert!(!told.contains("by itself"), "{told}");
+            assert_eq!(tells(&kit, &timber).await, None);
         });
     }
 

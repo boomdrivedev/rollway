@@ -384,7 +384,12 @@ Rollway SHALL give a head as `store_head` on timber's socket where the process s
 
 ### Requirement: A head that timber did not take is told once
 
-Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head.
+Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where the ledger holds the store's newest head by then, or where the drive counts by an account's ledger.
+
+#### Scenario: An answer that went astray
+
+- **WHEN** timber writes a head into the ledger, its answer does not reach Rollway, and the person then runs a command in a terminal
+- **THEN** the command says nothing of the head
 
 #### Scenario: A refusal at each of two writes
 
