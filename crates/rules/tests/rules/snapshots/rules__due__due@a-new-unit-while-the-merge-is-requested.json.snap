@@ -3,4 +3,8 @@ source: crates/rules/tests/rules/due.rs
 expression: given
 input_file: crates/rules/tests/due/a-new-unit-while-the-merge-is-requested.json
 ---
-[]
+[
+  {
+    "cancel_merge": "b0000000000000000000000000000001"
+  }
+]

@@ -10,16 +10,19 @@ boomdrivedev/rollway
   ~ late            chore, 1 point   changed
       One. Two. Four.
       The change is further on in its words.
+      changed: its words are new
       Goes to main by itself once its checks pass.
   ~ A title         chore, 1 point   changed
       was: One
            and more. Two.
       now: One
            and less! 2.5 is two.
+      changed: its words are new
       Goes to main by itself once its checks pass.
   ~ The new title   chore, 1 point   changed
       was: The old title
       now: The new title
+      changed: its words are new
       Goes to main by itself once its checks pass.
 
 The agents get more words than are shown here. To read them all:
@@ -43,6 +46,7 @@ boomdrivedev/rollway
       now: late
 
            One. Two. Four.
+      changed: its words are new
       Goes to main by itself once its checks pass.
   ~ A title         chore, 1 point   changed
       unit: second, 000000000000000000000000000000c2
@@ -58,6 +62,7 @@ boomdrivedev/rollway
            and less! 2.5 is two.
 
            Three.
+      changed: its words are new
       Goes to main by itself once its checks pass.
   ~ The new title   chore, 1 point   changed
       unit: titled, 000000000000000000000000000000c3
@@ -67,6 +72,7 @@ boomdrivedev/rollway
       now: The new title
 
            One.
+      changed: its words are new
       Goes to main by itself once its checks pass.
 
 000000000000000000000000000000a2

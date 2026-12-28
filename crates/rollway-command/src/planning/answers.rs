@@ -10,10 +10,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
-use rollway_rules::{Standing, Unit, UnitState};
+use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::change::over;
 use super::commit::{path, ANSWERS, SETTLED};
 use super::walk::{record_name, Ask, Question, Questions};
 
@@ -25,7 +26,7 @@ struct Place {
     _question: u32,
     unit: String,
     /// An open bolt of the repository with no goal, a new bolt with its
-    /// goal, or none for a piece with no bolt.
+    /// goal, or none for a unit with no bolt.
     #[serde(deserialize_with = "present")]
     bolt: Option<String>,
     #[serde(deserialize_with = "present")]
@@ -126,6 +127,11 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
+    /// A unit's words that are longer than the run takes.
+    WordsTooLong,
+    /// A change that crosses a context's edge, which the larger model
+    /// answers.
+    CrossesContext,
     /// An act that Rollway's rules, its schema or its store refuse.
     Refused,
 }
@@ -197,6 +203,18 @@ pub struct Touched {
     pub question: u32,
 }
 
+/// A unit that waits and that a session's plan names: new rules that it
+/// makes hold too, and what it lacks. Nothing else of it changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// The unit, by its id.
+    pub unit: String,
+    /// Each new rule that it makes hold, by the brief's version.
+    pub claims: Vec<String>,
+    /// Each thing that its agent needs to know and nobody has said.
+    pub missing: Vec<String>,
+}
+
 /// The work that the answers ask for in one due repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Work {
@@ -207,6 +225,14 @@ pub struct Work {
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
     pub cancelled: Vec<Touched>,
+    /// Each unit that a session's plan names; the answers to questions give
+    /// none.
+    pub named: Vec<Named>,
+    /// Each due rule that needs no work, as a session's plan says.
+    pub none: Vec<String>,
+    /// What each unit that has started lacks, as a session's plan says, in
+    /// the words of the proposal's reason.
+    pub lacks: Vec<String>,
 }
 
 impl Work {
@@ -217,6 +243,45 @@ impl Work {
             && self.amended.is_empty()
             && self.split.is_empty()
             && self.cancelled.is_empty()
+            && self.named.is_empty()
+    }
+
+    /// Joins to this, a session's new work, `packets`, the work that the
+    /// answers to the packets of the same repository ask for. A unit that
+    /// both change is one amended unit with the claims of both, and one
+    /// that a packet ends while the session names it clashes.
+    fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
+        self.units.extend(packets.units);
+        self.amended.extend(packets.amended);
+        for touched in packets.split.iter().chain(&packets.cancelled) {
+            for named in self.named.iter().filter(|named| named.unit == touched.unit) {
+                let says = if named.claims.is_empty() {
+                    "lacks something".to_owned()
+                } else {
+                    format!("makes {} hold", named.claims.join(", "))
+                };
+                clashes.push(Clash::new(
+                    Kind::NameUnknown,
+                    [touched.question],
+                    format!(
+                        "the answer to question {} ends a unit that the plan of the new work says {says}: keep the unit or amend it",
+                        touched.question,
+                    ),
+                ));
+            }
+        }
+        self.split.extend(packets.split);
+        self.cancelled.extend(packets.cancelled);
+        for (touched, words) in &mut self.amended {
+            self.named.retain(|named| {
+                let is_one = named.unit == touched.unit;
+                if is_one {
+                    touched.claims.extend(named.claims.iter().cloned());
+                    *words = with_missing(&named.missing, words);
+                }
+                !is_one
+            });
+        }
     }
 }
 
@@ -225,6 +290,26 @@ impl Work {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Checked {
     pub work: Vec<Work>,
+}
+
+impl Checked {
+    /// This, a session's new work, with `packets`, the work that the answers
+    /// to the packets ask for, in one, or each clash of the two.
+    pub fn with(mut self, packets: Checked) -> Result<Checked, Vec<Clash>> {
+        let mut clashes = Vec::new();
+        for work in packets.work {
+            let mut held = self.work.iter_mut();
+            match held.find(|held| held.repository == work.repository) {
+                Some(held) => held.join(work, &mut clashes),
+                None => self.work.push(work),
+            }
+        }
+        if clashes.is_empty() {
+            Ok(self)
+        } else {
+            Err(clashes)
+        }
+    }
 }
 
 /// A unit as the answers give it, before its bolt and waits are resolved.
@@ -256,12 +341,14 @@ struct Drafted {
 /// there, and `settled`, the text of the settled answers or none, each
 /// settled answer in place of its question's answers, and checks them
 /// against `walked`, the questions, `brief` and `standing`.
+/// Words of a unit over `longest` characters clash, where it is given.
 pub fn checked(
     brief: &Brief,
     walked: &Questions,
     answers: Option<&str>,
     settled: Option<&str>,
     standing: &Standing,
+    longest: Option<usize>,
 ) -> Result<Checked, Vec<Clash>> {
     let mut clashes = Vec::new();
     let every: Vec<u32> = walked.questions.iter().map(|q| q.question).collect();
@@ -292,6 +379,7 @@ pub fn checked(
             &mut clashes,
         ),
     }
+    let mut is_settled: BTreeSet<u32> = BTreeSet::new();
     if let Some(text) = settled {
         let file = path(SETTLED);
         let mut settled: BTreeMap<u32, Vec<Given>> = BTreeMap::new();
@@ -304,7 +392,25 @@ pub fn checked(
             &mut clashes,
         );
         for (question, answers) in settled {
+            is_settled.insert(question);
             given.insert(question, answers);
+        }
+    }
+    for question in &walked.questions {
+        let number = question.question;
+        if let Some(why) = question
+            .crosses
+            .as_ref()
+            .filter(|_| !is_settled.contains(&number))
+        {
+            clashes.push(Clash::new(
+                Kind::CrossesContext,
+                [number],
+                format!(
+                    "the change of {} in question {number} crosses a context's edge: {why}",
+                    question.claim
+                ),
+            ));
         }
     }
 
@@ -328,6 +434,29 @@ pub fn checked(
                 [*question],
                 format!("question {question} has {} answers", several.len()),
             )),
+        }
+    }
+
+    for (number, answer) in &one {
+        let words: Vec<&String> = match answer {
+            Given::Place(place) => vec![&place.words],
+            Given::Version(Version::Amend(words)) => vec![words],
+            Given::Version(Version::Split(parts)) => parts.iter().map(|part| &part.words).collect(),
+            Given::Version(Version::Keep | Version::Cancel) => Vec::new(),
+        };
+        for words in words {
+            let Some((longest, count)) =
+                longest.and_then(|longest| Some((longest, over(words, longest)?)))
+            else {
+                continue;
+            };
+            clashes.push(Clash::new(
+                Kind::WordsTooLong,
+                [*number],
+                format!(
+                    "the answer to question {number} gives a unit words of {count} characters: they are at most {longest}"
+                ),
+            ));
         }
     }
 
@@ -431,7 +560,7 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
         Ask::Place => {
             let place: Place = serde_json::from_value(answer).map_err(|e| e.to_string())?;
             if place.bolt.is_none() && place.goal.is_some() {
-                return Err("a piece with no bolt has no goal".to_owned());
+                return Err("a unit with no bolt has no goal".to_owned());
             }
             Ok(Given::Place(place))
         }
@@ -818,5 +947,8 @@ fn resolved(
         amended: work.amended.clone(),
         split: work.split.clone(),
         cancelled: work.cancelled.clone(),
+        named: Vec::new(),
+        none: Vec::new(),
+        lacks: Vec::new(),
     }
 }

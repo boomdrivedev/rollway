@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(past.unwrap(), ["feat: say hello friend"]);
     }
 
-    /// A merge of the base brings two commits of another piece, and the
+    /// A merge of the base brings two commits of another unit, and the
     /// agent then makes one: the agent's alone is new.
     #[test]
     fn a_merge_of_the_base() {

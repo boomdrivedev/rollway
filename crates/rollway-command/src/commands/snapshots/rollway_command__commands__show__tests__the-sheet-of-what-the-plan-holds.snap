@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheet.text
 ---
-Build these 2 pieces, and change your plan like this?
+Build these 2 units, and change your plan like this?
 why: a claim does not hold yet, rollway-keeps-the-plan; it was asked for
 
 boomdrivedev/rollway
@@ -26,6 +26,7 @@ boomdrivedev/rollway
         now: A greeting says your name
              It reads the name.
              It says it.
+        changed: its words are new
         rules: rollway-keeps-the-plan
     - to drop                     change, 3 points   dropped
         The words of to-drop.

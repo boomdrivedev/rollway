@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
 
-use super::follow::{Change, Piece};
+use super::follow::{Change, Followed};
 use super::planned::Answered;
 use super::Host;
 use crate::commits;
@@ -138,7 +138,7 @@ pub(super) enum Found {
 /// What is known of a place, and its read under way.
 #[derive(Default)]
 struct Reading {
-    piece: Option<Piece>,
+    unit: Option<Followed>,
     /// The line at which `place` was read, and when.
     line: Option<(Line, Instant)>,
     place: Option<Place>,
@@ -206,14 +206,14 @@ impl Reads {
         self.places.get(name)?.place.as_ref()
     }
 
-    /// Looks at the place `piece`, named `name`: begins its read where none
+    /// Looks at the place `unit`, named `name`: begins its read where none
     /// is under way, and gives what came of it.
-    pub(super) async fn look(&mut self, name: &str, piece: &Piece) -> Found {
+    pub(super) async fn look(&mut self, name: &str, unit: &Followed) -> Found {
         let run = &self.run;
         let reading = self.places.entry(name.to_owned()).or_default();
-        if reading.piece.as_ref() != Some(piece) {
+        if reading.unit.as_ref() != Some(unit) {
             *reading = Reading {
-                piece: Some(piece.clone()),
+                unit: Some(unit.clone()),
                 ..Reading::default()
             };
         }
@@ -223,7 +223,7 @@ impl Reads {
             None if reading.rests() => return Found::Slow,
             None => {
                 grace = GRACE;
-                reading.begin(run, piece)
+                reading.begin(run, unit)
             }
         };
         let Ok(ended) = tokio::time::timeout(grace, &mut under_way.task).await else {
@@ -259,15 +259,15 @@ impl Reading {
         self.rests_until.is_some_and(|until| Instant::now() < until)
     }
 
-    /// Begins the read of `piece` in a task of its own.
-    fn begin(&self, run: &Arc<dyn Run>, piece: &Piece) -> UnderWay {
+    /// Begins the read of `unit` in a task of its own.
+    fn begin(&self, run: &Arc<dyn Run>, unit: &Followed) -> UnderWay {
         let halt = Halt::default();
-        let (run, piece, until) = (Arc::clone(run), piece.clone(), halt.clone());
+        let (run, unit, until) = (Arc::clone(run), unit.clone(), halt.clone());
         let known = self.line.clone();
         let known = known
             .filter(|(line, at)| line.goes_on() || at.elapsed() < AGAIN)
             .map(|(line, _)| line);
-        let read = tokio::task::spawn_blocking(move || read(&*run, &until, &piece, known.as_ref()));
+        let read = tokio::task::spawn_blocking(move || read(&*run, &until, &unit, known.as_ref()));
         #[cfg(test)]
         let read = {
             let late = super::follow::world::late();
@@ -309,15 +309,15 @@ impl Reading {
     }
 }
 
-/// Reads the place of `piece`, whose last status was read at the line
+/// Reads the place of `unit`, whose last status was read at the line
 /// `known`; none where flume holds none.
 fn read(
     run: &dyn Run,
     halt: &Halt,
-    piece: &Piece,
+    unit: &Followed,
     known: Option<&Line>,
 ) -> Result<Option<Given>, String> {
-    let (folder, place) = (&piece.folder, &piece.place);
+    let (folder, place) = (&unit.folder, &unit.place);
     let Some(line) = flume::line(run, halt, STATUS_FOR, folder, place)? else {
         return Ok(None);
     };

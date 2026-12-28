@@ -10,8 +10,11 @@ use std::path::{Component, Path, PathBuf};
 use toml::Value;
 use weir_kinds::{read_package_dir, Identity};
 
-/// Each version of the kind that the plugin holds.
+/// The versions whose one ladder answers a question for each thing touched.
 const VERSIONS: [u32; 2] = [1, 2];
+/// The version that plans new work by reasoning and changed work by
+/// packets.
+const REASONS: u32 = 3;
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -192,9 +195,99 @@ fn each_package_is_read() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     held.sort();
-    let plans = VERSIONS.map(|version| format!("plan@{version}"));
+    let plans = VERSIONS.into_iter().chain([REASONS]);
+    let plans = plans.map(|version| format!("plan@{version}"));
     let kinds: Vec<String> = ["bolt@1".to_owned()].into_iter().chain(plans).collect();
     assert_eq!(held, kinds);
+}
+
+/// `rollway/plan@3` read through weir's kinds crate: one statechart kind
+/// at its version that does not land, with its seven states.
+#[test]
+fn version_3_read_as_flume_reads_it() {
+    let held: Identity = "rollway/plan@3".parse().unwrap();
+    let read = read_package_dir(&package(REASONS), &held).unwrap();
+    assert_eq!(read.identity, held);
+    let kind = read.kind.statechart().expect("one statechart kind");
+    assert_eq!(
+        (kind.name(), kind.version(), kind.lands),
+        ("plan", 3, false)
+    );
+    let states = states(REASONS);
+    let mut names: Vec<&String> = states.keys().collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "answer",
+            "answer-first",
+            "done",
+            "plan",
+            "propose",
+            "settle",
+            "walk"
+        ]
+    );
+    assert_eq!(states["done"], value("{ final = true }"));
+}
+
+/// Version 3's two commands: the walk's exit takes the run to the model
+/// that what is due needs, and each refusal of `propose` to the session
+/// that wrote what it refuses. No transition reads another failure.
+#[test]
+fn the_commands_of_version_3_and_their_ways() {
+    let states = states(REASONS);
+    assert_eq!(
+        states["walk"],
+        value(
+            r#"{ machine = "command", params = { command = ["rollway", "planning", "find", "{{params}}"] }, transitions = [
+                { when = { ev = "stage.exit", is = 5 }, to = "answer" },
+                { when = { ev = "stage.exit", is = 6 }, to = "answer-first" },
+                { when = { ev = "stage.exit", is = 7 }, to = "propose" },
+                { when = { final = "passed" }, to = "plan" }] }"#
+        )
+    );
+    assert_eq!(
+        states["propose"],
+        value(
+            r#"{ machine = "command", params = { command = ["rollway", "planning", "change", "{{params}}"], max_send_backs = 2 }, transitions = [
+                { when = { ev = "stage.exit", is = 4 }, to = "plan" },
+                { when = { ev = "stage.exit", is = 3 }, to = "settle" },
+                { when = { final = "passed" }, to = "done" }] }"#
+        )
+    );
+}
+
+/// Version 3's agent stages: each its model, its window, its prompt inside
+/// the package, its deliverable and where its pass goes.
+#[test]
+fn the_agents_of_version_3() {
+    let states = states(REASONS);
+    for (stage, model, prompt, file, to) in [
+        ("answer", "haiku", "answer", "answers", "propose"),
+        ("answer-first", "haiku", "answer", "answers", "plan"),
+        ("plan", "opus", "plan", "plan", "propose"),
+        ("settle", "opus", "settle", "settled", "propose"),
+    ] {
+        let held = &states[stage];
+        assert_eq!(held["machine"].as_str(), Some("stage"), "{stage}");
+        let params = &held["params"];
+        assert_eq!(params["agents"], agents(REASONS, model), "{stage}");
+        assert_eq!(
+            prompt_inside(REASONS, params),
+            format!("prompts/{prompt}.md")
+        );
+        assert_eq!(
+            params["deliverables"],
+            value(&format!(r#"["committed:.rollway-planning/{file}.json"]"#))
+        );
+        assert_eq!(
+            held["transitions"],
+            value(&format!(
+                r#"[{{ when = {{ final = "passed" }}, to = "{to}" }}]"#
+            ))
+        );
+    }
 }
 
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its
