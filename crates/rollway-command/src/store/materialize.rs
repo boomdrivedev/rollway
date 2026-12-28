@@ -234,7 +234,9 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
         }
         Ok(()) => {
             let seq = event.args["seq"].as_i64();
-            let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
+            // The end of a bolt's launch changes nothing, so the rules take any.
+            let is_of_bolt = matches!(&act, Act::FinishTry(end) if end.work.kind == WorkType::Bolt);
+            let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()) && !is_of_bolt);
             let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
             statements.extend(tables::brought(&before, &after));
             statements.extend(event_columns(

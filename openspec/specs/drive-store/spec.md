@@ -321,7 +321,7 @@ Rollway SHALL open a drive's store only to read it or to write one act, and SHAL
 
 ### Requirement: A write waits for its events to reach the cloud
 
-Where the store has a backend, a write SHALL wait for its events to reach the cloud, up to 30 seconds, before it shuts the store. An event not pushed by then SHALL stay on the host's copy, and the write SHALL answer as it would have.
+Where the store has a backend, a write SHALL wait for its events to reach the cloud, up to 30 seconds, before it shuts the store. An event not pushed by then SHALL stay on the host's copy, and the write SHALL say that its events wait. The answer of a command that wrote no signed act SHALL be as it would have been.
 
 #### Scenario: A write while the cloud does not answer
 
@@ -416,9 +416,18 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a whole answer, and which as a part's answer
 - **THEN** the one are `v1.ProposalAnswered` and `v5.ProposalAnswered`, and the other `v5.PartAnswered` and `v5.ProposalPartAnswered`, the events that a proposal's sheet selects
 
+### Requirement: The tables keep each wait of a unit as its event names it
+
+The store's tables SHALL hold each wait of a unit, of the plan and of a proposal, by its place in the unit's list, so a unit that names one unit twice among its waits SHALL have the same hash read from the tables as read from the log.
+
+#### Scenario: A wait named twice
+
+- **WHEN** a proposal's unit names one unit twice among its waits, and a member approves the proposal, sends it back or drops it
+- **THEN** the answer counts, and the tables and the log give the unit both waits
+
 ### Requirement: The tables hold the position and when each unit entered the plan
 
-The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where none of them carries one. A run that the rules passed over SHALL not move it. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where none of them carries one. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
 
 #### Scenario: The greatest number of a run
 
@@ -429,6 +438,11 @@ The store's tables SHALL hold the greatest `seq` of the unit runs in the store t
 
 - **WHEN** the store holds a merge of a unit that the plan does not hold, with `seq` 9007199254740991
 - **THEN** the rules pass it over, and the position stays as it was
+
+#### Scenario: The end of a bolt's launch
+
+- **WHEN** the store takes the end of the launch of a bolt that the plan holds, with `seq` 9007199254740991
+- **THEN** the position stays as it was
 
 #### Scenario: When each unit entered
 

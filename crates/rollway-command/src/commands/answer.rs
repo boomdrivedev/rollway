@@ -46,13 +46,14 @@ use super::signing;
 use super::starts::Starts;
 use super::watch::{self, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, Answer, Host, Refused, FOLLOW, PROPOSALS,
+    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused, FOLLOW,
+    PROPOSALS,
 };
 use crate::events::{v5, Event};
 use crate::flume;
 use crate::sheet::{self, Look, Statements};
 use crate::sign::{self, Signer};
-use crate::store::drive_store::Head;
+use crate::store::drive_store::{Head, Reached};
 
 /// A member's answer, as its command names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +78,15 @@ impl Answering {
             Answering::Approve => ("approved", "approves", "is approved"),
             Answering::SendBack => ("sent-back", "sends back", "is sent back"),
             Answering::Drop => ("dropped", "drops", "is dropped"),
+        }
+    }
+
+    /// What a member calls the answer.
+    fn named(self) -> &'static str {
+        match self {
+            Answering::Approve => "yes",
+            Answering::SendBack => "send back",
+            Answering::Drop => "drop",
         }
     }
 }
@@ -401,9 +411,24 @@ pub async fn answer(
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
     let event = judged.signed(&head, &[], signer.as_ref(), given, &words)?;
-    host.store.write(&event).await?;
+    let reached = host.store.write(&event).await?;
     let mut args = event.args();
     args["key"] = json!(fingerprint);
+    if reached == Reached::Waits {
+        // The proposal stands as it stood until the cloud takes the answer,
+        // so its planning run's place stays too.
+        args["state"] = json!(ProposalState::Waiting);
+        told.put(&mut args);
+        let act = format!(
+            "Your {} of {whose}, of {},",
+            answering.named(),
+            time_of_day(now, host.offset)
+        );
+        let next = next_command(host, &format!("rollway show {id}"));
+        let mut answer = waits_for_cloud(&act, next, args);
+        answer.text.push_str(&of_ledger);
+        return Ok(Written::alone(answer));
+    }
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
     told.put(&mut args);
@@ -1137,6 +1162,83 @@ mod tests {
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(standing.proposal(&proposal).unwrap().answers, []);
         });
+    }
+
+    /// A proposal whose second unit names the first twice among its waits:
+    /// each answer to it counts, as the tables give the waits that the log
+    /// gives, and so the same hash; and the plan keeps both.
+    #[test]
+    fn an_answer_to_a_unit_that_names_a_wait_twice() {
+        for (answering, state) in [
+            (Answering::Approve, ProposalState::Approved),
+            (Answering::SendBack, ProposalState::Waiting),
+            (Answering::Drop, ProposalState::Dropped),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path) = host_with_key(&kit);
+                let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
+                let units = [
+                    unit(&first, Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[&first, &first]),
+                ];
+                support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+                let given = Some(&*proposal);
+                let notes = Some("As it is.");
+                answer(&mut host, answering, given, None, notes, Some(&path), false)
+                    .await
+                    .unwrap();
+                let read = |reading: &crate::store::drive_store::Reading<'_>| {
+                    Ok((reading.standing()?, reading.acts()?.standing().clone()))
+                };
+                let (tables, log) = host.store.reading(read).await.unwrap();
+                assert_eq!(tables, log);
+                let held = tables.proposal(&proposal).unwrap();
+                assert_eq!(held.state, state);
+                assert_eq!(held.units[1].waits, [first.clone(), first.clone()]);
+                if state == ProposalState::Approved {
+                    assert_eq!(tables.plan.units[1].waits, [first.clone(), first]);
+                }
+            });
+        }
+    }
+
+    /// Each answer whose push does not end within the wait: the command says
+    /// that it waits, and nowhere that it is signed or that anything starts.
+    #[test]
+    fn an_answer_that_waits_to_reach_the_cloud() {
+        for answering in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let (store, cloud) = support::synced(&kit).await;
+                host.store = store;
+                let proposal = waiting(&host).await;
+                let push_for = Duration::from_millis(200);
+                host.store = host.store.clone().waiting(Duration::from_secs(5), push_for);
+                cloud.hold_pushes_of(TOKEN);
+                let given = Some(&*proposal);
+                let notes = Some("As it is.");
+                let answered = answer(&mut host, answering, given, None, notes, Some(&path), false);
+                let answer = answered.await.unwrap();
+                assert_eq!(keys.signatures(), 1);
+                assert!(
+                    answer.text.contains("waits to reach the cloud"),
+                    "{}",
+                    answer.text
+                );
+                let words = answer.text.to_lowercase();
+                for not in ["signed", "is approved", "the cloud starts"] {
+                    assert!(!words.contains(not), "{words}");
+                }
+                assert_eq!(answer.json["waits_for_cloud"], true);
+                assert_eq!(answer.json["state"], "waiting");
+                assert_eq!(answer.json["starts"], Value::Null);
+                assert_eq!(
+                    answer.json["next"],
+                    json!([format!("rollway show {proposal}")])
+                );
+                cloud.let_pushes_go(TOKEN);
+            });
+        }
     }
 
     /// A yes that names no proposal: of the one that waits it is the

@@ -5,9 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::act::Answer;
 use crate::missing::missing;
 use crate::plan::{Standing, Unit};
-use crate::proposal::{Proposal, ProposalState};
+use crate::proposal::{Part, Proposal, ProposalState};
 use crate::tries::Try;
 
 /// The drive that each tool of the family reaches where none is named.
@@ -77,6 +78,8 @@ impl Standing {
     /// The intents of the part of a proposal that the unit `unit` is in, each
     /// by its version, from the newest approved proposal whose parts name an
     /// intent for it. A proposal that waits is nobody's yes, and gives none.
+    /// Nor does a part of an approved one that has no yes: a proposal is
+    /// approved beside a part that a member dropped.
     /// A part holds the intents of each of its units, so one of them
     /// can be another unit's
     /// (a-unit-is-in-the-part-of-each-owner-of-its-intents).
@@ -86,7 +89,11 @@ impl Standing {
         let named = approved.find_map(|proposal| {
             let set = proposal.parts.last()?;
             let mut intents: Vec<&str> = Vec::new();
-            let parts = set.parts.iter();
+            let has_yes = |part: &&Part| {
+                let answer = proposal.answer_of(part.owner.as_deref());
+                answer.is_some_and(|answer| answer.answer == Answer::Approved)
+            };
+            let parts = set.parts.iter().filter(has_yes);
             for part in parts.filter(|part| part.units.iter().any(|held| held == unit)) {
                 for intent in part.intents.iter().map(String::as_str) {
                     if !intents.contains(&intent) {

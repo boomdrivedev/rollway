@@ -132,6 +132,16 @@ pub struct Written {
 }
 
 impl Written {
+    /// The written answer `answer`, for which no run is started.
+    pub(super) fn alone(answer: Answer) -> Written {
+        Written {
+            answer,
+            run: None,
+            see: None,
+            unread: String::new(),
+        }
+    }
+
     /// The signed yes of `answer`, which is written, with the drive's run
     /// started for it in the background; or, where the run does not start,
     /// with why. The drive has no cloud.

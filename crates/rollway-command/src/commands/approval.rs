@@ -31,10 +31,14 @@ use serde_json::json;
 use super::idle::Idle;
 use super::starts::Starts;
 use super::watch::Written;
-use super::{bolt_named, moment, signing, time_of_day, Answer, Host, Refused};
+use super::{
+    bolt_named, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host, Refused,
+    PLAN,
+};
 use crate::events::v2;
 use crate::ledger;
 use crate::sign;
+use crate::store::drive_store::Reached;
 
 /// Approves one head of the bolt that `given` names, of `repository` where
 /// one is given: the commit `artifact`, else the revision at which the
@@ -136,9 +140,19 @@ pub async fn approve(
         &words,
         "the approval",
     )?;
-    host.store.write(&event).await?;
+    let reached = host.store.write(&event).await?;
     let mut args = event.args();
     args["key"] = json!(fingerprint);
+    if reached == Reached::Waits {
+        let act = format!(
+            "The approval of the bolt {} at {}, of {},",
+            bolt.name,
+            &artifact[..7],
+            time_of_day(now, host.offset)
+        );
+        let next = next_command(host, PLAN);
+        return Ok(Written::alone(waits_for_cloud(&act, next, args)));
+    }
     args["from_before"] = starts.json();
     let answer = Answer {
         text: format!(
@@ -151,12 +165,7 @@ pub async fn approve(
     };
     // On a drive with the cloud the broker asks for the merge.
     if host.store.syncing().is_some() {
-        return Ok(Written {
-            answer,
-            run: None,
-            see: None,
-            unread: String::new(),
-        });
+        return Ok(Written::alone(answer));
     }
     Ok(Written::begun(host, answer).await)
 }

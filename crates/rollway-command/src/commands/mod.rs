@@ -617,6 +617,21 @@ pub fn moment(at: OffsetDateTime) -> String {
         .expect("a moment in UTC is always written in RFC 3339")
 }
 
+/// The answer of a command whose signed act, which `act` names, waits on the
+/// host's copy: that it waits, since the cloud can still put another event
+/// before it by which it doesn't count, and `next`, the command that shows
+/// how things stand. It calls no such act signed.
+fn waits_for_cloud(act: &str, next: String, mut json: Value) -> Answer {
+    json["waits_for_cloud"] = json!(true);
+    json["next"] = json!([next]);
+    Answer {
+        text: format!(
+            "{act} waits to reach the cloud, which can still pass it over, so nothing starts or changes yet.\nSee how things stand: {next}\n"
+        ),
+        json,
+    }
+}
+
 /// The time of day of `at` on a clock at `offset`, as `3:51 PM`, or in UTC,
 /// which it then says.
 fn time_of_day(at: OffsetDateTime, offset: Option<UtcOffset>) -> String {

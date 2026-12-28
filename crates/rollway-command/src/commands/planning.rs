@@ -487,7 +487,7 @@ async fn write_kept(planning: &Planning, store: &DriveStore, mut kept: Kept) -> 
         let is_held = store.reading(|reading| reading.holds(&events[0])).await;
         let outcome = match is_held {
             Ok(true) => Ok(()),
-            Ok(false) => store.write_all(&events).await,
+            Ok(false) => store.write_all(&events).await.map(|_| ()),
             Err(why) => Err(WriteError::Failed(why)),
         };
         match outcome {

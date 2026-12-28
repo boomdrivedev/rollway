@@ -236,6 +236,15 @@ After the push of a signed act, the command SHALL read from the store's log whet
 - **WHEN** a member sends a part back, and a change to that part reaches the cloud before the send back does
 - **THEN** the command is refused saying that the store passed the answer over and that `rollway show` shows how things stand, and says nowhere that it is signed
 
+### Requirement: A signed act that has not reached the cloud is told as waiting
+
+Where the push of a signed act has not ended once the write's wait of 30 seconds ends, the command SHALL say that the act waits to reach the cloud, which can still pass it over, and SHALL give the command that shows how things stand. It SHALL say of no such act that it is signed, and SHALL say of nothing that it starts, is approved or is dropped. The JSON SHALL give `waits_for_cloud` as true, and an answer's `state` as `waiting`. The place of the proposal's planning run SHALL stay as it is.
+
+#### Scenario: An answer whose push does not end
+
+- **WHEN** a member approves, sends back or drops the one part of a proposal, and the cloud takes no push within the wait
+- **THEN** the command says that the answer waits to reach the cloud, and says nowhere that it is signed
+
 ### Requirement: An answer says from when the ledger is where it was not read just now
 
 Where the cloud gave no head of the drive's ledger just now, the words told before the signature and the answer SHALL say from when the ledger is, and that a key revoked since then still counts here. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
