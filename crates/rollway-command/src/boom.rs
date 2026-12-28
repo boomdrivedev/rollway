@@ -7,6 +7,7 @@
 use std::process::Command;
 
 use rollway_rules::owners::BoomEntry;
+use rollway_rules::waiting::Judged;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -24,6 +25,11 @@ pub enum Unsaid {
     /// It did not run or did not answer in time, so it answers for no other.
     NoAnswer(String),
 }
+
+/// How Boom's store on this computer says that a claim was judged in a
+/// repository: its log holds no judgment and no command of `boom` gives one, so
+/// none was judged.
+pub const JUDGED: Judged = Judged::NotJudged;
 
 /// The options that name Rollway's drive `drive` to `boom`: none for
 /// [`LOCAL`], so that Boom answers from the drive that it reads by default

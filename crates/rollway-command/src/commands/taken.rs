@@ -10,8 +10,10 @@
 
 use std::collections::BTreeSet;
 
+use rollway_brief::{Claim, IntentState};
 use rollway_rules::waiting::{
-    waiting, Accepted, Binds, CameTo, Given, Is, Named, PlannedTo, Run, Stands, UnitIs,
+    waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named, PlannedTo, Run, Stands,
+    UnitIs,
 };
 use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
@@ -42,6 +44,14 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         unread.push(why);
         Vec::new()
     });
+    // The ask's answer holds the brief that it launched, with what Boom says of
+    // each claim's intents.
+    let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
+    let briefed = brief.iter().flat_map(|brief| &brief.repositories);
+    let briefed: Vec<&Claim> = briefed
+        .filter(|due| due.repository == run.repository)
+        .flat_map(|due| &due.claims)
+        .collect();
     let mut rules = Vec::new();
     for claim in claims {
         // Boom is asked only where a run planned to an entry of its store.
@@ -49,17 +59,17 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             Some(_) => boom::accepted_in(&*host.run, claim, host.store.drive().as_str()),
             None => Ok(None),
         };
-        rules.push(Accepted {
-            rule: claim.clone(),
-            binds: Binds::Repositories(vec![run.repository.clone()]),
-            accepted_in: accepted_in.unwrap_or_else(|why| {
-                unread.push(why);
-                None
-            }),
-            // An ask refuses a rule with no intent in progress itself.
-            intents: Vec::new(),
-            held_in: Vec::new(),
+        let accepted_in = accepted_in.unwrap_or_else(|why| {
+            unread.push(why);
+            None
         });
+        let of_brief = briefed.iter().find(|one| one.claim == *claim);
+        rules.push(accepted(
+            claim,
+            &run.repository,
+            of_brief.copied(),
+            accepted_in,
+        ));
     }
     let planned = planned_to.map(|boom_point| PlannedTo {
         repository: run.repository.clone(),
@@ -101,6 +111,41 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             "it is not known whether each claim was planned already: {why}\n"
         ));
         answer.json["already_unread"] = json!(why);
+    }
+}
+
+/// The rule `rule` as [`waiting`] is given it for `repository`: the states of
+/// its intents as `claim`, the brief's, gives them, and how Boom's store on this
+/// computer says that it was judged. With no `claim` its intents are not known,
+/// so neither is given.
+fn accepted(
+    rule: &str,
+    repository: &str,
+    claim: Option<&Claim>,
+    accepted_in: Option<u64>,
+) -> Accepted {
+    let intents = claim.iter().flat_map(|claim| &claim.intents);
+    let intents = intents.map(|intent| match intent.state {
+        IntentState::Proposed => IntentIs::Proposed,
+        IntentState::InProgress => IntentIs::InProgress,
+        IntentState::Done => IntentIs::Done,
+        IntentState::Canceled => IntentIs::Canceled,
+    });
+    let has_held = claim.is_some_and(|claim| claim.held);
+    let judged = claim.map(|_| JudgedIn {
+        repository: repository.to_owned(),
+        is: boom::JUDGED,
+    });
+    Accepted {
+        rule: rule.to_owned(),
+        binds: Binds::Repositories(vec![repository.to_owned()]),
+        accepted_in,
+        intents: intents.collect(),
+        held_in: has_held
+            .then(|| repository.to_owned())
+            .into_iter()
+            .collect(),
+        judged: judged.into_iter().collect(),
     }
 }
 

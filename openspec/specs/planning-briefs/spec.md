@@ -218,7 +218,7 @@ A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given 
 
 ### Requirement: A rule is later until an intent of it is in progress
 
-A rule that came from intents of which none is in progress, and that did not hold in the repository before, SHALL be later until `an-intent-is-in-progress` (`an-intents-state-steers-what-planning-plans`). A rule from no intent SHALL never be later for that.
+A rule that came from intents of which none is in progress, and that did not hold in the repository before, SHALL be later until `an-intent-is-in-progress` (`an-intents-state-steers-what-planning-plans`). A rule from no intent SHALL never be later for that. A rule with an intent in progress SHALL wait also where it was not judged, and whether or not an elaboration made it.
 
 #### Scenario: No intent in progress
 
@@ -234,6 +234,44 @@ A rule that came from intents of which none is in progress, and that did not hol
 
 - **WHEN** the intents of a rule are all done, and the rule held in one of the two repositories that it binds
 - **THEN** a run is started for it in that one, and it is later in the other
+
+#### Scenario: A rule that a person wrote and signed at a terminal
+
+- **WHEN** a rule names an intent in progress, no elaboration made it, and it was not judged in the repository
+- **THEN** a run is started for it
+
+### Requirement: A caller says whether each rule was judged
+
+A caller SHALL be able to give, for each rule and repository, whether the rule was judged there: `does-not-hold`, `holds` or `not-judged`. It SHALL then give the states of the rule's intents too. A rule judged not to hold SHALL stand as any other, and one judged to hold that nothing took SHALL be given as `no-work`. Where the caller does not say it, the rule SHALL be read as one that does not hold.
+
+#### Scenario: A rule that was judged not to hold
+
+- **WHEN** a rule names no intent and was judged not to hold in the repository
+- **THEN** a run is started for it
+
+#### Scenario: A rule that was judged to hold
+
+- **WHEN** a rule was judged to hold in the repository, and no unit and no run took it
+- **THEN** it is given as `no-work`, and nothing is started for it
+
+#### Scenario: A caller that gives no judgment
+
+- **WHEN** a rule names no intent, and the caller does not say whether it was judged
+- **THEN** a run is started for it
+
+### Requirement: A rule from no intent that was not judged waits for a member's ask
+
+A rule from no intent that was not judged in a repository, and that is not known to have held there before, SHALL be later there until `a-member-asks`, also where it lost its unit by an approved plan. Nothing SHALL be started for it, and a member's ask plans it. Where a unit or a proposal keeps an ask from planning it, `until` SHALL say that first.
+
+#### Scenario: A rule that nobody judged
+
+- **WHEN** a rule names no intent and was not judged in the repository
+- **THEN** it is later until a member asks, and nothing is started for it
+
+#### Scenario: The ask of it
+
+- **WHEN** a member asks for that rule, and the run of the ask goes on
+- **THEN** the rule is given as `planning`, and as `failed` once that run failed
 
 ### Requirement: A rule is later until a started unit on another version has ended
 
@@ -274,7 +312,7 @@ A rule that a unit names which a waiting proposal adds or changes in a part whos
 
 ### Requirement: What a run leaves and what waits for later are one list
 
-For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. A rule that is later since a sent-back part touches its unit is the exception: the run that the send back starts asks of the unit. The same SHALL hold for each state of the rule's intents.
+For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. A rule that is later since a sent-back part touches its unit is the exception: the run that the send back starts asks of the unit. The same SHALL hold for each state of the rule's intents. A rule that is later until a member asks is planned by the run of that ask.
 
 #### Scenario: Each state of a unit and of a proposal
 
