@@ -923,6 +923,19 @@ impl DriveStore {
         self.accounts.as_ref()?.naming(&self.drive)
     }
 
+    /// The address of the drive's page in the cloud that the store syncs
+    /// with, where a member answers too; none where the store has no cloud,
+    /// whose page would not hold its plan.
+    pub fn page(&self) -> Option<String> {
+        let attachment = weir_attach::read_attachment(&self.syncing()?).ok()??;
+        Some(format!(
+            "{}/a/{}/d/{}",
+            attachment.cloud_origin,
+            attachment.account_id,
+            self.drive.as_str()
+        ))
+    }
+
     /// Whether the store is on this host already, or the cloud holds it, so
     /// that a read of it makes no store of a drive that has none.
     pub fn is_there(&self) -> bool {

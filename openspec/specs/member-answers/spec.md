@@ -218,6 +218,20 @@ An answer SHALL count only where its signature verifies by weir-sign's check, sh
 - **WHEN** a member approves a proposal of the drive `local` on a host whose own ledger Rollway does not read, with the key that its settings name
 - **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
 
+### Requirement: A key that is no member's is sent to the drive's page
+
+Each command that has a member sign SHALL ask the drive's ledger whose the key is before the key is told or asked anything. Where the ledger was read just now and holds the key for no member, and the store syncs with a cloud, the command SHALL be refused with "This key isn't yours on this drive yet. Answer on the drive's page:" and that page's address, `<cloud's origin>/a/<account>/d/<drive>`. Any other refusal of the key SHALL be the act's check's own.
+
+#### Scenario: An answer with a key that the ledger lacks
+
+- **WHEN** a member approves, sends back or drops a part on a drive of an account, with a security key that the account's ledger holds for no member
+- **THEN** the command is refused saying that the key isn't theirs on the drive yet, with the address of the drive's page, no key is asked to sign, and nothing is written
+
+#### Scenario: A ledger that could not be read just now
+
+- **WHEN** the cloud gives no head of the ledger just now, and a member approves with a key that the ledger as last read holds for no member
+- **THEN** the command is refused before a touch, saying that the drive's ledger holds the key for no member
+
 ### Requirement: A yes is proven where the ledger's copy is out of other programs' reach
 
 A yes is proven to each host and cloud that keeps its own copy of the ledger where no other program can write. On a host where an agent runs as the person, that agent can make this host count a yes that no member gave. No other host and no cloud takes it. Each host SHALL count a yes by its own copy of the ledger, and by no other host's count.

@@ -200,6 +200,10 @@ tool of the family keeps that copy yet, so on a host today
 `rollway approve --bolt`, and `rollway bolt policy` with no
 `--place`, are refused before any key signs.
 
+On a drive with the cloud, a command that signs with a key that the
+account's ledger holds for no member is refused before the touch, with
+the address of the drive's page, where the member answers.
+
 ## Errors and exit codes
 
 With `--json`, a command that gives no answer prints one object, `error`,

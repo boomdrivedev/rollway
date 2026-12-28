@@ -112,11 +112,11 @@ The approval's `signature` SHALL be made and checked as a member's answer's is: 
 
 ### Requirement: Rollway reads the member from the key through the host's copy of the ledger
 
-Where a command names a member, Rollway SHALL name the member whom the drive's ledger holds the command's key for, and SHALL read no member from its settings or from an option. Where the ledger holds the key for no member, or revoked it, the command SHALL be refused naming the key's fingerprint. Where the host holds no copy of the drive's ledger, the command SHALL be refused saying so. Each refusal SHALL come before any key is asked to sign, with nothing written.
+Where a command names a member, Rollway SHALL name the member whom the drive's ledger holds the command's key for, and SHALL read no member from its settings or from an option. Where the ledger holds the key for no member, or revoked it, the command SHALL be refused naming the key's fingerprint, or the drive's page as member-answers says. With no copy of the ledger, it SHALL be refused saying so. Each refusal SHALL come before any key is asked to sign, with nothing written.
 
 #### Scenario: A key that the ledger holds for no member
 
-- **WHEN** an approver approves a manual bolt with a key that the host's copy of the ledger holds for no member
+- **WHEN** an approver approves a manual bolt of a drive with no cloud with a key that the host's copy of the ledger holds for no member
 - **THEN** the command is refused naming the key's fingerprint, no key is asked to sign, and nothing is written
 
 #### Scenario: A policy set with a key that the ledger holds for no member

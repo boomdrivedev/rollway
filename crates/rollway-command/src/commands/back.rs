@@ -209,7 +209,7 @@ pub async fn drop(
         &act.map_err(Refused::Words)?,
     )?;
 
-    let signer = signing::signer(host, key, "the drop")?;
+    let signer = signing::signer(host, key, "the drop").await?;
     let maker = acts.maker(Some(signer.public_key()));
     let args = made(standing, "WorkRemoved", own(&signed_at), &maker).map_err(Refused::Words)?;
     let dependents = standing.dependents(&work);
