@@ -737,14 +737,12 @@ fn a_run_that_leaves_a_rule_for_later() {
     }
 }
 
-/// A run of every due rule that finds that `PRICES` needs no work, and leaves
-/// `STORED` for later, since its intent is only proposed.
+/// A run that finds that `PRICES` needs no work. `STORED` is later there, so
+/// the brief neither names it nor gives an entry of Boom, and the run marks no
+/// repository.
 async fn one_done_and_one_left(kit: &Kit) -> Run3 {
-    let mut brief = every(&[PRICES, STORED]);
-    brief["repositories"][0]["claims"][1]["intents"] =
-        json!([{"intent": WELCOME, "state": "proposed", "owner": null}]);
-    let mut run = run_on(kit, worktree(kit), &[], boom(&[], "none@000000000000"));
-    run.file = params(kit, &brief);
+    let boom = boom(&[], "none@000000000000");
+    let mut run = run_on(kit, worktree(kit), &[PRICES], boom);
     assert_eq!(run.finds().await.exit, 0);
     let none = json!([{"repository": ROLLWAY, "rule": PRICES, "why": "It holds."}]);
     let plan = json!({"work": {"none": none}, "plan": {}});
@@ -823,7 +821,7 @@ fn a_rule_found_done_beside_one_left_on_the_same_computer() {
 /// On another computer of the drive, which holds the drive's store and not
 /// the run's place, the rule that the run found done is done too.
 #[test]
-#[ignore = "known gap: the store holds nothing of a rule found done beside one left for later"]
+#[ignore = "known gap: the store keeps no reason of a rule yet, so another computer says that it waits; it starts nothing by itself"]
 fn a_rule_found_done_beside_one_left_on_another_computer() {
     kit::run(Setup::default(), |kit| async move {
         one_done_and_one_left(&kit).await;

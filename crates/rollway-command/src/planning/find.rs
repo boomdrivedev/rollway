@@ -331,7 +331,9 @@ pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
 ///
 /// A repository is left out where the run leaves a rule of it for later: one
 /// with no intent in progress, or one whose unit stays on another version.
-/// The rule would else wait for no plan again.
+/// The rule would else wait for no plan again. A rule that is later and that
+/// the brief does not name is its caller's to know: the brief then gives no
+/// entry.
 pub fn planned_whole(
     brief: &Brief,
     due: &[Due],

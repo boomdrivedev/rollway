@@ -155,14 +155,23 @@ Where the brief gives a repository's `boom_point`, `propose` and `change` SHALL 
 - **WHEN** a run of every due rule makes a proposal
 - **THEN** `v3.RepositoriesPlanned` is the last event that it writes
 
-### Requirement: A run names no repository of which it left a rule
+### Requirement: A run names no repository of which a rule is later
 
-A run SHALL name no repository whose brief gives no `boom_point`, since its rules were chosen. It SHALL name none where it leaves a rule for later: one with no intent in progress, or one whose unit stays on another version.
+`v3.RepositoriesPlanned` SHALL name a repository only where no accepted rule that binds it is later, also a rule that the brief does not name, since the entry of Boom that it gives would hide that rule once its turn comes. So a run SHALL name no repository whose brief gives no `boom_point`: its rules were chosen, or a rule of it was later when the brief was made.
 
 #### Scenario: A run of chosen rules
 
 - **WHEN** an ask names one rule, and its run finds that the rule needs no work
 - **THEN** the store holds no `v3.RepositoriesPlanned`
+
+#### Scenario: A later rule that the brief does not name
+
+- **WHEN** a brief names the one due rule of a repository and gives no `boom_point`, since another rule of it is later, and the run finds that the due rule needs no work
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
+### Requirement: A run names no repository of which it left a rule
+
+A run SHALL name no repository where it leaves a rule of its brief: one with no intent in progress, or one whose unit stays on another version.
 
 #### Scenario: A rule left for later
 

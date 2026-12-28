@@ -5,13 +5,15 @@
         "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
         "binds": {
           "repositories": ["trial/greeter"]
-        }
+        },
+        "intents": ["in-progress"]
       },
       {
         "rule": "the-greeting-is-stored-once@7be204c91d35",
         "binds": {
           "repositories": ["trial/greeter"]
-        }
+        },
+        "intents": ["in-progress"]
       }
     ],
     "repositories": ["trial/greeter"],
@@ -21,17 +23,17 @@
         "repository": "trial/greeter",
         "rules": ["the-greeting-names-its-reader@3a91c0d2e8f4"],
         "came_to": "found-nothing"
-      },
-      {
-        "repository": "trial/greeter",
-        "rules": ["the-greeting-is-stored-once@7be204c91d35"],
-        "came_to": "wrote-plan"
       }
     ]
   },
   "answer": {
     "goes_on": false,
-    "start": [],
+    "start": [
+      {
+        "rule": "the-greeting-is-stored-once@7be204c91d35",
+        "repository": "trial/greeter"
+      }
+    ],
     "rules": [
       {
         "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
@@ -41,7 +43,7 @@
       {
         "rule": "the-greeting-is-stored-once@7be204c91d35",
         "repository": "trial/greeter",
-        "is": "planned"
+        "is": "waits"
       }
     ]
   }

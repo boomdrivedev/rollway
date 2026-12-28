@@ -1,7 +1,8 @@
 //! Which accepted rules wait for a plan, in which repositories, and whether
 //! a planning run may start for them now
 //! (planning-plans-each-repository-from-what-does-not-hold-there;
-//! an-accept-of-an-elaborations-findings-asks-for-work). It reads what its
+//! an-accept-of-an-elaborations-findings-asks-for-work;
+//! an-intents-state-steers-what-planning-plans). It reads what its
 //! caller gives, and calls nothing, so the command line and a cloud do what
 //! one function says.
 //!
@@ -19,7 +20,7 @@ pub struct Given {
     /// The drive's repositories, each as `<owner>/<name>`.
     pub repositories: Vec<String>,
     /// The rules that the units of the plan and of each waiting proposal
-    /// name, by repository.
+    /// name, by repository, or by unit where their state is given.
     pub units: Vec<Named>,
     /// Each planning run of the drive, in the order in which they started,
     /// whoever started them.
@@ -48,6 +49,24 @@ pub struct Accepted {
     /// the rule.
     #[serde(default)]
     pub accepted_in: Option<u64>,
+    /// The state of each intent that the rule came from, none for a rule from
+    /// no intent, or where the caller does not know them.
+    #[serde(default)]
+    pub intents: Vec<IntentIs>,
+    /// The repositories in which the rule held before and no longer holds.
+    /// There it is planned whatever the state of its intents.
+    #[serde(default)]
+    pub held_in: Vec<String>,
+}
+
+/// Where an intent stands in Boom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntentIs {
+    Proposed,
+    InProgress,
+    Done,
+    Canceled,
 }
 
 /// The repositories that a rule binds.
@@ -61,11 +80,28 @@ pub enum Binds {
     Repositories(Vec<String>),
 }
 
-/// The rules that units of one repository name, each `<name>@<version>`.
+/// The rules that units of one repository name, each `<name>@<version>`: of
+/// one unit where `state` is given, else of any number of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Named {
     pub repository: String,
     pub rules: Vec<String>,
+    /// Where the unit stands, or none where the caller does not say it: the
+    /// units then take the rules that they name, and keep none for later.
+    #[serde(default)]
+    pub state: Option<UnitIs>,
+}
+
+/// Where a unit stands, in the words of Rollway's plan. A unit that a
+/// waiting proposal adds is queued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnitIs {
+    Queued,
+    Started,
+    CameBack,
+    Merged,
+    Dropped,
 }
 
 /// A planning run of one repository. A run of several is given once for
@@ -115,12 +151,14 @@ pub struct InRepository {
 pub struct Stands {
     pub rule: String,
     pub repository: String,
+    #[serde(flatten)]
     pub is: Is,
 }
 
-/// How a rule stands in a repository, at its version.
+/// How a rule stands in a repository, at its version: the field `is`, with
+/// `until` beside it for a rule that is later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(tag = "is", rename_all = "kebab-case")]
 pub enum Is {
     /// No unit names it and no run took it, so a plan is due.
     Waits,
@@ -134,6 +172,20 @@ pub enum Is {
     /// A run that had it failed or was dropped, and none took it. Only a
     /// member starts the next.
     Failed,
+    /// Nothing took it and no run could plan it now, so nothing starts.
+    Later { until: Until },
+}
+
+/// What a rule that is later waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Until {
+    /// It came from intents, none of them is in progress, and it did not hold
+    /// before.
+    AnIntentIsInProgress,
+    /// A unit that has started names another version of it, and no plan
+    /// changes such a unit.
+    AStartedUnitHasEnded,
 }
 
 /// Where each accepted rule of `given` stands, and what a run is started for
@@ -143,7 +195,12 @@ pub enum Is {
 /// repository alone, so a newer version waits again. A run that failed or
 /// was dropped took nothing, and nothing starts again by itself after it.
 /// A run that planned every due rule of a repository took each that was
-/// accepted at or before the entry of Boom that its brief was read after.
+/// accepted at or before the entry of Boom that its brief was read after. So
+/// a caller gives a brief that entry for a repository only where no rule here
+/// is [`Is::Later`] in it: the rule would never wait again.
+///
+/// A rule that nothing took is later while no intent of it is in progress, or
+/// while a unit that has started names another version of it.
 pub fn waiting(given: &Given) -> Waiting {
     let mut rules: Vec<Stands> = Vec::new();
     for accepted in &given.rules {
@@ -185,7 +242,9 @@ pub fn waiting(given: &Given) -> Waiting {
 fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     let names = |rules: &[String]| rules.contains(&accepted.rule);
     let mut units = given.units.iter();
-    if units.any(|unit| unit.repository == repository && names(&unit.rules)) {
+    if units.any(|unit| {
+        unit.repository == repository && unit.state != Some(UnitIs::Dropped) && names(&unit.rules)
+    }) {
         return Is::Planned;
     }
     let mut is = Is::Waits;
@@ -207,8 +266,37 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     });
     match is {
         Is::Waits | Is::Failed if is_planned => Is::Planned,
+        Is::Waits | Is::Failed => {
+            later(given, accepted, repository).map_or(is, |until| Is::Later { until })
+        }
         is => is,
     }
+}
+
+/// What `accepted`, which nothing took in `repository`, waits for before a
+/// run could plan it there, or none where one can now.
+fn later(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
+    let intents = &accepted.intents;
+    let has_held = accepted.held_in.iter().any(|held| held == repository);
+    if !intents.is_empty() && !intents.contains(&IntentIs::InProgress) && !has_held {
+        return Some(Until::AnIntentIsInProgress);
+    }
+    let is_other = |named: &String| *named != accepted.rule && name(named) == name(&accepted.rule);
+    let mut units = given.units.iter();
+    units
+        .any(|unit| {
+            unit.repository == repository
+                // A unit that came back waits for a member's answer, and no
+                // plan changes it until then.
+                && matches!(unit.state, Some(UnitIs::Started | UnitIs::CameBack))
+                && unit.rules.iter().any(is_other)
+        })
+        .then_some(Until::AStartedUnitHasEnded)
+}
+
+/// The name of `rule`, `<name>@<version>`.
+fn name(rule: &str) -> &str {
+    rule.split_once('@').map_or(rule, |(name, _)| name)
 }
 
 /// [`waiting`] in JSON text: takes the text of a [`Given`] and gives that of
