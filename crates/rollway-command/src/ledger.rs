@@ -107,12 +107,13 @@ impl Ledger for OfAccount {
         let answer = self.ledger.holder(key, At::Head);
         let answer = answer.map_err(|behind| behind.to_string())?;
         match (answer.value, answer.stale) {
-            (Some(held), _) => Ok(match held.principal {
+            (Some(held), stop) => Ok(match held.principal {
                 Principal::Member(member) => Some(Holder::of(
                     member,
                     held.registered,
                     held.revoked,
                     &self.heads,
+                    stop.map(|stop| stop.to_string()).as_deref(),
                 )),
                 Principal::Machine(_) | Principal::Host(_) => None,
             }),
@@ -267,6 +268,9 @@ async fn read_copy(
         .iter()
         .filter_map(|event| u64::try_from(event.number).ok());
     let last_key = numbers.filter(|number| *number <= size).max();
+    // The key events that a stop hides are not read, so it names the read too.
+    let stop = ledger.stop();
+    let stop = stop.map(|stop| format!(", read up to entry {}", stop.number));
     let is_ours = |head: &&weir_ledger::StoreHead| {
         head.store == STORE
             && head.drive == drive.as_str()
@@ -278,7 +282,12 @@ async fn read_copy(
     });
     Ok(OfAccount {
         heads: heads.collect(),
-        named: format!("{} at entry {}", copy.id(), last_key.unwrap_or_default()),
+        named: format!(
+            "{} at entry {}{}",
+            copy.id(),
+            last_key.unwrap_or_default(),
+            stop.unwrap_or_default()
+        ),
         ledger,
     })
 }
@@ -292,8 +301,17 @@ pub fn member(ledger: &dyn Ledger, key: &PublicKey, then: &str) -> Result<String
         Ok(Some(Holder {
             member,
             until: None,
+            unsure: None,
             ..
         })) => Ok(member),
+        Ok(Some(Holder {
+            until: None,
+            unsure: Some(unsure),
+            ..
+        })) => Err(format!(
+            "{}, so nothing says whether the key {fingerprint} still stands; {then}",
+            unsure.why
+        )),
         Ok(Some(holder)) => Err(format!(
             "the drive's ledger revoked the key {fingerprint} of {}; {then}",
             holder.member
@@ -347,6 +365,7 @@ pub(crate) mod given {
                         member,
                         after: 0,
                         until: None,
+                        unsure: None,
                     },
                 )
             });
@@ -371,6 +390,7 @@ pub(crate) mod given {
                                 member,
                                 after: 0,
                                 until: None,
+                                unsure: None,
                             },
                         )
                     })
@@ -421,6 +441,7 @@ mod tests {
     use crate::drive::local;
     use crate::sign::soft::{Made, SoftKey};
     use crate::store::open::tests::{build, folders};
+    use rollway_rules::counted::Unsure;
     use weir_resident::kit::cloud::DOMAIN;
     use weir_resident::kit::{self, Cloud, Setup};
 
@@ -461,6 +482,7 @@ mod tests {
                     member: ada.clone(),
                     after: 0,
                     until: None,
+                    unsure: None,
                 };
                 assert_eq!(ledger.holder(&key), Ok(Some(holder)));
                 assert_eq!(ledger.holder(&other), Ok(None));
@@ -468,19 +490,26 @@ mod tests {
         });
     }
 
-    /// A key that no member holds, one that stands, one revoked, and a host
-    /// with no copy: the member, or why none is read.
+    /// A key that no member holds, one that stands, one revoked, one of a
+    /// ledger that was not read to its end, and a host with no copy: the
+    /// member, or why none is read.
     #[test]
     fn the_member_of_a_key() {
         let key = SoftKey::new(Made::Ed25519Sk, 1).public_key();
         let ledger = Given::standing(&[(key.clone(), "mbr-ada")]);
         assert_eq!(member(&ledger, &key, "stop"), Ok("mbr-ada".to_owned()));
 
+        let mut unsure = ledger.clone();
+        unsure.keys[0].1.unsure = Some(Unsure {
+            past: 4,
+            why: "the read stopped".to_owned(),
+        });
         let mut revoked = ledger;
         revoked.keys[0].1.until = Some(4);
         let none = Given::default();
         let no_copy = Unread(NO_COPY.to_owned());
-        let ledgers: [(&dyn Ledger, &str); 3] = [
+        let ledgers: [(&dyn Ledger, &str); 4] = [
+            (&unsure, "the read stopped"),
             (&revoked, "revoked"),
             (&none, "for no member"),
             (&no_copy, NO_COPY),

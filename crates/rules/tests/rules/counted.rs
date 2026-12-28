@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use rollway_rules::counted::{judge_event, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE};
+use rollway_rules::counted::{
+    judge_event, Holder, Holders, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE,
+};
 use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
 use rollway_rules::{judge_event_json, PartState, Rule, Standing};
 use serde_json::{json, Value};
@@ -95,6 +97,11 @@ impl Store {
     }
 
     fn judged(&mut self, name: &str, args: &Value) -> Judged {
+        let ledger = ledger();
+        self.judged_by(name, args, &|key| ledger.holder(key))
+    }
+
+    fn judged_by(&mut self, name: &str, args: &Value, holders: Holders<'_>) -> Judged {
         let before = self.number;
         self.number += 1;
         let read = args["read_up_to"]["number"].as_u64();
@@ -104,9 +111,7 @@ impl Store {
             head: read.filter(|read| *read <= before).map(head),
             last_acts: self.last_acts.clone(),
         };
-        let ledger = ledger();
-        let holders = |key: &_| ledger.holder(key);
-        let judged = judge_event(&mut self.standing, name, args, &place, &holders).unwrap();
+        let judged = judge_event(&mut self.standing, name, args, &place, holders).unwrap();
         if let Some(checked) = &judged.checked {
             let last = checked.member.clone().zip(checked.last_act.clone());
             self.last_acts.extend(last);
@@ -268,6 +273,31 @@ fn a_yes_that_is_not_the_members_own() {
 
     let yes = store.yes(1, DRIVE, None, &key);
     assert_eq!(store.takes(YES, &yes), Ok(()));
+}
+
+/// The ledger holds an entry that nobody could read after its head of the
+/// store's first 3 events. Ada's key counts for the act that this head holds,
+/// and for none past it, which says why.
+#[test]
+fn a_ledger_that_was_not_read_to_its_end() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let holders = |_: &_| {
+        let heads = [StoreHead { entry: 5, size: 3 }];
+        let why = Some("the read stopped before entry 6");
+        Ok(Some(Holder::of(ADA.to_owned(), 2, None, &heads, why)))
+    };
+    let first = store.yes(1, DRIVE, None, &key);
+    assert_eq!(store.judged_by(YES, &first, &holders).taken, Ok(()));
+    let next = store.yes(2, DRIVE, Some(act_hash(&first)), &key);
+    let refused = store.judged_by(YES, &next, &holders).taken.unwrap_err();
+    assert_eq!(refused.rule, Rule::ActNotCounted);
+    assert!(
+        refused.words.contains("before entry 6"),
+        "{}",
+        refused.words
+    );
+    assert!(store.standing.proposals[1].waits());
 }
 
 /// Ada answers one proposal, approves a part of another and sends that part

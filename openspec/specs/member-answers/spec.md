@@ -236,6 +236,15 @@ A key SHALL count for an act where it stood when the first head that holds the a
 - **WHEN** the ledger revoked a key after it held a head of the store's first 4 events, and the event numbered 5 is an answer by that key that names its member's last act
 - **THEN** the answer does not count, and it is its member's last act still
 
+### Requirement: A ledger that is not read to its end counts no later act
+
+Where the ledger holds an entry that Rollway's build cannot read, a key SHALL count only for the acts that the largest of the store's heads before that entry holds. A later act by the key SHALL not count, saying at which entry the read stopped, and no command SHALL ask the key to sign.
+
+#### Scenario: An entry of a later version
+
+- **WHEN** the ledger holds a head of the store's first 3 events and then an entry that the build cannot read, and the events numbered 3 and 4 are answers by one member's key
+- **THEN** the first counts, and the second is passed over under `act-not-counted`, naming the entry before which the read stopped
+
 ### Requirement: The sheet gives the key of each answer that it gives
 
 The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. Each answer that it gives counts, by the one check that the store's tables and a write make. It SHALL give an answer that does not count among the acts passed over, with why.

@@ -78,6 +78,18 @@ pub struct Holder {
     /// The last act that the ledger held before it revoked the key, or none
     /// where the key stands.
     pub until: Option<u64>,
+    /// Where the ledger is not known to its end, or none where it is.
+    pub unsure: Option<Unsure>,
+}
+
+/// Where a ledger is not known to its end: a later entry can revoke a key,
+/// so nothing says whether the key stood for an act past `past`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsure {
+    /// The last act that a head which was read holds.
+    pub past: u64,
+    /// Why the rest is not known.
+    pub why: String,
 }
 
 /// A head of the drive's store, as an entry of the ledger holds it.
@@ -94,12 +106,16 @@ impl Holder {
     /// acts of the store whose heads the ledger holds as `heads`. An act
     /// counts for good where its key stood when the first head that holds
     /// it entered the ledger, and one that no head holds counts while its
-    /// key stands.
+    /// key stands. `incomplete` says why the ledger's entries are not all
+    /// known, or is none where they are: the key then counts only for the
+    /// acts that the largest of `heads` holds
+    /// (a-gate-check-fails-what-it-cannot-read).
     pub fn of(
         member: String,
         registered: u64,
         revoked: Option<u64>,
         heads: &[StoreHead],
+        incomplete: Option<&str>,
     ) -> Holder {
         let held_before = |entry: u64| {
             let before = heads.iter().filter(|head| head.entry < entry);
@@ -109,6 +125,10 @@ impl Holder {
             member,
             after: held_before(registered),
             until: revoked.map(held_before),
+            unsure: incomplete.map(|why| Unsure {
+                past: held_before(u64::MAX),
+                why: why.to_owned(),
+            }),
         }
     }
 
@@ -119,6 +139,12 @@ impl Holder {
         }
         if self.until.is_some_and(|until| number > until) {
             return Err("the drive's ledger revoked the key before it held the act".to_owned());
+        }
+        if let Some(unsure) = self.unsure.as_ref().filter(|unsure| number > unsure.past) {
+            return Err(format!(
+                "nothing says whether the key stood for the act, as {}",
+                unsure.why
+            ));
         }
         Ok(())
     }
@@ -164,6 +190,7 @@ impl Ledger {
                     held.registered,
                     held.revoked,
                     &self.heads,
+                    None,
                 )));
             }
         }
