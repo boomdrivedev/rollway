@@ -238,19 +238,20 @@ fn by_socket(socket: &Path, question: Question) -> Option<Answer> {
 }
 
 /// What the process that serves on `socket` answers to the line `asked`
-/// within `within`, or none where nothing listens there, its protocol is older
-/// than `protocol`, or it ended first.
+/// within `within`, its greeting counted in, or none where nothing listens
+/// there, its protocol is older than `protocol`, or it ended first.
 fn on_socket(socket: &Path, protocol: u64, asked: &Value, within: Duration) -> Option<Value> {
+    let started = Instant::now();
     let stream = UnixStream::connect(socket).ok()?;
     stream.set_write_timeout(Some(within)).ok()?;
-    let ends = Instant::now() + SOCKET_FOR;
+    let ends = started + within.min(SOCKET_FOR);
     let mut lines = BufReader::new(Until { stream, ends });
     let hello = line(&mut lines)?;
     if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < protocol {
         return None;
     }
     writeln!(lines.get_mut().stream, "{asked}").ok()?;
-    lines.get_mut().ends = Instant::now() + within;
+    lines.get_mut().ends = started + within;
     line(&mut lines)
 }
 
@@ -708,6 +709,28 @@ mod tests {
             });
             assert_eq!(asked, json!({"store_head": head}));
         }
+    }
+
+    /// The time of a socket's answer counts from the start of the ask, so a
+    /// process that is slow to greet takes none beyond it.
+    #[test]
+    fn the_time_of_a_socket_holds_its_greeting() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("s");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let serves = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            thread::sleep(Duration::from_millis(300));
+            let _ = writeln!(stream, r#"{{"hello":"timber","protocol":12}}"#);
+            let mut asked = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut asked);
+            thread::sleep(Duration::from_millis(300));
+            let _ = writeln!(stream, r#"{{"version":1,"answer":"ok","value":7}}"#);
+        });
+        let within = Duration::from_millis(500);
+        let answer = on_socket(&socket, PROTOCOL, &json!({"question": "ledger"}), within);
+        assert_eq!(answer, None);
+        serves.join().unwrap();
     }
 
     /// The serving process answers where its protocol holds the question. The
