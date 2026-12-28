@@ -428,6 +428,16 @@ fn on_drive(command: String, drive: Option<&str>) -> String {
     }
 }
 
+/// Whether `act`, the arguments of a signed act, names `id` anywhere.
+pub(crate) fn names(act: &Value, id: &str) -> bool {
+    match act {
+        Value::String(text) => text == id,
+        Value::Array(items) => items.iter().any(|item| names(item, id)),
+        Value::Object(members) => members.values().any(|member| names(member, id)),
+        _ => false,
+    }
+}
+
 /// The command that shows the proposals that wait.
 const WAITING: &str = "rollway proposals";
 

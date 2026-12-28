@@ -21,6 +21,7 @@ pub mod commits;
 pub mod draft;
 pub mod drive;
 pub mod flume;
+pub mod heads;
 pub mod intents;
 pub mod ledger;
 pub mod not_judged;

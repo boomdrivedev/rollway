@@ -12,13 +12,17 @@ use serde_json::{json, Value};
 use super::idle::Idle;
 use super::plan::{name_in, waits_words};
 use super::{back, bolts, Answer, Host, Outcome, Refused};
+use crate::ledger::Told;
+use crate::sheet;
 
 /// What waits, runs and is still to start of the plan of the host's store.
 pub async fn status(host: &mut Host) -> Outcome {
-    let read = host
-        .store
-        .reading(|reading| Ok((reading.standing()?, reading.runs()?)));
-    let (standing, runs) = read.await.map_err(Refused::Words)?;
+    let read = host.store.reading(|reading| {
+        let not_for_good = reading.acts_not_for_good()?;
+        let read = (reading.standing()?, reading.runs()?);
+        Ok((read, !not_for_good.is_empty()))
+    });
+    let ((standing, runs), is_not_for_good) = read.await.map_err(Refused::Words)?;
     let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
@@ -66,5 +70,9 @@ pub async fn status(host: &mut Host) -> Outcome {
         });
         json[key] = Value::Array(listed.collect());
     }
-    Ok(Answer { text, json })
+    let told = Told {
+        not_for_good: host.store.told_not_for_good(is_not_for_good),
+        ..Told::default()
+    };
+    Ok(sheet::with_ledger(Answer { text, json }, &told, host.width))
 }

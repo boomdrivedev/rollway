@@ -38,6 +38,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use livestore_schema::Event as _;
 use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
@@ -57,14 +59,15 @@ use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::cloud::{self, Wait, USUALLY_IN};
 use super::open::{self, Accounts, Build, Folders};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use super::{fields, query, spoken};
+use super::{fields, query, spoken, STORE};
 use crate::background::Folder;
 use crate::commands::{moment, now};
 use crate::events::{v1, v2, v3, v5, Event};
-use crate::ledger::{Ledger, Source, Told, Unread};
+use crate::heads;
+use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
 use crate::not_judged;
 use crate::sign::PublicKey;
-use crate::timber::OnHost;
+use crate::timber::{HeldHead, OnHost, StoreHead};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -382,6 +385,28 @@ impl Head {
 /// Tells a person one line at once.
 pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Starts the process that gives timber the store's newest head
+/// ([`crate::heads`]), and waits for nothing of it.
+pub type Gives = Arc<dyn Fn() + Send + Sync>;
+
+/// What the store has to give timber for the computer's own ledger.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToGive {
+    /// Nothing: the ledger holds the store's newest head, or the store holds
+    /// no event.
+    Nothing,
+    /// Its newest head, as it goes on from the ledger's last.
+    Head(Box<StoreHead>),
+    /// The ledger's last head is none of this store's, so timber takes no
+    /// other of it; with the store's size.
+    Another(u64),
+}
+
+/// `root` as the ledger holds it.
+fn root_text(root: weir_tree::TreeHash) -> String {
+    STANDARD.encode(root.0)
+}
+
 /// The store of one drive: in Rollway's data folder or its state folder,
 /// whichever holds it, synced through the account whose `host.toml` names
 /// the drive.
@@ -420,6 +445,12 @@ pub struct DriveStore {
     tells: Option<Tells>,
     /// What was told, which each clone of the store shares: each once.
     told: Arc<Mutex<BTreeSet<&'static str>>>,
+    /// Starts the process that gives timber the store's head; none in that
+    /// process itself, and in a test that starts none.
+    gives: Option<Gives>,
+    /// For which size of the store that process was started last, and when,
+    /// which each clone of the store shares.
+    gave: Arc<Mutex<Option<(u64, Instant)>>>,
 }
 
 /// An opening of a store, on the heap.
@@ -572,10 +603,97 @@ impl Reading<'_> {
         }))
     }
 
+    /// How many events the store's tree holds.
+    fn size(&self) -> Result<u64, String> {
+        let rows = self.log("SELECT count(*) AS events FROM eventlog WHERE seqNumClient = 0")?;
+        let size = rows.first().and_then(|row| row["events"].as_u64());
+        Ok(size.unwrap_or_default())
+    }
+
+    /// The number of the last event that a head in the computer's own ledger
+    /// covers, or 0: each act up to it that counts does so for good
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    /// None where the drive counts by another ledger, or by one that does not
+    /// read.
+    fn for_good(&self) -> Result<Option<u64>, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(None);
+        };
+        let sizes: Vec<u64> = heads.iter().map(|head| head.size).collect();
+        let roots = self.roots(&sizes)?;
+        let own = heads.iter().filter(|head| {
+            let root = roots.get(&head.size);
+            root.is_some_and(|root| root_text(*root) == head.root)
+        });
+        Ok(Some(own.map(|head| head.size).max().unwrap_or_default()))
+    }
+
+    /// The arguments of each act of `acts`, the store's, that a member signed
+    /// and that counts, and not for good yet; none where the drive counts by
+    /// no ledger of the computer's own that reads.
+    pub fn not_for_good(&self, acts: &Acts) -> Result<Vec<Value>, String> {
+        let until = self.for_good()?;
+        Ok(until.map_or_else(Vec::new, |until| acts.signed_past(until)))
+    }
+
+    /// The same of the store's own acts, which it reads only where the drive
+    /// counts by such a ledger.
+    pub fn acts_not_for_good(&self) -> Result<Vec<Value>, String> {
+        if self.ledger.own_heads().is_none() {
+            return Ok(Vec::new());
+        }
+        self.not_for_good(&self.acts()?)
+    }
+
+    /// What the store has to give timber, going on from the head `last`, else
+    /// from the last that the ledger holds; none where the drive counts by no
+    /// ledger of the computer's own that reads.
+    pub fn to_give(&self, last: Option<&HeldHead>) -> Result<Option<ToGive>, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(None);
+        };
+        let last = last.or(heads.last());
+        let mut edge = weir_tree::RightEdge::default();
+        // The edge at the last head, once the log reached it.
+        let mut before = None;
+        let mut events = Vec::new();
+        for event in self.leaves("")? {
+            edge.push(weir_tree::leaf(&event));
+            if before.is_some() {
+                events.push(event);
+            } else if last.is_some_and(|last| last.size == edge.size()) {
+                before = Some(edge.clone());
+            }
+        }
+        let size = edge.size();
+        if size == 0 {
+            return Ok(Some(ToGive::Nothing));
+        }
+        let before = match (last, before) {
+            (None, _) => Vec::new(),
+            (Some(last), Some(before)) if root_text(before.root()) == last.root => {
+                if events.is_empty() {
+                    return Ok(Some(ToGive::Nothing));
+                }
+                before.subtrees().to_vec()
+            }
+            (Some(_), _) => return Ok(Some(ToGive::Another(size))),
+        };
+        Ok(Some(ToGive::Head(Box::new(StoreHead {
+            store: STORE.to_owned(),
+            drive: self.drive.as_str().to_owned(),
+            size,
+            root: root_text(edge.root()),
+            before,
+            events,
+        }))))
+    }
+
     /// The root of the store's tree at each of `sizes` that its log reaches.
     fn roots(&self, sizes: &[u64]) -> Result<BTreeMap<u64, weir_tree::TreeHash>, String> {
         let mut roots = BTreeMap::new();
-        let Some(largest) = sizes.iter().max() else {
+        let sizes: BTreeSet<u64> = sizes.iter().copied().collect();
+        let Some(largest) = sizes.last() else {
             return Ok(roots);
         };
         let mut edge = weir_tree::RightEdge::default();
@@ -852,6 +970,8 @@ impl DriveStore {
             reached: Arc::default(),
             tells: None,
             told: Arc::default(),
+            gives: None,
+            gave: Arc::default(),
         }
     }
 
@@ -966,6 +1086,74 @@ impl DriveStore {
         DriveStore {
             tells: Some(tells),
             ..self
+        }
+    }
+
+    /// The same store, which starts by `gives` the process that gives timber
+    /// its newest head: after each write that added events, and at a read that
+    /// finds that the ledger lacks it.
+    pub fn giving(self, gives: Gives) -> DriveStore {
+        DriveStore {
+            gives: Some(gives),
+            ..self
+        }
+    }
+
+    /// The folder of what was given to timber of the drive's store, or why
+    /// Rollway's state folder is unknown.
+    pub fn heads(&self) -> Result<heads::Folder, String> {
+        let folders = self.folders.as_ref().map_err(String::clone)?;
+        Ok(heads::Folder::of(&folders.state, &self.drive))
+    }
+
+    /// What a member is told where `is_not` holds, that what is shown holds an
+    /// act that is not for good yet.
+    pub fn told_not_for_good(&self, is_not: bool) -> Option<NotForGood> {
+        is_not.then(|| NotForGood {
+            why: self
+                .heads()
+                .ok()
+                .and_then(|heads| heads.last())
+                .map(|last| last.why),
+        })
+    }
+
+    /// Whether to start the process that gives timber the store's head, after
+    /// this read or write of the store: where the ledger is the computer's own
+    /// and lacks it. A read starts none for a head that was given, or that
+    /// timber did not take, a short time ago.
+    fn owes(&self, holding: &Holding, is_written: bool) -> bool {
+        if self.gives.is_none() {
+            return false;
+        }
+        let Some(heads) = holding.ledger.own_heads() else {
+            return false;
+        };
+        let size = holding.reading(&self.drive).size().unwrap_or_default();
+        if size == 0 || heads.last().is_some_and(|head| head.size == size) {
+            return false;
+        }
+        let mut gave = self.gave.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_lately = gave.is_some_and(|(of, at)| of == size && at.elapsed() < heads::AGAIN);
+        let waits = || {
+            let last = self.heads().ok().and_then(|heads| heads.last());
+            last.is_some_and(|last| last.waits(size, now()))
+        };
+        if !is_written && (is_lately || waits()) {
+            return false;
+        }
+        *gave = Some((size, Instant::now()));
+        true
+    }
+
+    /// Shuts `holding` after a read, or after a write that added events where
+    /// `is_written`, and then starts the process that gives timber the store's
+    /// head where it owes one. It waits for nothing of that process.
+    async fn shut(&self, holding: Holding, is_written: bool) {
+        let owes = self.owes(&holding, is_written);
+        holding.shut().await;
+        if let Some(gives) = self.gives.as_ref().filter(|_| owes) {
+            gives();
         }
     }
 
@@ -1304,6 +1492,7 @@ impl DriveStore {
         };
         let holding = holding.map_err(WriteError::Failed)?;
         let store = &holding.store;
+        let mut is_written = false;
         let written = async {
             let judged_all = holding.reading(&self.drive).judged();
             judged_all.map_err(WriteError::Failed)?;
@@ -1325,6 +1514,7 @@ impl DriveStore {
                 .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
+            is_written = true;
             let reached = self.wait_for_push(store).await;
             if is_signed {
                 let acts = holding.reading(&self.drive).acts();
@@ -1333,7 +1523,7 @@ impl DriveStore {
             Ok(reached)
         }
         .await;
-        holding.shut().await;
+        self.shut(holding, is_written).await;
         written
     }
 
@@ -1347,7 +1537,7 @@ impl DriveStore {
             tables::passed_over(|sql, binds| query(store, sql, binds))
                 .map(|passed| (standing, passed))
         });
-        holding.shut().await;
+        self.shut(holding, false).await;
         read
     }
 
@@ -1359,7 +1549,7 @@ impl DriveStore {
     ) -> Result<T, String> {
         let holding = self.opened().await?;
         let read = self.read_of(&holding, read);
-        holding.shut().await;
+        self.shut(holding, false).await;
         read
     }
 
@@ -1371,7 +1561,7 @@ impl DriveStore {
     ) -> Result<T, String> {
         let holding = self.opened_to_sign().await?;
         let read = self.read_of(&holding, read);
-        holding.shut().await;
+        self.shut(holding, false).await;
         read
     }
 

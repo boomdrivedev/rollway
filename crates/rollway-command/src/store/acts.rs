@@ -41,6 +41,15 @@ pub struct Signed {
     pub not_judged: Option<String>,
 }
 
+/// An event of the log that carries a signature, and how the rules took it.
+#[derive(Clone)]
+struct Outcome {
+    number: u64,
+    name: String,
+    args: Value,
+    taken: Result<(), String>,
+}
+
 /// The acts of a store's log, with what the next one names.
 #[derive(Clone)]
 pub struct Acts {
@@ -60,9 +69,8 @@ pub struct Acts {
     /// whichever of their keys signed it.
     last: BTreeMap<String, String>,
     answers: Vec<Signed>,
-    /// Each event of the log that carries a signature, by its name and its
-    /// arguments, and that the rules took it, or why not.
-    outcomes: Vec<(String, Value, Result<(), String>)>,
+    /// Each event of the log that carries a signature.
+    outcomes: Vec<Outcome>,
 }
 
 impl Acts {
@@ -98,7 +106,12 @@ impl Acts {
         let taken = taken.and_then(|not_judged| not_judged.map_or(Ok(()), Err));
         if event.args["signature"].is_string() {
             let (name, args) = (event.name.clone(), event.args.clone());
-            self.outcomes.push((name, args, taken));
+            self.outcomes.push(Outcome {
+                number: event.number,
+                name,
+                args,
+                taken,
+            });
         }
         let holds_each_head = self.heads.contains_key(&self.number);
         self.number = event.number;
@@ -143,17 +156,21 @@ impl Acts {
     /// most is taken, and then the act is.
     pub fn passed_over(&self, name: &str, args: &Value) -> Option<String> {
         let mut why = None;
-        for (_, _, taken) in self
-            .outcomes
-            .iter()
-            .filter(|(n, a, _)| n == name && a == args)
-        {
-            match taken {
+        let outcomes = self.outcomes.iter();
+        for outcome in outcomes.filter(|each| each.name == name && each.args == *args) {
+            match &outcome.taken {
                 Ok(()) => return None,
                 Err(words) => why = Some(words.clone()),
             }
         }
         Some(why.unwrap_or_else(|| "the store's log does not hold it".to_owned()))
+    }
+
+    /// The arguments of each signed act past the event `number` that counts.
+    pub fn signed_past(&self, number: u64) -> Vec<Value> {
+        let past = self.outcomes.iter().filter(|each| each.number > number);
+        let counted = past.filter(|each| each.taken.is_ok());
+        counted.map(|each| each.args.clone()).collect()
     }
 
     /// The plan and its proposals as the log leaves them, each act counted by

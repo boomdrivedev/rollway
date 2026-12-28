@@ -10,6 +10,10 @@
 //! this module: [`crate::ledger`] does, through weir's reader. An answer that
 //! does not come, or does not read, says why and is never read as "there is
 //! none" (absent-refused-and-unreadable-are-three-answers).
+//!
+//! It also gives timber the head of Rollway's store, in the same two ways,
+//! which timber checks, signs and writes into that ledger
+//! ([`crate::heads`]).
 
 use std::io::{self, BufReader, Read, Write as _};
 use std::os::unix::net::UnixStream;
@@ -17,10 +21,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use weir_bounded::{Halt, Stopped, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
+use weir_tree::{Event, TreeHash};
 
 use crate::programs::Programs;
 
@@ -34,12 +39,22 @@ const SOCKET: &str = "timber/drive-store.sock";
 /// The first protocol of the socket that answers the two questions.
 const PROTOCOL: u64 = 12;
 
+/// The first protocol of the socket that takes a store's head.
+const TAKES_HEADS: u64 = 13;
+
+/// The command that takes a store's head, as a person writes it.
+const HEAD: &str = "timber ledger head";
+
 /// The version of the document that this build reads. A field can be added
 /// within it, and none is taken away.
 const VERSION: u64 = 1;
 
 /// How long the socket has for its whole answer, before the command is asked.
 const SOCKET_FOR: Duration = Duration::from_secs(5);
+
+/// How long timber has to take a head, by each way: it can wait half a minute
+/// for its ledger while another process holds it.
+const TAKES_FOR: Duration = Duration::from_secs(60);
 
 /// The remote, in the words of a call that was stopped.
 const HOST: &str = "this computer";
@@ -97,6 +112,52 @@ pub trait Ask: Send + Sync {
     fn ask(&self, question: Question) -> Answer;
 }
 
+/// A head of Rollway's store that timber's ledger holds.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HeldHead {
+    /// How many of the store's events it covers.
+    pub size: u64,
+    /// The root of the store's tree there, in base64.
+    pub root: String,
+}
+
+/// The head of Rollway's store as timber takes it, with no signature: timber
+/// signs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StoreHead {
+    pub store: String,
+    pub drive: String,
+    pub size: u64,
+    /// The root of the store's tree, in base64.
+    pub root: String,
+    /// The edge of the tree at the last head that the ledger holds, and each
+    /// event since; both empty for the store's first head.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<TreeHash>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<Event>,
+}
+
+/// timber's answer to a head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// The ledger holds it.
+    Held,
+    /// The computer has no ledger to hold it.
+    NoLedger,
+    /// timber does not take it, with why, and the store's last head in the
+    /// ledger, from which one goes on.
+    Refused { why: String, last: Option<HeldHead> },
+    /// timber did not answer, or could not read its ledger, with why.
+    Unread(String),
+}
+
+/// The seam through which the store's head is given to timber.
+pub trait Give: Send + Sync {
+    /// timber's answer to `head`.
+    fn give(&self, head: &StoreHead) -> Taken;
+}
+
 /// timber on this computer.
 pub struct OnHost {
     /// The socket of its serving process, or none where the folder of the
@@ -126,6 +187,32 @@ impl Ask for OnHost {
     }
 }
 
+impl Give for OnHost {
+    /// The same head given twice is one entry of the ledger, so the command
+    /// takes it where the socket's answer did not come.
+    fn give(&self, head: &StoreHead) -> Taken {
+        let asked = json!({"store_head": head});
+        let socket = self.socket.as_deref();
+        socket
+            .and_then(|socket| on_socket(socket, TAKES_HEADS, &asked, TAKES_FOR))
+            .and_then(|document| taken(&document))
+            .unwrap_or_else(|| given_to_command(&*self.run, head))
+    }
+}
+
+/// timber's command, run by `run`, given `head` on its standard input.
+fn given_to_command(run: &dyn Run, head: &StoreHead) -> Taken {
+    let input = serde_json::to_vec(head).expect("a head's JSON is always written");
+    let ended = ended(run, HEAD, &["ledger", "head", "--json"], input, TAKES_FOR);
+    let ended = match ended {
+        Ok(ended) => ended,
+        Err(why) => return Taken::Unread(why),
+    };
+    let answer = serde_json::from_slice(&ended.stdout).ok();
+    let answer = answer.as_ref().and_then(taken);
+    answer.unwrap_or_else(|| Taken::Unread(no_answer(HEAD, &ended)))
+}
+
 /// A connection each of whose reads ends by one moment.
 struct Until {
     stream: UnixStream,
@@ -144,20 +231,27 @@ impl Read for Until {
 }
 
 /// The answer of the process that serves on `socket`, or none where no such
-/// answer came: nothing listens there, its protocol is older than the
-/// questions, or it ended first.
+/// answer came.
 fn by_socket(socket: &Path, question: Question) -> Option<Answer> {
+    let asked = json!({"question": question.word()});
+    read(&on_socket(socket, PROTOCOL, &asked, SOCKET_FOR)?)
+}
+
+/// What the process that serves on `socket` answers to the line `asked`
+/// within `within`, or none where nothing listens there, its protocol is older
+/// than `protocol`, or it ended first.
+fn on_socket(socket: &Path, protocol: u64, asked: &Value, within: Duration) -> Option<Value> {
     let stream = UnixStream::connect(socket).ok()?;
-    stream.set_write_timeout(Some(SOCKET_FOR)).ok()?;
+    stream.set_write_timeout(Some(within)).ok()?;
     let ends = Instant::now() + SOCKET_FOR;
     let mut lines = BufReader::new(Until { stream, ends });
     let hello = line(&mut lines)?;
-    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < PROTOCOL {
+    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < protocol {
         return None;
     }
-    let asked = json!({"question": question.word()});
     writeln!(lines.get_mut().stream, "{asked}").ok()?;
-    read(&line(&mut lines)?)
+    lines.get_mut().ends = Instant::now() + within;
+    line(&mut lines)
 }
 
 /// The next line of `lines` as JSON; none where it did not come whole or is
@@ -173,28 +267,43 @@ fn line(lines: &mut impl io::BufRead) -> Option<Value> {
 
 /// The answer of timber's command, run by `run`.
 fn by_command(run: &dyn Run, question: Question) -> Answer {
-    let mut command = Command::new(TIMBER);
-    command.args(question.arguments());
     let what = question.command();
-    let ended = match run.output(Call::new(what, command, TRY_FOR), &Halt::default()) {
+    let ended = match ended(run, what, &question.arguments(), Vec::new(), TRY_FOR) {
         Ok(ended) => ended,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Answer::Unread(
-                "timber, which keeps it, is not on this computer's PATH: install timber".to_owned(),
-            )
-        }
-        Err(error) => return Answer::Unread(format!("{what} did not run: {error}")),
+        Err(why) => return Answer::Unread(why),
     };
-    match ended.stopped {
-        Some(Stopped::AtLimit) => {
-            return Answer::Unread(weir_bounded::stopped(what, HOST, TRY_FOR));
-        }
-        Some(Stopped::Halted) => return Answer::Unread(weir_bounded::halted(what, HOST)),
-        None => {}
-    }
     let answer = serde_json::from_slice(&ended.stdout).ok();
     let answer = answer.as_ref().and_then(read);
     answer.unwrap_or_else(|| Answer::Unread(no_answer(what, &ended)))
+}
+
+/// How timber's command of `arguments`, which a person writes as `what`, ended
+/// within `within`, given `input`; or why it did not run to its end.
+fn ended(
+    run: &dyn Run,
+    what: &str,
+    arguments: &[&str],
+    input: Vec<u8>,
+    within: Duration,
+) -> Result<Ended, String> {
+    let mut command = Command::new(TIMBER);
+    command.args(arguments);
+    let mut call = Call::new(what, command, within);
+    if !input.is_empty() {
+        call = call.with_input(input);
+    }
+    let ended = run.output(call, &Halt::default()).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            "timber, which keeps it, is not on this computer's PATH: install timber".to_owned()
+        } else {
+            format!("{what} did not run: {error}")
+        }
+    })?;
+    match ended.stopped {
+        Some(Stopped::AtLimit) => Err(weir_bounded::stopped(what, HOST, within)),
+        Some(Stopped::Halted) => Err(weir_bounded::halted(what, HOST)),
+        None => Ok(ended),
+    }
 }
 
 /// Why the command `what`, which `ended`, gave no answer that reads.
@@ -238,12 +347,51 @@ pub fn plain(text: &str) -> String {
 /// timber's.
 fn read(document: &Value) -> Option<Answer> {
     let answer = document["answer"].as_str()?;
-    let version = document["version"].as_u64()?;
-    if version != VERSION {
-        return Some(Answer::Unread(format!(
-            "this computer's timber answers in version {version} of its form, and this Rollway reads version {VERSION}: update Rollway"
-        )));
+    if let Some(why) = of_another_version(document["version"].as_u64()?) {
+        return Some(Answer::Unread(why));
     }
+    let words = words_of(document, answer);
+    Some(match answer {
+        "ok" => Answer::Given(document["value"].clone()),
+        "absent" => Answer::Absent(words),
+        _ => Answer::Unread(words),
+    })
+}
+
+/// The answer to a head that `document` holds, or none where it is no answer
+/// of timber's.
+fn taken(document: &Value) -> Option<Taken> {
+    let answer = document["answer"].as_str()?;
+    if let Some(why) = of_another_version(document["version"].as_u64()?) {
+        return Some(Taken::Unread(why));
+    }
+    let why = || {
+        let warning = document["warning"].as_str().map(plain);
+        warning.unwrap_or_else(|| words_of(document, answer))
+    };
+    Some(match answer {
+        "ok" => Taken::Held,
+        "absent" => Taken::NoLedger,
+        "refused" => Taken::Refused {
+            why: why(),
+            last: HeldHead::deserialize(&document["last"]).ok(),
+        },
+        _ => Taken::Unread(why()),
+    })
+}
+
+/// Why a document of the version `version` does not read, or none where it
+/// does.
+fn of_another_version(version: u64) -> Option<String> {
+    (version != VERSION).then(|| {
+        format!(
+            "this computer's timber answers in version {version} of its form, and this Rollway reads version {VERSION}: update Rollway"
+        )
+    })
+}
+
+/// The words of the answer `answer` that `document` holds.
+fn words_of(document: &Value, answer: &str) -> String {
     let why = &document[answer];
     let words = why["what"].as_str().map_or_else(
         || format!("timber answers {answer}"),
@@ -252,12 +400,7 @@ fn read(document: &Value) -> Option<Answer> {
             None => what.to_owned(),
         },
     );
-    let words = plain(&words);
-    Some(match answer {
-        "ok" => Answer::Given(document["value"].clone()),
-        "absent" => Answer::Absent(words),
-        _ => Answer::Unread(words),
-    })
+    plain(&words)
 }
 
 /// The key that signs for the person on this computer, as timber names it.
@@ -460,6 +603,111 @@ mod tests {
         let answered = timber.ask(Question::Ledger);
         serves.join().unwrap();
         answered
+    }
+
+    /// A head with one event since the last.
+    fn a_head() -> StoreHead {
+        StoreHead {
+            store: "rollway".to_owned(),
+            drive: "local".to_owned(),
+            size: 3,
+            root: "AA==".to_owned(),
+            before: vec![TreeHash([10; 32])],
+            events: vec![Event {
+                number: 3,
+                parent: 2,
+                name: "v1.A".to_owned(),
+                args: json!({}),
+                client: "c".to_owned(),
+                session: "s".to_owned(),
+            }],
+        }
+    }
+
+    /// Each end of the command that takes a head: taken, no ledger, refused
+    /// with the last head, unreadable, a timber that knows no such command, and
+    /// no timber.
+    #[test]
+    fn each_answer_to_a_head() {
+        let refused = r#"{"version":1,"answer":"refused","refused":{"said":"no"},"warning":"it is not in the ledger: \u001bno","last":{"entry":7,"size":2,"root":"Bw=="}}"#;
+        let last = HeldHead {
+            size: 2,
+            root: "Bw==".to_owned(),
+        };
+        let unread = |why: &str| Taken::Unread(why.to_owned());
+        let cases = [
+            (
+                Some((0, r#"{"version":1,"answer":"ok","value":{"entry":9}}"#, "")),
+                Taken::Held,
+            ),
+            (Some((4, NONE, "")), Taken::NoLedger),
+            (
+                Some((1, refused, "")),
+                Taken::Refused {
+                    why: r"it is not in the ledger: \u{1b}no".to_owned(),
+                    last: Some(last),
+                },
+            ),
+            (
+                Some((
+                    3,
+                    r#"{"version":1,"answer":"unreadable","unreadable":{"what":"the ledger"}}"#,
+                    "",
+                )),
+                unread("the ledger"),
+            ),
+            (
+                Some((2, "", "error: unrecognized subcommand 'head'\n")),
+                unread("this computer's timber is too old to answer `timber ledger head`: update timber"),
+            ),
+            (
+                None,
+                unread("timber, which keeps it, is not on this computer's PATH: install timber"),
+            ),
+        ];
+        for (says, expected) in cases {
+            assert_eq!(given_to_command(&Says(says), &a_head()), expected);
+        }
+    }
+
+    /// A head goes to the socket as one line with no signature, from the
+    /// protocol that takes one. An older process is asked for nothing, and the
+    /// command takes the head.
+    #[test]
+    fn a_head_on_the_socket_then_the_command() {
+        for (protocol, expected) in [(13, Taken::Held), (12, Taken::NoLedger)] {
+            let folder = tempfile::tempdir().unwrap();
+            let socket = folder.path().join("s");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let serves = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                writeln!(stream, r#"{{"hello":"timber","protocol":{protocol}}}"#).unwrap();
+                let mut asked = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut asked);
+                let _ = writeln!(stream, r#"{{"version":1,"answer":"ok","value":{{}}}}"#);
+                asked
+            });
+            let timber = OnHost {
+                socket: Some(socket),
+                run: Box::new(Says(Some((4, NONE, "")))),
+            };
+            assert_eq!(timber.give(&a_head()), expected);
+            let asked = serves.join().unwrap();
+            if protocol == 12 {
+                assert_eq!(asked, "");
+                continue;
+            }
+            let asked: Value = serde_json::from_str(&asked).unwrap();
+            let head = json!({
+                "store": "rollway", "drive": "local", "size": 3, "root": "AA==",
+                "before": ["0a".repeat(32)],
+                "events": [{
+                    "number": 3, "parent": 2, "name": "v1.A", "args": {},
+                    "client": "c", "session": "s",
+                }],
+            });
+            assert_eq!(asked, json!({"store_head": head}));
+        }
     }
 
     /// The serving process answers where its protocol holds the question. The

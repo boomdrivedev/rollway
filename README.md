@@ -218,6 +218,16 @@ refuses another ledger, a shorter one and a changed one, and any ledger
 once that record is gone. Where an account's `host.toml` does not read, a
 drive that no other account names has no ledger until it does.
 
+By this computer's own ledger, a signed act counts at once, and for good
+once timber wrote the head of Rollway's store that covers it into the
+ledger: a key that is revoked later takes away no act that counts for
+good. After each write Rollway starts a process of its own that gives
+timber the newest head, and no command waits for it. Where that process
+ended first, the next write or the next read starts another. `rollway
+show` and `rollway status` say where an act that you signed is not for
+good yet, and with `--json` `not_for_good` holds `why`. A terminal says
+once why timber did not take a head.
+
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
 the address of the drive's page, where the member answers.

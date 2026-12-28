@@ -16,7 +16,7 @@ use rollway_rules::Standing;
 use serde_json::json;
 
 use super::proposals::own;
-use super::{next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
+use super::{names, next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
 use crate::ledger::Told;
 use crate::passed;
 use crate::sheet::{self, Look, Statements};
@@ -45,15 +45,22 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let client = reading.client().to_owned();
             let ledger = reading.ledger();
             let acts = reading.acts()?;
-            Ok(Ok((standing, id, columns, acts, over, client, ledger)))
+            let not_for_good = reading.not_for_good(&acts)?;
+            let is_not = not_for_good.iter().any(|act| names(act, &id));
+            let read = (over, client, ledger, is_not);
+            Ok(Ok((standing, id, columns, acts, read)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client, ledger) = match read {
+    let (standing, id, columns, acts, read) = match read {
         Ok(proposal) => proposal,
         Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
-    let told = Told::of(&*ledger);
+    let (over, client, ledger, is_not_for_good) = read;
+    let told = Told {
+        not_for_good: host.store.told_not_for_good(is_not_for_good),
+        ..Told::of(&*ledger)
+    };
     if standing.proposal(&id).is_none() {
         let sheet = sheet::never_taken(&id, &over, &standing.plan, &client);
         return Ok(sheet::with_ledger(sheet, &told, host.width));

@@ -438,19 +438,54 @@ fn run_for(
     yes: i64,
     variables: impl Iterator<Item = OsString>,
 ) -> Command {
-    let mut run = Command::new(program);
+    let mut run = apart(program, drive, folder.path(), variables);
+    run.args([
+        "run",
+        "--follow",
+        "--recipient",
+        drive.as_str(),
+        "--for-yes",
+    ])
+    .arg(yes.to_string());
+    run
+}
+
+/// The program `program` on `drive`, to run in `folder` apart from the command
+/// that starts it, as [`run_for`] says; the caller gives its command.
+fn apart(
+    program: &Path,
+    drive: &DriveId,
+    folder: &Path,
+    variables: impl Iterator<Item = OsString>,
+) -> Command {
+    let mut command = Command::new(program);
     for name in variables.filter(is_of_the_window) {
-        run.env_remove(name);
+        command.env_remove(name);
     }
-    run.args(["--drive", drive.as_str(), "run", "--follow"])
-        .args(["--recipient", drive.as_str(), "--for-yes"])
-        .arg(yes.to_string())
-        .current_dir(folder.path())
+    command
+        .args(["--drive", drive.as_str()])
+        .current_dir(folder)
         .env_remove(OWNER)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    run
+    command
+}
+
+/// The command of `rollway` that gives timber the head of a drive's store.
+pub const GIVE_HEAD: &str = "give-head";
+
+/// Starts `program`, a `rollway`, in `folder` to give timber the head of the
+/// store of `drive` ([`crate::heads`]), and does not wait for it.
+pub fn give_head(program: &Path, drive: &DriveId, folder: &Path) -> io::Result<()> {
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut gives = apart(program, drive, folder, variables);
+    std::fs::create_dir_all(folder)?;
+    let mut child = gives.arg(GIVE_HEAD).spawn()?;
+    // A run that follows a plan lives for hours and writes often, and each
+    // child that ended stays in the system's table until it is waited for.
+    std::thread::Builder::new().spawn(move || child.wait())?;
+    Ok(())
 }
 
 /// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
@@ -464,8 +499,9 @@ pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Resu
         .map_err(|error| format!("{} does not run: {error}", program.display()))
 }
 
-/// Takes this process, a run that [`begin`] started, into a session of its
-/// own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
+/// Takes this process, which [`begin`] or [`give_head`] started, into a
+/// session of its own, so that neither a hangup nor a Ctrl-C of the terminal
+/// reaches it.
 /// One that leads its process group already, as in a shell, stays.
 pub fn leaves_the_terminal() {
     let _ = rustix::process::setsid();

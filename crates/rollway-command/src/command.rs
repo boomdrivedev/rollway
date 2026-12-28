@@ -189,6 +189,10 @@ enum Command {
         #[arg(long, hide = true, requires = "follow")]
         for_yes: Option<i64>,
     },
+    /// Give timber the head of the drive's store: a write starts it, in the
+    /// background
+    #[command(name = background::GIVE_HEAD, hide = true)]
+    GiveHead,
     /// A planning run's steps, each on the brief that its launch gives,
     /// which names its drive
     #[command(subcommand)]
@@ -368,7 +372,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
         Command::Run {
             for_yes: Some(_),
             ..
-        }
+        } | Command::GiveHead
     );
     if is_background {
         background::leaves_the_terminal();
@@ -383,7 +387,8 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
     );
     let mut printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
     if is_background {
-        // Its last words are in the drive's file.
+        // A run's last words are in the drive's file, and a head that was not
+        // taken is in the drive's folder of them.
         return ExitCode::from(printed.exit);
     }
     if lines {
@@ -450,15 +455,54 @@ fn run(
                 commands::as_read(&host.store, outcome)
             });
         }
+        Command::GiveHead => return give_head(build, drive),
         command => command,
     };
     let runtime = runtime()?;
     let mut host = host(build, ledger, offset, drive, json);
+    if !json && std::io::stdout().is_terminal() {
+        tell_not_taken(&host);
+    }
     let outcome = runtime.block_on(dispatch(&mut host, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
     runtime.shutdown_background();
     outcome
+}
+
+/// Gives timber the head of the store of `drive`, in the process that a write
+/// started for it.
+fn give_head(build: Build, drive: DriveId) -> Outcome {
+    let store = DriveStore::of_host(drive, build.of_store());
+    let timber = OnHost::beside(store.state());
+    let given = runtime()?.block_on(crate::heads::give(&store, &timber, commands::now));
+    given.map_err(Refused::Words)?;
+    Ok(Answer {
+        text: String::new(),
+        json: serde_json::Value::Null,
+    })
+}
+
+/// `store`, whose head this same program gives timber in a process of its own.
+/// One that does not start leaves the head owed, and the next write or read
+/// starts another.
+fn giving(store: DriveStore) -> DriveStore {
+    let (Ok(program), Ok(folder)) = (std::env::current_exe(), store.heads()) else {
+        return store;
+    };
+    let drive = store.drive().clone();
+    store.giving(Arc::new(move || {
+        let _ = background::give_head(&program, &drive, folder.path());
+    }))
+}
+
+/// Tells the person at `host` once why timber did not take the store's last
+/// head. A program that reads the answer finds it in the JSON.
+fn tell_not_taken(host: &Host) {
+    let untold = host.store.heads().ok().and_then(|heads| heads.untold());
+    if let Some(words) = untold {
+        (host.warn)(&words);
+    }
 }
 
 /// Prints `answer` to `out` at once, as text or as one line of JSON.
@@ -599,6 +643,7 @@ fn host(
     } else {
         store.telling(Arc::new(tell_wait))
     };
+    let store = giving(store);
     let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     let timber = OnHost::beside(store.state());
@@ -653,7 +698,9 @@ fn planning(build: Build, step: Step) -> Outcome {
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
         folder,
-        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store()).from_source()),
+        stores: Box::new(move |drive| {
+            giving(DriveStore::of_host(drive, build.of_store())).from_source()
+        }),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
@@ -828,6 +875,9 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
             follow: true,
             for_yes: None,
         } => commands::follow::follow(host, recipient.as_deref(), &mut screen(json)).await,
+        Command::GiveHead => Err(Refused::Words(
+            "a head is given by a process of its own".to_owned(),
+        )),
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),

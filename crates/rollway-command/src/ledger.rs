@@ -52,7 +52,7 @@ use crate::store::cloud::Wait;
 use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
-use crate::timber::{Answer, Ask, Question};
+use crate::timber::{Answer, Ask, HeldHead, Question};
 
 /// Why no act counts on a drive that no account names, on a computer that has
 /// no ledger of its own.
@@ -149,6 +149,12 @@ pub trait Ledger: Send + Sync {
         false
     }
 
+    /// The heads of the drive's store that a computer's own ledger holds, in
+    /// the ledger's order; none of another ledger, and where it does not read.
+    fn own_heads(&self) -> Option<Vec<HeldHead>> {
+        None
+    }
+
     /// The machine that `key` is or was of, in a computer's own ledger.
     fn machine(&self, _key: &PublicKey) -> Option<String> {
         None
@@ -224,7 +230,23 @@ pub struct Told {
     pub unread: Option<String>,
     /// From when the ledger is, where it was not read just now.
     pub as_last_read: Option<AsLastRead>,
+    /// That what is shown holds an act of the member's that counts and is not
+    /// for good yet; none where each is.
+    pub not_for_good: Option<NotForGood>,
 }
+
+/// An act that a member signed counts, and no head of the store that covers it
+/// is in the computer's own ledger yet
+/// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotForGood {
+    /// Why timber did not take the head that was given last; none where
+    /// nothing says so.
+    pub why: Option<String>,
+}
+
+/// What a member is told where [`NotForGood`] holds.
+const NOT_FOR_GOOD: &str = "What you signed here counts, and is not for good yet: timber has not written it into this computer's ledger of keys. Until then it counts only while your key stands. Rollway gives it to timber by itself.";
 
 impl Told {
     /// What a member is told of `ledger`.
@@ -232,13 +254,17 @@ impl Told {
         Told {
             unread: ledger.unread(),
             as_last_read: ledger.as_last_read(),
+            not_for_good: None,
         }
     }
 
     /// Each thing that a member is told, in words.
     pub fn lines(&self) -> Vec<String> {
         let old = self.as_last_read.as_ref().map(AsLastRead::words);
-        self.unread.clone().into_iter().chain(old).collect()
+        let not_for_good = self.not_for_good.as_ref();
+        let not_for_good = not_for_good.map(|_| NOT_FOR_GOOD.to_owned());
+        let unread = self.unread.clone().into_iter();
+        unread.chain(old).chain(not_for_good).collect()
     }
 
     /// Puts what a member is told into the fields of `json`: nothing where
@@ -249,6 +275,9 @@ impl Told {
         }
         if let Some(old) = &self.as_last_read {
             json["ledger_as_last_read"] = json!({"since": old.since});
+        }
+        if let Some(not) = &self.not_for_good {
+            json["not_for_good"] = json!({"why": not.why});
         }
     }
 }
@@ -444,6 +473,14 @@ impl Ledger for AsRead {
 
     fn is_own(&self) -> bool {
         self.is_own
+    }
+
+    fn own_heads(&self) -> Option<Vec<HeldHead>> {
+        let heads = self.heads.held.iter().map(|(head, root)| HeldHead {
+            size: head.size,
+            root: root.clone(),
+        });
+        self.is_own.then(|| heads.collect())
     }
 
     fn machine(&self, key: &PublicKey) -> Option<String> {
@@ -1339,14 +1376,24 @@ pub(crate) mod own {
         /// The same ledger with the head of the first `size` events of
         /// Rollway's store of `drive`, signed by the plain key of the seed
         /// `seed` as the host's whose key it is.
-        pub(crate) fn with_head(mut self, drive: &str, size: u64, seed: u8) -> Log {
+        pub(crate) fn with_head(self, drive: &str, size: u64, seed: u8) -> Log {
+            self.with_head_of(drive, size, TreeHash([7; 32]), seed)
+        }
+
+        /// The same as [`Log::with_head`], whose root is `root`.
+        pub(crate) fn with_head_of(
+            mut self,
+            drive: &str,
+            size: u64,
+            root: TreeHash,
+            seed: u8,
+        ) -> Log {
             let public = plain(seed).public_key();
             let host = weir_attach::host_id_of(&public.key_data().ed25519().unwrap().0);
             let origin = match drive {
                 "local" => format!("{HEADS_DOMAIN}/{STORE}/{drive}/{host}"),
                 drive => format!("{HEADS_DOMAIN}/{STORE}/{drive}"),
             };
-            let root = TreeHash([7; 32]);
             let args = json!({
                 "store": STORE, "drive": drive, "host": host, "size": size,
                 "root": STANDARD.encode(root.0),
