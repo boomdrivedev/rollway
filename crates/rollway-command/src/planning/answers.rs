@@ -14,10 +14,11 @@ use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::change::over;
+use super::change::{is_name, over};
 use super::commit::{path, ANSWERS, SETTLED};
 use super::kinds::why_left_out;
-use super::walk::{record_name, Ask, Question, Questions};
+use super::open::{BoltStands, OpenPlan};
+use super::walk::{record_name, Ask, BackPart, Question, Questions};
 
 /// An answer to a question that asks where a claim's unit goes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -52,6 +53,16 @@ struct GivenVersion {
     units: Option<Vec<Part>>,
     #[serde(default)]
     why: Option<String>,
+    /// The bolt that a move puts the unit into, by its name.
+    #[serde(default)]
+    bolt: Option<String>,
+    /// The goal of that bolt, where the move makes it.
+    #[serde(default)]
+    goal: Option<String>,
+    /// Each unit that the note of the unit's part asks to move and whose work
+    /// has begun, by its name.
+    #[serde(default)]
+    begun: Vec<String>,
 }
 
 /// A part of a split unit, which goes in the unit's bolt.
@@ -74,16 +85,33 @@ enum Version {
     /// With why the new version leaves the unit nothing to do; none in an
     /// answer of versions 1 and 2, whose prompts ask for none.
     Cancel(Option<String>),
+    Move(Move),
 }
 
-/// The most characters that the reason of a cancel has.
+/// A queued unit's move to another bolt of its repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Move {
+    /// An open bolt with no goal, or a new bolt with its goal.
+    bolt: String,
+    goal: Option<String>,
+    /// The unit's new words, or none where they stay.
+    words: Option<String>,
+    /// What asks for the move: the note, or the goals of the two bolts.
+    why: Option<String>,
+}
+
+/// The most characters that the reason of a cancel or of a move has.
 const LONGEST_WHY: usize = 300;
 
 /// One answer, read in the form of its question's ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Given {
     Place(Place),
-    Version(Version),
+    Version {
+        version: Version,
+        /// Each begun unit that the note asks to move, by its name.
+        begun: Vec<String>,
+    },
 }
 
 /// Reads a field that may be null but must be there.
@@ -135,8 +163,8 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
-    /// A unit's words, or the reason of a cancel, that are longer than the run
-    /// takes.
+    /// A unit's words, or the reason of a cancel or of a move, that are longer
+    /// than the run takes.
     WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
@@ -202,7 +230,7 @@ pub struct NewUnit {
     pub questions: Vec<u32>,
 }
 
-/// A queued unit that an answer keeps, amends, splits or cancels.
+/// A queued unit that an answer keeps, amends, moves, splits or cancels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Touched {
     /// The unit, by its id.
@@ -210,6 +238,26 @@ pub struct Touched {
     /// Its claims, each of the brief's claims at the brief's version.
     pub claims: Vec<String>,
     pub question: u32,
+}
+
+/// A queued unit that an answer puts into another bolt. It is among the
+/// amended ones too, with its claims and its words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    /// The unit, by its id.
+    pub unit: String,
+    pub to: Placement,
+    pub why: String,
+    pub question: u32,
+}
+
+/// A unit that a note asks to move and that stays, since its work has begun.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Begun {
+    /// The unit, by its name.
+    pub unit: String,
+    /// Each member who sent the part back, where that is known.
+    pub by: Vec<String>,
 }
 
 /// A unit that waits and that a session's plan names: new rules that it
@@ -232,6 +280,10 @@ pub struct Work {
     pub units: Vec<NewUnit>,
     /// Each amended unit, with its new words, and each kept one, with its own.
     pub amended: Vec<(Touched, String)>,
+    /// Where each amended or kept unit goes that leaves its bolt.
+    pub moved: Vec<Moved>,
+    /// Each unit that a note asks to move and that has begun.
+    pub begun: Vec<Begun>,
     pub split: Vec<Touched>,
     /// Each cancelled unit, with why, or no words where the answer gives none.
     pub cancelled: Vec<(Touched, String)>,
@@ -261,8 +313,24 @@ impl Work {
     /// both change is one amended unit with the claims of both, and one
     /// that a packet ends while the session names it clashes.
     fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
+        for bolt in packets.bolts {
+            match self.bolts.iter_mut().find(|made| made.name == bolt.name) {
+                Some(made) if made.goal != bolt.goal => clashes.push(Clash::new(
+                    Kind::BoltDiffers,
+                    bolt.questions,
+                    format!(
+                        "the plan of the new work and an answer give the new bolt {} two goals: {:?} and {:?}",
+                        bolt.name, made.goal, bolt.goal
+                    ),
+                )),
+                Some(made) => made.questions.extend(bolt.questions),
+                None => self.bolts.push(bolt),
+            }
+        }
         self.units.extend(packets.units);
         self.amended.extend(packets.amended);
+        self.moved.extend(packets.moved);
+        self.begun.extend(packets.begun);
         let cancelled = packets.cancelled.iter().map(|(touched, _)| touched);
         for touched in packets.split.iter().chain(cancelled) {
             for named in self.named.iter().filter(|named| named.unit == touched.unit) {
@@ -344,8 +412,19 @@ struct Drafted {
     bolts: Vec<NewBolt>,
     units: Vec<Draft>,
     amended: Vec<(Touched, String)>,
+    moved: Vec<DraftMove>,
+    begun: Vec<Begun>,
     split: Vec<Touched>,
     cancelled: Vec<(Touched, String)>,
+}
+
+/// A move as an answer gives it, before its bolt is resolved.
+struct DraftMove {
+    unit: Unit,
+    /// The bolt that it goes to, by its name.
+    bolt: String,
+    why: String,
+    question: u32,
 }
 
 /// Reads `answers`, the text of the answers file or none where it is not
@@ -452,12 +531,29 @@ pub fn checked(
     for (number, answer) in &one {
         let words: Vec<&String> = match answer {
             Given::Place(place) => vec![&place.words],
-            Given::Version(Version::Amend(words)) => vec![words],
-            Given::Version(Version::Split(parts)) => parts.iter().map(|part| &part.words).collect(),
-            Given::Version(Version::Keep | Version::Cancel(_)) => Vec::new(),
+            Given::Version { version, .. } => match version {
+                Version::Amend(words) => vec![words],
+                Version::Split(parts) => parts.iter().map(|part| &part.words).collect(),
+                Version::Move(to) => to.words.iter().collect(),
+                Version::Keep | Version::Cancel(_) => Vec::new(),
+            },
         };
-        if let (Given::Version(Version::Cancel(why)), Some(_)) = (answer, longest) {
-            clashes.extend(why_clashes(*number, why.as_deref()));
+        if let Given::Version { version, .. } = answer {
+            clashes.extend(match version {
+                Version::Cancel(why) if longest.is_some() => why_clashes(
+                    *number,
+                    why.as_deref(),
+                    "cancel",
+                    "what in the rule's new version leaves the unit nothing to do",
+                ),
+                Version::Move(to) => why_clashes(
+                    *number,
+                    to.why.as_deref(),
+                    "move",
+                    "what in the note, or in the goals of the two bolts, asks for it",
+                ),
+                _ => None,
+            });
         }
         for words in words {
             let Some((longest, count)) =
@@ -483,7 +579,15 @@ pub fn checked(
             let Some(answer) = one.get(&question.question) else {
                 continue;
             };
-            draft(brief, standing, question, answer, &mut work, &mut clashes);
+            let by = asked_by(walked, question);
+            draft(
+                (brief, standing),
+                question,
+                by,
+                answer,
+                &mut work,
+                &mut clashes,
+            );
         }
         drafted.insert(name, work);
     }
@@ -505,9 +609,25 @@ pub fn checked(
     }
 }
 
-/// The clash of `why`, the reason of the cancel that answers `question`, or
-/// none: it is one line of at most [`LONGEST_WHY`] characters.
-fn why_clashes(question: u32, why: Option<&str>) -> Option<Clash> {
+/// The members who sent back a part that holds the unit of `question`, where
+/// that is known, or none where no such part does.
+fn asked_by(walked: &Questions, question: &Question) -> Option<Vec<String>> {
+    let name = question.unit.as_ref().map(|unit| &unit.name)?;
+    let holds = |part: &&BackPart| {
+        let mut units = part.units.iter().filter_map(|unit| unit.was.as_ref());
+        units.any(|was| was.name == *name)
+    };
+    let whole = walked.sent_back.iter().filter(holds).map(|part| &part.by);
+    let by: Vec<&Option<String>> = whole
+        .chain(question.back.iter().map(|part| &part.by))
+        .collect();
+    (!by.is_empty()).then(|| by.into_iter().flatten().cloned().collect())
+}
+
+/// The clash of `why`, the reason of the `act`, a cancel or a move, that
+/// answers `question`, or none: it is one line of at most [`LONGEST_WHY`]
+/// characters, and gives `says`.
+fn why_clashes(question: u32, why: Option<&str>, act: &str, says: &str) -> Option<Clash> {
     let why = why.unwrap_or_default().trim();
     let count = why.chars().count();
     if why.is_empty() || why.contains('\n') {
@@ -515,7 +635,7 @@ fn why_clashes(question: u32, why: Option<&str>) -> Option<Clash> {
             Kind::Unreadable,
             [question],
             format!(
-                "the answer to question {question} cancels a unit with no reason: say in `why`, in one sentence, what in the rule's new version leaves the unit nothing to do"
+                "the answer to question {question} is a {act} with no reason: say in `why`, in one sentence, {says}"
             ),
         ));
     }
@@ -524,7 +644,7 @@ fn why_clashes(question: u32, why: Option<&str>) -> Option<Clash> {
             Kind::WordsTooLong,
             [question],
             format!(
-                "the answer to question {question} gives a cancel a reason of {count} characters: it is at most {LONGEST_WHY}"
+                "the answer to question {question} gives a {act} a reason of {count} characters: it is at most {LONGEST_WHY}"
             ),
         )
     })
@@ -606,14 +726,40 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
         }
         Ask::Version => {
             let given: GivenVersion = serde_json::from_value(answer).map_err(|e| e.to_string())?;
-            if given.why.is_some() && given.answer != "cancel" {
-                return Err("only a cancel gives why".to_owned());
+            let is_move = given.answer == "move";
+            if given.why.is_some() && given.answer != "cancel" && !is_move {
+                return Err("only a cancel and a move give why".to_owned());
             }
+            if (given.bolt.is_some() || given.goal.is_some()) && !is_move {
+                return Err("only a move gives a bolt and a goal".to_owned());
+            }
+            let begun = given.begun;
             let version = match (given.answer.as_str(), given.words, given.units) {
                 ("keep", None, None) => Version::Keep,
                 ("cancel", None, None) => Version::Cancel(given.why),
                 ("amend", Some(words), None) => Version::Amend(words),
                 ("split", None, Some(units)) if !units.is_empty() => Version::Split(units),
+                ("move", words, None) => {
+                    let Some(bolt) = given.bolt else {
+                        return Err("move gives the bolt that the unit goes to".to_owned());
+                    };
+                    let goal = given.goal.map(|goal| goal.trim().to_owned());
+                    if goal.as_ref().is_some_and(String::is_empty) {
+                        return Err(format!("the new bolt {bolt} has no goal"));
+                    }
+                    if goal.is_some() && !is_name(&bolt) {
+                        return Err(format!("the new bolt {bolt:?} is not named in kebab case"));
+                    }
+                    Version::Move(Move {
+                        bolt,
+                        goal,
+                        words,
+                        why: given.why,
+                    })
+                }
+                ("move", _, _) => {
+                    return Err("move gives no units".to_owned());
+                }
                 ("keep" | "cancel", _, _) => {
                     return Err(format!("{} gives no words and no units", given.answer));
                 }
@@ -625,11 +771,11 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
                 }
                 (other, _, _) => {
                     return Err(format!(
-                        "the answer {other:?} is none of keep, amend, split and cancel"
+                        "the answer {other:?} is none of keep, amend, move, split and cancel"
                     ));
                 }
             };
-            Ok(Given::Version(version))
+            Ok(Given::Version { version, begun })
         }
     }
 }
@@ -663,11 +809,41 @@ fn queued<'a>(standing: &'a Standing, repository: &str, name: &str) -> Option<&'
     })
 }
 
-/// Takes the one answer `answer` to `question` into `work`.
+/// Takes the new bolt `name` with `goal`, which the answer to `question`
+/// makes, into `work`: one that several answers make has one goal.
+fn make_bolt(
+    work: &mut Drafted,
+    (name, goal): (&str, &str),
+    question: u32,
+    repository: &str,
+    clashes: &mut Vec<Clash>,
+) {
+    match work.bolts.iter_mut().find(|made| made.name == name) {
+        Some(made) if made.goal != goal => clashes.push(Clash::new(
+            Kind::BoltDiffers,
+            made.questions.iter().copied().chain([question]),
+            format!(
+                "the answers to questions {} and {question} give the new bolt {name} of {repository} two goals: {:?} and {goal:?}",
+                listed(&made.questions),
+                made.goal
+            ),
+        )),
+        Some(made) => made.questions.push(question),
+        None => work.bolts.push(NewBolt {
+            name: name.to_owned(),
+            goal: goal.to_owned(),
+            questions: vec![question],
+        }),
+    }
+}
+
+/// Takes the one answer `answer` to `question` into `work`. `by` gives the
+/// members who sent back a part that holds the question's unit, or none where
+/// no such part does.
 fn draft(
-    brief: &Brief,
-    standing: &Standing,
+    (brief, standing): (&Brief, &Standing),
     question: &Question,
+    by: Option<Vec<String>>,
     answer: &Given,
     work: &mut Drafted,
     clashes: &mut Vec<Clash>,
@@ -698,23 +874,7 @@ fn draft(
                 return;
             }
             if let (Some(bolt), Some(goal)) = (&place.bolt, &place.goal) {
-                match work.bolts.iter_mut().find(|made| made.name == *bolt) {
-                    Some(made) if made.goal != *goal => clashes.push(Clash::new(
-                        Kind::BoltDiffers,
-                        made.questions.iter().copied().chain([number]),
-                        format!(
-                            "the answers to questions {} and {number} give the new bolt {bolt} of {repository} two goals: {:?} and {goal:?}",
-                            listed(&made.questions),
-                            made.goal
-                        ),
-                    )),
-                    Some(made) => made.questions.push(number),
-                    None => work.bolts.push(NewBolt {
-                        name: bolt.clone(),
-                        goal: goal.clone(),
-                        questions: vec![number],
-                    }),
-                }
+                make_bolt(work, (bolt, goal), number, repository, clashes);
             }
             add(
                 work,
@@ -733,9 +893,47 @@ fn draft(
                 clashes,
             );
         }
-        Given::Version(version) => {
+        Given::Version { version, begun } => {
             let named = question.unit.as_ref().map_or("", |unit| unit.name.as_str());
+            let has_begun = |name: &str| {
+                let mut units = standing.plan.units.iter();
+                units.find(|unit| {
+                    unit.repository == repository
+                        && unit.name == name
+                        && unit.in_work()
+                        && unit.state != UnitState::Queued
+                })
+            };
+            for name in begun {
+                let words = match &by {
+                    Some(by) if has_begun(name).is_some() => {
+                        work.begun.push(Begun {
+                            unit: name.clone(),
+                            by: by.clone(),
+                        });
+                        continue;
+                    }
+                    Some(_) => format!(
+                        "the answer to question {number} gives {name} in `begun`, which is no unit of {repository} whose work has begun"
+                    ),
+                    None => format!(
+                        "the answer to question {number} gives {name} in `begun`, and no note asks for anything there"
+                    ),
+                };
+                clashes.push(Clash::new(Kind::NameUnknown, [number], words));
+            }
             let Some(unit) = queued(standing, repository, named) else {
+                // It began after the run asked. Where it names the rule as it
+                // is due, nothing else is left of the question.
+                let is_done =
+                    has_begun(named).is_some_and(|unit| unit.claims.contains(&question.claim));
+                if matches!(version, Version::Move(_)) && is_done {
+                    work.begun.push(Begun {
+                        unit: named.to_owned(),
+                        by: by.unwrap_or_default(),
+                    });
+                    return;
+                }
                 clashes.push(Clash::new(
                     Kind::NameUnknown,
                     [number],
@@ -757,6 +955,19 @@ fn draft(
                 // (a-changed-claim-reaches-work-in-flight-as-an-amendment).
                 Version::Keep => work.amended.push((touched, unit.words.clone())),
                 Version::Amend(words) => work.amended.push((touched, words.clone())),
+                Version::Move(to) => {
+                    if let Some(goal) = &to.goal {
+                        make_bolt(work, (&to.bolt, goal), number, repository, clashes);
+                    }
+                    let words = to.words.as_ref().unwrap_or(&unit.words);
+                    work.amended.push((touched, words.clone()));
+                    work.moved.push(DraftMove {
+                        unit: unit.clone(),
+                        bolt: to.bolt.clone(),
+                        why: to.why.as_deref().unwrap_or_default().trim().to_owned(),
+                        question: number,
+                    });
+                }
                 Version::Cancel(why) => {
                     let why = why.as_deref().unwrap_or_default().trim();
                     work.cancelled.push((touched, why.to_owned()));
@@ -905,6 +1116,70 @@ fn unit_elsewhere<'a>(
     })
 }
 
+/// Each move of `work`, the answers of `repository`, with its bolt resolved by
+/// its name: a new bolt of the answers, or an open one, those that a waiting
+/// proposal makes among them. A move to the bolt that holds the unit already
+/// is none.
+fn moved_to(
+    standing: &Standing,
+    repository: &str,
+    work: &Drafted,
+    drafted: &BTreeMap<&str, Drafted>,
+    clashes: &mut Vec<Clash>,
+) -> Vec<Moved> {
+    if work.moved.is_empty() {
+        return Vec::new();
+    }
+    let plan = OpenPlan::of(standing, repository, &[]);
+    let mut moved = Vec::new();
+    for one in &work.moved {
+        let (bolt, number) = (&one.bolt, one.question);
+        let mut refuse = |kind: Kind, why: String| {
+            clashes.push(Clash::new(
+                kind,
+                [number],
+                format!(
+                    "the answer to question {number} moves the unit {} of {repository} to the bolt {bolt}, {why}",
+                    one.unit.name
+                ),
+            ));
+        };
+        let to = if work.bolts.iter().any(|made| made.name == *bolt) {
+            Placement::New(bolt.clone())
+        } else if let Some(open) = plan.bolt_named(bolt) {
+            if open.stands == BoltStands::MergeAskedFor {
+                refuse(
+                    Kind::NameUnknown,
+                    "whose merge is asked for, so it takes no unit".to_owned(),
+                );
+                continue;
+            }
+            if one.unit.bolt.as_ref() == Some(&open.id) {
+                continue;
+            }
+            Placement::Open(open.id.clone())
+        } else if let Some(other) = bolt_elsewhere(standing, repository, bolt, drafted) {
+            refuse(Kind::OtherRepository, format!("which is a bolt of {other}"));
+            continue;
+        } else {
+            refuse(
+                Kind::NameUnknown,
+                format!(
+                    "with no goal, which is no open bolt of {repository} and no new bolt of its answers"
+                ),
+            );
+            continue;
+        };
+        moved.push(Moved {
+            unit: one.unit.id.clone(),
+            to,
+            why: one.why.clone(),
+            question: number,
+        });
+    }
+    moved
+}
+
 /// The work of `repository` whose answers `work` gives, each bolt and wait
 /// resolved by its name, each that names nothing of the repository a
 /// clash.
@@ -999,6 +1274,8 @@ fn resolved(
         bolts: work.bolts.clone(),
         units,
         amended: work.amended.clone(),
+        moved: moved_to(standing, repository, work, drafted, clashes),
+        begun: work.begun.clone(),
         split: work.split.clone(),
         cancelled: work.cancelled.clone(),
         named: Vec::new(),

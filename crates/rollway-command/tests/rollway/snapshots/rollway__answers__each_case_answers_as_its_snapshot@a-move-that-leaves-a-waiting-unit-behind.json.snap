@@ -1,0 +1,16 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/a-move-that-leaves-a-waiting-unit-behind.json
+---
+clashes: [
+  {
+    "clash": "refused",
+    "questions": [
+      1
+    ],
+    "act": "v1.ProposalMade",
+    "rule": "wait-across-bolts",
+    "words": "the unit use-a-key waits for trust-a-key, and the answers leave the two in different bolts: a unit waits only for one of its own bolt or one that has merged, so move both or neither"
+  }
+]

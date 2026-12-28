@@ -25,7 +25,7 @@ use rollway_rules::{
 };
 use serde_json::{json, Value};
 
-use super::answers::{Checked, Clash, Kind, NewBolt, NewUnit, Placement, Wait, Work};
+use super::answers::{Checked, Clash, Kind, Moved, NewBolt, NewUnit, Placement, Wait, Work};
 use super::walk::{self, Questions};
 use crate::events::{v1, v5, Event};
 
@@ -73,9 +73,9 @@ pub struct Owner {
 
 /// The owner of the new bolt named `bolt` of `work`: the member whom the
 /// brief names for the repository's new bolts, from `drive`; else the one
-/// owner of the intents that the claims of the bolt's units serve, read in
-/// the order of the units, of each unit's claims and of each claim's
-/// intents in the brief, from `intent`, naming the first intent that has
+/// owner of the intents that the claims of the bolt's units serve, the new
+/// ones and then those that move to it, read in the order of the units, of
+/// each unit's claims and of each claim's intents in the brief, from `intent`, naming the first intent that has
 /// that owner, or the first of all where none of them has one; else none,
 /// from `intent`
 /// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
@@ -99,11 +99,18 @@ pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
             intent: None,
         };
     }
+    let is_here = |placement: &Placement| matches!(placement, Placement::New(name) if name == bolt);
+    let moved = work.moved.iter().filter(|one| is_here(&one.to));
+    let moved = moved.flat_map(|one| {
+        let amended = work.amended.iter();
+        amended.filter(move |(touched, _)| touched.unit == one.unit)
+    });
     let intents: Vec<&ClaimIntent> = work
         .units
         .iter()
-        .filter(|unit| matches!(&unit.placement, Placement::New(name) if name == bolt))
+        .filter(|unit| is_here(&unit.placement))
         .flat_map(|unit| unit.claims.iter())
+        .chain(moved.flat_map(|(touched, _)| touched.claims.iter()))
         .filter_map(|claim| given.claims.iter().find(|given| given.claim == *claim))
         .flat_map(|claim| claim.intents.iter())
         .collect();
@@ -423,6 +430,21 @@ pub fn composed(
         .filter(|work| !work.is_empty() && waiting(standing, &work.repository).is_none())
         .collect();
     if !free.is_empty() {
+        let apart = free.iter().flat_map(|work| {
+            let ended = work.cancelled.iter().map(|(touched, _)| touched);
+            let ended: Vec<&String> = ended.chain(&work.split).map(|one| &one.unit).collect();
+            let units = standing.plan.units.iter().filter(|unit| {
+                unit.state == UnitState::Queued
+                    && unit.repository == work.repository
+                    && !ended.contains(&&unit.id)
+            });
+            let units: Vec<ProposedUnit> = units.map(walk::of_plan).collect();
+            left_apart(standing, work, &units, v1::ProposalMade::NAME)
+        });
+        let apart: Vec<Clash> = apart.collect();
+        if !apart.is_empty() {
+            return Err(Failed::Clashes(apart));
+        }
         let mut given_ids = Vec::new();
         for work in &free {
             given_ids.push(given(work, ids)?);
@@ -441,8 +463,9 @@ pub fn composed(
                     "new": true,
                 }));
             }
-            for unit in &work.units {
-                if let Placement::Open(id) = &unit.placement {
+            let placements = work.units.iter().map(|unit| &unit.placement);
+            for placement in placements.chain(work.moved.iter().map(|one| &one.to)) {
+                if let Placement::Open(id) = placement {
                     if let Some(open) = standing.plan.bolt(id) {
                         if !named_open.contains(&id.as_str()) {
                             named_open.push(id);
@@ -495,11 +518,12 @@ pub fn composed(
                     continue;
                 };
                 let changed = does == "change";
+                let to = move_of(work, &unit.id);
                 units.push(json!({
-                    "does": does,
+                    "does": if to.is_some() { "move" } else { does },
                     "id": unit.id,
                     "repository": unit.repository,
-                    "bolt": unit.bolt,
+                    "bolt": to.map_or_else(|| json!(unit.bolt), |one| given_ids.bolt(&one.to)),
                     "name": unit.name,
                     "kind": unit.kind,
                     "words": words.cloned().unwrap_or_else(|| unit.words.clone()),
@@ -569,7 +593,7 @@ pub fn composed(
         };
         if work.is_empty()
             && placed_again(standing, proposal, work).is_empty()
-            && replaced(standing, proposal, work).is_empty()
+            && replaced(standing, proposal, work, &Ids::default()).is_empty()
         {
             continue;
         }
@@ -759,8 +783,9 @@ fn same_fields(one: &ProposedUnit, other: &ProposedUnit) -> bool {
 /// Each queued unit of the plan that a sent-back part of `proposal` changes,
 /// moves or drops and of which `work` says what becomes, itself or by an
 /// answer to a claim that the part gave it. It starts from the unit as the plan
-/// holds it.
-fn replaced(standing: &Standing, proposal: &Proposal, work: &Work) -> Vec<Replaced> {
+/// holds it, and goes into the bolt that an answer moves it to, a new one by its
+/// id of `ids`.
+fn replaced(standing: &Standing, proposal: &Proposal, work: &Work, ids: &Ids) -> Vec<Replaced> {
     let back = walk::sent_back(standing, &proposal.proposal, &[]);
     let again = walk::stands_again(standing, &back);
     let claims = work.units.iter().flat_map(|unit| &unit.claims);
@@ -791,6 +816,9 @@ fn replaced(standing: &Standing, proposal: &Proposal, work: &Work) -> Vec<Replac
         if let Some((touched, words)) = amended.find(|(touched, _)| touched.unit == was.id) {
             to.claims.clone_from(&touched.claims);
             to.words.clone_from(words);
+            if let Some(one) = move_of(work, &was.id) {
+                to.bolt = ids.bolt(&one.to).as_str().map(str::to_owned);
+            }
             questions.push(touched.question);
         }
         let is_named = work.named.iter().any(|named| named.unit == was.id);
@@ -807,6 +835,106 @@ fn replaced(standing: &Standing, proposal: &Proposal, work: &Work) -> Vec<Replac
         });
     }
     replaced
+}
+
+/// The move that `work` gives the unit `unit`, by its id.
+fn move_of<'a>(work: &'a Work, unit: &str) -> Option<&'a Moved> {
+    work.moved.iter().find(|one| one.unit == unit)
+}
+
+/// A unit as a run leaves it, for the check of its waits.
+struct Left<'a> {
+    name: &'a str,
+    bolt: Placement,
+    /// The question whose answer moves it.
+    moved: Option<u32>,
+}
+
+/// A clash for each wait between two units that a move of `work` leaves in two
+/// bolts, whichever of them moves, with the questions of both. `units` are the
+/// queued units of the repository that the run leaves, by the ids that they
+/// had, and `act` names the act that would leave them so. The rules take a
+/// change that moves a unit away from one that waits for it, and refuse only
+/// the yes, which would be too late for the run to settle.
+fn left_apart(standing: &Standing, work: &Work, units: &[ProposedUnit], act: &str) -> Vec<Clash> {
+    if work.moved.is_empty() {
+        return Vec::new();
+    }
+    let in_bolt = |bolt: &Option<String>| {
+        let bolt = bolt.clone();
+        bolt.map_or(Placement::NoBolt, Placement::Open)
+    };
+    let left = |unit: &'_ ProposedUnit| {
+        let to = move_of(work, &unit.id);
+        let bolt = to.map_or_else(|| in_bolt(&unit.bolt), |one| one.to.clone());
+        (bolt, to.map(|one| one.question))
+    };
+    let waited = |wait: &Wait| -> Option<Left<'_>> {
+        match wait {
+            Wait::New(name) => {
+                let unit = work.units.iter().find(|unit| unit.name == *name)?;
+                Some(Left {
+                    name: &unit.name,
+                    bolt: unit.placement.clone(),
+                    moved: None,
+                })
+            }
+            Wait::Plan(id) => {
+                if let Some(unit) = units.iter().find(|unit| unit.id == *id) {
+                    let (bolt, moved) = left(unit);
+                    let name = &unit.name;
+                    return Some(Left { name, bolt, moved });
+                }
+                // One that has merged holds nothing back, and one that ends is
+                // refused as such.
+                let begun = |state| matches!(state, UnitState::Started | UnitState::CameBack);
+                let unit = standing.plan.unit(id).filter(|unit| begun(unit.state))?;
+                Some(Left {
+                    name: &unit.name,
+                    bolt: in_bolt(&unit.bolt),
+                    moved: None,
+                })
+            }
+        }
+    };
+    let staying = units.iter().map(|unit| {
+        let (bolt, moved) = left(unit);
+        let amended = work.amended.iter();
+        let asked = amended.filter(|(touched, _)| touched.unit == unit.id);
+        let asked: Vec<u32> = asked.map(|(touched, _)| touched.question).collect();
+        let waits: Vec<Wait> = unit.waits.iter().cloned().map(Wait::Plan).collect();
+        let name = &unit.name;
+        (Left { name, bolt, moved }, waits, asked)
+    });
+    let new = work.units.iter().map(|unit| {
+        let left = Left {
+            name: &unit.name,
+            bolt: unit.placement.clone(),
+            moved: None,
+        };
+        (left, unit.waits.clone(), unit.questions.clone())
+    });
+    let mut clashes = Vec::new();
+    for (unit, waits, asked) in staying.chain(new) {
+        for other in waits.iter().filter_map(waited) {
+            let moves = unit.moved.into_iter().chain(other.moved);
+            let mut questions: Vec<u32> = moves.collect();
+            if questions.is_empty() || unit.bolt == other.bolt {
+                continue;
+            }
+            questions.extend(&asked);
+            let words = format!(
+                "the unit {} waits for {}, and the answers leave the two in different bolts: a unit waits only for one of its own bolt or one that has merged, so move both or neither",
+                unit.name, other.name
+            );
+            clashes.push(Clash {
+                act: Some(act.to_owned()),
+                rule: Some("wait-across-bolts".to_owned()),
+                ..Clash::new(Kind::Refused, questions, words)
+            });
+        }
+    }
+    clashes
 }
 
 /// `unit` with each claim that the session of `work` names on it, and with
@@ -865,7 +993,7 @@ fn joined_work<'a>(
     };
 
     let placed = placed_again(standing, proposal, work);
-    let replaced = replaced(standing, proposal, work);
+    let replaced = replaced(standing, proposal, work, &given_ids);
     let is_planned_again = |id: &String| {
         placed.iter().any(|(unit, _)| unit.id == *id)
             || replaced.iter().any(|one| one.was.id == *id)
@@ -1010,7 +1138,9 @@ fn joined_work<'a>(
             one.questions.clone(),
         ))
     });
-    let mut clashes = Vec::new();
+    let left = replaced.iter().filter_map(|one| one.to.clone());
+    let left: Vec<ProposedUnit> = held.iter().cloned().chain(left).collect();
+    let mut clashes = left_apart(standing, work, &left, v5::ProposalChanged::NAME);
     for (unit, questions) in added.iter().cloned().chain(put_back) {
         let waits = unit["waits"].as_array().into_iter().flatten();
         for wait in waits {
