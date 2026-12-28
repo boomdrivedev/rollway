@@ -1,0 +1,589 @@
+//! The plan as a person reads it at a glance: how much is done, what waits
+//! for them with the one command that answers each, then each repository's
+//! units by title with where each stands. [`Glance::of`] finds these facts,
+//! and calls nothing; [`Glance::page`] and [`Glance::done_page`] draw them.
+//! No line holds an id, a commit, a stage or an event's name, but for the
+//! start of an id or a commit in a command that cannot run without it. The
+//! plan's JSON gives all of them.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
+use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
+
+use super::super::bolts::Stands;
+use super::super::unit::word_for;
+use super::super::PLAN;
+use super::{left_in, line, units_of, with_no_bolt};
+use crate::pages;
+use crate::passed;
+use crate::sheet::{asked_of, title_of};
+use crate::store::acts::Acts;
+use crate::store::drive_store::{MergedBolt, MergedUnit};
+use crate::store::tables::PassedOver;
+
+/// How many columns the words of what waits take before its command.
+const LABEL: usize = 32;
+
+/// What the facts are found from.
+pub(super) struct Given<'a> {
+    pub(super) standing: &'a Standing,
+    pub(super) acts: &'a Acts,
+    /// Each bolt that merged, the newest last.
+    pub(super) merged: &'a [MergedBolt],
+    /// Each unit that merged, the newest last.
+    pub(super) landed: &'a [MergedUnit],
+    /// Where flume says that a started unit or an ended bolt stands, by its id.
+    pub(super) stands: &'a BTreeMap<String, Stands>,
+    pub(super) over: &'a [PassedOver],
+    /// That nothing runs the approved work, where that is so.
+    pub(super) idle: Option<String>,
+    /// A command of Rollway's on the drive that the plan is of.
+    pub(super) on_drive: &'a dyn Fn(&str) -> String,
+}
+
+/// The facts of the plan's page.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Glance {
+    done: usize,
+    at_work: usize,
+    to_come: usize,
+    /// What waits for the person: its words and the command that answers it.
+    waits: Vec<(String, String)>,
+    repositories: Vec<Repository>,
+    /// Each act passed over: what it was on, with the rule's words.
+    over: Vec<String>,
+    show: String,
+    show_done: String,
+    whole: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Repository {
+    /// Its name, with its owner only where another shares the name.
+    name: String,
+    lines: Vec<Line>,
+    /// The title of each done unit, in the order in which they merged, and
+    /// where it landed.
+    done: Vec<(String, String)>,
+}
+
+/// A line of a unit, or of a bolt whose units have ended.
+#[derive(Debug, PartialEq, Eq)]
+struct Line {
+    state: State,
+    title: String,
+    note: String,
+    need: Need,
+}
+
+/// What a line needs, in the order in which a repository's lines stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    Person,
+    Nothing,
+    Turn,
+    Later,
+}
+
+impl Line {
+    fn new(state: State, title: &str, note: impl Into<String>) -> Line {
+        let need = match state {
+            State::Waits | State::Failed => Need::Person,
+            State::AtWork | State::Done => Need::Nothing,
+            State::Next => Need::Later,
+        };
+        Line {
+            state,
+            title: title.to_owned(),
+            note: note.into(),
+            need,
+        }
+    }
+
+    /// The line of one that has its turn.
+    fn next(title: &str, note: &str) -> Line {
+        Line {
+            need: Need::Turn,
+            ..Line::new(State::Next, title, note)
+        }
+    }
+}
+
+/// What waits for the person, in the order in which the page gives it.
+#[derive(Default)]
+struct Waits {
+    yeses: Vec<(String, String)>,
+    questions: Vec<(String, String)>,
+    merges: Vec<(String, String)>,
+    unverified: Vec<(String, String)>,
+    left: Vec<(String, String)>,
+}
+
+/// The name of `repository`, `<owner>/<name>`, with no owner.
+fn short(repository: &str) -> &str {
+    repository.rsplit('/').next().unwrap_or(repository)
+}
+
+/// The title of `unit`.
+pub(in crate::commands) fn title(unit: &Unit) -> String {
+    title_of(&unit.words, &unit.name)
+}
+
+/// What is said of a unit or a bolt of which flume says nothing, as `stands`
+/// gives why.
+fn unsaid(stands: &Stands) -> Option<&'static str> {
+    if stands.is_slow() {
+        Some("flume is slow to answer")
+    } else {
+        stands
+            .is_unsaid()
+            .then_some("flume does not say where it is")
+    }
+}
+
+/// What a queued unit of `plan` comes after: the title of the first unit
+/// that it waits for and that has not merged, and how many more there are.
+fn after(plan: &Plan, unit: &Unit) -> Option<String> {
+    let waits = unit.waits.iter().filter_map(|id| plan.unit(id));
+    let mut waits = waits.filter(|other| other.state != UnitState::Merged);
+    let first = title(waits.next()?);
+    Some(match waits.count() {
+        0 => format!("after {first}"),
+        more => format!("after {first} and {more} more"),
+    })
+}
+
+/// The head of `bolt` that its merge is to take: that of `stands`, else the
+/// commit of its unit that merged last, of `landed`.
+fn head<'a>(
+    plan: &Plan,
+    bolt: &Bolt,
+    stands: Option<&'a Stands>,
+    landed: &'a [MergedUnit],
+) -> Option<&'a str> {
+    let given = stands.and_then(|stands| stands.head.as_deref());
+    given.or_else(|| newest(plan, bolt, landed))
+}
+
+/// The commit of the unit of `bolt` that merged last.
+fn newest<'a>(plan: &Plan, bolt: &Bolt, landed: &'a [MergedUnit]) -> Option<&'a str> {
+    let is_of_it = |merge: &&MergedUnit| {
+        let unit = plan.unit(&merge.unit);
+        unit.is_some_and(|unit| unit.bolt.as_ref() == Some(&bolt.bolt))
+    };
+    let merge = landed.iter().rev().find(is_of_it)?;
+    Some(&merge.revision)
+}
+
+impl Given<'_> {
+    fn plan(&self) -> &Plan {
+        &self.standing.plan
+    }
+
+    /// `rollway show` of `unit`, by a word that names it alone.
+    fn show(&self, unit: &Unit) -> String {
+        let word = word_for(self.standing, self.over, unit);
+        (self.on_drive)(&format!("rollway show {word}"))
+    }
+
+    /// The line of `unit`, whose turn has come where `has_turn`, and what of
+    /// it waits for the person, put into `waits`. None of a unit that ended.
+    fn unit(&self, unit: &Unit, has_turn: bool, waits: &mut Waits) -> Option<Line> {
+        let plan = self.plan();
+        let title = title(unit);
+        let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
+        Some(match unit.state {
+            UnitState::Merged | UnitState::Dropped => return None,
+            UnitState::Started => {
+                let Some(stands) = self.stands.get(&unit.id) else {
+                    return Some(Line::new(State::AtWork, &title, "at work"));
+                };
+                if stands.is_sent_back && stands.is_for_a_person {
+                    let words = "A merge came back".to_owned();
+                    waits.merges.push((words, self.show(unit)));
+                    Line::new(State::Failed, &title, "came back")
+                } else if stands.is_for_a_person {
+                    let words = "An agent asks a question".to_owned();
+                    waits.questions.push((words, self.show(unit)));
+                    Line::new(State::Waits, &title, "asks you")
+                } else if let Some(why) = unsaid(stands) {
+                    Line::new(State::AtWork, &title, why)
+                } else if stands.is_under_test {
+                    Line::new(State::AtWork, &title, "checks run")
+                } else {
+                    Line::new(State::AtWork, &title, "at work")
+                }
+            }
+            UnitState::Queued if bolt.is_some_and(|bolt| !bolt.is_open()) => {
+                let words = "A bolt landed without its unit".to_owned();
+                waits.left.push((words, self.show(unit)));
+                Line::new(State::Failed, &title, "its bolt landed without it")
+            }
+            UnitState::Queued if self.acts.unverified_unit(&unit.id).is_some() => {
+                let words = "A yes does not verify".to_owned();
+                waits.unverified.push((words, self.show(unit)));
+                Line::new(State::Failed, &title, "its yes does not verify")
+            }
+            UnitState::Queued if bolt.is_some_and(|bolt| bolt.held) => {
+                Line::new(State::Next, &title, "held")
+            }
+            UnitState::Queued => match after(plan, unit) {
+                Some(after) => Line::new(State::Next, &title, after),
+                None if has_turn => Line::next(&title, "next"),
+                None => Line::new(State::Next, &title, "later"),
+            },
+        })
+    }
+
+    /// The line of the open bolt `bolt` once its units have ended, and what
+    /// of it waits for the person, put into `waits`.
+    fn bolt(&self, bolt: &Bolt, waits: &mut Waits) -> Option<Line> {
+        let plan = self.plan();
+        if !plan.has_ended_units(&bolt.bolt) {
+            return None;
+        }
+        let goal = bolt.goal.trim().trim_end_matches('.');
+        let stands = self.stands.get(&bolt.bolt);
+        let of = |is: fn(&Stands) -> bool| stands.is_some_and(is);
+        let first = units_of(plan, &bolt.bolt).into_iter().next()?;
+        let head = head(plan, bolt, stands, self.landed);
+        let is_let_through = bolt.policy != Some(Policy::Manual)
+            || bolt.approvals.iter().any(|yes| {
+                head.is_none_or(|head| head == yes.artifact)
+                    && self
+                        .acts
+                        .is_approved(&bolt.bolt, &yes.artifact, &yes.approver)
+            });
+        Some(if !is_let_through {
+            let words = format!("Send this to main? {goal}");
+            waits.yeses.push((words, self.yes(bolt, head)));
+            Line::new(State::Waits, goal, "asks for your yes")
+        } else if of(|stands| stands.is_fix_asking) {
+            let words = "An agent asks a question".to_owned();
+            waits.questions.push((words, self.show(first)));
+            Line::new(State::Waits, goal, "asks you")
+        } else if of(|stands| stands.is_mended) {
+            Line::new(State::AtWork, goal, "came back, and an agent mends it")
+        } else if of(|stands| stands.is_sent_back || stands.is_for_a_person) {
+            let words = "A merge came back".to_owned();
+            waits.merges.push((words, self.show(first)));
+            Line::new(State::Failed, goal, "came back")
+        } else if bolt.held {
+            Line::new(State::Next, goal, "held")
+        } else if let Some(why) = stands.and_then(unsaid) {
+            Line::new(State::AtWork, goal, why)
+        } else if of(|stands| stands.is_under_test) {
+            Line::new(State::AtWork, goal, "checks run")
+        } else if self.acts.unverified_bolt(&bolt.bolt).is_some() {
+            let words = "A yes does not verify".to_owned();
+            waits.unverified.push((words, self.show(first)));
+            Line::new(State::Failed, goal, "its yes does not verify")
+        } else {
+            Line::next(goal, "goes to main next")
+        })
+    }
+
+    /// The command that approves `bolt` at `head`, which it names only where
+    /// the command would take another by itself.
+    fn yes(&self, bolt: &Bolt, head: Option<&str>) -> String {
+        let plan = self.plan();
+        let mut yes = format!("rollway approve --bolt {}", bolt.name);
+        let mut others = plan.bolts.iter();
+        if others.any(|other| {
+            other.is_open() && other.name == bolt.name && other.repository != bolt.repository
+        }) {
+            yes.push_str(&format!(" --repository {}", bolt.repository));
+        }
+        if let Some(head) = head.filter(|head| newest(plan, bolt, self.landed) != Some(head)) {
+            yes.push_str(&format!(" --artifact {head}"));
+        }
+        (self.on_drive)(&yes)
+    }
+
+    /// Each proposal that waits, by the question of its sheet, with the
+    /// command that approves it.
+    fn proposals(&self) -> Vec<(String, String)> {
+        let proposals = &self.standing.proposals;
+        let waiting: Vec<_> = proposals.iter().filter(|each| each.waits()).collect();
+        let yes = |id: &str| {
+            if waiting.len() == 1 {
+                return "rollway approve".to_owned();
+            }
+            let names_it = |start: &&str| {
+                let mut named = proposals.iter();
+                !named.any(|other| other.proposal != id && other.proposal.starts_with(start))
+            };
+            let mut starts = (4..id.len()).filter_map(|end| id.get(..end));
+            format!("rollway approve {}", starts.find(names_it).unwrap_or(id))
+        };
+        let asked = waiting.iter().map(|each| {
+            let question = asked_of(self.standing, each);
+            (question, (self.on_drive)(&yes(&each.proposal)))
+        });
+        asked.collect()
+    }
+
+    /// The repositories with a unit that was not dropped, in the order in
+    /// which the approved proposals name them, then by name.
+    fn repositories(&self) -> Vec<&str> {
+        let units = self.plan().units.iter();
+        let held: BTreeSet<&str> = units
+            .filter(|unit| unit.state != UnitState::Dropped)
+            .map(|unit| unit.repository.as_str())
+            .collect();
+        let approved = self.standing.proposals.iter();
+        let approved = approved
+            .filter(|proposal| proposal.state == ProposalState::Approved)
+            .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
+        let mut ordered: Vec<&str> = Vec::new();
+        for repository in approved.chain(held.iter().copied()) {
+            if held.contains(repository) && !ordered.contains(&repository) {
+                ordered.push(repository);
+            }
+        }
+        ordered
+    }
+
+    /// The done units of `repository`, in the order in which they merged,
+    /// each with where it landed.
+    fn done(&self, repository: &str) -> Vec<(String, String)> {
+        let plan = self.plan();
+        let place = |unit: &Unit| {
+            let mut landed = self.landed.iter();
+            landed.position(|merge| merge.unit == unit.id)
+        };
+        let units = plan.units.iter();
+        let mut done: Vec<&Unit> = units
+            .filter(|unit| unit.state == UnitState::Merged && unit.repository == repository)
+            .collect();
+        done.sort_by_key(|unit| place(unit).unwrap_or(usize::MAX));
+        let done = done.into_iter().map(|unit| {
+            let bolt = unit.bolt.as_deref();
+            let merge = bolt.and_then(|id| self.merged.iter().rev().find(|each| each.bolt == id));
+            let place = match (bolt, merge) {
+                (None, _) => "landed".to_owned(),
+                (Some(_), Some(merge)) => format!("on {}", merge.branch),
+                (Some(_), None) => "in its bolt".to_owned(),
+            };
+            (title(unit), place)
+        });
+        done.collect()
+    }
+
+    /// The acts passed over that are on no proposal: what each was on, by
+    /// its title or its goal, with the rule's words.
+    fn passed_over(&self) -> Vec<String> {
+        let plan = self.plan();
+        let acts = self.over.iter().filter(|act| !passed::on_a_proposal(act));
+        let acts = acts.map(|act| {
+            let unit = act.unit.as_deref().and_then(|id| plan.unit(id)).map(title);
+            let bolt = act.bolt.as_deref().and_then(|id| plan.bolt(id));
+            let on = unit.or_else(|| Some(bolt?.goal.trim().trim_end_matches('.').to_owned()));
+            let words = without_ids(plan, &act.words);
+            on.map_or(words.clone(), |on| format!("{on}: {words}"))
+        });
+        acts.collect()
+    }
+}
+
+/// `words` of a rule with no id: each bolt and unit of `plan` by its name
+/// alone, and any other id left out.
+fn without_ids(plan: &Plan, words: &str) -> String {
+    let bolts = plan.bolts.iter().map(|bolt| (&bolt.bolt, &bolt.name));
+    let units = plan.units.iter().map(|unit| (&unit.id, &unit.name));
+    let mut words = words.to_owned();
+    for (id, name) in bolts.chain(units).filter(|(id, _)| !id.is_empty()) {
+        words = words.replace(&format!("{id} ({name})"), name);
+        words = words.replace(id.as_str(), name);
+    }
+    let is_id = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        word.len() >= 32 && word.chars().all(|c| c.is_ascii_hexdigit())
+    };
+    let kept: Vec<&str> = words.split(' ').filter(|word| !is_id(word)).collect();
+    kept.join(" ")
+}
+
+impl Glance {
+    pub(super) fn of(given: &Given<'_>) -> Glance {
+        let plan = given.plan();
+        let with_turn: BTreeSet<&str> = turns(given.standing)
+            .into_iter()
+            .map(|unit| unit.id.as_str())
+            .collect();
+        let named = given.repositories();
+        let mut waits = Waits::default();
+        let mut repositories = Vec::new();
+        for repository in &named {
+            let mut lines: Vec<Line> = Vec::new();
+            let add = |lines: &mut Vec<Line>, units: Vec<&Unit>, waits: &mut Waits| {
+                for unit in units {
+                    let has_turn = with_turn.contains(unit.id.as_str());
+                    lines.extend(given.unit(unit, has_turn, waits));
+                }
+            };
+            let closed = plan.bolts.iter().filter(|bolt| !bolt.is_open());
+            let closed = closed.filter(|bolt| bolt.repository == *repository);
+            for bolt in line(plan, repository) {
+                match given.bolt(bolt, &mut waits) {
+                    Some(ended) => lines.push(ended),
+                    None => add(&mut lines, units_of(plan, &bolt.bolt), &mut waits),
+                }
+            }
+            for bolt in closed {
+                add(&mut lines, left_in(plan, &bolt.bolt), &mut waits);
+            }
+            add(&mut lines, with_no_bolt(plan, Some(repository)), &mut waits);
+            lines.sort_by_key(|line| line.need);
+            let same = named
+                .iter()
+                .filter(|other| short(other) == short(repository));
+            repositories.push(Repository {
+                name: if same.count() > 1 {
+                    (*repository).to_owned()
+                } else {
+                    short(repository).to_owned()
+                },
+                lines,
+                done: given.done(repository),
+            });
+        }
+        let idle = given.idle.iter();
+        let idle = idle.map(|words| (words.clone(), (given.on_drive)(super::super::FOLLOW)));
+        let of = |state: UnitState| plan.units.iter().filter(|unit| unit.state == state).count();
+        Glance {
+            done: of(UnitState::Merged),
+            at_work: of(UnitState::Started),
+            to_come: of(UnitState::Queued),
+            waits: idle
+                .chain(given.proposals())
+                .chain(waits.yeses)
+                .chain(waits.questions)
+                .chain(waits.merges)
+                .chain(waits.unverified)
+                .chain(waits.left)
+                .collect(),
+            repositories,
+            over: given.passed_over(),
+            show: (given.on_drive)("rollway show <name>"),
+            show_done: (given.on_drive)(&format!("{PLAN} --done")),
+            whole: (given.on_drive)("rollway --json plan"),
+        }
+    }
+
+    /// The first line: `Your plan` and how much is done, at work and to come.
+    fn first(&self) -> Heading {
+        let counts = [
+            (self.done, "done"),
+            (self.at_work, "at work"),
+            (self.to_come, "to come"),
+        ];
+        let counts = counts.iter().filter(|(count, _)| *count > 0);
+        let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
+        let first = Heading::new("Your plan");
+        if counts.is_empty() {
+            first
+        } else {
+            first.note(counts.join(", "))
+        }
+    }
+
+    /// Whether a unit or a bolt is left, or something waits for the person.
+    fn is_left(&self) -> bool {
+        let mut repositories = self.repositories.iter();
+        !self.waits.is_empty() || repositories.any(|each| !each.lines.is_empty())
+    }
+
+    /// The plan's page.
+    pub(super) fn page(&self) -> Page {
+        let mut page = Page::new();
+        page.push(self.first());
+        if !self.is_left() {
+            page.blank();
+            page.push(Words::new(Weight::Plain, "Nothing is left to do."));
+        }
+        if !self.waits.is_empty() {
+            page.blank();
+            let wait = match self.waits.len() {
+                1 => "1 waits on you".to_owned(),
+                more => format!("{more} wait on you"),
+            };
+            page.push(Item::new(State::Waits, wait).bold());
+            for (words, command) in &self.waits {
+                let label = if words.chars().count() >= LABEL {
+                    format!("{words}  ")
+                } else {
+                    format!("{words:<LABEL$}")
+                };
+                page.push(pages::command(&label, command).inset(2));
+            }
+        }
+        for repository in &self.repositories {
+            page.blank();
+            page.push(repository.heading());
+            for line in &repository.lines {
+                page.push(Item::new(line.state, &line.title).note(&line.note).inset(2));
+            }
+        }
+        if !self.over.is_empty() {
+            page.blank();
+            page.push(Heading::new("Passed over"));
+            for act in &self.over {
+                page.push(Words::new(Weight::Plain, act).inset(2));
+            }
+            page.push(pages::command("Who took each, and where: ", &self.whole).inset(2));
+        }
+        if let Some(last) = self.last() {
+            page.blank();
+            page.push(last);
+        }
+        page
+    }
+
+    /// The last line: the commands that show one unit, and the done ones.
+    fn last(&self) -> Option<Command> {
+        let (show, done) = (pages::pieces(&self.show), pages::pieces(&self.show_done));
+        match (self.at_work + self.to_come > 0, self.done > 0) {
+            (true, true) => {
+                let one = Command::new("One unit: ", show);
+                Some(one.and("   the done ones: ", done))
+            }
+            (true, false) => Some(Command::new("One unit: ", show)),
+            (false, true) => Some(Command::new("The done ones: ", done)),
+            (false, false) => None,
+        }
+    }
+
+    /// The page of the done units alone.
+    pub(super) fn done_page(&self) -> Page {
+        let mut page = Page::new();
+        page.push(self.first());
+        if self.done == 0 {
+            page.blank();
+            page.push(Words::new(Weight::Plain, "No unit is done yet."));
+        }
+        let repositories = self.repositories.iter();
+        for repository in repositories.filter(|each| !each.done.is_empty()) {
+            page.blank();
+            page.push(repository.heading());
+            for (title, place) in &repository.done {
+                page.push(Item::new(State::Done, title).note(place).inset(2));
+            }
+        }
+        page
+    }
+}
+
+impl Repository {
+    fn heading(&self) -> Heading {
+        let heading = Heading::new(&self.name);
+        match self.done.len() {
+            0 => heading,
+            done => heading.note(format!("{done} done")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

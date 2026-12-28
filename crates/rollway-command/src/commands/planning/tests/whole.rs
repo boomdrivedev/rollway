@@ -5,6 +5,7 @@
 use weir_resident::kit::Answer as Gives;
 
 use super::*;
+use crate::commands::support::flat;
 
 /// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
@@ -248,7 +249,7 @@ fn a_rule_that_boom_does_not_give() {
         let mut run = run_on(&kit, folder, &[LANGUAGE], boom(&[], LANGUAGE));
         let shown = run.finds().await;
         assert_eq!(shown.exit, 1);
-        assert!(shown.stderr.contains(LANGUAGE), "{}", shown.stderr);
+        assert!(flat(&shown.stderr).contains(LANGUAGE), "{}", shown.stderr);
         assert_eq!(commits(&run.folder), 1);
     });
 }
@@ -297,10 +298,10 @@ fn four_rules_four_ways() {
             "    a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
             "whose agent is not told:\n  send a mail: Where a mail's address stands.\n",
         ] {
-            assert!(shown.stdout.contains(says), "{says}: {}", shown.stdout);
+            assert!(shown.stdout().contains(says), "{says}: {}", shown.stdout());
         }
         // The answer of a bolt that takes units says no more than they do.
-        assert!(!shown.stdout.contains("It fits."), "{}", shown.stdout);
+        assert!(!shown.stdout().contains("It fits."), "{}", shown.stdout());
         let (standing, _) = support::store(&kit).read().await.unwrap();
         let waiting: Vec<_> = standing
             .proposals
@@ -334,20 +335,29 @@ fn four_rules_four_ways() {
         let sheet = crate::commands::show::show(&mut host, None, false);
         let sheet = sheet.await.unwrap();
         assert_eq!(full.json, sheet.json);
+        let says = "waits for you  missing for send a mail, which has begun: Where a mail's address stands.\n";
+        assert!(full.text().contains(&flat(says)), "{}", full.text());
         for says in [
-            "    ! missing: Which tax a price shows.\n    + show the tax ",
-            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
-            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
-        ] {
-            assert!(full.text.contains(says), "{says}: {}", full.text);
-        }
-        for says in [
-            "    ! missing: Which tax a price shows.\n    + show the tax ",
-            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
-            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
+            "waits for you  missing for send a mail, which has begun: Where a mail's address stands.\n",
             "        changed: one rule more is kept by it, a-greeting-is-stored-once; its agent asks",
         ] {
-            assert!(sheet.text.contains(says), "{says}: {}", sheet.text);
+            assert!(sheet.text().contains(&flat(says)), "{says}: {}", sheet.text());
+        }
+        // What is missing stands on the line above the number of its unit.
+        for text in [full.text(), sheet.text()] {
+            let over = text.split("waits for you missing: Which tax a price shows. ");
+            let units: Vec<&str> = over
+                .skip(1)
+                .filter_map(|unit| unit.split_once(' '))
+                .filter(|(number, _)| number.parse::<usize>().is_ok())
+                .map(|(_, title)| title)
+                .collect();
+            for title in ["show the tax ", "name the reader "] {
+                assert!(
+                    units.iter().any(|unit| unit.starts_with(title)),
+                    "{title}: {text}"
+                );
+            }
         }
         let bolts = sheet.json["sections"][0]["bolts"].as_array().unwrap();
         let mut units = bolts
@@ -488,7 +498,7 @@ fn a_second_refusal() {
         assert_eq!(last_files(&run.folder), [".rollway-planning/refused.json"]);
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 1);
-        assert!(shown.stderr.contains(STORED), "{}", shown.stderr);
+        assert!(flat(&shown.stderr).contains(STORED), "{}", shown.stderr);
         assert!(!run.folder.join(".rollway-planning/proposed.json").exists());
     });
 }
@@ -604,7 +614,11 @@ fn nothing_due() {
         assert_eq!(run.finds().await.exit, 7);
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        assert!(shown.stdout.contains("nothing is due"), "{}", shown.stdout);
+        assert!(
+            shown.stdout().contains("nothing is due"),
+            "{}",
+            shown.stdout()
+        );
         assert_eq!(support::logged(&kit).await, before);
     });
 }
@@ -784,13 +798,22 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let sheet = crate::commands::show::show(&mut host, None, false)
             .await
             .unwrap();
-        assert!(sheet.text.contains(&by_version), "{}", sheet.text);
+        assert!(
+            sheet.text().contains(&flat(&by_version)),
+            "{}",
+            sheet.text()
+        );
         host.run = Box::new(boom_of_an_intent());
         let sheet = crate::commands::show::show(&mut host, None, false)
             .await
             .unwrap();
         let by_words = format!("for: Each reader feels welcome.\n     {WELCOME}\n");
-        assert_eq!(sheet.text.matches(&by_words).count(), 1, "{}", sheet.text);
+        assert_eq!(
+            sheet.text().matches(&flat(&by_words)).count(),
+            1,
+            "{}",
+            sheet.text()
+        );
         assert_eq!(
             sheet.json["intents"],
             json!([{"intent": WELCOME, "words": "Each reader feels welcome.", "state": "in progress"}])
@@ -801,7 +824,7 @@ fn the_thread_from_an_intent_to_a_units_agent() {
             .await
             .unwrap();
         let owner = format!("owner: none, as {WELCOME} names none");
-        assert!(full.text.contains(&owner), "{}", full.text);
+        assert!(full.text().contains(&flat(&owner)), "{}", full.text());
 
         let key = support::a_key();
         let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
@@ -820,7 +843,7 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let says = format!(
             "\nfor\n  Each reader feels welcome.\n  {WELCOME}, in progress\n  read it whole: boom intent show each-reader-feels-welcome\n"
         );
-        assert!(page.text.contains(&says), "{}", page.text);
+        assert!(page.text().contains(&flat(&says)), "{}", page.text());
         assert_eq!(page.json["unit"]["intents"][0]["intent"], WELCOME);
 
         let (standing, _) = support::store(&kit).read().await.unwrap();
@@ -842,7 +865,7 @@ fn an_intent_that_boom_does_not_give() {
         run.file = params(&kit, &under_an_intent());
         let shown = run.finds().await;
         assert_eq!(shown.exit, 1);
-        assert!(shown.stderr.contains(WELCOME), "{}", shown.stderr);
+        assert!(flat(&shown.stderr).contains(WELCOME), "{}", shown.stderr);
         assert_eq!(commits(&run.folder), 1);
     });
 }
@@ -876,7 +899,7 @@ fn a_rule_that_main_holds_already() {
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         let says = format!("Nothing to build: {HOLDS}\n  the rule {WELL}\n  for {WELCOME}\n");
-        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        assert!(shown.stdout().starts_with(&says), "{}", shown.stdout());
         let none = json!([
             {"repository": ROLLWAY, "rule": WELL, "intents": [WELCOME], "why": HOLDS},
         ]);
@@ -886,7 +909,7 @@ fn a_rule_that_main_holds_already() {
         let again = change(&mut run.host, &run.file).await;
         assert_eq!(again.as_ref().unwrap().json["nothing_to_build"], none);
         let again = printed(&again, false);
-        assert_eq!((again.exit, again.stdout), (0, shown.stdout));
+        assert_eq!((again.exit, again.stdout()), (0, shown.stdout()));
         assert_eq!(left(&run.folder), before);
         assert_eq!(support::logged(&kit).await, Vec::<String>::new());
     });
@@ -914,14 +937,14 @@ fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         let says = format!("Nothing to build: Each price shows it.\n  the rule {PRICES}\n");
-        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        assert!(shown.stdout().starts_with(&says), "{}", shown.stdout());
         let (before, logged) = (left(&run.folder), support::logged(&kit).await);
 
         let again = run.changes(None).await;
-        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        assert_eq!((again.exit, &again.stdout()), (0, &shown.stdout()));
         git(&run.folder, &["reset", "--quiet", "--soft", "HEAD~2"]);
         let again = run.changes(None).await;
-        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        assert_eq!((again.exit, &again.stdout()), (0, &shown.stdout()));
         assert_eq!(left(&run.folder), before);
         assert_eq!(support::logged(&kit).await, logged);
         let (standing, _) = support::store(&kit).read().await.unwrap();

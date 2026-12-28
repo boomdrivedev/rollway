@@ -2,85 +2,89 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: sheets
 ---
-== 100 columns, full: false
-Build these 3 units?
-why: it was asked for, the move of the drive from crew
+== 96 columns, full: false
+ Build these 3 units?
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  + the first of two units whose name is long on purpose    chore, 1 point
+ boomdrivedev/rollway
+   1  the first of two units whose name is long on purpose                       chore, 1 point
       The words of the-first-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + the second of two units whose name is long on purpose   chore, 1 point
+   2  the second of two units whose name is long on purpose                      chore, 1 point
       The words of the-second-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + waits for both                                          chore, 1 point
-      Every word of these stands in the sheet, one line under the other. Every word of these stands
-      in the sheet, one line under the other. Every word of these stands in the sheet, one line...
-      after: the second of two units whose name is long on purpose, the first of two units whose
-             name is long on purpose
+   3  waits for both                                                             chore, 1 point
+      Every word of these stands in the sheet, one line under the other. Every word of these
+      stands in the sheet, one line under the other. Every word of these stands in the sheet...
+      after: the second of two units whose name is long on purpose, the first of two units
+      whose name is long on purpose
       Goes to main by itself once its checks pass.
 
-The agents get more words than are shown here. To read them all:
-  rollway show 000000000000000000000000000000a1 --full
+ The agents get more words than are shown here. To read them all:
+   rollway show 000000000000000000000000000000a1 --full
 
-000000000000000000000000000000a1
+ 000000000000000000000000000000a1
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve
 
-== 100 columns, full: true
-Build these 3 units?
-made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
-why: it was asked for, the move of the drive from crew
+== 96 columns, full: true
+ Build these 3 units?
+ made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  + the first of two units whose name is long on purpose    chore, 1 point
-      unit: the-first-of-two-units-whose-name-is-long-on-purpose, 000000000000000000000000000000c1
+ boomdrivedev/rollway
+   1  the first of two units whose name is long on purpose                       chore, 1 point
+      unit: the-first-of-two-units-whose-name-is-long-on-purpose,
+      000000000000000000000000000000c1
       The words of the-first-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + the second of two units whose name is long on purpose   chore, 1 point
-      unit: the-second-of-two-units-whose-name-is-long-on-purpose, 000000000000000000000000000000c2
+   2  the second of two units whose name is long on purpose                      chore, 1 point
+      unit: the-second-of-two-units-whose-name-is-long-on-purpose,
+      000000000000000000000000000000c2
       The words of the-second-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + waits for both                                          chore, 1 point
+   3  waits for both                                                             chore, 1 point
       unit: waits-for-both, 000000000000000000000000000000c3
-      Every word of these stands in the sheet, one line under the other. Every word of these stands
-      in the sheet, one line under the other. Every word of these stands in the sheet, one line
-      under the other. Every word of these stands in the sheet, one line under the other.
-      after: the second of two units whose name is long on purpose, the first of two units whose
-             name is long on purpose
+      Every word of these stands in the sheet, one line under the other. Every word of these
+      stands in the sheet, one line under the other. Every word of these stands in the sheet,
+      one line under the other. Every word of these stands in the sheet, one line under the
+      other.
+      after: the second of two units whose name is long on purpose, the first of two units
+      whose name is long on purpose
       Goes to main by itself once its checks pass.
 
-000000000000000000000000000000a1
+ 000000000000000000000000000000a1
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve
 
 == 60 columns, full: false
-Build these 3 units?
-why: it was asked for, the move of the drive from crew
+ Build these 3 units?
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  + the first of two units whose name is long on purpose
-    chore, 1 point
+ boomdrivedev/rollway
+   1  the first of two units whose name is long on purpose
+      chore, 1 point
       The words of
       the-first-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + the second of two units whose name is long on purpose
-    chore, 1 point
+   2  the second of two units whose name is long on purpose
+      chore, 1 point
       The words of
       the-second-of-two-units-whose-name-is-long-on-purpose.
       Goes to main by itself once its checks pass.
-  + waits for both   chore, 1 point
+   3  waits for both
+      chore, 1 point
       Every word of these stands in the sheet, one line
       under the other. Every word of these stands in the...
       after: the second of two units whose name is long on
-             purpose, the first of two units whose name is
-             long on purpose
+      purpose, the first of two units whose name is long on
+      purpose
       Goes to main by itself once its checks pass.
 
-The agents get more words than are shown here. To read them
-all:
-  rollway show 000000000000000000000000000000a1 --full
+ The agents get more words than are shown here. To read
+ them all:
+   rollway show 000000000000000000000000000000a1 --full
 
-000000000000000000000000000000a1
+ 000000000000000000000000000000a1
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve

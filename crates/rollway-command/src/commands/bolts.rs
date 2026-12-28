@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use livestore_schema::Event as _;
 use rollway_rules::records::{bolt_launch, branch, has, Newest, Places};
-use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, UnitState};
+use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
@@ -433,45 +433,143 @@ pub(super) fn approval_awaited(
     }
 }
 
-/// Where the merge of each open bolt of `standing` whose units have ended
-/// stands, as flume's status of its place gives it, with what each live fix
-/// of it waits for from a person, or why flume gives none, by the bolt's id.
-/// `asks` holds the newest ask for the merge of each.
+/// Where flume says that a started unit stands, or a bolt whose units have
+/// ended.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Stands {
+    /// What a person is told of it: what it waits for from them, where its
+    /// merge stands, or why flume does not say it.
+    pub(super) said: Vec<Change>,
+    /// The head of its branch, where flume gives it.
+    pub(super) head: Option<String>,
+    /// Whether its own place waits for the person.
+    pub(super) is_for_a_person: bool,
+    pub(super) is_under_test: bool,
+    /// Whether the merge queue sent it back.
+    pub(super) is_sent_back: bool,
+    /// Whether the agent of a fix of it waits for the person.
+    pub(super) is_fix_asking: bool,
+    /// Whether a fix of it is at work.
+    pub(super) is_mended: bool,
+}
+
+impl Stands {
+    /// Of `place`, the place of `unit`.
+    fn of(unit: &Followed, place: &Place) -> Stands {
+        let queued = place.submission.as_ref().and_then(|given| given.queued());
+        let queued = queued.map(|(_, queued)| queued);
+        Stands {
+            said: Vec::new(),
+            head: place.head.clone(),
+            is_for_a_person: waits(unit, place).is_some(),
+            is_under_test: queued == Some(Queued::UnderTest),
+            is_sent_back: matches!(queued, Some(Queued::Failed(_))) && !place.is_unsubmitted(),
+            ..Stands::default()
+        }
+    }
+
+    /// That flume does not say it, by the record `why`.
+    fn unsaid(why: Change) -> Stands {
+        Stands {
+            said: vec![why],
+            ..Stands::default()
+        }
+    }
+
+    /// Whether flume does not say where it stands.
+    pub(super) fn is_unsaid(&self) -> bool {
+        let mut said = self.said.iter();
+        said.any(|change| change.change == What::NotRecorded)
+    }
+
+    /// Whether that is as flume gave no answer in time.
+    pub(super) fn is_slow(&self) -> bool {
+        let mut words = self.said.iter().filter_map(|each| each.words.as_deref());
+        self.is_unsaid() && words.any(flume::is_slow)
+    }
+}
+
+/// Where the started unit `unit` stands, by flume's one read of its place.
+pub(super) fn unit_stands(run: &dyn Run, unit: &Unit, clones: &mut Clones) -> Stands {
+    let unsaid = |why: String| {
+        let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
+        Stands::unsaid(change.with_words(why))
+    };
+    let folder = match clones.folder(run, &unit.repository) {
+        Ok(folder) => folder,
+        Err(why) => return unsaid(why),
+    };
+    let unit = Followed {
+        repository: unit.repository.clone(),
+        name: unit.name.clone(),
+        place: flume::place_name(&unit.kind, &unit.name),
+        id: None,
+        folder,
+        given: None,
+    };
+    match flume::status(run, &unit.folder, &unit.place) {
+        Ok(Some(place)) => Stands {
+            said: waits(&unit, &place).into_iter().collect(),
+            ..Stands::of(&unit, &place)
+        },
+        Ok(None) => Stands::default(),
+        Err(why) => unsaid(why),
+    }
+}
+
+/// Where the merge of `bolt` stands, whose units have ended and whose newest
+/// ask is `ask`, as flume's status of its place gives it, with what each live
+/// fix of it waits for from a person.
+pub(super) fn merge_stands(
+    host: &Host,
+    bolt: &Bolt,
+    ask: Option<&MergeAsk>,
+    clones: &mut Clones,
+) -> Stands {
+    let run = &*host.run;
+    let read = followed(bolt, run, clones).and_then(|unit| {
+        let place = flume::status(run, &unit.folder, &unit.place)?;
+        Ok((unit, place))
+    });
+    let (unit, place) = match read {
+        Ok((unit, Some(place))) => (unit, as_told(place, ask)),
+        Ok((_, None)) => return Stands::default(),
+        Err(why) => return Stands::unsaid(change_of(bolt, What::NotRecorded).with_words(why)),
+    };
+    let mut stands = Stands::of(&unit, &place);
+    stands.said = changes(&mut Told::default(), &unit, &place, &[], (host.clock)());
+    for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
+        let asked = asked(run, &unit.fix(fix));
+        let is_asking = asked
+            .as_ref()
+            .is_some_and(|each| each.change == What::Waits);
+        stands.is_fix_asking |= is_asking;
+        stands.is_mended = true;
+        stands.said.extend(asked);
+    }
+    stands
+}
+
+/// [`merge_stands`] of each open bolt of `standing` whose units have ended,
+/// by the bolt's id. `asks` holds the newest ask for the merge of each.
 pub(super) fn merges(
     host: &Host,
     standing: &Standing,
     asks: &BTreeMap<String, MergeAsk>,
     clones: &mut Clones,
-) -> BTreeMap<String, Vec<Change>> {
+) -> BTreeMap<String, Stands> {
     let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
     open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt))
         .map(|bolt| {
-            let run = &*host.run;
-            let read = followed(bolt, run, clones).and_then(|unit| {
-                let place = flume::status(run, &unit.folder, &unit.place)?;
-                Ok((unit, place))
-            });
-            let said = match read {
-                Ok((unit, Some(place))) => {
-                    let place = as_told(place, asks.get(&bolt.bolt));
-                    let now = (host.clock)();
-                    let mut said = changes(&mut Told::default(), &unit, &place, &[], now);
-                    for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
-                        said.extend(asked(run, &unit.fix(fix)));
-                    }
-                    said
-                }
-                Ok((_, None)) => Vec::new(),
-                Err(why) => vec![change_of(bolt, What::NotRecorded).with_words(why)],
-            };
-            (bolt.bolt.clone(), said)
+            let ask = asks.get(&bolt.bolt);
+            (bolt.bolt.clone(), merge_stands(host, bolt, ask, clones))
         })
         .collect()
 }
 
 /// What the place of `unit` waits for from a person, or why flume does not
 /// say it; none where it waits for nobody.
-pub(super) fn asked(run: &dyn Run, unit: &Followed) -> Option<Change> {
+fn asked(run: &dyn Run, unit: &Followed) -> Option<Change> {
     match flume::status(run, &unit.folder, &unit.place) {
         Ok(place) => waits(unit, &place?),
         Err(why) => {

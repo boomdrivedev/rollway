@@ -8,9 +8,11 @@
 
 use rollway_rules::Standing;
 use serde_json::json;
+use weir_terminal::Page;
 
 use super::idle::Idle;
 use super::{Answer, Host, Outcome, Refused};
+use crate::pages;
 use crate::passed;
 use crate::sheet;
 use crate::store::tables::{PassedOver, ProposalColumns};
@@ -39,37 +41,35 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
     if let Some(idle) = &idle {
         idle.tell(host);
     }
-    let mut text = String::new();
+    let mut answer = Answer::new(Page::new(), json!(null));
     let mut listed = Vec::new();
     for proposal in &standing.proposals {
         if !all && !proposal.waits() {
             continue;
         }
         let line = sheet::listed(&standing, proposal, &own(&columns, &proposal.proposal));
-        text.push_str(&line.text);
+        answer.pages.extend(line.pages);
         listed.push(line.json);
     }
     if listed.is_empty() {
-        text.push_str(if all {
-            "no proposal is made\n"
+        answer.then(pages::plain(if all {
+            "no proposal is made"
         } else {
-            "no proposal waits\n"
-        });
+            "no proposal waits"
+        }));
     }
     let section = passed::section(
         over.iter().filter(|act| listed_with(&standing, act, all)),
         Some(&standing.plan),
         &client,
     );
-    text.push_str(&section.text);
-    Ok(Answer {
-        text,
-        json: json!({
-            "proposals": listed,
-            "passed_over": section.json,
-            "run": idle.map(|idle| idle.json(host)),
-        }),
-    })
+    answer.then(section.page);
+    answer.json = json!({
+        "proposals": listed,
+        "passed_over": section.json,
+        "run": idle.map(|idle| idle.json(host)),
+    });
+    Ok(answer)
 }
 
 /// Whether the list gives `act`: an act on a proposal, and, but where
@@ -100,6 +100,7 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, OTHER, ROLLWAY, SIGNATURE};
 
     /// Approved work that nothing runs is said before the list, and not once
@@ -169,12 +170,10 @@ mod tests {
             assert_eq!(warned.take(), "");
             assert_eq!(listed.json["run"]["next"], json!([]));
             assert_eq!(
-                listed.text,
-                format!(
+                listed.text(),flat(&format!(
                     "{waiting}   waiting   {}   adds 2, changes 0, moves 0, drops 0   due: asked, the move of the drive from crew   parts: no owner waiting\n",
                     support::ROLLWAY
-                )
-            );
+                )));
             assert_eq!(listed.json["proposals"].as_array().unwrap().len(), 1);
             assert_eq!(listed.json["proposals"][0]["proposal"], json!(waiting));
 
@@ -198,9 +197,10 @@ mod tests {
                 ]
             );
             assert!(
-                all.text.contains(&format!("{answered}   approved")),
+                all.text()
+                    .contains(&flat(&format!("{answered}   approved"))),
                 "{}",
-                all.text
+                all.text()
             );
         });
     }
@@ -226,15 +226,13 @@ mod tests {
                 "proposal {second} covers {ROLLWAY}, which proposal {first} covers and which waits"
             );
             assert_eq!(
-                listed.text,
-                format!(
+                listed.text(),flat(&format!(
                     "{first}   waiting   {ROLLWAY}   adds 0, changes 0, moves 0, drops 0   due: asked, the move of the drive from crew\n\
                      \n\
                      passed over\n\
                      \x20 2   v1.ProposalMade   proposal {second}   by place {place}   on host {OTHER}\n\
                      \x20     repository-waits: {words}\n"
-                )
-            );
+                )));
             assert_eq!(listed.json["proposals"].as_array().unwrap().len(), 1);
             assert_eq!(listed.json["proposals"][0]["proposal"], json!(first));
             assert_eq!(
@@ -284,7 +282,7 @@ mod tests {
             support::commit_on(&kit, OTHER, "v1.ProposalAnswered", dropped).await;
 
             let listed = proposals(&mut host, false).await.unwrap();
-            assert_eq!(listed.text, "no proposal waits\n");
+            assert_eq!(listed.text(), flat("no proposal waits\n"));
             assert_eq!(listed.json["passed_over"], json!([]));
 
             let all = proposals(&mut host, true).await.unwrap();
@@ -296,11 +294,11 @@ mod tests {
             assert_eq!(over[0]["rule"], "proposal-not-waiting");
             assert_eq!(over[0]["client"], OTHER);
             assert!(
-                all.text.contains(&format!(
+                all.text().contains(&flat(&format!(
                     "\npassed over\n  3   v1.ProposalAnswered   proposal {approved}   by a signature that names no key   on host {OTHER}\n      proposal-not-waiting: "
-                )),
+                ))),
                 "{}",
-                all.text
+                all.text()
             );
         });
     }
@@ -368,11 +366,11 @@ mod tests {
 
             let listed = proposals(&mut host, false).await.unwrap();
             assert!(
-                listed
-                    .text
-                    .ends_with(&format!("   parts: {ada} approved, {sam} sent back\n")),
+                listed.text().ends_with(&flat(&format!(
+                    "   parts: {ada} approved, {sam} sent back\n"
+                ))),
                 "{}",
-                listed.text
+                listed.text()
             );
             let json = proposals(&mut host, false).await.unwrap().json;
             assert_eq!(
@@ -390,12 +388,12 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             assert_eq!(
-                proposals(&mut host, false).await.unwrap().text,
-                "no proposal waits\n"
+                proposals(&mut host, false).await.unwrap().text(),
+                flat("no proposal waits\n")
             );
             assert_eq!(
-                proposals(&mut host, true).await.unwrap().text,
-                "no proposal is made\n"
+                proposals(&mut host, true).await.unwrap().text(),
+                flat("no proposal is made\n")
             );
         });
     }

@@ -1,0 +1,42 @@
+---
+source: crates/rollway-command/src/commands/plan/glance/tests.rs
+expression: "tagged(&page, 80)"
+---
+ <bold>Your plan</>                                         <dim>6 done, 3 at work, 6 to come</>
+
+ <yellow>?</> <bold>7 wait on you</>
+   Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for
+   it  <cyan>rollway run --follow</>
+   Build this unit?                <cyan>rollway approve</>
+   Send this to main? A chain holds in a storm  <cyan>rollway approve --bolt a-chain</>
+   An agent asks a question        <cyan>rollway show an-oil</>
+   A merge came back               <cyan>rollway show a-lighter-shank</>
+   A yes does not verify           <cyan>rollway show a-sign</>
+   A bolt landed without its unit  <cyan>rollway show a-ladder</>
+
+ <bold>lantern</>                                                                 <dim>1 done</>
+   <yellow>?</> The lamp burns one kind of oil                                    <bold>asks you</>
+   <cyan>▶</> A lens throws the light twice as far                               <dim>at work</>
+   <cyan>▶</> A flint lights the lamp                                         <dim>checks run</>
+   <dim>·</> A hook holds the lamp                                                 <dim>next</>
+   <dim>·</> A shade turns the light down                   <dim>after A hook holds the lamp</>
+   <dim>·</> A guard keeps a hand from the       <dim>after A hook holds the lamp and 1 more</>
+     glass while the lamp burns
+   <dim>·</> A spare lamp hangs beside the first                                   <dim>held</>
+
+ <bold>anchor</>                                                                  <dim>5 done</>
+   <yellow>?</> A chain holds in a storm                                 <bold>asks for your yes</>
+   <red>✗</> The anchor is lighter                                            <bold>came back</>
+   <cyan>▶</> The rope stays dry                                              <dim>checks run</>
+   <cyan>▶</> A bell rings in fog                       <dim>came back, and an agent mends it</>
+   <dim>·</> A float marks the anchor                                 <dim>goes to main next</>
+
+ <bold>harbor</>
+   <red>✗</> A ladder goes down to the water                 <bold>its bolt landed without it</>
+   <red>✗</> A sign names the harbor                            <bold>its yes does not verify</>
+
+ <bold>Passed over</>
+   A spare lamp stands by: bolt a-spare-lamp is held
+   Who took each, and where: <cyan>rollway --json plan</>
+
+ <dim>One unit: </><cyan>rollway show <name></><dim>   the done ones: </><cyan>rollway plan --done</>

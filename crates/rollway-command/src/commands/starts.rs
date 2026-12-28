@@ -5,6 +5,7 @@
 
 use rollway_rules::{turns, Standing};
 use serde_json::{json, Value};
+use weir_terminal::{Page, Weight, Words};
 
 use super::answer::units;
 use super::Host;
@@ -74,11 +75,11 @@ impl Starts {
         self.own + self.earlier.len()
     }
 
-    /// The line that names the earlier units before the key signs, broken
-    /// at `width` columns, or nothing where there are none.
-    pub(super) fn asked(&self, width: usize) -> String {
+    /// Adds to `page` the words that name the earlier units before the key
+    /// signs, or nothing where there are none.
+    pub(super) fn ask(&self, page: &mut Page) {
         if self.earlier.is_empty() {
-            return String::new();
+            return;
         }
         let titles: Vec<&str> = self.earlier.iter().map(|each| &*each.title).collect();
         let words = format!(
@@ -86,7 +87,7 @@ impl Starts {
             units(titles.len()),
             titles.join(", ")
         );
-        sheet::under("", &words, width)
+        page.push(Words::new(Weight::Plain, words));
     }
 
     /// How many of the units are from before, after the words that count

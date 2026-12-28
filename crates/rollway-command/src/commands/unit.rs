@@ -1,28 +1,41 @@
-//! `rollway show <unit>`: what a unit of the plan is part of, for the agent
-//! that builds it and for a person: its outcome, the intents that it serves
-//! with how to read each whole, its claims, its bolt with
-//! the goal, the units beside it with their state, what merged before it
-//! and what waits for it, then the acts on it or on its bolt that the store
-//! passed over
+//! `rollway show <unit>`: one unit of the plan whole, for the agent that
+//! builds it and for a person: where it stands, with the question of its
+//! agent or the merge queue's words and the command that answers them; its
+//! outcome, the intents that it serves with how to read each whole, its
+//! claims, its bolt with the goal, the policy, the approval and the owner,
+//! the units beside it with their state, what merged before it and what
+//! waits for it, then the acts on it or on its bolt that the store passed
+//! over
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//! A person can name it by its title, as the plan does.
 
-use rollway_rules::{BoltState, Plan, Standing, Unit};
+use std::collections::BTreeMap;
+
+use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
+use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
-use super::plan::{columns, name_in, state_words, unit_row};
+use super::bolts::{self, Stands};
+use super::follow::What;
+use super::plan::glance::title;
+use super::plan::{approved, name_in, owner_words, policy_words, state_words};
+use super::run::Clones;
 use super::{Answer, Host, Refused, PLAN};
 use crate::boom;
 use crate::intents::{Intents, Purpose, Served};
+use crate::pages;
 use crate::passed;
-use crate::sheet;
-use crate::store::drive_store::{MergedUnit, Reading};
-use crate::store::tables::PassedOver;
+use crate::store::acts::Acts;
+use crate::store::drive_store::{MergeAsk, MergedUnit, Reading};
+use crate::store::tables::{ApprovalColumns, PassedOver};
 
 /// A unit that a word names, with what the store holds about it.
-#[derive(Debug)]
 pub(super) struct Found {
     unit: String,
     merges: Vec<MergedUnit>,
+    acts: Acts,
+    approvals: Vec<ApprovalColumns>,
+    asks: BTreeMap<String, MergeAsk>,
     over: Vec<PassedOver>,
     client: String,
 }
@@ -42,6 +55,9 @@ pub(super) fn or_unit(
         Ok(Some(unit)) => Ok(Found {
             unit: unit.id.clone(),
             merges: reading.merged_units()?,
+            acts: reading.acts()?,
+            approvals: reading.approvals()?,
+            asks: reading.merge_asks()?,
             over: reading.passed_over()?,
             client: reading.client().to_owned(),
         }),
@@ -68,14 +84,117 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         purpose: &purpose,
         drive: drive.as_str(),
     };
+    let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
+    let stands = stands(host, plan, unit, bolt, &found.asks);
+    let why = match unit.state {
+        UnitState::Queued => found.acts.unverified_unit(&unit.id),
+        UnitState::Merged => bolt
+            .filter(|bolt| bolt.is_open() && plan.has_ended_units(&bolt.bolt))
+            .and_then(|bolt| found.acts.unverified_bolt(&bolt.bolt)),
+        UnitState::Started | UnitState::Dropped => None,
+    };
     drawn(
-        plan,
+        standing,
         unit,
         &serves,
+        &On {
+            stands: stands.as_ref(),
+            unverified: why.as_deref(),
+            approvals: &found.approvals,
+        },
         &found.merges,
         &found.over,
         &found.client,
     )
+}
+
+/// Where flume says that `unit` stands, or the merge of its `bolt` once its
+/// units have ended: none on a drive with the cloud, which runs its work
+/// itself, and none where nothing of the two is at work.
+fn stands(
+    host: &Host,
+    plan: &Plan,
+    unit: &Unit,
+    bolt: Option<&Bolt>,
+    asks: &BTreeMap<String, MergeAsk>,
+) -> Option<Stands> {
+    if host.store.syncing().is_some() {
+        return None;
+    }
+    let mut clones = Clones::default();
+    if unit.state == UnitState::Started {
+        return Some(bolts::unit_stands(&*host.run, unit, &mut clones));
+    }
+    let bolt = bolt.filter(|bolt| bolt.is_open() && plan.has_ended_units(&bolt.bolt))?;
+    let ask = asks.get(&bolt.bolt);
+    Some(bolts::merge_stands(host, bolt, ask, &mut clones))
+}
+
+/// What the store and flume hold on a unit and its bolt, beside the plan.
+#[derive(Default)]
+struct On<'a> {
+    stands: Option<&'a Stands>,
+    /// Why the approval that brought the unit, or that changed its bolt's
+    /// units, does not verify.
+    unverified: Option<&'a str>,
+    approvals: &'a [ApprovalColumns],
+}
+
+impl On<'_> {
+    /// Adds to `page` what waits for the person: the question of the unit's
+    /// agent or of a fix's, or the merge queue's words, each whole with the
+    /// command that answers it; why an approval does not verify; and where
+    /// flume does not say where the work stands.
+    fn add(&self, page: &mut Page) {
+        let stands = self.stands.into_iter();
+        for change in stands.flat_map(|stands| &stands.said) {
+            let is_sent_back = self.stands.is_some_and(|stands| stands.is_sent_back);
+            let is_of_a_fix = change.unit.starts_with("fix/");
+            let (state, says) = match change.change {
+                What::SentBack => (State::Failed, "The merge queue sent it back"),
+                What::Waits if is_sent_back && !is_of_a_fix => (State::Waits, "It waits for you"),
+                What::Waits if is_of_a_fix => (State::Waits, "The agent of a fix asks"),
+                What::Waits => (State::Waits, "Its agent asks"),
+                What::UnderTest => (State::AtWork, "The merge queue tests it"),
+                What::NotRecorded => (State::AtWork, "Flume does not say where it is"),
+                _ => continue,
+            };
+            page.blank();
+            page.push(Item::new(state, says).bold());
+            let words = change.words.as_deref().unwrap_or_default();
+            if change.change != What::UnderTest {
+                pages::add(page, Weight::Plain, 2, words);
+            }
+            if let Some(command) = &change.command {
+                page.push(pages::command("Answer it: ", command).inset(2));
+            }
+        }
+        if let Some(why) = self.unverified {
+            page.blank();
+            page.push(Item::new(State::Failed, "A yes does not verify").bold());
+            pages::add(page, Weight::Plain, 2, why);
+        }
+    }
+}
+
+/// A word by which `rollway show` finds `unit` of `standing` and nothing else:
+/// its name, else the shortest start of its id, of 4 digits or more. `over`
+/// holds the acts passed over, whose proposals `rollway show` gives too.
+pub(super) fn word_for(standing: &Standing, over: &[PassedOver], unit: &Unit) -> String {
+    let is_its_own = |word: &str| {
+        let made = standing.proposals.iter().map(|each| &each.proposal);
+        let never = over.iter().filter_map(|act| act.proposal.as_ref());
+        !made.chain(never).any(|id| id.starts_with(word))
+            && matches!(named(&standing.plan, word), Ok(Some(found)) if found.id == unit.id)
+    };
+    if is_its_own(&unit.name) {
+        return unit.name.clone();
+    }
+    let mut starts = (4..unit.id.len()).filter_map(|end| unit.id.get(..end));
+    starts
+        .find(|start| is_its_own(start))
+        .unwrap_or(&unit.id)
+        .to_owned()
 }
 
 /// What a unit is for, and the drive on which its intents are read.
@@ -85,25 +204,25 @@ struct Serves<'a> {
 }
 
 impl Serves<'_> {
-    /// The section's heading, and each intent by its words, its version, its
-    /// state and the command that gives it whole.
-    fn section(&self) -> (&'static str, String) {
-        let heading = if self.purpose.of_its_part {
+    /// Adds to `page` each intent by its words, its version, its state and
+    /// the command that gives it whole.
+    fn add(&self, page: &mut Page) {
+        if self.purpose.intents.is_empty() {
+            return;
+        }
+        page.blank();
+        page.push(Heading::new(if self.purpose.of_its_part {
             "for, as its part of the plan names it"
         } else {
             "for"
-        };
-        let each = self.purpose.intents.iter().map(|intent| {
-            let words = intent.words.iter();
-            let words = words.map(|words| format!("  {}\n", sheet::shown(words.trim())));
+        }));
+        for intent in &self.purpose.intents {
+            let words = intent.words.as_deref().unwrap_or_default();
+            pages::add(page, Weight::Plain, 2, words.trim());
+            pages::add(page, Weight::Plain, 2, &intent.cited());
             let whole = boom::intent_command(&intent.intent, self.drive);
-            format!(
-                "{}  {}\n  read it whole: {whole}\n",
-                words.collect::<String>(),
-                intent.cited()
-            )
-        });
-        (heading, each.collect())
+            page.push(pages::command("read it whole: ", &whole).inset(2));
+        }
     }
 }
 
@@ -111,8 +230,10 @@ impl Serves<'_> {
 /// unit in work before one that ended, since a name is a unit's own only
 /// while it is in work
 /// (an-open-bolt-and-a-unit-in-work-have-their-own-name-in-their-repository);
-/// else by a prefix of its id. Refused naming each where several are.
-fn named<'a>(plan: &'a Plan, given: &str) -> Result<Option<&'a Unit>, Refused> {
+/// else by a prefix of its id; else by its title, and then by the start of
+/// one, whatever the letters' case, a unit in work first there too. Refused
+/// naming each where several are.
+pub(super) fn named<'a>(plan: &'a Plan, given: &str) -> Result<Option<&'a Unit>, Refused> {
     if let Some(unit) = plan.unit(given) {
         return Ok(Some(unit));
     }
@@ -122,18 +243,52 @@ fn named<'a>(plan: &'a Plan, given: &str) -> Result<Option<&'a Unit>, Refused> {
         of(&|unit| unit.name == given),
         of(&|unit| !given.is_empty() && unit.id.starts_with(given)),
     ];
+    if let Some(units) = ways.into_iter().find(|units| !units.is_empty()) {
+        return one_of(given, "names", &units, |unit| &unit.id, "id");
+    }
+    let words = given.trim().to_lowercase();
+    if words.is_empty() {
+        return Ok(None);
+    }
+    let is = |unit: &Unit| title(unit).to_lowercase() == words;
+    let starts = |unit: &Unit| title(unit).to_lowercase().starts_with(&words);
+    let ways: [Vec<&Unit>; 4] = [
+        of(&|unit| unit.in_work() && is(unit)),
+        of(&is),
+        of(&|unit| unit.in_work() && starts(unit)),
+        of(&starts),
+    ];
     let found = ways.into_iter().find(|units| !units.is_empty());
-    match found.unwrap_or_default().as_slice() {
+    let units = found.unwrap_or_default();
+    one_of(
+        given,
+        "is in the titles of",
+        &units,
+        |unit| &unit.name,
+        "name",
+    )
+}
+
+/// The one unit of `units`, which `given` `finds`, or none of none; refused
+/// where they are several, naming each by its `key`, whose word is `word`.
+fn one_of<'a>(
+    given: &str,
+    finds: &str,
+    units: &[&'a Unit],
+    key: impl Fn(&'a Unit) -> &'a String,
+    word: &str,
+) -> Result<Option<&'a Unit>, Refused> {
+    match units {
         [] => Ok(None),
         [one] => Ok(Some(one)),
         several => {
             let each: Vec<String> = several
                 .iter()
-                .map(|unit| format!("{} of {}", unit.id, unit.repository))
+                .map(|unit| format!("{} of {}", key(unit), unit.repository))
                 .collect();
             Err(Refused::Ambiguous {
                 words: format!(
-                    "{given:?} names {} units, {}: give the id",
+                    "{given:?} {finds} {} units, {}: give the {word}",
                     several.len(),
                     each.join(", ")
                 ),
@@ -170,17 +325,78 @@ fn merged_before<'a>(
         .collect()
 }
 
-/// The answer of `unit` of `plan`, which `serves` its intents, whose units merged as `merges`, the
-/// newest last, with the acts of `over` on the unit or on its bolt, as read
-/// by the copy whose client id is `client`.
+/// The kind of `unit` and its points, in words.
+fn kind_words(unit: &Unit) -> String {
+    match unit.points {
+        1 => format!("{}, 1 point", unit.kind),
+        points => format!("{}, {points} points", unit.kind),
+    }
+}
+
+/// `unit` on a line of its own, by its title with the mark of its state, and
+/// `note`.
+fn item(unit: &Unit, note: String) -> Item {
+    let state = match unit.state {
+        UnitState::Queued => State::Next,
+        UnitState::Started => State::AtWork,
+        UnitState::Merged | UnitState::Dropped => State::Done,
+    };
+    Item::new(state, title(unit)).note(note).inset(2)
+}
+
+/// Adds to `page` the section `heading` with an item for each of `units` by
+/// its name, where there are any.
+fn section(page: &mut Page, heading: &str, units: &[&Unit]) {
+    if units.is_empty() {
+        return;
+    }
+    page.blank();
+    page.push(Heading::new(heading));
+    for unit in units {
+        page.push(item(unit, unit.name.clone()));
+    }
+}
+
+/// Adds to `page` the bolt `bolt` of `standing` whole: its goal, its name,
+/// whether it is held, its policy, its newest approval of `approvals` with
+/// each approver, and its owner.
+fn add_bolt(page: &mut Page, standing: &Standing, bolt: &Bolt, approvals: &[ApprovalColumns]) {
+    let state = match bolt.state {
+        BoltState::Open if bolt.held => "open, held",
+        BoltState::Open => "open",
+        BoltState::Closed => "closed",
+    };
+    let approval = approved(approvals, &bolt.bolt).map(|(artifact, of)| {
+        let approvers: Vec<&str> = of.iter().map(|each| each.approver.as_str()).collect();
+        let short = artifact.get(..7).unwrap_or(&artifact).to_owned();
+        format!("approved at {short} by {}", approvers.join(", "))
+    });
+    page.push(Heading::new("its bolt"));
+    for line in [
+        format!("goal: {}", bolt.goal),
+        format!("name: {}, {state}", bolt.name),
+        format!("policy: {}", policy_words(bolt)),
+        approval.unwrap_or_else(|| "approved by nobody".to_owned()),
+        owner_words(standing, &bolt.bolt, &bolt.repository),
+    ] {
+        pages::add(page, Weight::Plain, 2, &line);
+    }
+}
+
+/// The answer of `unit` of `standing`, which `serves` its intents, with what
+/// is held `on` it, where units merged as `merges`, the newest last, and with
+/// the acts of `over` on the unit or on its bolt, as read by the copy whose
+/// client id is `client`. Its page leaves out its id, which the JSON gives.
 fn drawn(
-    plan: &Plan,
+    standing: &Standing,
     unit: &Unit,
     serves: &Serves<'_>,
+    on: &On<'_>,
     merges: &[MergedUnit],
     over: &[PassedOver],
     client: &str,
 ) -> Answer {
+    let plan = &standing.plan;
     let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
     let beside = beside(plan, unit);
     let merged = merged_before(plan, unit, merges);
@@ -190,54 +406,56 @@ fn drawn(
         .filter(|other| other.waits.contains(&unit.id))
         .collect();
 
-    let mut text = columns(&[unit_row(plan, unit)], "unit ");
-    text.push_str(&format!("  id: {}\n", unit.id));
-    text.push_str(&format!("  repository: {}\n", unit.repository));
-    let mut section = |heading: &str, lines: String| {
-        if !lines.is_empty() {
-            text.push_str(&format!("\n{heading}\n{lines}"));
-        }
-    };
-    let words: Vec<String> = unit.words.lines().map(|line| format!("  {line}")).collect();
-    let words: Vec<&str> = words.iter().map(|line| line.trim_end()).collect();
-    let rows = |units: &[&Unit]| units.iter().map(|unit| unit_row(plan, unit)).collect();
-    let table = |rows: Vec<Vec<String>>| columns(&rows, "  ");
-    section("outcome", lines(&words));
-    let (heading, intents) = serves.section();
-    section(heading, intents);
-    let claims: Vec<String> = unit.claims.iter().map(|each| format!("  {each}")).collect();
-    section("claims", lines(&claims));
+    let mut page = Page::new();
+    page.push(Heading::new(title(unit)).note(kind_words(unit)));
+    let words = format!(
+        "{}, {}, in {}",
+        unit.name,
+        state_words(unit.state),
+        unit.repository
+    );
+    page.push(Words::new(Weight::Plain, words));
+    on.add(&mut page);
+    if !unit.words.trim().is_empty() {
+        page.blank();
+        page.push(Heading::new("outcome"));
+        pages::add(&mut page, Weight::Plain, 2, unit.words.trim_end());
+    }
+    serves.add(&mut page);
+    if !unit.claims.is_empty() {
+        page.blank();
+        page.push(Heading::new("claims"));
+        pages::add(&mut page, Weight::Plain, 2, &unit.claims.join("\n"));
+    }
+    page.blank();
     match bolt {
         Some(bolt) => {
-            let state = match bolt.state {
-                BoltState::Open if bolt.held => "open   held",
-                BoltState::Open => "open",
-                BoltState::Closed => "closed",
-            };
-            let goal = format!("  goal: {}\n", bolt.goal);
-            section(&format!("bolt {}   {state}", bolt.name), goal);
-            section("beside it in the bolt", table(rows(&beside)));
+            add_bolt(&mut page, standing, bolt, on.approvals);
+            section(&mut page, "beside it in the bolt", &beside);
         }
         None => {
-            section("no bolt", "  it lands on its own\n".to_owned());
-            section("beside it with no bolt", table(rows(&beside)));
+            page.push(Heading::new("no bolt"));
+            let words = "it lands on its own\nRollway records no owner of it";
+            pages::add(&mut page, Weight::Plain, 2, words);
+            section(&mut page, "beside it with no bolt", &beside);
         }
     }
-    let landed = merged.iter().map(|(unit, revision)| {
-        let short = revision.get(..7).unwrap_or(revision);
-        vec![unit.name.clone(), short.to_owned()]
-    });
-    section("merged before it", table(landed.collect()));
-    let after = waiting
-        .iter()
-        .map(|unit| vec![unit.name.clone(), state_words(unit.state).to_owned()]);
-    section("waits for it", table(after.collect()));
+    let waits: Vec<&Unit> = unit.waits.iter().filter_map(|id| plan.unit(id)).collect();
+    section(&mut page, "it waits for", &waits);
+    if !merged.is_empty() {
+        page.blank();
+        page.push(Heading::new("merged before it"));
+        for (unit, revision) in &merged {
+            let short = revision.get(..7).unwrap_or(revision);
+            page.push(item(unit, format!("{}, {short}", unit.name)));
+        }
+    }
+    section(&mut page, "waits for it", &waiting);
     let on_it = |act: &&PassedOver| {
         act.unit.as_deref() == Some(&unit.id)
             || (act.bolt.is_some() && act.bolt == unit.bolt && act.unit.is_none())
     };
     let passed = passed::section(over.iter().filter(on_it), Some(plan), client);
-    text.push_str(&passed.text);
 
     let listed = |units: &[&Unit]| -> Vec<Value> {
         let each = units.iter();
@@ -249,9 +467,9 @@ fn drawn(
     shown["claims"] = json!(unit.claims);
     let intents = serves.purpose.intents.iter();
     shown["intents"] = intents.map(Served::json).collect();
-    Answer {
-        text,
-        json: json!({
+    let mut answer = Answer::new(
+        page,
+        json!({
             "unit": shown,
             "bolt": bolt.map(|bolt| json!({
                 "bolt": bolt.bolt,
@@ -272,13 +490,9 @@ fn drawn(
             "waits_for_it": listed(&waiting),
             "passed_over": passed.json,
         }),
-    }
-}
-
-/// `lines`, each ended by a new line.
-fn lines(lines: &[impl AsRef<str>]) -> String {
-    let ended = lines.iter().map(|line| format!("{}\n", line.as_ref()));
-    ended.collect()
+    );
+    answer.then(passed.page);
+    answer
 }
 
 /// `unit` of `plan` as JSON, with neither its words nor its claims.
@@ -300,6 +514,8 @@ mod tests {
     use rollway_rules::UnitState;
     use weir_resident::kit::{self, Setup};
 
+    use super::super::follow::world::{Step, World, FIX};
+    use super::super::follow::Change;
     use super::super::run::tests::{bolt, plan, unit};
     use super::*;
     use crate::commands::show::show;
@@ -310,7 +526,7 @@ mod tests {
     /// The bolt `the-bolt` of `first`, merged, `second`, started, which
     /// waited for it, and `third`, which waits for `second`; the bolt
     /// `other`; and the units `tidy`, queued, and `swept`, merged.
-    fn a_plan() -> Plan {
+    fn a_plan() -> Standing {
         let mut units = vec![
             unit(1, Some(1), "first", &[]),
             unit(2, Some(1), "second", &[1]),
@@ -323,7 +539,7 @@ mod tests {
         units[1].state = UnitState::Started;
         units[5].state = UnitState::Merged;
         let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other")];
-        plan(bolts, units).standing.plan
+        plan(bolts, units).standing
     }
 
     /// What a unit of no intent is for.
@@ -351,34 +567,27 @@ mod tests {
     /// another bolt.
     #[test]
     fn a_unit_of_a_bolt() {
-        let plan = a_plan();
-        let answer = drawn(&plan, &plan.units[1], &nothing(), &merges(&[6, 1]), &[], "");
+        let standing = a_plan();
+        let plan = &standing.plan;
+        let answer = drawn(
+            &standing,
+            &plan.units[1],
+            &nothing(),
+            &On::default(),
+            &merges(&[6, 1]),
+            &[],
+            "",
+        );
         assert_eq!(
-            answer.text,
+            answer.text(),
             format!(
-                "unit second   change   3 pts   started   waits for first\n\
-                 \x20 id: {}\n\
-                 \x20 repository: {ROLLWAY}\n\
-                 \n\
-                 outcome\n\
-                 \x20 The words of second.\n\
-                 \n\
-                 claims\n\
-                 \x20 {CLAIM}\n\
-                 \n\
-                 bolt the-bolt   open\n\
-                 \x20 goal: The goal of the-bolt.\n\
-                 \n\
-                 beside it in the bolt\n\
-                 \x20 first   change   3 pts   merged\n\
-                 \x20 third   change   3 pts   queued   waits for second\n\
-                 \n\
-                 merged before it\n\
-                 \x20 first   aaaaaaa\n\
-                 \n\
-                 waits for it\n\
-                 \x20 third   queued\n",
-                id(0xc2)
+                "second change, 3 points second, started, in {ROLLWAY} \
+                 outcome The words of second. claims {CLAIM} \
+                 its bolt goal: The goal of the-bolt. name: the-bolt, open \
+                 policy: the branch's policy approved by nobody owner: Rollway recorded none \
+                 beside it in the bolt done first first next third third \
+                 it waits for done first first merged before it done first first, aaaaaaa \
+                 waits for it next third third"
             )
         );
         let json = answer.json;
@@ -395,13 +604,36 @@ mod tests {
     /// no bolt names no unit that ended.
     #[test]
     fn a_merged_unit_and_a_unit_with_no_bolt() {
-        let mut plan = a_plan();
-        plan.units[1].state = UnitState::Merged;
-        let answer = drawn(&plan, &plan.units[0], &nothing(), &merges(&[1, 2]), &[], "");
+        let mut standing = a_plan();
+        standing.plan.units[1].state = UnitState::Merged;
+        let plan = &standing.plan;
+        let answer = drawn(
+            &standing,
+            &plan.units[0],
+            &nothing(),
+            &On::default(),
+            &merges(&[1, 2]),
+            &[],
+            "",
+        );
         assert_eq!(answer.json["merged_before"], json!([]));
-        assert!(!answer.text.contains("merged before it"), "{}", answer.text);
+        assert!(
+            !answer.text().contains("merged before it"),
+            "{}",
+            answer.text()
+        );
 
-        let answer = drawn(&plan, &plan.units[4], &nothing(), &merges(&[6, 1]), &[], "");
+        let answer = drawn(
+            &standing,
+            &plan.units[4],
+            &nothing(),
+            &On::default(),
+            &merges(&[6, 1]),
+            &[],
+            "",
+        );
+        let words = "no bolt it lands on its own Rollway records no owner of it";
+        assert!(answer.text().contains(words), "{}", answer.text());
         assert_eq!(answer.json["bolt"], Value::Null);
         assert_eq!(answer.json["beside"], json!([]));
         assert_eq!(answer.json["merged_before"], json!([]));
@@ -411,7 +643,8 @@ mod tests {
     /// other unit of the bolt.
     #[test]
     fn the_acts_passed_over_on_the_unit_and_its_bolt() {
-        let plan = a_plan();
+        let standing = a_plan();
+        let plan = &standing.plan;
         let act = |number, bolt: Option<u8>, unit: Option<u8>| PassedOver {
             number,
             bolt: bolt.map(|n| id(0xb0 + n)),
@@ -426,7 +659,7 @@ mod tests {
             act(5, None, None),
         ];
         let numbers = |unit: &Unit| -> Vec<i64> {
-            let json = drawn(&plan, unit, &nothing(), &[], &over, "").json;
+            let json = drawn(&standing, unit, &nothing(), &On::default(), &[], &over, "").json;
             let acts = json["passed_over"].as_array().unwrap().iter();
             acts.map(|act| act["number"].as_i64().unwrap()).collect()
         };
@@ -438,7 +671,7 @@ mod tests {
     /// of its id; none; and a name or a prefix that several share.
     #[test]
     fn the_unit_that_a_word_names() {
-        let mut plan = a_plan();
+        let mut plan = a_plan().plan;
         plan.units[0].name = "tidy".into();
         let given = |word: &str| named(&plan, word).map(|unit| unit.map(|unit| unit.id.clone()));
         assert_eq!(given(&id(0xc3)), Ok(Some(id(0xc3))));
@@ -489,5 +722,219 @@ mod tests {
                 "{none:?}"
             );
         });
+    }
+
+    /// A unit by its whole title in small letters and by its first two words;
+    /// the one in work before one that ended; and a name before a title.
+    #[test]
+    fn a_unit_by_its_title() {
+        let mut plan = a_plan().plan;
+        plan.units[2].words = "A greeting says your name\n\nIt reads it.".into();
+        plan.units[0].words = "The lamp is lit\n\nAt dusk.".into();
+        plan.units[4].words = "The lamp is lit\n\nAgain.".into();
+        plan.units[3].words = "tidy\n\nA title that is a name.".into();
+        let given = |word: &str| named(&plan, word).map(|unit| unit.map(|unit| unit.id.clone()));
+        for word in [
+            "a greeting says your name",
+            " A GREETING says",
+            "a greeting",
+        ] {
+            assert_eq!(given(word), Ok(Some(id(0xc3))), "{word}");
+        }
+        assert_eq!(given("the lamp is lit"), Ok(Some(id(0xc5))));
+        assert_eq!(given("tidy"), Ok(Some(id(0xc5))));
+        assert_eq!(given("greeting says"), Ok(None));
+        assert_eq!(given("  "), Ok(None));
+    }
+
+    /// The start of the titles of two units in work: refused, with each by its
+    /// name and its repository.
+    #[test]
+    fn a_start_of_two_titles() {
+        let mut plan = a_plan().plan;
+        plan.units[1].words = "A greeting says your name\n\nOne.".into();
+        plan.units[4].words = "A greeting is short\n\nTwo.".into();
+        plan.units[4].repository = "example/anchor".into();
+        let refused = named(&plan, "a greeting").unwrap_err();
+        let Refused::Ambiguous { words, next } = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(
+            words,
+            format!(
+                "\"a greeting\" is in the titles of 2 units, second of {ROLLWAY}, \
+                 tidy of example/anchor: give the name"
+            )
+        );
+        assert_eq!(next, [PLAN]);
+        let one = named(&plan, "a greeting is").unwrap().unwrap();
+        assert_eq!(one.id, id(0xc5));
+    }
+
+    /// A unit of a held, manual bolt that two members approved at one head and
+    /// that a member owns by an intent: its text gives all of it, and its
+    /// title in place of its id.
+    #[test]
+    fn a_unit_gives_its_bolt_whole() {
+        const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
+        const INTENT: &str = "rollways-work-has-one-owner@3c1d9e0a7b52";
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            let units = [support::unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let by = "member-7f3a";
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
+            write(&host, "v2.BoltPolicySet", policy).await;
+            for approver in [by, "member-91c2"] {
+                let yes = json!({
+                    "bolt": bolt, "artifact": "4e1f0a29c0".repeat(4), "approver": approver,
+                    "at": AT, "signature": support::SIGNATURE,
+                });
+                write(&host, "v2.BoltApproved", yes).await;
+            }
+            let hold = json!({"bolt": bolt, "by": by, "at": AT});
+            write(&host, "v1.BoltHeld", hold).await;
+            let owned = json!({
+                "bolt": bolt, "repository": ROLLWAY, "branch": "bolt/the-bolt",
+                "owner": ADA, "from": "intent", "intent": INTENT, "at": AT,
+            });
+            write(&host, "v4.BoltOwned", owned).await;
+            let answer = show(&mut host, Some("first"), false).await.unwrap();
+            let whole = format!(
+                "its bolt goal: The goal of the-bolt. name: the-bolt, open, held \
+                 policy: manual approved at 4e1f0a2 by member-7f3a, member-91c2 \
+                 owner: {ADA}, the owner of {INTENT}"
+            );
+            assert!(answer.text().contains(&whole), "{}", answer.text());
+            assert!(!answer.text().contains(&id(0xc1)), "{}", answer.text());
+            assert_eq!(answer.json["unit"]["id"], json!(id(0xc1)));
+        });
+    }
+
+    /// The unit `first` of the bolt `the-bolt`, started, and merged where
+    /// `is_merged`, on a host whose flume is a [`World`].
+    async fn begun(kit: &kit::Kit, is_merged: bool) -> (crate::commands::Host, World) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        host.run = Box::new(world.clone());
+        let (bolt, first) = (id(0xb1), id(0xc1));
+        let units = [support::unit(&first, Some(&bolt), "first", &[])];
+        approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        let start = json!({
+            "unit": first, "place": PLACE, "branch": "bolt/the-bolt", "at": AT,
+        });
+        write(&host, "v1.UnitStarted", start).await;
+        if is_merged {
+            let merge = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "b".repeat(40), "at": AT,
+            });
+            write(&host, "v1.UnitMerged", merge).await;
+        }
+        (host, world)
+    }
+
+    /// The question of a started unit's agent, whole with the command that
+    /// answers it; and that flume does not say it, where it is slow.
+    #[test]
+    fn a_unit_gives_the_question_and_its_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = begun(&kit, false).await;
+            let question = "Which color does the greeting take? Blue is calm, and red is loud. \
+                            The page holds both today.";
+            let asks = json!({"waiting_on": {
+                "act": "retry", "stage": "code", "why": "answer", "words": question,
+            }});
+            world.goes("change--first", &[Step::Is(asks)]);
+            let answer = show(&mut host, Some("first"), false).await.unwrap();
+            let whole = format!(
+                "waits for you Its agent asks {question} Answer it: flume retry change--first \
+                 --stage code --words \"<your answer>\" --repository /clones/rollway outcome"
+            );
+            assert!(answer.text().contains(&whole), "{}", answer.text());
+
+            world.goes("change--first", &[Step::Slow]);
+            let answer = show(&mut host, Some("first"), false).await.unwrap();
+            let slow = "at work Flume does not say where it is";
+            assert!(answer.text().contains(slow), "{}", answer.text());
+        });
+    }
+
+    /// The merge queue's words of a bolt whose merge it sent back, and the
+    /// command that asks again; and a fix's agent that asks.
+    #[test]
+    fn a_unit_gives_a_merge_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = begun(&kit, true).await;
+            crate::flume::submit(&world, "/clones/rollway".as_ref(), "bolt--the-bolt").unwrap();
+            let words = "#3 failed on main: sh check.sh.";
+            let failed = json!({"read": {"found": {"submission": {
+                "id": "3", "state": {"failed": {"words": words}},
+            }}}});
+            let back = json!({
+                "submission": failed,
+                "waiting_on": {"act": "retry", "why": "refused", "words": "past its fixes"},
+            });
+            world.goes("bolt--the-bolt", &[Step::Is(back)]);
+            let answer = show(&mut host, Some("first"), false).await.unwrap();
+            for says in [
+                &format!("failed The merge queue sent it back {words}"),
+                "waits for you It waits for you past its fixes Answer it: \
+                 flume retry bolt--the-bolt --submission --repository /clones/rollway",
+            ] {
+                assert!(answer.text().contains(says), "{says}: {}", answer.text());
+            }
+
+            let mended = json!({
+                "submission": failed,
+                "fixes": [{"name": "the-bolt-1", "place": FIX, "ended": "live"}],
+            });
+            world.goes("bolt--the-bolt", &[Step::Is(mended)]);
+            let asks = json!({"waiting_on": {
+                "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
+            }});
+            world.goes(FIX, &[Step::Is(asks)]);
+            let answer = show(&mut host, Some("first"), false).await.unwrap();
+            let asked = format!(
+                "waits for you The agent of a fix asks Which color? Answer it: \
+                 flume retry {FIX} --stage code"
+            );
+            assert!(answer.text().contains(&asked), "{}", answer.text());
+        });
+    }
+
+    /// A command longer than a line breaks outside its quotes, each line but
+    /// the last with a backslash, and its lines joined are the command.
+    #[test]
+    fn a_command_breaks_outside_its_quotes() {
+        let command = "flume retry change--first --stage code --words \"<your answer>\" \
+                       --repository '/clones/a long folder of this host/rollway'";
+        let change = Change {
+            command: Some(command.into()),
+            ..Change::of(ROLLWAY, "first", What::Waits).with_words("Which color?")
+        };
+        let stands = Stands {
+            said: vec![change],
+            is_for_a_person: true,
+            ..Stands::default()
+        };
+        let mut page = Page::new();
+        let on = On {
+            stands: Some(&stands),
+            ..On::default()
+        };
+        on.add(&mut page);
+        let text = page.render(&weir_terminal::Look::plain(60));
+        let (_, shown) = text.split_once("Answer it: ").unwrap();
+        let lines: Vec<&str> = shown.lines().map(str::trim).collect();
+        assert!(lines.len() > 1, "{text}");
+        let (last, broken) = lines.split_last().unwrap();
+        assert!(broken.iter().all(|line| line.ends_with(" \\")), "{text}");
+        assert!(!last.ends_with('\\'), "{text}");
+        let joined: Vec<&str> = lines
+            .iter()
+            .map(|line| line.trim_end_matches(" \\"))
+            .collect();
+        assert_eq!(joined.join(" "), command);
     }
 }

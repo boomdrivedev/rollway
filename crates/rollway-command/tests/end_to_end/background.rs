@@ -319,13 +319,14 @@ fn a_killed_run_loses_nothing() {
     });
     let plan = rollway(runs.home.path(), &["plan"], "");
     let text = String::from_utf8(plan.stdout).unwrap();
-    let line = text.lines().next().unwrap();
-    assert!(
-        line.starts_with("Nothing runs on this drive since "),
-        "{text}"
-    );
-    let rest = "M, and 1 unit waits for it. Start it: rollway run --follow";
-    assert!(line.replace(" UTC", "").ends_with(rest), "{text}");
+    // The words wrap at the width, so they are compared on one line.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.starts_with("Your plan 1 at work"), "{text}");
+    let (_, line) = text
+        .split_once("Nothing runs on this drive since ")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("and 1 unit waits for it"), "{text}");
+    assert!(line.contains("rollway run --follow"), "{text}");
 
     runs.lands("first");
     let mut again = runs.command(&runs.bin("rollway"));

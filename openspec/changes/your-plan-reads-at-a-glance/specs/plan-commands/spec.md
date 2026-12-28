@@ -4,7 +4,7 @@
 
 ### Requirement: The plan says first how much is done, at work and to come
 
-The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, how many units are done, at work and to come, each number of 0 left out. A merged unit is done, a started one at work, and a queued one to come. A dropped unit SHALL count nowhere. Where no unit is at work or to come and nothing waits for the person, the plan SHALL say that nothing is left to do.
+The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, how many units are done, at work and to come, each number of 0 left out. A merged unit is done, a started one at work, and a queued one to come. A dropped unit SHALL count nowhere. Where no unit is at work or to come, no bolt whose units have merged is still to land, and nothing waits for the person, the plan SHALL say that nothing is left to do.
 
 #### Scenario: The counts
 
@@ -18,7 +18,7 @@ The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, 
 
 ### Requirement: The plan gives next what waits for the person
 
-After its counts, the plan's text SHALL give how many things wait for the person, and each on one line in the person's words with the one command that answers it: that nothing runs the work, each waiting proposal, each manual bolt whose units have merged and that no approval lets through, each question of a unit's or a fix's agent, each merge that came back, and each unit whose approval does not verify, in this order. Where nothing waits, it SHALL give none of these lines.
+After its counts, the plan's text SHALL give how many things wait for the person, and each on one line in the person's words with the one command that answers it: that nothing runs the work, each waiting proposal, each manual bolt that lacks its approval, each question of an agent, each merge that came back and that no agent mends, each approval that does not verify, and each unit that its bolt landed without, in this order. Where nothing waits, it SHALL give none of these lines.
 
 #### Scenario: A question and a merge that came back
 
@@ -60,21 +60,38 @@ After what waits, the plan's text SHALL give each repository with a unit that is
 
 ### Requirement: A unit's line says where it stands or what it waits for
 
-A started unit's line SHALL say `asks you` where its agent waits for the person, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `held` in a held bolt, `after` and the title of the first unit that it waits for and that has not merged, with how many more, `next` where its turn has come, and else `later`. A unit whose approval does not verify SHALL have the mark of a failure and say that its yes does not verify.
-
+A started unit's line SHALL say `asks you` where its agent waits for the person, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `held` in a held bolt, `after` and the title of the first unit that it waits for and that has not merged, with how many more, `next` where its turn has come, and else `later`.
 #### Scenario: Queued units
 
 - **WHEN** a plan holds a queued unit whose turn has come, one that waits for it, one that waits for both, and one in a held bolt
 - **THEN** they say `next`, `after` with the first's title, `after` with the first's title and `and 1 more`, and `held`
 
+### Requirement: A unit that failed has the mark of a failure
+
+A started unit that the merge queue sent back, and whose place waits for the person, SHALL have the mark of a failure and say `came back`. A unit whose approval does not verify SHALL have that mark and say that its yes does not verify.
+
+#### Scenario: Two units that failed
+
+- **WHEN** a plan holds a started unit that the merge queue sent back and that flume waits on the person for, and a queued unit whose approval does not verify
+- **THEN** each has the mark of a failure, the first with `came back` and the second with the words that its yes does not verify
+
 ### Requirement: A bolt whose units have merged has a line until it lands
 
-An open bolt that holds a merged unit and no queued or started one SHALL have a line under its repository by its goal, with the mark of its state. It SHALL say `asks for your yes` where it lacks an approval that its policy needs, `came back` where the merge queue sent it back, `asks you` where a fix's agent waits for the person, `held` where it is held, `checks run` where its merge is under test, and else `goes to main next`. The counts of units SHALL not count it.
+An open bolt that holds a merged unit and no queued or started one SHALL have a line under its repository by its goal, with the mark of its state. It SHALL say `asks for your yes` where it lacks an approval that its policy needs, `came back` where the merge queue sent it back, `held` where it is held, `checks run` where its merge is under test, that its yes does not verify where that of its units does not, and else `goes to main next`. The counts of units SHALL not count it.
 
 #### Scenario: Three bolts that have ended
 
 - **WHEN** three bolts whose units have merged are printed, one manual with no approval, one under test and one that came back
 - **THEN** each has one line by its goal, with `asks for your yes`, `checks run` and `came back`
+
+### Requirement: A bolt that an agent mends says so
+
+Where a fix of an ended bolt is at work, the bolt's line SHALL say `came back, and an agent mends it` with the mark of work, and the plan SHALL not give the merge among what waits for the person. Where the fix's agent waits for the person, the line SHALL say `asks you` instead, and the question waits.
+
+#### Scenario: A merge that an agent mends
+
+- **WHEN** the merge queue sent a bolt back, a fix of it is at work, and the plan is printed before and after the fix's agent asks a question
+- **THEN** the bolt's line says first `came back, and an agent mends it`, and nothing of it waits for the person, and then `asks you`, and its question waits
 
 ### Requirement: The units under a repository stand by what they need
 

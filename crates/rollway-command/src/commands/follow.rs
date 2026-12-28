@@ -25,8 +25,8 @@
 //! says to the drive's file, and a second `rollway run --follow` prints
 //! that ([`super::watch`]) and asks flume nothing.
 //!
-//! In a terminal the last line of a [`Screen`] counts how long an agent has
-//! been at work, or names what it waits for
+//! In a terminal the last line of a [`Screen`], the look's live line, counts
+//! how long an agent has been at work, or names what it waits for
 //! (each-wait-names-whom-or-what-it-waits-on). A read that flume does not
 //! answer in time is asked again after 30 seconds, and [`Silence`] says so
 //! and ends the waiting once flume answered nothing for 30 minutes.
@@ -44,6 +44,7 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::children::Run;
+use weir_terminal::{LiveLine, Page, Weight, Words};
 
 use super::bolts::{approval_awaited, as_told, change_of, Bolts};
 use super::idle::Idle;
@@ -56,6 +57,7 @@ use super::{
 use crate::background::{Folder, Lines, Lock, Read, Yes};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, Fix, OwnTask, Place, Queued, Waiting};
+use crate::pages;
 use crate::store::drive_store::{MergeAsk, Reading};
 
 /// How long a look waits for the next where something changed.
@@ -65,21 +67,54 @@ const SOON: Duration = Duration::from_secs(2);
 const LATE: Duration = Duration::from_secs(10);
 
 /// How long it waits after a read that flume did not answer in time.
-const SLOW: Duration = Duration::from_secs(30);
+pub(super) const SLOW: Duration = Duration::from_secs(30);
 
 /// How long flume may answer nothing before the waiting ends.
 const SILENT: Duration = Duration::from_secs(30 * 60);
 
-/// How often the last line of a terminal is drawn.
-const TICK: Duration = Duration::from_secs(1);
+/// How often the last line of a terminal is drawn, so that its mark turns.
+const TICK: Duration = Duration::from_millis(100);
+
+/// How often a run in the background looks whether it can begin.
+const BEGINS: Duration = Duration::from_secs(1);
+
+/// The last line of a terminal while a command waits: its words before how
+/// long that goes on, those right behind it, and a note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Live {
+    pub before: String,
+    pub time: Duration,
+    pub after: String,
+    pub note: Option<&'static str>,
+}
+
+impl Live {
+    fn new(before: impl Into<String>, time: Duration, after: impl Into<String>) -> Live {
+        Live {
+            before: before.into(),
+            time,
+            after: after.into(),
+            note: None,
+        }
+    }
+
+    /// The line as the look draws it.
+    pub fn line(&self) -> LiveLine {
+        let line = LiveLine::new(&self.before, &self.after);
+        match self.note {
+            Some(note) => line.note(note),
+            None => line,
+        }
+    }
+}
 
 /// Draws the last line of a terminal in place, or takes it away.
-pub type Last = Box<dyn FnMut(Option<&str>)>;
+pub type Last = Box<dyn FnMut(Option<&Live>)>;
 
 /// Where a command says its lines as it goes, and what stops its waiting.
 /// Its last line is gone once it is dropped.
 pub struct Screen {
-    /// Says one line or more, as text or as JSON.
+    /// Says one record or more, as pages or as JSON.
     pub say: Box<dyn FnMut(&Answer)>,
     /// The last line, which says what goes on now, or none where the lines
     /// go to a file, to a pipe or to a program.
@@ -112,18 +147,18 @@ impl Screen {
         }
     }
 
-    /// Waits for `time`, with `line` as the last line at each second of it,
-    /// and gives whether the person stopped it.
+    /// Waits for `time`, with `line` as the last line, drawn anew at each
+    /// [`TICK`] of it, and gives whether the person stopped it.
     pub(super) async fn stopped_within(
         &mut self,
         time: Duration,
-        line: &dyn Fn() -> Option<String>,
+        line: &dyn Fn() -> Option<Live>,
     ) -> bool {
         let end = Instant::now() + time;
         loop {
             let mut next = end;
             if let Some(last) = &mut self.last {
-                last(line().as_deref());
+                last(line().as_ref());
                 next = end.min(Instant::now() + TICK);
             }
             if tokio::time::timeout_at(next, &mut self.stop).await.is_ok() {
@@ -196,7 +231,7 @@ impl Silence {
         let end = Instant::now() + SLOW;
         let line = || {
             let left = end.saturating_duration_since(Instant::now());
-            Some(slow_words(left))
+            Some(slow_line(left, self.answered.elapsed()))
         };
         if screen.stopped_within(SLOW, &line).await {
             Waited::Stopped
@@ -210,6 +245,12 @@ impl Silence {
 pub(super) fn slow_words(left: Duration) -> String {
     let left = left.as_secs_f64().ceil();
     format!("Flume is slow to answer; asked again in {left} s")
+}
+
+/// The last line while flume is slow, which it has been for `slow`: that it
+/// is asked again once `left` is over.
+pub(super) fn slow_line(left: Duration, slow: Duration) -> Live {
+    Live::new(format!("{}, slow for", slow_words(left)), slow, "")
 }
 
 /// How long flume was silent when a waiting ends, in words.
@@ -348,15 +389,19 @@ impl Change {
         }
     }
 
-    /// The change as a line for a person, and as its JSON.
+    /// The change as a record for a person, and as its JSON.
     pub fn answer(&self) -> Answer {
+        Answer::new(self.page(), json!(self))
+    }
+
+    /// The change as a record, which begins with one word of what happened,
+    /// the same in each look, then the unit, the words and, last, the
+    /// command that answers it.
+    fn page(&self) -> Page {
         let stage = self.stage.as_deref();
         if self.change == What::Slow {
             // It is of no unit.
-            return Answer {
-                text: format!("{}\n", self.words.as_deref().unwrap_or_default()),
-                json: json!(self),
-            };
+            return pages::plain(self.words.as_deref().unwrap_or_default());
         }
         let word = match self.change {
             What::Started => "started",
@@ -389,13 +434,9 @@ impl Change {
             let words: Vec<&str> = words.split_whitespace().collect();
             text.push_str(&format!("  {}", words.join(" ")));
         }
-        if let Some(command) = &self.command {
-            text.push_str(&format!(": {command}"));
-        }
-        text.push('\n');
-        Answer {
-            text,
-            json: json!(self),
+        match &self.command {
+            Some(command) => pages::one(pages::command(&format!("{text}: "), command)),
+            None => pages::one(Words::new(Weight::Plain, text)),
         }
     }
 }
@@ -815,52 +856,43 @@ fn doing(unit: &Followed, place: &Place, stage: &AtStage) -> Doing {
 
 /// The last line of a terminal while the agents `doing` work, or none where
 /// none does: that of the one at work longest, and how many more there are.
-/// What an agent calls its own task is cut to `most` characters, where one
-/// is given.
+/// Where nobody knows since when that one works, it says for how long this
+/// command has `watched`.
 pub(super) fn last_line<'a>(
     doing: impl Iterator<Item = &'a Doing>,
     now: OffsetDateTime,
-    most: Option<usize>,
-) -> Option<String> {
+    watched: Duration,
+) -> Option<Live> {
+    let since = |began: OffsetDateTime| Duration::try_from(now - began).unwrap_or_default();
     let mut doing: Vec<&Doing> = doing.collect();
     doing.sort_by_key(|each| (each.began.is_none(), each.began));
     let (first, more) = doing.split_first()?;
-    let mut line = format!("{}  ", columns(&first.stage, &first.unit));
-    match &first.waits {
-        Some(own) => {
-            line.push_str("waits for what it started");
-            if let Some(since) = own.since {
-                line.push_str(&format!(" {} ago", length(since, now)));
-            }
-            if let Some(what) = &own.description {
-                let mut what: Vec<char> = what.chars().filter(|c| !c.is_control()).collect();
-                if let Some(most) = most.filter(|most| what.len() > *most) {
-                    what.truncate(most.saturating_sub(1));
-                    what.push('…');
-                }
-                line.push_str(&format!(": {}", String::from_iter(what)));
-            }
-        }
-        None => {
-            line.push_str("at work");
-            if let Some(began) = first.began {
-                line.push_str(&format!(" for {}", length(began, now)));
+    let who = format!("{} {}:", first.stage, first.unit);
+    let more = match more.len() {
+        0 => String::new(),
+        1 => ", and 1 more agent runs".to_owned(),
+        more => format!(", and {more} more agents run"),
+    };
+    Some(match (&first.waits, first.began) {
+        (Some(own), _) => {
+            let what = own.description.iter();
+            let what: String = what.map(|what| format!(": {what}")).collect();
+            let waits = format!("{who} waits for what it started");
+            match own.since {
+                Some(began) => Live::new(waits, since(began), format!(" ago{what}{more}")),
+                None => Live::new(format!("{waits}{what}, watched for"), watched, more),
             }
         }
-    }
-    match more.len() {
-        0 => {}
-        1 => line.push_str(", and 1 more agent runs"),
-        more => line.push_str(&format!(", and {more} more agents run")),
-    }
-    Some(line)
+        (None, Some(began)) => Live::new(format!("{who} at work for"), since(began), more),
+        (None, None) => Live::new(format!("{who} at work, watched for"), watched, more),
+    })
 }
 
 impl Told {
     /// The last line of a terminal while the agent of this unit alone
     /// works.
-    pub(super) fn last_line(&self, now: OffsetDateTime) -> Option<String> {
-        last_line(self.doing.iter(), now, None)
+    pub(super) fn last_line(&self, now: OffsetDateTime, watched: Duration) -> Option<Live> {
+        last_line(self.doing.iter(), now, watched)
     }
 }
 
@@ -1121,12 +1153,12 @@ pub async fn follow_for(
             own = store.map(|store| Yes { number: yes, store });
         }
         if own.as_ref().is_some_and(|yes| folder.is_reading(yes)) {
-            return Ok(Answer {
-                text: "another run has read the yes, and does its work\n".to_owned(),
-                json: json!({"done": false, "next": [next_command(host, FOLLOW)]}),
-            });
+            return Ok(Answer::new(
+                pages::plain("another run has read the yes, and does its work"),
+                json!({"done": false, "next": [next_command(host, FOLLOW)]}),
+            ));
         }
-        if screen.stopped_within(TICK, &|| None).await {
+        if screen.stopped_within(BEGINS, &|| None).await {
             return Ok(stopped(host));
         }
     }
@@ -1228,6 +1260,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
     let mut fixes: Vec<LiveFix> = Vec::new();
     let mut silence = Silence::new();
+    let begun = Instant::now();
     let mut has_passed = false;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
@@ -1314,7 +1347,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 }
             } else {
                 wait = next_look(wait, !looked.said.is_empty());
-                let line = || last_line(doing.iter(), (host.clock)(), None);
+                let line = || last_line(doing.iter(), (host.clock)(), begun.elapsed());
                 if screen.stopped_within(wait, &line).await {
                     return Ok(stopped(host));
                 }
@@ -1800,14 +1833,12 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
 fn done(next: Option<String>) -> Answer {
     let done = "done: nothing of the plan is left to run";
     match next {
-        None => Answer {
-            text: format!("{done}\n"),
-            json: json!({"done": true}),
-        },
-        Some(next) => Answer {
-            text: format!("{done}, and a proposal waits for your answer: {next}\n"),
-            json: json!({"done": true, "next": [next]}),
-        },
+        None => Answer::new(pages::plain(done), json!({"done": true})),
+        Some(next) => {
+            let done = format!("{done}, and a proposal waits for your answer: ");
+            let page = pages::one(pages::command(&done, &next));
+            Answer::new(page, json!({"done": true, "next": [next]}))
+        }
     }
 }
 
@@ -1823,18 +1854,19 @@ pub(super) fn outcome_of(host: &Host, value: &Value) -> Outcome {
         _ => stopped(host),
     };
     Ok(Answer {
-        text: answer.text,
         json: value.clone(),
+        ..answer
     })
 }
 
 /// The answer to a person who stopped the waiting.
 fn stopped(host: &Host) -> Answer {
     let next = next_command(host, FOLLOW);
-    Answer {
-        text: format!("stopped following: what runs goes on. Follow it again: {next}\n"),
-        json: json!({"done": false, "next": [next]}),
-    }
+    let words = "stopped following: what runs goes on. Follow it again: ";
+    Answer::new(
+        pages::one(pages::command(words, &next)),
+        json!({"done": false, "next": [next]}),
+    )
 }
 
 /// A flume of the tests that goes on as its places do: it keeps its
@@ -1851,7 +1883,7 @@ pub(super) mod world {
     use weir_resident::children::{Call, Ended};
 
     use super::*;
-    use crate::commands::support::{self, ROLLWAY};
+    use crate::commands::support::{self, record, ROLLWAY};
 
     /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
     pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
@@ -2260,17 +2292,33 @@ pub(super) mod world {
         OffsetDateTime::parse(support::NOW, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
+    /// `line` in words, with its time as whole seconds and its note after a
+    /// bar.
+    pub(in crate::commands) fn words_of(line: &Live) -> String {
+        let note = line.note.map(|note| format!(" | {note}"));
+        format!(
+            "{} {}s{}{}",
+            line.before,
+            line.time.as_secs(),
+            line.after,
+            note.unwrap_or_default()
+        )
+    }
+
     /// A screen that keeps each record and each last line that it is given,
-    /// none where a line is taken away.
+    /// none where a line is taken away, and a line drawn again as one.
     pub(in crate::commands) fn terminal(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Option<String>>>>) {
         let shown: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
         let (said, drawn) = (Arc::clone(&shown), Arc::clone(&shown));
         let screen = Screen {
-            say: Box::new(move |answer| said.lock().unwrap().push(Some(answer.text.clone()))),
+            say: Box::new(move |answer| said.lock().unwrap().push(Some(record(answer)))),
             last: Some(Box::new(move |line| {
-                drawn.lock().unwrap().push(line.map(str::to_owned));
+                let (line, mut drawn) = (line.map(words_of), drawn.lock().unwrap());
+                if drawn.last() != Some(&line) {
+                    drawn.push(line);
+                }
             })),
             lines: None,
             stop: Box::pin(stop),
@@ -2298,13 +2346,15 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        at, begins_anew, between, queued, screen, support_now, terminal, ticks, works, Step, World,
-        FIX,
+        at, begins_anew, between, queued, screen, support_now, terminal, ticks, words_of, works,
+        Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
     use crate::commands::run;
-    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
+    use crate::commands::support::{
+        self, approved, flat, id, made_bolt, no_bolt, record, records, unit,
+    };
     use crate::events::Event;
     use crate::flume::Launch;
     use crate::store::DriveStore;
@@ -2346,11 +2396,11 @@ mod tests {
         let follow = follow(host, None, &mut screen);
         let outcome = tokio::time::timeout(day, follow).await.unwrap();
         let told = told.lock().unwrap();
-        (told.iter().map(|each| each.text.clone()).collect(), outcome)
+        (records(&told), outcome)
     }
 
     fn done(outcome: Outcome) {
-        let text = outcome.unwrap().text;
+        let text = record(&outcome.unwrap());
         assert_eq!(text, "done: nothing of the plan is left to run\n");
     }
 
@@ -2392,9 +2442,9 @@ mod tests {
                 world.launched(),
                 ["bolt--the-bolt", "change--first", "change--second"]
             );
-            let shown = super::super::plan::plan(&mut host).await.unwrap();
-            let merged = "  bolt the-bolt   merged   ccccccc on main\n";
-            assert!(shown.text.contains(merged), "{}", shown.text);
+            let shown = super::super::plan::plan(&mut host, false).await.unwrap();
+            let nothing_left = "Your plan 2 done Nothing is left to do.";
+            assert!(shown.text().starts_with(nothing_left), "{}", shown.text());
             assert_eq!(shown.json["repositories"][0]["merged"][0]["commit"], C);
             let places = world.calls("status");
             assert!(
@@ -2455,9 +2505,9 @@ mod tests {
             let (mut screen, _) = screen(async {});
             let answer = follow(&mut host, None, &mut screen).await.unwrap();
             assert!(
-                answer.text.contains("rollway run --follow"),
+                answer.text().contains(&flat("rollway run --follow")),
                 "{}",
-                answer.text
+                answer.text()
             );
             support::last_ran(&host, "2026-12-11T08:51:00Z");
             let warned = support::warned(&mut host);
@@ -2643,8 +2693,9 @@ mod tests {
             assert!(left.contains(&format!("second: {words}")), "{left}");
             assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
 
-            let shown = super::super::plan::plan(&mut host).await.unwrap();
-            assert!(shown.text.contains(words), "{}", shown.text);
+            let shown = super::super::plan::plan(&mut host, false).await.unwrap();
+            let line = "failed second its bolt landed without it";
+            assert!(shown.text().contains(line), "{}", shown.text());
             let merged = &shown.json["repositories"][0]["merged"][0];
             assert_eq!(merged["units"][0]["name"], "second");
 
@@ -2703,7 +2754,8 @@ mod tests {
     }
 
     /// A bolt that Sluice sends back is said with its words, by the follow
-    /// and by the plan, with the command that flume waits for.
+    /// and by the plan's JSON, with the command that flume waits for; the
+    /// plan's text says that it came back.
     #[test]
     fn a_bolt_sent_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -2720,20 +2772,28 @@ mod tests {
             }));
             let steps = [failed.clone(), failed.clone(), failed, Step::Lands(C)];
             world.goes("bolt--the-bolt", &steps);
-            let mut shown = String::new();
+            let mut shown = Answer::new(Page::new(), Value::Null);
             for _ in 0..6 {
                 super::super::run::run(&mut host, None).await.unwrap();
                 for place in &world.launched()[1..] {
                     let _ = flume::status(&world, "/clones/rollway".as_ref(), place);
                 }
-                shown = super::super::plan::plan(&mut host).await.unwrap().text;
-                if shown.contains("sent back") {
+                shown = super::super::plan::plan(&mut host, false).await.unwrap();
+                if shown.text().contains("came back") {
                     break;
                 }
             }
             let retry = "flume retry bolt--the-bolt --submission --repository /clones/rollway";
-            for part in ["sent back bolt/the-bolt", words, retry] {
-                assert!(shown.contains(part), "{part}: {shown}");
+            let text = shown.text();
+            for part in [
+                "A merge came back rollway show first",
+                "failed The goal of the-bolt came back",
+            ] {
+                assert!(text.contains(part), "{part}: {text}");
+            }
+            let merge = shown.json["repositories"][0]["bolts"][0]["merge"].to_string();
+            for part in [words, retry] {
+                assert!(merge.contains(part), "{part}: {merge}");
             }
             let (said, outcome) = followed(&mut host).await;
             assert!(said.contains(words) && said.contains(retry), "{said}");
@@ -3004,7 +3064,7 @@ mod tests {
             }
             let answer = super::super::run::run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["unrecorded"][0]["name"], "asks");
-            assert!(answer.text.contains(todo), "{}", answer.text);
+            assert!(answer.text().contains(&flat(todo)), "{}", answer.text());
         });
     }
 
@@ -3111,7 +3171,7 @@ mod tests {
         let mut told = Told::default();
         let said = changes(&mut told, &unit, &at("starting", "no"), &[], now);
         assert_eq!(
-            said[0].answer().text,
+            record(&said[0].answer()),
             "waits     tidy  at code  no terminal of flume's opens it, so start it in one: \
              sh -c \"$(flume status chore--tidy --json --repository '/my clones/atlas' | jq -r '.status.places[0].agent.printed')\"\n"
         );
@@ -3177,12 +3237,13 @@ mod tests {
         /// The same as lines.
         fn sees(&mut self, seconds: i64, status: Value) -> String {
             let changes = self.changes(seconds, status);
-            changes.iter().map(|each| each.answer().text).collect()
+            changes.iter().map(|each| record(&each.answer())).collect()
         }
 
         fn line(&self, seconds: i64) -> Option<String> {
             let now = support_now() + time::Duration::seconds(seconds);
-            self.told.last_line(now)
+            let line = self.told.last_line(now, Duration::from_secs(9));
+            line.as_ref().map(words_of)
         }
     }
 
@@ -3231,7 +3292,10 @@ mod tests {
         ];
         let said = looks.changes(60, at(&stages, "claude", A));
         let start = said.last().unwrap();
-        assert_eq!(start.answer().text, "apply     greeting  a Claude begins\n");
+        assert_eq!(
+            record(&start.answer()),
+            "apply     greeting  a Claude begins\n"
+        );
         assert_eq!(start.given, None);
     }
 
@@ -3252,10 +3316,7 @@ mod tests {
         }]});
         let said = looks.sees(0, place);
         assert_eq!(said, format!("code      {works}"));
-        assert_eq!(
-            looks.line(5).unwrap(),
-            "code      greeting  at work for 1m 5s"
-        );
+        assert_eq!(looks.line(5).unwrap(), "code greeting: at work for 65s");
     }
 
     /// A fix that a bolt names begins with nothing given.
@@ -3466,8 +3527,8 @@ mod tests {
         );
     }
 
-    /// The last line counts at each second, goes before each record, and is
-    /// gone at the end; a screen with none gets the records alone.
+    /// The live line counts on, goes before each record, and is gone at the
+    /// end; a screen with none gets the records alone.
     #[test]
     fn the_last_line_of_a_follow() {
         for is_terminal in [true, false] {
@@ -3491,10 +3552,7 @@ mod tests {
                 drop(screen);
                 let shown = shown.lock().unwrap().clone();
                 let lines: Vec<&str> = shown.iter().flatten().map(String::as_str).collect();
-                let counts = [
-                    "code      tidy  at work for 0s",
-                    "code      tidy  at work for 1s",
-                ];
+                let counts = ["code tidy: at work for 0s", "code tidy: at work for 1s"];
                 assert!(
                     lines.starts_with(&[&records[..2], &counts].concat()),
                     "{lines:?}"
@@ -3508,17 +3566,52 @@ mod tests {
         }
     }
 
-    /// The last line of an agent at work, with and without a known start,
-    /// and of one that waits for what it started last.
+    /// A record begins with its word, in color and in plain text: the word is
+    /// what an eye and a search find, and no mark stands before it.
     #[test]
-    fn the_last_line_of_one_agent() {
+    fn a_record_keeps_its_first_word() {
+        let of = |change: What, command: Option<&str>| Change {
+            stage: Some("code".into()),
+            branch: Some("main".into()),
+            commit: Some(A.into()),
+            command: command.map(str::to_owned),
+            ..Change::of("example/anchor", "tidy", change)
+        };
+        for (change, word) in [
+            (of(What::Started, None), "started"),
+            (of(What::Done, None), "code"),
+            (of(What::UnderTest, None), "checks"),
+            (of(What::SentBack, None), "sent back"),
+            (of(What::Landed, None), "landed"),
+            (of(What::Waits, Some("flume retry chore--tidy")), "waits"),
+        ] {
+            let page = change.page();
+            let (plain, color) = (
+                weir_terminal::Look::plain(80),
+                weir_terminal::Look::color(80),
+            );
+            for look in [plain, color] {
+                let line = page.render(&look);
+                assert!(line.starts_with(&format!(" {word:<9} tidy")), "{line:?}");
+                // A command alone has a color.
+                let is_dressed = look == color && change.command.is_some();
+                assert_eq!(line.contains('\u{1b}'), is_dressed, "{line:?}");
+            }
+        }
+    }
+
+    /// The live line of an agent at work, with and without a known start,
+    /// and of one that waits for what it started last. Where no start is
+    /// known it says how long the command has watched.
+    #[test]
+    fn the_live_line_of_an_agent() {
         let mut looks = Looks::new(&[], true);
         looks.sees(0, code("begun", 1, "base"));
         let line = |looks: &Looks| looks.line(130).unwrap();
-        assert_eq!(line(&looks), "code      greeting  at work for 2m 10s");
+        assert_eq!(line(&looks), "code greeting: at work for 130s");
         let mut late = Looks::new(&[], false);
         late.sees(0, code("begun", 1, "base"));
-        assert_eq!(line(&late), "code      greeting  at work");
+        assert_eq!(line(&late), "code greeting: at work, watched for 9s");
 
         let since = |seconds: i64| {
             (support_now() + time::Duration::seconds(130 - seconds)).unix_timestamp()
@@ -3527,17 +3620,17 @@ mod tests {
         let listener = json!({"id": "1", "description": "listen", "since": since(900)});
         let unnamed = json!({"id": "3", "description": null, "since": since(275)});
         for (tasks, waits) in [
-            (json!([suite]), " 4m 35s ago: run the suite"),
-            (json!([unnamed]), " 4m 35s ago"),
-            (json!([suite, listener]), " 4m 35s ago: run the suite"),
-            (json!([]), ""),
+            (json!([suite]), " 275s ago: run the suite"),
+            (json!([unnamed]), " 275s ago"),
+            (json!([suite, listener]), " 275s ago: run the suite"),
+            (json!([]), ", watched for 9s"),
         ] {
             let mut place = code("begun", 1, "base");
             place["agent"]["state"] = json!("waiting");
             place["agent"]["own_work"] = json!("yes");
             place["agent"]["own_tasks"] = tasks;
             looks.sees(120, place);
-            let expected = format!("code      greeting  waits for what it started{waits}");
+            let expected = format!("code greeting: waits for what it started{waits}");
             assert_eq!(line(&looks), expected);
         }
     }
@@ -3560,12 +3653,14 @@ mod tests {
             last_line(
                 doing.iter(),
                 support_now() + time::Duration::seconds(60),
-                None,
+                Duration::ZERO,
             )
+            .as_ref()
+            .map(words_of)
         };
-        let expected = "code      first  at work for 50s, and 2 more agents run";
+        let expected = "code first: at work for 50s, and 2 more agents run";
         assert_eq!(line(&all).as_deref(), Some(expected));
-        let expected = "code      late  at work for 30s, and 1 more agent runs";
+        let expected = "code late: at work for 30s, and 1 more agent runs";
         assert_eq!(line(&all[..2]).as_deref(), Some(expected));
         assert_eq!(line(&[]), None);
     }
@@ -3619,9 +3714,12 @@ mod tests {
             done(follow(&mut host, None, &mut screen).await);
             let shown = shown.lock().unwrap().clone();
             for left in [30, 29, 1] {
-                let line = format!("Flume is slow to answer; asked again in {left} s");
-                let count = shown.iter().filter(|each| each.as_ref() == Some(&line));
-                assert_eq!(count.count(), 1, "{line}: {shown:?}");
+                let line = format!("Flume is slow to answer; asked again in {left} s, slow for ");
+                let mut lines = shown.iter().flatten();
+                assert!(
+                    lines.any(|each| each.starts_with(&line)),
+                    "{line}: {shown:?}"
+                );
             }
             assert!(!shown.contains(&Some(SLOWLY.to_owned())), "{shown:?}");
         });
@@ -3640,7 +3738,7 @@ mod tests {
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
             follow(&mut host, None, &mut screen).await.unwrap();
             let told = told.lock().unwrap();
-            let said: String = told.iter().map(|each| each.text.clone()).collect();
+            let said: String = records(&told);
             for line in [
                 SLOWLY,
                 "code      tidy  a Claude begins, with the unit's words\n",
@@ -3739,9 +3837,9 @@ mod tests {
                 assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
                 assert_eq!(answer.json["started"], json!([]));
                 assert!(
-                    answer.text.starts_with("a run is at work"),
+                    answer.text().starts_with(&flat("a run is at work")),
                     "{}",
-                    answer.text
+                    answer.text()
                 );
                 assert!(others.0.lock().unwrap().calls.is_empty());
 
@@ -3752,7 +3850,11 @@ mod tests {
             let ((_, outcome), ()) = tokio::join!(followed(&mut first), passes);
             done(outcome);
             let answer = run::run(&mut beside, None).await.unwrap();
-            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+            assert!(
+                answer.text().starts_with(&flat("nothing to do")),
+                "{}",
+                answer.text()
+            );
         });
     }
 

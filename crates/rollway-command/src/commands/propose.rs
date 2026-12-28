@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
+use crate::pages;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -128,17 +129,14 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
         let look = Look::of(host, id, false);
         sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
     });
-    let words = format!("proposal {id} is made\n");
-    Ok(match drawn {
-        Some(sheet) => Answer {
-            text: format!("{words}\n{}", sheet.text),
-            json: json!({"proposal": id, "sheet": sheet.json}),
-        },
-        None => Answer {
-            text: words,
-            json: json!({"proposal": id, "sheet": null}),
-        },
-    })
+    let mut made = pages::plain(&format!("proposal {id} is made"));
+    let Some(mut sheet) = drawn else {
+        return Ok(Answer::new(made, json!({"proposal": id, "sheet": null})));
+    };
+    made.blank();
+    sheet.first(made);
+    sheet.json = json!({"proposal": id, "sheet": sheet.json});
+    Ok(sheet)
 }
 
 /// The `v5.ProposalPartsSet` at change 0 of the proposal that the
@@ -180,6 +178,7 @@ mod tests {
     use super::*;
     use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
     use crate::sign::soft::{Made, SoftKeys};
 
@@ -278,8 +277,7 @@ mod tests {
                 }]
             );
             assert_eq!(
-                answer.text,
-                format!(
+                answer.text(),flat(&format!(
                     "proposal {made} is made\n\
                      \n\
                      Build these 3 units?\n\
@@ -289,23 +287,22 @@ mod tests {
                      \x20 A drive plans with Rollway's commands.\n\
                      \x20   new\n\
                      \x20   Goes to main by itself once its checks pass.\n\
-                     \x20   + rollways commands       change, 5 points\n\
+                     \x20   1  rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
                      \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
-                     \x20   + signed answers          change, 3 points\n\
+                     \x20   2  signed answers          change, 3 points\n\
                      \x20       A member's key signs the answer.\n\
                      \x20       after: rollways commands\n\
                      \n\
                      {FLUME}\n\
-                     \x20 + move to the next parser   chore, 1 point\n\
+                     \x20 3  move to the next parser   chore, 1 point\n\
                      \x20     Goes to main by itself once its checks pass.\n\
                      \n\
                      The agents get more words than are shown here. To read them all:\n\
                      \x20 rollway show {made} --full\n\
                      \n\
                      {made}\n"
-                )
-            );
+                )));
         });
     }
 
@@ -397,7 +394,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let plan = crate::commands::plan::plan(&mut host).await.unwrap();
+            let plan = crate::commands::plan::plan(&mut host, false).await.unwrap();
             assert_eq!(named(&plan.json["repositories"]), order);
         });
     }
@@ -486,7 +483,7 @@ mod tests {
             );
             let printed = printed(&outcome, true);
             assert_eq!(printed.exit, 1);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             assert_eq!(value["error"]["kind"], "refused");
             assert_eq!(value["error"]["rule"], "repository-waits");
             let words = value["error"]["message"].as_str().unwrap();

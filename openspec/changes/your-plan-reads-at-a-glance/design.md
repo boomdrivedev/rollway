@@ -73,6 +73,7 @@ The words of what waits:
 | an agent's question | `An agent asks a question` | `rollway show <unit>` |
 | a merge sent back | `A merge came back` | `rollway show <first unit of the bolt>` |
 | an approval that does not verify | `A yes does not verify` | `rollway show <unit>` |
+| a unit that its bolt landed without | `A bolt landed without its unit` | `rollway show <unit>` |
 
 "What waits" is one list that one function makes, so work that another change
 lets wait adds a row there and nowhere else.
