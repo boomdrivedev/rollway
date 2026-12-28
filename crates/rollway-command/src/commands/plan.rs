@@ -24,8 +24,8 @@ use rollway_rules::{Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Un
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
-use super::bolts;
-use super::follow::{Change, Piece, What};
+use super::bolts::{self, Unanswered};
+use super::follow::{Change, Piece, What, SLOW_WORK};
 use super::idle::Idle;
 use super::run::Clones;
 use super::{Answer, Host, Outcome, Refused};
@@ -66,28 +66,42 @@ pub async fn plan(host: &mut Host) -> Outcome {
     if let Some(idle) = &idle {
         idle.tell(host);
     }
+    let mut unanswered = Unanswered::default();
     let said = match idle {
         Some(_) => {
             let mut clones = Clones::default();
-            let mut said = bolts::merges(host, &standing, &mut clones);
-            said.extend(asks(&*host.run, &standing, &mut clones));
+            let mut said = bolts::merges(host, &standing, &mut clones, &mut unanswered);
+            let units = asks(&*host.run, &standing, &mut clones, &mut unanswered);
+            said.extend(units);
             said
         }
         None => BTreeMap::new(),
     };
     let mut answer = drawn(&standing, &approvals, &merged, &said, &over, &client);
+    if unanswered.line || unanswered.status {
+        answer.text.insert_str(0, &format!("{SLOW_WORK}\n"));
+        answer.json["slow"] = json!(SLOW_WORK);
+    }
     answer.json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
     Ok(answer)
 }
 
 /// What the agent of each started unit of `standing` waits for from a
-/// person, or why flume does not say it, by the unit's id. A run's places
-/// belong to the drive, so no window is told of it. Once a read gets no
-/// answer in time, no other is made.
-fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<String, Vec<Change>> {
+/// person, or why flume refuses to say it, by the unit's id. A run's places
+/// belong to the drive, so no window is told of it. Once a place's one line
+/// gets no answer in time, which `unanswered` says, no other is asked for.
+fn asks(
+    run: &dyn Run,
+    standing: &Standing,
+    clones: &mut Clones,
+    unanswered: &mut Unanswered,
+) -> BTreeMap<String, Vec<Change>> {
     let units = standing.plan.units.iter();
     let mut asks = BTreeMap::new();
     for unit in units.filter(|unit| unit.state == UnitState::Started) {
+        if unanswered.line {
+            break;
+        }
         let asked = match clones.folder(run, &unit.repository) {
             Ok(folder) => bolts::asked(
                 run,
@@ -99,18 +113,18 @@ fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<Str
                     folder,
                     given: None,
                 },
+                unanswered,
             ),
+            Err(why) if flume::is_slow(&why) => {
+                unanswered.line = true;
+                None
+            }
             Err(why) => {
-                let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
+                let change = Change::of(&unit.repository, &unit.name, What::NotRead);
                 Some(change.with_words(why))
             }
         };
-        let Some(asked) = asked else { continue };
-        let is_slow = asked.words.as_deref().is_some_and(flume::is_slow);
-        asks.insert(unit.id.clone(), vec![asked]);
-        if is_slow {
-            break;
-        }
+        asks.extend(asked.map(|asked| (unit.id.clone(), vec![asked])));
     }
     asks
 }
@@ -1150,8 +1164,9 @@ mod tests {
     }
 
     /// The question of a started unit's agent, in a bolt and in none, with
-    /// the command that answers it; and of the first unit that flume does
-    /// not answer for in time, that alone, with no read of another.
+    /// the command that answers it. Where flume is slow the plan says that
+    /// once, and nothing reads as lost; and once a place's one line is slow,
+    /// flume is asked for no other.
     #[test]
     fn a_unit_whose_agent_asks() {
         kit::run(Setup::default(), |kit| async move {
@@ -1189,12 +1204,31 @@ mod tests {
                 assert_eq!(unit["asks"][0]["words"], "Which color?");
             }
 
+            // One whose words alone are late is said to wait, and the next one
+            // is asked for.
+            world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+            world.0.lock().unwrap().line_takes = None;
+            let answer = plan(&mut host).await.unwrap();
+            let lines: Vec<&str> = answer.text.lines().collect();
+            assert_eq!(lines.iter().filter(|line| **line == SLOW_WORK).count(), 1);
+            for name in ["change--first", "chore--tidy"] {
+                let line = format!("whose words flume gives here: flume status {name}");
+                assert!(answer.text.contains(&line), "{}", answer.text);
+            }
+            assert!(!answer.text.contains("still going"), "{}", answer.text);
+            world.0.lock().unwrap().takes = None;
+
             world.goes("change--first", &[Step::Slow]);
             let before = world.calls("status").len();
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(world.calls("status").len(), before + 1);
             let unit = &answer.json["repositories"][0]["bolts"][0]["units"][0];
-            assert_eq!(unit["asks"][0]["change"], "not_recorded");
+            assert_eq!(unit["asks"], json!([]));
+            assert_eq!(answer.json["slow"], SLOW_WORK);
+            assert_eq!(answer.text.matches(SLOW_WORK).count(), 1);
+            for lost in ["not recorded change", "not read", "still going"] {
+                assert!(!answer.text.contains(lost), "{lost}: {}", answer.text);
+            }
         });
     }
 }

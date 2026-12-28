@@ -76,17 +76,26 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives what a piece's agent asks
 
-On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the pieces with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the pieces with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`.
 
 #### Scenario: A question of an agent
 
 - **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
 - **THEN** the plan gives the question with the `flume retry` that answers it, and the unit's `asks` holds the same
 
+### Requirement: A slow flume makes nothing of the plan read as lost
+
+`rollway plan` SHALL ask for a unit's place by its one line first, and for its whole status only where the place can wait for a person. Where flume gives no answer in time, the plan SHALL say once, first, `Flume is slow to answer; the work goes on`, and SHALL give nothing of it as not recorded. Where a one line got no answer, it SHALL ask flume for no other unit.
+
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says so of the first, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives neither as not recorded, and flume is not asked for the second
+
+#### Scenario: A question whose words come late
+
+- **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
+- **THEN** the plan says once that flume is slow, and gives that the unit waits on an answer with the `flume status` that shows it
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 

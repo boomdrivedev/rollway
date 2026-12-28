@@ -66,7 +66,11 @@ launches)
   ;;
 status)
   [ -e "$here/place--$of" ] || refuses "no place $of stands on this host"
-  if [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then
+  if [ "$3" = --line ]; then
+    state=working
+    if [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then state='1 on its branch · open'; fi
+    echo "{\"lines\": {\"lines\": [{\"stage\": \"code\", \"run\": 1, \"tasks\": null, \"state\": \"$state\"}]}}"
+  elif [ "$of" = the-bolt ] && [ ! -e "$here/lands--$of" ]; then
     echo '{"status": {"places": [{"waiting_on": {"act": "retry", "why": "unsubmitted"}}]}}'
   else
     echo '{"status": {"places": [{"current": "code", "stages": [{"name": "code", "state": "begun", "starts": 1}], "agent": {"program": "claude", "started": "yes"}}]}}'

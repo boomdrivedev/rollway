@@ -351,7 +351,7 @@ Where an account's `host.toml` attaches the drive's store of Rollway to the clou
 
 ### Requirement: A pass that cannot read flume first does nothing
 
-Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, or its write does, the answer SHALL name each unit that flume launched and why its start is not recorded, and the next pass SHALL record it. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
+Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, or its write does, the answer SHALL name each unit that flume launched, why its start is not recorded, and that the next pass records it, and the next pass SHALL record it by the one launch. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
 
 #### Scenario: flume does not answer
 
@@ -361,7 +361,7 @@ Where flume does not answer the first read of a pass, or refuses it, `rollway ru
 #### Scenario: The read after the launches fails
 
 - **WHEN** flume takes a unit's launch and refuses the read after it
-- **THEN** the answer names the unit as launched and not recorded, with flume's words
+- **THEN** the answer names the unit as launched and not recorded, with flume's words and that the next pass records it
 
 #### Scenario: A follow whose first read is slow
 
@@ -478,7 +478,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal, its last line SHALL say, while an agent works and nothing new comes, how long the agent has been at work, changed in place. Where flume's status says that the agent waits while something it started runs, the line SHALL say so instead, with since when and what where flume names them. Each record SHALL take the line's place, and the line SHALL be gone at the end. Into a file, a pipe or with `--json`, a follow SHALL print no such line.
+Where a follow prints text to a terminal, its last line SHALL say, while an agent works and nothing new comes, how long the agent has been at work, changed in place. Where the look read the whole status, and it says that the agent waits for something it started, the line SHALL say so instead, with since when and what. Each record SHALL take the line's place, and the line SHALL be gone at the end. Into a file, a pipe or with `--json`, a follow SHALL print no such line.
 
 #### Scenario: An agent at work
 
@@ -502,17 +502,40 @@ Where a follow prints text to a terminal, its last line SHALL say, while an agen
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume gives no answer to a read within the read's limit, a follow SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again after that time, its first pass included. In a terminal that SHALL be the last line, changed in place, and elsewhere one record until flume answers. Of such a read it SHALL NOT say that a piece is not recorded or not started.
+Where flume takes longer than 30 seconds for a read of a place, a follow SHALL say `Flume is slow to answer; the work goes on`, and SHALL go on with the other places, launches and ends. Where a read of its launches or of a clone gets no answer in time, it SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again then, its first pass included. It SHALL say either once until flume answers in time, in a terminal as the last line.
 
 #### Scenario: One slow status
 
 - **WHEN** flume gives no answer in time to one status of a piece, and answers the next
 - **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the piece lands
 
+#### Scenario: Three units under a flume that takes a minute
+
+- **WHEN** flume takes 60 seconds for each answer about a place, and three units are at work, one of which asks a question
+- **THEN** each unit is said as started and as landed, the question is said, flume's slowness is said once, and nothing reads as lost
+
 #### Scenario: A slow read after a launch
 
 - **WHEN** flume takes a unit's launch and gives no answer in time to the read after it
 - **THEN** the follow says that flume is slow, a later pass records the unit's start, and flume holds one launch of it
+
+### Requirement: Only what the plan lacks reads as not recorded
+
+`rollway run` SHALL say `not recorded` only of a start or an end that flume holds and the plan does not, with that the next pass records it. It SHALL say `not read` of what flume refuses to say, and neither of a read that got no answer in time.
+
+#### Scenario: A start that a stopped run did not read
+
+- **WHEN** flume made a start, and the run was stopped before it read it
+- **THEN** the next pass records the start, and launches the unit no second time
+
+### Requirement: A follow asks for a place in flume's short form
+
+A follow SHALL learn each start and each end from `flume launches --after` its own position. It SHALL read what a place does by `flume status --line`, and ask for the whole status only where the line gives another stage, run or state, or, at most every 30 seconds, where the place can wait for a person. It SHALL read each place apart, so that a slow one holds back no other, no launch and no landing.
+
+#### Scenario: An agent that works on
+
+- **WHEN** six looks find a place at the same stage and run, working
+- **THEN** flume is asked once for its whole status, and six times for its line
 
 ### Requirement: A follow ends where flume stays silent
 
@@ -534,9 +557,9 @@ With `--json`, each record of an agent SHALL give its facts as fields beside tho
 
 ### Requirement: Each call to flume ends at its limit
 
-Rollway SHALL end each read of flume, and each ask that a planning run's place be done, at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
+Rollway SHALL end each read of flume, and each ask that a planning run's place be done, at 30 seconds, but a follow's read of a place, which nothing waits for, at five minutes, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that flume refused, with words that name the call and its limit.
 
 #### Scenario: The limit of each call
 
 - **WHEN** flume answers no call
-- **THEN** a read ends at 30 seconds with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes
+- **THEN** a read ends at 30 seconds, and a follow's read of a place at five minutes, with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes

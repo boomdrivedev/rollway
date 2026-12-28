@@ -41,11 +41,15 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, change_of, Bolts};
-use super::follow::{Change, What};
+use super::follow::{Change, What, SLOW_WORK};
 use super::{next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
 use crate::store::drive_store::{Runs, WriteError};
+
+/// What Rollway does about a start or an end that flume's store holds and
+/// its own does not yet.
+const NEXT: &str = "; the next pass reads it again and records it";
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -199,7 +203,9 @@ pub(super) async fn pass(
             }
             Ok(_) => {}
             Err(why) => {
-                let why = format!("it has merged, and stays open in the plan: {why}");
+                let why = format!(
+                    "it has merged, and stays open in the plan: {why}; the next pass tries again"
+                );
                 let change = change_of(&bolt, What::NotRecorded).with_words(why);
                 bolts.refused.insert(bolt.bolt.clone(), change);
             }
@@ -273,10 +279,16 @@ pub(super) async fn pass(
         }
     }
     pass.end(host, bolts, &plan, &places);
-    let left = planned::end(host, &bolts.places).await;
+    let left = match &mut bolts.endings {
+        None => planned::end(host, &bolts.places).await,
+        Some(endings) => match planned::answered(host, &bolts.places).await {
+            Ok(answered) => Ok(endings.ask(answered).await),
+            Err(why) => Err(why),
+        },
+    };
     let left = left.unwrap_or_else(|why| {
         let piece = "the planning runs' places";
-        let change = Change::of("", piece, What::NotRecorded).with_words(why);
+        let change = Change::of("", piece, What::NotEnded).with_words(why);
         vec![(String::new(), change)]
     });
     for (place, change) in left {
@@ -745,7 +757,7 @@ impl Pass {
             .extend(taken.moved.into_iter().map(|run| Unrecorded {
                 unit: run.unit,
                 number: Some(run.number),
-                why: why.to_owned(),
+                why: format!("{why}{NEXT}"),
                 is_end: false,
             }));
     }
@@ -761,7 +773,7 @@ impl Pass {
                 self.unrecorded.push(Unrecorded {
                     unit: unit.clone(),
                     number: None,
-                    why: format!("flume launched it, and its start is not recorded: {why}"),
+                    why: format!("flume launched it, and its start is not recorded: {why}{NEXT}"),
                     is_end: false,
                 });
             }
@@ -792,8 +804,10 @@ impl Pass {
         let mut listed = Vec::new();
         for (unit, why) in &self.not_started {
             text.push_str(&format!(
-                "not started {} {}: {why}\n",
-                unit.repository, unit.name
+                "not started {} {}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "why": why })));
         }
@@ -806,15 +820,29 @@ impl Pass {
             let record =
                 number.map_or_else(String::new, |number| format!(", flume's record {number}"));
             text.push_str(&format!(
-                "not recorded {} {}{record}: {why}\n",
-                unit.repository, unit.name
+                "not recorded {} {}{record}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
         let bolts = self.bolts.iter().map(|(_, _, change)| change.answer());
         let bolts: Vec<Answer> = bolts.collect();
-        bolts.iter().for_each(|bolt| text.push_str(&bolt.text));
+        let slow = |bolt: &&(usize, String, Change)| {
+            let words = bolt.2.words.as_deref();
+            bolt.2.change == What::NotRead && words.is_some_and(flume::is_slow)
+        };
+        let is_slow = self.bolts.iter().any(|bolt| slow(&bolt));
+        if is_slow {
+            text.push_str(&format!("{SLOW_WORK}\n"));
+        }
+        for (told, bolt) in self.bolts.iter().zip(&bolts) {
+            if !slow(&told) {
+                text.push_str(&flume::plainly(&bolt.text));
+            }
+        }
         json["bolts"] = bolts.into_iter().map(|bolt| bolt.json).collect();
         if text.is_empty() {
             text.push_str(
