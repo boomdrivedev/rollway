@@ -1218,6 +1218,7 @@ pub(crate) mod given {
 pub(crate) mod own {
     use super::*;
     use crate::sign::soft::{Made, SoftKey};
+    use weir_resident::kit::cloud::head_note;
 
     /// The machine whose key a test's ledger holds.
     pub(crate) const MACHINE: &str = "deploy";
@@ -1332,6 +1333,27 @@ pub(crate) mod own {
             let args = self.change("owner-revoked", key, owner);
             self.push("v4.LocalOwnerKeyRevoked", args);
             self.last = self.digest(self.entries.len());
+            self
+        }
+
+        /// The same ledger with the head of the first `size` events of
+        /// Rollway's store of `drive`, signed by the plain key of the seed
+        /// `seed` as the host's whose key it is.
+        pub(crate) fn with_head(mut self, drive: &str, size: u64, seed: u8) -> Log {
+            let public = plain(seed).public_key();
+            let host = weir_attach::host_id_of(&public.key_data().ed25519().unwrap().0);
+            let origin = match drive {
+                "local" => format!("{HEADS_DOMAIN}/{STORE}/{drive}/{host}"),
+                drive => format!("{HEADS_DOMAIN}/{STORE}/{drive}"),
+            };
+            let root = TreeHash([7; 32]);
+            let args = json!({
+                "store": STORE, "drive": drive, "host": host, "size": size,
+                "root": STANDARD.encode(root.0),
+                "checkpoint": head_note(&origin, size, root, [seed; 32]),
+                "at": "2026-12-14T12:00:00Z",
+            });
+            self.push("v1.HeadWritten", args);
             self
         }
 
@@ -1626,6 +1648,31 @@ mod tests {
         assert_eq!(stands(&later, &owner), Some((log.domain(), 0, Some(0))));
         assert_eq!(stands(&later, &second), Some((log.domain(), 0, None)));
         assert_ne!(later.named(), ledger.named());
+    }
+
+    /// The acts that a revoked key of the owner's signed count up to the
+    /// largest head of the drive's store that a machine's key wrote into the
+    /// ledger before the revocation. A head after it, one of another drive and
+    /// one that no machine's key signed keep none.
+    #[test]
+    fn a_head_before_the_revocation_of_an_owners_key() {
+        let (owner, second) = (plain(1), plain(2));
+        let made = Log::made(&owner)
+            .with_key(&second, &owner)
+            .with_machine(&plain(3), &owner);
+        let cases = [
+            (made.clone().with_head("local", 3, 3), 3),
+            (made.clone().with_head("d1", 3, 3), 0),
+            (made.clone().with_head("local", 3, 4), 0),
+            (made, 0),
+        ];
+        for (before, until) in cases {
+            let data = tempfile::tempdir().unwrap();
+            let log = before.without_key(&owner, &second).with_head("local", 9, 3);
+            let ledger = read_own(data.path(), log.given()).unwrap_or_else(|why| panic!("{why}"));
+            let held = ledger.holder(&owner.public_key()).unwrap().unwrap();
+            assert_eq!((held.after, held.until), (0, Some(until)));
+        }
     }
 
     /// Once Rollway took this computer's own ledger, it takes one alone that
