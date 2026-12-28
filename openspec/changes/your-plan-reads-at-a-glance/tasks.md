@@ -12,9 +12,9 @@ repository, a person or a computer, and no made-up plan is taken from a real one
 
 - [x] 1.1 Take the newest state with `sluice refresh` and merge `bolt/rollway-next`, with no rebase, once it holds the landing of `rollways-two-open-lines-are-one`. Check: `git merge-base --is-ancestor bolt/rollway-next HEAD`.
 - [x] 1.2 Add to this change's deltas the three requirements of design 10. Hold each MODIFIED block of the deltas to the merged spec, and carry into it what the merged spec now says and this change does not alter. Check: `sluice exec main -- check-openspec`.
-- [ ] 1.3 In `Cargo.toml`, put every weir crate at `959b478c4697c192c0923b3e5150c2c28c5e950e`, or a newer commit of Weir's main, add `weir-terminal` there and to `crates/rollway-command/Cargo.toml`, each with its comment, and move `Cargo.lock` and each entry of `nix/packages/git-crates.nix` with them (design 9). Check: `sluice exec main -- moon run nix:typecheck`.
-- [ ] 1.4 Write `crates/rules/src/events/` again with weir's generator at that revision from the pinned schemas, and make the workspace compile with what Weir now gives. Check: `sluice exec main -- cargo check --workspace --all-targets`.
-- [ ] 1.5 The license of each new crate is on the list of `deny.toml`. Check: `sluice exec main -- moon run root:licenses`.
+- [x] 1.3 In `Cargo.toml`, put every weir crate at `959b478c4697c192c0923b3e5150c2c28c5e950e`, or a newer commit of Weir's main, add `weir-terminal` there and to `crates/rollway-command/Cargo.toml`, each with its comment, and move `Cargo.lock` and each entry of `nix/packages/git-crates.nix` with them (design 9). Check: `sluice exec main -- moon run nix:typecheck`.
+- [x] 1.4 Write `crates/rules/src/events/` again with weir's generator at that revision from the pinned schemas, and make the workspace compile with what Weir now gives. Check: `sluice exec main -- cargo check --workspace --all-targets`.
+- [x] 1.5 The license of each new crate is on the list of `deny.toml`. Check: `sluice exec main -- moon run root:licenses`.
 
 ## 2. One way to print
 

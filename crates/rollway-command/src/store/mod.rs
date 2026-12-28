@@ -49,7 +49,7 @@ pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltRelea
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would
-/// refuse: the name of each event of [`SPOKEN`], the generated check, and [`MAKERS`]
+/// refuse: the name of each event of [`SPOKEN`], the generated checker, and [`MAKERS`]
 /// (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     static NAMES: LazyLock<Vec<&str>> = LazyLock::new(|| {
@@ -60,7 +60,7 @@ pub fn spoken() -> Spoken {
     });
     Spoken {
         names: &NAMES,
-        check: events::check,
+        checker: events::checker,
         makers: MAKERS,
     }
 }
