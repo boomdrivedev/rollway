@@ -204,6 +204,7 @@ fn signed(key: &SoftKey, mut args: Value) -> Value {
 
 const YES: &str = "v5.ProposalAnswered";
 const PART: &str = "v5.ProposalPartAnswered";
+const SET: &str = "v5.ProposalPartsSet";
 
 /// Ada signs with her first key and then with her second: the second act
 /// counts where it names the first by its hash, and not where it names none,
@@ -338,6 +339,130 @@ fn a_copy_of_an_older_act() {
     assert_eq!(store.takes(PART, &again), Ok(()));
 }
 
+/// A parts set of the proposal 1 at its change `change`: each part's owner
+/// with its units, and the bolt of the proposal.
+fn parts_set(change: u64, parts: &[(&str, &[u8])]) -> Value {
+    let parts = parts.iter().map(|(owner, units)| {
+        let units: Vec<String> = units.iter().map(|unit| id(*unit)).collect();
+        json!({"owner": owner, "intents": [], "bolts": [id(0xb1)], "units": units})
+    });
+    json!({
+        "proposal": id(1), "change": change, "parts": parts.collect::<Vec<_>>(),
+        "at": "2026-12-10T09:10:00Z",
+    })
+}
+
+/// The change numbered `number` of the proposal 1, which nobody signed.
+fn change(number: u64, change: &Value) -> Value {
+    json!({
+        "proposal": id(1), "number": number, "change": change,
+        "place": "0af7651916cd43dd8448eb211c80319c", "signature": null,
+        "at": "2026-12-10T09:05:00Z",
+    })
+}
+
+/// A store whose proposal 1 has the unit `0xc1` and, by its change 1, the
+/// unit `0xc3`.
+fn of_two_units() -> Store {
+    let mut store = Store::new();
+    let unit = json!({
+        "id": id(0xc3), "repository": "acme/site", "bolt": id(0xb1), "name": "more",
+        "kind": "chore", "words": "More.", "points": 1, "claims": [], "waits": [],
+    });
+    let second = change(1, &json!({"act": "add", "unit": unit}));
+    assert_eq!(store.takes("v1.ProposalChanged", &second), Ok(()));
+    store
+}
+
+/// The state of each part of the proposal 1 at its change `change`.
+fn states(store: &Store, change: u64) -> Vec<PartState> {
+    let parts = store.standing.part_standings(&id(1), change).unwrap();
+    parts.iter().map(|part| part.state).collect()
+}
+
+/// A yes that was taken back never stands again. Ada approves her part; a
+/// parts set, which takes no signature, gives the part's unit to another
+/// owner's name; Sam sends that part back; the first parts set is written
+/// again, by which Ada's part is as her yes read it; and Sam approves his
+/// own. Ada's part waits still, and nothing starts.
+#[test]
+fn a_yes_taken_back_under_another_owners_name() {
+    let [_, key, sams] = keys();
+    let mut store = of_two_units();
+    let first = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
+    assert_eq!(store.takes(SET, &first), Ok(()));
+    let yes = store.of_part(1, ADA, "approved", None, &key);
+    assert_eq!(store.takes(PART, &yes), Ok(()));
+    assert_eq!(states(&store, 1), [PartState::Approved, PartState::Waiting]);
+
+    let renamed = parts_set(1, &[("mbr-eve", &[0xc1]), (SAM, &[0xc3])]);
+    assert_eq!(store.takes(SET, &renamed), Ok(()));
+    let back = store.of_part(1, "mbr-eve", "sent-back", None, &sams);
+    assert_eq!(store.takes(PART, &back), Ok(()));
+    assert_eq!(store.takes(SET, &first), Ok(()));
+    let sams_yes = store.of_part(1, SAM, "approved", Some(act_hash(&back)), &sams);
+    assert_eq!(store.takes(PART, &sams_yes), Ok(()));
+
+    assert_eq!(states(&store, 1), [PartState::Waiting, PartState::Approved]);
+    assert!(store.standing.proposals[0].waits());
+    assert_eq!(store.standing.plan.units, []);
+}
+
+/// A unit in the parts of two owners: the yes to each stands beside the other,
+/// and approves the proposal. A send back of the one takes the yes to the
+/// other away.
+#[test]
+fn a_unit_in_two_parts() {
+    let [_, key, sams] = keys();
+    for (answer, is_approved) in [("approved", true), ("sent-back", false)] {
+        let mut store = of_two_units();
+        let set = parts_set(1, &[(ADA, &[0xc1, 0xc3]), (SAM, &[0xc3])]);
+        assert_eq!(store.takes(SET, &set), Ok(()));
+        let yes = store.of_part(1, ADA, "approved", None, &key);
+        assert_eq!(store.takes(PART, &yes), Ok(()));
+        let second = store.of_part(1, SAM, answer, None, &sams);
+        assert_eq!(store.takes(PART, &second), Ok(()));
+        assert_eq!(!store.standing.proposals[0].waits(), is_approved);
+        if !is_approved {
+            assert_eq!(states(&store, 1)[0], PartState::Waiting);
+        }
+    }
+}
+
+/// A send back and a drop hold to their part alone: each counts where another
+/// part changed after its member read the proposal, and does not where its own
+/// part did. A yes counts in neither.
+#[test]
+fn a_part_answered_after_a_change() {
+    let [_, key, _] = keys();
+    for (answer, changed, counts) in [
+        ("sent-back", 0xc3, true),
+        ("dropped", 0xc3, true),
+        ("approved", 0xc3, false),
+        ("sent-back", 0xc1, false),
+        ("dropped", 0xc1, false),
+    ] {
+        let mut store = of_two_units();
+        let set = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
+        assert_eq!(store.takes(SET, &set), Ok(()));
+        let act = store.of_part(1, ADA, answer, None, &key);
+        let points = json!({"act": "points", "unit": id(changed), "points": 5});
+        let points = change(2, &points);
+        assert_eq!(store.takes("v1.ProposalChanged", &points), Ok(()));
+        if counts {
+            assert_eq!(store.takes(PART, &act), Ok(()), "{answer}");
+            let state = if answer == "dropped" {
+                PartState::Dropped
+            } else {
+                PartState::SentBack
+            };
+            assert_eq!(states(&store, 2), [state, PartState::Waiting]);
+        } else {
+            store.passes_over(PART, &act, "is not as the maker");
+        }
+    }
+}
+
 /// Ada approves her part of a proposal of two units. Another parts set at the
 /// same change, which takes no signature, then moves Sam's unit into Ada's
 /// part. Her part waits again, so Sam's yes to the rest starts nothing, and
@@ -411,10 +536,11 @@ fn a_yes_to_an_older_reading() {
     assert!(store.standing.proposals[0].waits());
 }
 
-/// A unit added to an open bolt enters the plan only by the signature of a
-/// member over that unit.
+/// A copied unit and a copied answer to an elaboration, each as a member
+/// signed it, are passed over, as each names neither its drive nor what its
+/// member read, and the store goes on: the member's next yes counts.
 #[test]
-fn a_unit_added() {
+fn a_copied_unit_and_a_copied_answer_to_an_elaboration() {
     let [_, key, _] = keys();
     let mut store = Store::new();
     let yes = store.yes(1, DRIVE, None, &key);
@@ -433,8 +559,23 @@ fn a_unit_added() {
     let mut other = signed(&key, added.clone());
     other["unit"]["words"] = json!("Add more.");
     store.passes_over("v1.UnitAdded", &other, "signature does not verify");
-    let by_member = signed(&key, added);
-    assert_eq!(store.takes("v1.UnitAdded", &by_member), Ok(()));
+    let copied = signed(&key, added);
+    store.passes_over("v1.UnitAdded", &copied, "no act of the form");
+
+    let proposed = json!({
+        "elaboration": id(0xe1), "intent": "readers-feel-greeted@5e6f7a8b9c0d",
+        "kind": "elaboration", "place": null, "at": "2026-12-10T10:05:00Z",
+    });
+    assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
+    let answer = json!({
+        "elaboration": id(0xe1), "answer": "approved", "notes": "",
+        "at": "2026-12-10T10:10:00Z",
+    });
+    let copied = signed(&key, answer);
+    store.passes_over("v1.ElaborationAnswered", &copied, "no act of the form");
+
+    let next = store.yes(2, DRIVE, Some(act_hash(&yes)), &key);
+    assert_eq!(store.takes(YES, &next), Ok(()));
 }
 
 /// A removal drops a unit only by the signature of a member over that act in

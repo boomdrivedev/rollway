@@ -54,13 +54,16 @@ pub struct Part {
 }
 
 /// A part's newest answer: the owner that names the part, what it
-/// answered, the last change that it read and the part that it read, by its
-/// hash.
+/// answered, the change that it was taken at, and the part that it read, by
+/// its hash and by its units.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartAnswer {
     #[serde(deserialize_with = "present")]
     pub owner: Option<String>,
     pub answer: Answer,
+    /// The last change that a yes read. A send back or a drop that names its
+    /// part by its hash is taken at the proposal's last change, which leaves
+    /// the part as it read it.
     pub changes: u64,
     /// The part as the answer read it, by [`crate::signed::part_hash`]: the
     /// answer stands only while the part has this hash. Empty in a standing
@@ -68,6 +71,19 @@ pub struct PartAnswer {
     /// part.
     #[serde(default)]
     pub part_hash: String,
+    /// The ids of the units of the part that the answer read, in their
+    /// order, by which a later answer takes it away. Empty in a standing
+    /// written before the rules kept them, and then the answer stands for no
+    /// part, since nothing could take it away.
+    #[serde(default)]
+    pub units: Vec<String>,
+}
+
+impl PartAnswer {
+    /// Whether a unit is in the part of this answer and in that of `other`.
+    fn shares_a_unit(&self, other: &PartAnswer) -> bool {
+        self.units.iter().any(|unit| other.units.contains(unit))
+    }
 }
 
 /// One part of a proposal as one of its changes leaves it: its owner, its
@@ -264,6 +280,25 @@ impl Proposal {
         self.units.sort_by(|a, b| a.id.cmp(&b.id));
         self.changes.sort_by_key(|change| change.number);
         self.parts.sort_by_key(|set| set.change);
+    }
+
+    /// Keeps `answer`, and takes away each kept answer of its owner's part
+    /// and each that shares a unit with it, whatever the owner of that one's
+    /// part is called: a parts set takes no signature, so the name of a part
+    /// says nothing of what a member answered.
+    ///
+    /// A unit can be in the parts of two owners, and each then answers it.
+    /// So the answer of another part that stands beside this one, of an owner
+    /// of `beside`, stays, but for a yes where `answer` is a send back or a
+    /// drop: a yes to a unit that a member took back never stands again.
+    pub(crate) fn take_answer(&mut self, answer: PartAnswer, beside: &[Option<String>]) {
+        let takes_back = answer.answer != Answer::Approved;
+        self.answers.retain(|kept| {
+            let stays_beside =
+                beside.contains(&kept.owner) && !(takes_back && kept.answer == Answer::Approved);
+            kept.owner != answer.owner && (stays_beside || !kept.shares_a_unit(&answer))
+        });
+        self.answers.push(answer);
     }
 
     /// The newest answer of the part of `owner`, if it was answered.

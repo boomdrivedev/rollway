@@ -42,23 +42,19 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
             let client = reading.client().to_owned();
-            let unread = reading.unread_ledger();
+            let told = reading.told_of_ledger();
             let acts = reading.acts()?;
-            Ok(Ok((standing, id, columns, acts, over, client, unread)))
+            Ok(Ok((standing, id, columns, acts, over, client, told)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client, unread) = match read {
+    let (standing, id, columns, acts, over, client, told) = match read {
         Ok(proposal) => proposal,
         Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
     if standing.proposal(&id).is_none() {
         let sheet = sheet::never_taken(&id, &over, &standing.plan, &client);
-        return Ok(sheet::with_unread_ledger(
-            sheet,
-            unread.as_deref(),
-            host.width,
-        ));
+        return Ok(sheet::with_ledger(sheet, &told, host.width));
     }
     let statements = Statements::of(host, &standing, &id);
     let mut sheet = sheet::drawn(
@@ -87,11 +83,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             .push_str(&format!("\napprove it with your key: {yes}\n"));
         sheet.json["next"] = json!([yes]);
     }
-    Ok(sheet::with_unread_ledger(
-        sheet,
-        unread.as_deref(),
-        host.width,
-    ))
+    Ok(sheet::with_ledger(sheet, &told, host.width))
 }
 
 /// The ids of the proposals that an act of `over` names and `standing`
@@ -214,6 +206,25 @@ mod tests {
                 format!("! {}\n", sheet.json["unread_ledger"].as_str().unwrap()),
                 line
             );
+        });
+    }
+
+    /// A drive whose ledger is as last read: the sheet says from when on its
+    /// first line, and its JSON gives that time.
+    #[test]
+    fn a_sheet_of_a_drive_whose_ledger_is_as_last_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let read = show(&mut host, None, false).await.unwrap();
+            assert_eq!(read.json["ledger_as_last_read"], Value::Null);
+
+            let since = support::ledger_as_last_read(&mut host);
+            let sheet = show(&mut host, None, false).await.unwrap();
+            let first = sheet.text.lines().next().unwrap();
+            assert!(first.starts_with("! ") && first.contains(since), "{first}");
+            assert!(sheet.text.ends_with(&read.text), "{}", sheet.text);
+            assert_eq!(sheet.json["ledger_as_last_read"]["since"], since);
         });
     }
 

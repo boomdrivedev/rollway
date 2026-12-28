@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
+use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -120,7 +121,7 @@ pub(super) fn made(
 pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     host.store.write_all(&made.events).await?;
     let id = &made.proposal;
-    let unread = host.store.ledger().await.unread();
+    let told = Told::of(&*host.store.ledger().await);
     // The sheet is drawn from the standing that the read gave with the
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
@@ -128,8 +129,7 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
         let statements = Statements::of(host, after, id);
         let look = Look::of(host, id, false);
         let sheet = sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)?;
-        let unread = unread.as_deref();
-        Some(sheet::with_unread_ledger(sheet, unread, host.width))
+        Some(sheet::with_ledger(sheet, &told, host.width))
     });
     let words = format!("proposal {id} is made\n");
     Ok(match drawn {

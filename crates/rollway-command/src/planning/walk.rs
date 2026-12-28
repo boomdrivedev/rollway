@@ -769,6 +769,7 @@ mod tests {
                 answer: Answer::SentBack,
                 changes: 0,
                 part_hash: String::new(),
+                units: vec![id(0xc9)],
             }],
         });
         let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));

@@ -50,7 +50,7 @@ use super::{fields, query, spoken};
 use crate::background::Folder;
 use crate::commands::{moment, now};
 use crate::events::{v1, v2, v5, Event};
-use crate::ledger::{Ledger, Source, Unread};
+use crate::ledger::{Ledger, Source, Told, Unread};
 use crate::sign::PublicKey;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -84,7 +84,7 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 
 /// The names of the unit runs that carry the number of the record of
 /// flume's store that each was read from, by their generated types, each of
-/// which raises the position in the store's tables. A test holds them to
+/// which raises the position in the store's tables once the rules took it. A test holds them to
 /// the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 4] = [
@@ -250,7 +250,8 @@ fn signed_held(
                 event.name()
             )));
         }
-        acts.judge(event.name(), &args, checked.as_ref());
+        // The rules judged each act of the write before this check.
+        let _ = acts.judge(event.name(), &args, checked.as_ref());
     }
     Ok(())
 }
@@ -269,6 +270,20 @@ fn has_settled(store: &str, waiting: usize) -> Result<(), WriteError> {
     Err(WriteError::Failed(format!(
         "{waiting} {events} of {store} {wait} to reach the cloud, which can still order others before them, so no key signs now: run the command again once the cloud answers"
     )))
+}
+
+/// That the store took each signed act of `events`, those of one write, as
+/// `acts`, read after their push, hold them.
+fn has_counted(acts: &Acts, events: &[Event]) -> Result<(), WriteError> {
+    for event in events.iter().filter(|event| has_signature(event)) {
+        if let Some(why) = acts.passed_over(event.name(), &event.args()) {
+            return Err(WriteError::Failed(format!(
+                "the store passed over your {}, so it changed nothing, and what stood before it still stands: {why}. This happens where another event reaches the store first. See how things stand with `rollway show`, and then run the command again",
+                event.name()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Whether `event` carries a signature.
@@ -410,10 +425,9 @@ impl Reading<'_> {
         })
     }
 
-    /// What a member is told first where the drive's ledger does not read;
-    /// none where it does.
-    pub fn unread_ledger(&self) -> Option<String> {
-        self.ledger.unread()
+    /// What a member is told first of the drive's ledger.
+    pub fn told_of_ledger(&self) -> Told {
+        Told::of(&**self.ledger)
     }
 
     /// Each proposal's own columns, in the order of their ids.
@@ -576,7 +590,7 @@ impl Reading<'_> {
 
     /// The position in flume's store of the drive that this store's runs
     /// were read to, as the tables hold it: the greatest `seq` of the unit
-    /// runs that [`RUNS`] names, or 0 where the store holds none
+    /// runs that [`RUNS`] names and the rules took, or 0 where the store holds none
     /// (a-reader-keeps-its-own-position).
     pub fn position(&self) -> Result<i64, String> {
         tables::flume_position(|sql, binds| query(self.store, sql, binds))
@@ -990,32 +1004,16 @@ impl DriveStore {
         }
     }
 
-    /// The file that holds when the copy last held what the cloud held.
-    fn read_at(&self) -> Option<PathBuf> {
-        Some(self.state()?.join(READ).join(self.id()))
-    }
-
     /// When the copy last held what the cloud held, or none where no opening
     /// kept it.
     fn last_read(&self) -> Option<String> {
-        let kept = std::fs::read_to_string(self.read_at()?).ok()?;
-        let at = OffsetDateTime::parse(kept.trim(), &Rfc3339).ok()?;
-        Some(moment(at))
+        last_read(self.state()?, &self.id())
     }
 
-    /// Keeps `at` as the moment at which the copy held what the cloud held,
-    /// written beside its file first and renamed, so that no reader sees half
-    /// of it.
+    /// Keeps `at` as the moment at which the copy held what the cloud held.
     fn keep_read(&self, at: OffsetDateTime) -> std::io::Result<()> {
-        let Some(file) = self.read_at() else {
-            return Ok(());
-        };
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let beside = file.with_extension("new");
-        std::fs::write(&beside, format!("{}\n", moment(at)))?;
-        std::fs::rename(&beside, &file)
+        self.state()
+            .map_or(Ok(()), |state| keep_read(state, &self.id(), at))
     }
 
     /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
@@ -1032,7 +1030,9 @@ impl DriveStore {
     /// at the head, it commits nothing and gives the
     /// first refusal; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
-    /// shuts the store. The ask for a bolt's merge and its cancel are no
+    /// shuts the store. The cloud can put another event before a signed act
+    /// at its push, by which the act then does not count: the write fails and
+    /// says so, though the log holds the act. The ask for a bolt's merge and its cancel are no
     /// acts, and are committed as they are. A write of no event opens no store.
     pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
         if events.is_empty() {
@@ -1067,6 +1067,10 @@ impl DriveStore {
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
             self.wait_for_push(store).await;
+            if is_signed {
+                let acts = holding.reading(&self.drive).acts();
+                has_counted(&acts.map_err(WriteError::Failed)?, events)?;
+            }
             Ok(())
         }
         .await;
@@ -1120,6 +1124,26 @@ impl DriveStore {
             tokio::time::sleep(LOOKS_EVERY).await;
         }
     }
+}
+
+/// When the copy of the store `id` last held what the cloud held, as the
+/// state folder `state` keeps it, or none where it keeps no moment.
+pub(crate) fn last_read(state: &Path, id: &str) -> Option<String> {
+    let kept = std::fs::read_to_string(state.join(READ).join(id)).ok()?;
+    let at = OffsetDateTime::parse(kept.trim(), &Rfc3339).ok()?;
+    Some(moment(at))
+}
+
+/// Keeps `at` in the state folder `state` as the moment at which the copy of
+/// the store `id` held what the cloud held, written beside its file first and
+/// renamed, so that no reader sees half of it.
+pub(crate) fn keep_read(state: &Path, id: &str, at: OffsetDateTime) -> std::io::Result<()> {
+    let folder = state.join(READ);
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join(id);
+    let beside = file.with_extension("new");
+    std::fs::write(&beside, format!("{}\n", moment(at)))?;
+    std::fs::rename(&beside, &file)
 }
 
 /// How many of the store's events wait on the cloud: none with no backend.
@@ -1710,17 +1734,34 @@ mod tests {
 
     /// The position is 0 over an empty log and over a log of version 1's
     /// runs, which carry no number, and the greatest number over a log of
-    /// version 2's, whatever their order and though the rules passed over
-    /// the event that carries it.
+    /// version 2's, whatever their order. A run that the rules passed over
+    /// moves nothing, whatever its number.
     #[test]
     fn the_position_is_the_greatest_number_of_a_run() {
         kit::run(Setup::default(), |kit| async move {
             let store = local_store(&kit);
             let position = || store.reading(|reading| reading.position());
             assert_eq!(position().await, Ok(0));
-            let unit = id(0xc1);
-            let commit = |name: &'static str, mut args: Value| {
-                args["unit"] = json!(unit);
+            for (n, repository) in [
+                (1, ROLLWAY),
+                (2, "boomdrivedev/boom"),
+                (3, "boomdrivedev/sluice"),
+            ] {
+                store.write(&proposal(n, repository)).await.unwrap();
+                let yes = json!({
+                    "proposal": id(0xa0 + n),
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": id(0xc0 + n), "claims": [CLAIM]}],
+                    "notes": "",
+                    "signature": SIGNATURE,
+                    "at": AT,
+                });
+                let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+                store.write(&yes).await.unwrap();
+            }
+            let commit = |name: &'static str, unit: u8, mut args: Value| {
+                args["unit"] = json!(id(unit));
                 args["at"] = json!(AT);
                 let event = Event::read(name, args).unwrap();
                 let kit = kit.clone();
@@ -1733,27 +1774,43 @@ mod tests {
             let revision = "a".repeat(40);
             commit(
                 "v1.UnitStarted",
+                0xc1,
                 json!({"place": PLACE, "branch": "bolt/b"}),
             )
             .await;
             commit(
                 "v1.UnitMerged",
+                0xc1,
                 json!({"branch": "bolt/b", "revision": revision}),
             )
             .await;
             assert_eq!(position().await, Ok(0));
             commit(
                 "v2.UnitStarted",
+                0xc2,
                 json!({"place": PLACE, "branch": "bolt/b", "seq": 20}),
             )
             .await;
             assert_eq!(position().await, Ok(20));
             commit(
                 "v2.UnitMerged",
+                0xc2,
                 json!({"branch": "bolt/b", "revision": revision, "seq": 131}),
             )
             .await;
-            commit("v2.UnitDropped", json!({"place": PLACE, "seq": 44})).await;
+            commit(
+                "v2.UnitStarted",
+                0xc3,
+                json!({"place": PLACE, "branch": "bolt/c", "seq": 44}),
+            )
+            .await;
+            assert_eq!(position().await, Ok(131));
+            commit(
+                "v2.UnitMerged",
+                0xcf,
+                json!({"branch": "bolt/b", "revision": revision, "seq": 9_007_199_254_740_991_i64}),
+            )
+            .await;
             assert_eq!(position().await, Ok(131));
         });
     }

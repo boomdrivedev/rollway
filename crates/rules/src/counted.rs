@@ -255,7 +255,9 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, a removal of work, and an approval of a bolt.
+/// added to an open bolt, a removal of work, and an approval of a bolt. No
+/// answer to an elaboration and no unit added counts today, as their one
+/// event names neither its drive nor what its member read.
 pub fn takes_a_member(act: &Act) -> bool {
     matches!(
         act,
@@ -381,8 +383,8 @@ fn signed_by(
         return signed::check(standing, name, args, &log);
     }
     match act {
-        Act::Answer(_) | Act::AnswerPart(_) => Err(format!(
-            "it is no act of the form {}: it names neither its drive nor the proposal by its hash, so nothing says what its member read",
+        Act::Answer(_) | Act::AnswerPart(_) | Act::AnswerElaboration(_) | Act::AddUnit(_) => Err(format!(
+            "it is no act of the form {}: it names neither its drive nor what it is about by its hash, so nothing says what its member read",
             signed::FORMAT
         )),
         Act::Remove(_) => Err(format!(

@@ -205,7 +205,9 @@ fn ended_with_a_part_waiting(before: &Standing, act: &Act, after: &Standing) -> 
     }
     let mut read = after.clone();
     read.plan = before.plan.clone();
-    let parts = read.part_standings(&answer.proposal, answer.changes)?;
+    // The answer that ended it says at which change the rules took it.
+    let at = after.proposal(&answer.proposal)?.answers.last()?.changes;
+    let parts = read.part_standings(&answer.proposal, at)?;
     parts
         .into_iter()
         .find(|part| !matches!(part.state, PartState::Approved | PartState::Dropped))

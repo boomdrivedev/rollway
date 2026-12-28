@@ -149,7 +149,7 @@ Rollway SHALL judge each act of a write by its rules, in the write's order. It S
 
 ### Requirement: A member's act is written only where it counts at the head
 
-Before a write commits an answer, a unit added, an approval of a bolt or another act that carries a signature, Rollway SHALL check at the head of the host's copy that it counts: its signature, by a key that the drive's ledger holds for a member, and, for an act of the form `rollway-act/1`, its drive, its proposal's and its part's hashes, the head that it read and its member's last act. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
+Before a write commits an answer, a unit added, an approval of a bolt or another act that carries a signature, Rollway SHALL check at the head of the host's copy that it counts: its signature, by a key that the drive's ledger holds for a member, and what an act of the form `rollway-act/1` names, as the rules hold it. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
 
 #### Scenario: An act that names another head
 
@@ -251,7 +251,7 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 #### Scenario: A proposal's parts and answers read back
 
 - **WHEN** a proposal is made with two parts, member A's and member B's, A's part is sent back with notes and then approved, and B's part is approved
-- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with its notes, signature and time, and the standing's reader gives each part's newest answer
+- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with its units, whether the rules keep it, its notes, signature and time, and the standing's reader gives each part's newest answer
 
 #### Scenario: A bolt left with no owner read back
 
@@ -418,14 +418,19 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 
 ### Requirement: The tables hold the position and when each unit entered the plan
 
-The store's tables SHALL hold the greatest `seq` of the unit runs in the store, those that the rules passed over among them, and 0 where no run carries one. They SHALL hold when each unit entered the plan: the time of the `v1.UnitAdded` that added it, or of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where none of them carries one. A run that the rules passed over SHALL not move it. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
 
 #### Scenario: The greatest number of a run
 
-- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order, some of which the rules pass over
+- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order
 - **THEN** the position is 0 after the runs of version 1, 20 after the next run, and 131 at the end
+
+#### Scenario: A run that the rules passed over
+
+- **WHEN** the store holds a merge of a unit that the plan does not hold, with `seq` 9007199254740991
+- **THEN** the rules pass it over, and the position stays as it was
 
 #### Scenario: When each unit entered
 
-- **WHEN** a proposal is approved and answered again later, a member adds a unit, and another proposal is approved in two parts
-- **THEN** the first proposal's unit entered at the first answer, the added unit at its adding, and the units of both parts at the last part's answer
+- **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
+- **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer

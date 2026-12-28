@@ -52,9 +52,9 @@ A pass SHALL start only units of the plan, which holds a unit only by a yes that
 - **WHEN** a store's log holds a yes of a proposal of one unit whose notes changed after its signature, and a pass runs
 - **THEN** flume is asked to run nothing, the plan holds no such unit, and the proposal waits
 
-#### Scenario: A unit added with no signature
+#### Scenario: A unit added by the older event
 
-- **WHEN** a store's log holds a `v1.UnitAdded` that carries no signature, or one over another unit
+- **WHEN** a store's log holds a `v1.UnitAdded` that carries no signature, one over another unit, or a member's own
 - **THEN** the store passes it over under `act-not-counted`, and the plan holds no such unit
 
 ### Requirement: Rollway names the branch that a unit starts from
@@ -110,12 +110,17 @@ The brief of a unit's launch SHALL name each intent that the unit's claims name 
 
 ### Requirement: A brief with no answer from Boom names the intents of its part
 
-Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its proposal, by their versions, and SHALL say that they are the part's.
+Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its newest approved proposal, by their versions, and SHALL say that they are the part's. A proposal that nobody approved SHALL give none.
 
 #### Scenario: A Boom that does not answer
 
 - **WHEN** the brief is composed of a unit whose part of an approved proposal names an intent, and nobody read its claims in Boom
 - **THEN** the brief names the intent by its version as one of the part's, with `boom intent show` and its name
+
+#### Scenario: A waiting proposal that names another intent
+
+- **WHEN** a proposal that waits names another intent for the same unit, and nobody read its claims in Boom
+- **THEN** the brief names the approved proposal's intent alone
 
 ### Requirement: A launch's brief gives the path to the unit's context
 
@@ -236,7 +241,7 @@ Rollway SHALL take a launch in flume's store as a queued unit's where it holds t
 
 ### Requirement: A read begins past the greatest number that Rollway holds
 
-Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and once from the store's start for the places of open bolts, started units and answered proposals, where there are any. It SHALL write every run of one read in one commit, in flume's order.
+Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs in its own store that the rules took, or 0 where it holds none. The store's tables SHALL hold it, filled from those runs alone. A pass SHALL ask flume for the launches and ends past that position, and once from the store's start for the places of open bolts, started units and answered proposals, where there are any. It SHALL write every run of one read in one commit, in flume's order.
 
 #### Scenario: An end read once
 
@@ -251,7 +256,7 @@ Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs
 #### Scenario: The position reads every run that carries a number
 
 - **WHEN** the tests read which events of the Rust's list of names carry `seq`, among those that the rules read as an act
-- **THEN** they are the events that move the position, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
+- **THEN** they are the events that move the position once the rules take them, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
 
 ### Requirement: A record that no run can hold is named and changes nothing
 

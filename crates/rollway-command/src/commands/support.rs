@@ -18,6 +18,7 @@ use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::given::{Given, ADA};
+use crate::ledger::AsLastRead;
 use crate::sign::soft::SoftKey;
 use crate::sign::{Key, Keys, PublicKey, SignError, Signer, NAMESPACE};
 use crate::store::drive_store::Reading;
@@ -73,6 +74,18 @@ pub(crate) fn by_ledger(host: &mut Host, members: &[(PublicKey, &str)]) {
     members.push((a_key().public_key(), ADA));
     let ledger = Arc::new(Given::standing(&members));
     host.store = host.store.clone().by_ledger(ledger);
+}
+
+/// Makes the store of `host` count by a ledger as last read, and gives from
+/// when it is.
+pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
+    let since = "2026-12-01T08:00:00Z";
+    let mut ledger = Given::members();
+    ledger.as_last_read = Some(AsLastRead {
+        since: Some(since.to_owned()),
+    });
+    host.store = host.store.clone().by_ledger(Arc::new(ledger));
+    since
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each

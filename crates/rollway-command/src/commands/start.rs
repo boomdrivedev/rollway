@@ -31,7 +31,7 @@ use super::watch::Written;
 use super::{
     bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
 };
-use crate::sheet::{shown, BY_ITSELF};
+use crate::sheet::{ledger_lines, shown, BY_ITSELF};
 use crate::sign;
 
 /// The variable that names the folder of the place that a session of
@@ -100,9 +100,11 @@ pub async fn start(
             "the words are empty: say what the unit does".to_owned(),
         ));
     }
-    let (head, count) = host
+    let (head, count, of_ledger) = host
         .store
-        .reading_to_sign(|reading| Ok((reading.head()?, reading.count()?)))
+        .reading_to_sign(|reading| {
+            Ok((reading.head()?, reading.count()?, reading.told_of_ledger()))
+        })
         .await
         .map_err(Refused::Words)?;
     let standing = &head.standing;
@@ -152,7 +154,12 @@ pub async fn start(
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
     let starts = Starts::of(host, (standing, &yes.after), Some(&proposal));
-    let mut told = format!("{}{}\n", starts.asked(host.width), one_line(&told));
+    let ledger_lines = ledger_lines(&of_ledger, host.width);
+    let mut told = format!(
+        "{ledger_lines}{}{}\n",
+        starts.asked(host.width),
+        one_line(&told)
+    );
     if bolt.is_none() {
         told.push_str(&format!("{BY_ITSELF}\n"));
     }
@@ -168,7 +175,7 @@ pub async fn start(
         .map(|unit| unit.id.clone());
     let mut signed = Answer {
         text: format!(
-            "{}\n",
+            "{}\n{ledger_lines}",
             one_line(&format!("signed {name} {kind} in {repository}, {of_bolt}"))
         ),
         json: json!({
@@ -183,6 +190,7 @@ pub async fn start(
             "from_before": starts.json(),
         }),
     };
+    of_ledger.put(&mut signed.json);
     if host.store.syncing().is_some() {
         let next = next_command(host, PLAN);
         signed

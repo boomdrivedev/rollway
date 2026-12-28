@@ -43,6 +43,7 @@ use crate::boom;
 use crate::commands::plan::{owner_json, owner_words};
 use crate::commands::{next_command, Answer, Host};
 use crate::intents::{Intents, Purpose, Served};
+use crate::ledger::Told;
 use crate::passed;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
@@ -691,15 +692,23 @@ fn answer_word(answer: Given) -> (&'static str, &'static str) {
     }
 }
 
-/// `sheet` with `unread` as its first line, why no answer of a member counts
-/// on the drive now, and in its JSON as `unread_ledger`; as it is where the
-/// drive's ledger reads.
-pub fn with_unread_ledger(mut sheet: Answer, unread: Option<&str>, width: usize) -> Answer {
-    if let Some(why) = unread {
-        sheet.text.insert_str(0, &under("! ", &shown(why), width));
-        sheet.json["unread_ledger"] = json!(why);
-    }
+/// `sheet` with what a member is told of the drive's ledger as its first
+/// lines, why no answer counts on the drive now and from when the ledger is,
+/// and in its JSON as `unread_ledger` and `ledger_as_last_read`; as it is
+/// where the ledger was read just now, and to its end.
+pub fn with_ledger(mut sheet: Answer, told: &Told, width: usize) -> Answer {
+    sheet.text.insert_str(0, &ledger_lines(told, width));
+    told.put(&mut sheet.json);
     sheet
+}
+
+/// What a member is told of the drive's ledger, each on a line of its own that
+/// begins with `!`.
+pub fn ledger_lines(told: &Told, width: usize) -> String {
+    let lines = told.lines().into_iter();
+    lines
+        .map(|line| under("! ", &shown(&line), width))
+        .collect()
 }
 
 /// The sheet of the proposal `id` that the store never took: its id marked

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::missing::missing;
 use crate::plan::{Standing, Unit};
+use crate::proposal::{Proposal, ProposalState};
 use crate::tries::Try;
 
 /// The drive that each tool of the family reaches where none is named.
@@ -74,12 +75,15 @@ fn tried(each: &Try) -> String {
 
 impl Standing {
     /// The intents of the part of a proposal that the unit `unit` is in, each
-    /// by its version, from the newest proposal whose parts name an intent
-    /// for it. A part holds the intents of each of its units, so one of them
+    /// by its version, from the newest approved proposal whose parts name an
+    /// intent for it. A proposal that waits is nobody's yes, and gives none.
+    /// A part holds the intents of each of its units, so one of them
     /// can be another unit's
     /// (a-unit-is-in-the-part-of-each-owner-of-its-intents).
     pub fn intents_beside(&self, unit: &str) -> Vec<&str> {
-        let named = self.proposals.iter().rev().find_map(|proposal| {
+        let approved = |proposal: &&Proposal| proposal.state == ProposalState::Approved;
+        let mut approved = self.proposals.iter().rev().filter(approved);
+        let named = approved.find_map(|proposal| {
             let set = proposal.parts.last()?;
             let mut intents: Vec<&str> = Vec::new();
             let parts = set.parts.iter();
