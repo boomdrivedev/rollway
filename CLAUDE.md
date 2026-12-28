@@ -112,8 +112,8 @@ environment
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
 runs the checks, tagged by layer (`.moon/workspace.yml`).
 `.config/sluice.toml` requires `#check-static` and `#check-openspec` of
-every branch, for the projects a candidate affects, and the program's
-three archives, `rollway:dist-x86_64-linux`,
+every branch, for the projects a candidate affects, and of main alone the
+program's three archives, `rollway:dist-x86_64-linux`,
 `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
 GitHub's runner of its own system, never on a host.
 While nobody uses Rollway, a merge checks format, lint, types and specs,

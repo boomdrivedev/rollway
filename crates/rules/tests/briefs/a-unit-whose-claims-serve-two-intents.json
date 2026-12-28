@@ -1,0 +1,54 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000002",
+          "repository": "acme/atlas",
+          "name": "later",
+          "goal": "The goal of later.",
+          "state": "open",
+          "held": false
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "acme/atlas",
+          "name": "greeting",
+          "goal": "The goal of greeting.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000002",
+          "repository": "acme/atlas",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "second",
+          "kind": "change",
+          "words": "Do second.",
+          "points": 3,
+          "claims": ["a-greeting-has-a-default@77c1d4e09b2a"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "acme/atlas": ["b0000000000000000000000000000002", "b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": []
+  },
+  "unit": "a0000000000000000000000000000002",
+  "drive": "d1",
+  "serves": [
+    {
+      "intent": "readers-feel-greeted@5e6f7a8b9c0d",
+      "words": "Each reader feels greeted by name."
+    },
+    {
+      "intent": "greetings-cost-nothing@0a1b2c3d4e5f",
+      "words": "A greeting costs nothing to send."
+    }
+  ]
+}

@@ -417,9 +417,9 @@ mod tests {
             });
         }
 
-        fn says(&mut self, piece: &str, change: What) {
+        fn says(&mut self, unit: &str, change: What) {
             self.lines
-                .write(&Change::of("acme/atlas", piece, change).answer().json);
+                .write(&Change::of("acme/atlas", unit, change).answer().json);
         }
 
         fn ends(mut self) {
@@ -595,7 +595,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (host, _) = host(&kit);
             let mut run = Run::of(&host, 9).await;
-            let newer = json!({"change": "eclipsed", "piece": "first", "moon": 3});
+            let newer = json!({"change": "eclipsed", "unit": "first", "moon": 3});
             run.lines.write(&newer);
             run.says("first", What::Landed);
             run.ends();
@@ -619,7 +619,7 @@ mod tests {
         );
     }
 
-    /// The piece `tidy` approved in one window, and its run beside it: the
+    /// The unit `tidy` approved in one window, and its run beside it: the
     /// window prints the answer and then the run's lines from its yes on, and
     /// ends well, whatever the run ends with.
     #[test]
@@ -831,7 +831,7 @@ mod tests {
             ticks(&mut host);
             let began = support_now() - time::Duration::seconds(130);
             let doing = |waits| Doing {
-                piece: "greeting".into(),
+                unit: "greeting".into(),
                 stage: "code".into(),
                 began: Some(began),
                 waits,

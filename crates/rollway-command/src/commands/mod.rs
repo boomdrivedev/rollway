@@ -9,7 +9,8 @@
 //! `--json`, the one form of the family's tools
 //! (every-tool-prints-an-error-in-one-json-form), with exit 1. A planning
 //! run whose answers clash commits the clashes, prints an error too, and
-//! exits 3, so that the run reaches its larger model.
+//! exits 3, so that the run reaches its larger model. Each other exit of a
+//! planning run's command takes the run to its next stage.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -46,6 +47,7 @@ pub mod start;
 mod starts;
 #[cfg(test)]
 pub(crate) mod support;
+pub mod unit;
 pub mod watch;
 
 /// What a command reads from the host beside its arguments.
@@ -151,6 +153,9 @@ pub enum Refused {
     /// A planning run's answers clash: it committed the clashes, which
     /// this answer names, for the larger model: the kind `conflict`.
     Clashes(Answer),
+    /// A planning run's command committed what it found or refused, and its
+    /// exit, the number, says which stage runs next.
+    Goes(Answer, u8),
 }
 
 impl From<Refusal> for Refused {
@@ -170,6 +175,46 @@ impl From<WriteError> for Refused {
 
 /// What a command gives.
 pub type Outcome = Result<Answer, Refused>;
+
+/// `outcome` as the command that used `store` gives it: where the host's copy
+/// did not catch up with the cloud, its first line says so, with since when,
+/// and its JSON has `as_last_read`; and a refusal says it after its words,
+/// since what it did not find can be in the cloud
+/// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    let Some(behind) = store.behind() else {
+        return outcome;
+    };
+    let last = behind.since.as_ref().map_or_else(
+        || "This host has never read all that the cloud holds".to_owned(),
+        |since| format!("It last held all that the cloud holds at {since}"),
+    );
+    let line = format!(
+        "As last read: this host's copy of the plan did not catch up with the cloud within {} seconds. {last}.",
+        behind.within.as_secs()
+    );
+    let mut refused = match outcome {
+        Ok(mut answer) => {
+            answer.text.insert_str(0, &format!("{line}\n"));
+            if let Some(members) = answer.json.as_object_mut() {
+                let read = json!({"since": behind.since, "why": behind.why});
+                members.insert("as_last_read".to_owned(), read);
+            }
+            return Ok(answer);
+        }
+        Err(refused) => refused,
+    };
+    match &mut refused {
+        Refused::Rules(Refusal { words, .. })
+        | Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }
+        | Refused::Words(words) => words.push_str(&format!(". {line}")),
+        // A planning run's own, whose store is read from its source alone.
+        _ => {}
+    }
+    Err(refused)
+}
 
 /// What a command prints, and its exit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,6 +248,12 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
                 },
                 stderr: String::new(),
                 exit: 0,
+            }
+        }
+        Err(Refused::Goes(answer, exit)) => {
+            return Printed {
+                exit: *exit,
+                ..printed_on(&Ok(answer.clone()), json, drive)
             }
         }
         Err(refused) => refused,
@@ -247,7 +298,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
-        Refused::Clashes(answer) => answer.text.clone(),
+        Refused::Clashes(answer) | Refused::Goes(answer, _) => answer.text.clone(),
     }
 }
 
@@ -279,6 +330,7 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
                 Vec::new(),
             )
         }
+        Refused::Goes(answer, _) => ("failed", answer.text.trim(), Vec::new()),
     };
     let next: Vec<String> = next
         .into_iter()

@@ -243,7 +243,7 @@ fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Writes a second proposal, of the piece `second`, and its yes.
+/// Writes a second proposal, of the unit `second`, and its yes.
 fn second_yes(home: &Path) {
     let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
     let at = "2026-12-10T09:00:00Z";
@@ -324,7 +324,7 @@ fn a_killed_run_loses_nothing() {
         line.starts_with("Nothing runs on this drive since "),
         "{text}"
     );
-    let rest = "M, and 1 piece waits for it. Start it: rollway run --follow";
+    let rest = "M, and 1 unit waits for it. Start it: rollway run --follow";
     assert!(line.replace(" UTC", "").ends_with(rest), "{text}");
 
     runs.lands("first");

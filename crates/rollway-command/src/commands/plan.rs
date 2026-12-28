@@ -1,8 +1,8 @@
 //! `rollway plan`: each repository's line of open bolts, each with its
-//! owner and its units, its pieces with no bolt, and the bolts that merged last, as the
+//! owner and its units, the units with no bolt, and the bolts that merged last, as the
 //! host's copy holds them, then each act on no proposal that the store passed over. A
 //! unit takes its bolt's owner, and Rollway records no owner of a
-//! piece with no bolt
+//! unit with no bolt
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
 //! `auto`, `manual` or its branch's, and the artifact of its newest
@@ -20,14 +20,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{Bolt, OwnerSource, Plan, Policy, ProposalState, Standing, Unit, UnitState};
+use rollway_rules::{
+    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::bolts;
-use super::follow::{Change, Piece, What};
+use super::follow::{Change, Followed, What};
 use super::idle::Idle;
-use super::run::Clones;
+use super::run::{Clones, LANDED};
 use super::{Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::passed;
@@ -39,16 +41,16 @@ use crate::store::tables::{ApprovalColumns, PassedOver};
 const MERGED: usize = 5;
 
 /// The plan of the host's store: each repository with an open bolt, a
-/// piece with no bolt in work or a merged bolt, in the order in which the
+/// unit with no bolt in work or a merged bolt, in the order in which the
 /// approved proposals name them, then by name; its open bolts in
 /// the order of its line, each with its policy, its approved artifact and its units; and its
-/// queued and started pieces with no bolt; then each act on no proposal that the store
+/// queued and started units with no bolt; then each act on no proposal that the store
 /// passed over, in the store's order.
 ///
 /// It says first where approved work is left and nothing runs it, on a drive
 /// with no cloud.
 pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, acts, approvals, merged, over, client) = host
+    let (standing, acts, approvals, merged, merge_asks, over, client) = host
         .store
         .reading(|reading| {
             Ok((
@@ -56,6 +58,7 @@ pub async fn plan(host: &mut Host) -> Outcome {
                 reading.acts()?,
                 reading.approvals()?,
                 reading.merged()?,
+                reading.merge_asks()?,
                 reading.passed_over()?,
                 reading.client().to_owned(),
             ))
@@ -69,7 +72,7 @@ pub async fn plan(host: &mut Host) -> Outcome {
     let said = match idle {
         Some(_) => {
             let mut clones = Clones::default();
-            let mut said = bolts::merges(host, &standing, &mut clones);
+            let mut said = bolts::merges(host, &standing, &merge_asks, &mut clones);
             said.extend(asks(&*host.run, &standing, &mut clones));
             said
         }
@@ -91,7 +94,7 @@ fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<Str
         let asked = match clones.folder(run, &unit.repository) {
             Ok(folder) => bolts::asked(
                 run,
-                &Piece {
+                &Followed {
                     repository: unit.repository.clone(),
                     name: unit.name.clone(),
                     place: flume::place_name(&unit.kind, &unit.name),
@@ -135,6 +138,8 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         return "owner: not recorded".to_owned();
     };
     let intent = owner.intent.as_deref().unwrap_or("its intent");
+    let serves = |part: &Part| !part.intents.is_empty() && part.bolts.iter().any(|id| id == bolt);
+    let mut sets = standing.proposals.iter().flat_map(|each| &each.parts);
     match (&owner.owner, owner.from) {
         (Some(member), OwnerSource::Drive) => {
             format!("owner: {member}, the drive's member for {repository}")
@@ -144,7 +149,13 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
         (None, OwnerSource::Drive) => {
             format!("owner: none, as the drive's choice for {repository}")
         }
-        (None, OwnerSource::Intent) => "owner: none, as its intents have no one owner".to_owned(),
+        (None, OwnerSource::Intent) if owner.intent.is_some() => {
+            format!("owner: none, as {intent} names none")
+        }
+        (None, OwnerSource::Intent) if sets.any(|set| set.parts.iter().any(serves)) => {
+            "owner: none, as its intents have no one owner".to_owned()
+        }
+        (None, OwnerSource::Intent) => "owner: none, as its work comes from no intent".to_owned(),
         (None, OwnerSource::Plan) => "owner: none, as the plan named none".to_owned(),
         (_, OwnerSource::Left) => "owner: none, as its owner left the account".to_owned(),
     }
@@ -177,9 +188,12 @@ pub fn drawn(
     let merged_of = |repository: &str| {
         let newest = merged.iter().rev();
         let named = newest.filter_map(|merge| Some((plan.bolt(&merge.bolt)?, merge)));
+        let named = named.filter(|(bolt, _)| bolt.repository == repository);
+        let named = named.map(|(bolt, merge)| (bolt, merge, left_in(plan, &bolt.bolt)));
         named
-            .filter(|(bolt, _)| bolt.repository == repository)
-            .take(MERGED)
+            .enumerate()
+            .filter(|(at, (_, _, left))| *at < MERGED || !left.is_empty())
+            .map(|(_, merged)| merged)
             .collect::<Vec<_>>()
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
@@ -268,25 +282,39 @@ pub fn drawn(
             }
         }
         let merged = merged_of(repository);
-        for (bolt, merge) in &merged {
+        for (bolt, merge, left) in &merged {
             let short = merge.revision.get(..7).unwrap_or(&merge.revision);
             text.push_str(&format!(
                 "  bolt {}   merged   {short} on {}\n",
                 bolt.name, merge.branch
             ));
+            let rows: Vec<Vec<String>> = left.iter().map(|unit| unit_row(plan, unit)).collect();
+            text.push_str(&columns(&rows, "    "));
+            for unit in left {
+                text.push_str(&format!("    {}: {LANDED}\n", unit.name));
+            }
         }
         listed.push(json!({
             "repository": repository,
             "bolts": bolts,
             "merged": merged
                 .iter()
-                .map(|(bolt, merge)| json!({
+                .map(|(bolt, merge, left)| json!({
                     "bolt": bolt.bolt,
                     "name": bolt.name,
                     "goal": bolt.goal,
                     "branch": merge.branch,
                     "commit": merge.revision,
                     "at": merge.at,
+                    "units": left
+                        .iter()
+                        .map(|unit| {
+                            let mut unit =
+                                unit_json(plan, unit, &owner_json(standing, &bolt.bolt), said_of(&unit.id));
+                            unit["why"] = json!(LANDED);
+                            unit
+                        })
+                        .collect::<Vec<_>>(),
                 }))
                 .collect::<Vec<_>>(),
             "no_bolt": no_bolt
@@ -296,7 +324,7 @@ pub fn drawn(
         }));
     }
     if listed.is_empty() {
-        text.push_str("the plan holds no open bolt and no piece in work\n");
+        text.push_str("the plan holds no open bolt and no unit in work\n");
     }
     let section = passed::section(
         over.iter().filter(|act| !passed::on_a_proposal(act)),
@@ -353,7 +381,14 @@ fn units_of<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
         .collect()
 }
 
-/// The queued and started pieces with no bolt of `repository`, or of every
+/// The queued units that the merged bolt `bolt` landed without.
+fn left_in<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
+    let mut units = units_of(plan, bolt);
+    units.retain(|unit| unit.state == UnitState::Queued);
+    units
+}
+
+/// The queued and started units with no bolt of `repository`, or of every
 /// repository, in the plan's order.
 fn with_no_bolt<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
     plan.units
@@ -403,7 +438,7 @@ pub(crate) fn waits_words(names: &[String]) -> String {
 
 /// The row of a unit of `plan`: its name, its kind, its points, its state
 /// and the units that it waits for.
-fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
+pub(crate) fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
     let waits: Vec<String> = unit.waits.iter().map(|id| name_in(plan, id)).collect();
     vec![
         unit.name.clone(),
@@ -508,12 +543,12 @@ mod tests {
 
     /// The repository's line holds the open bolts A and B in that order, B
     /// held, though B's id comes first, A owned by a member as the drive's
-    /// member for the repository, and a piece of it with no bolt is queued:
+    /// member for the repository, and a unit of it with no bolt is queued:
     /// the plan gives A with its owner, then B marked held with no owner
     /// recorded, each under its branch's policy and with its units, and the
-    /// piece under the repository's pieces with no bolt.
+    /// unit under the repository's units with no bolt.
     #[test]
-    fn two_open_bolts_and_a_piece_with_no_bolt() {
+    fn two_open_bolts_and_a_unit_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let (a, b) = (id(0xbb), id(0xba));
@@ -967,7 +1002,7 @@ mod tests {
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
                 answer.text,
-                "the plan holds no open bolt and no piece in work\n"
+                "the plan holds no open bolt and no unit in work\n"
             );
             let plan = json!({"repositories": [], "passed_over": [], "run": idle([0, 0, 0])});
             assert_eq!(answer.json, plan);
@@ -1001,17 +1036,17 @@ mod tests {
         format!("Nothing runs on this drive, and {waits} for it. Start it: rollway run --follow\n")
     }
 
-    /// Pieces that have their turn, with no run at work, with one, and on a
+    /// Units that have their turn, with no run at work, with one, and on a
     /// drive with the cloud.
     #[test]
     fn nothing_runs_the_plan_of_queued_units() {
-        for (count, words) in [(3, "3 pieces wait"), (1, "1 piece waits")] {
+        for (count, words) in [(3, "3 units wait"), (1, "1 unit waits")] {
             kit::run(Setup::default(), move |kit| async move {
                 let mut host = support::host(&kit, "");
-                let pieces: Vec<Value> = (0..count)
+                let units: Vec<Value> = (0..count)
                     .map(|n| no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
                     .collect();
-                support::approved(&host, id(0xa1), &[], &pieces).await;
+                support::approved(&host, id(0xa1), &[], &units).await;
                 let count = usize::from(count);
                 assert_eq!(
                     first(&mut host).await,
@@ -1045,7 +1080,7 @@ mod tests {
     /// is not due gives no line, and neither does a held one.
     #[test]
     fn nothing_runs_the_plan_that_has_begun() {
-        let piece = || (nothing("1 piece waits"), idle([0, 1, 0]));
+        let one = || (nothing("1 unit waits"), idle([0, 1, 0]));
         let merge = || (nothing("1 bolt waits"), idle([0, 0, 1]));
         let none = || (String::new(), idle([0, 0, 0]));
         for is_manual in [false, true] {
@@ -1059,7 +1094,7 @@ mod tests {
                     "unit": only, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
                 });
                 support::write(&host, "v1.UnitStarted", started).await;
-                assert_eq!(first(&mut host).await, piece());
+                assert_eq!(first(&mut host).await, one());
 
                 if is_manual {
                     let by = "member-7f3a";

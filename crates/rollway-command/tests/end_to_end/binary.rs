@@ -370,27 +370,43 @@ fn an_ask_end_to_end() {
             "statement": "Each act of a member is signed by their key.",
         }]}),
     );
+    let intent = "members-trust-the-plan";
+    let shown = answers(
+        "claim.json",
+        json!({"statement": "Each act of a member is signed by their key.", "intents": [{
+            "intent": intent,
+            "version": "5e6f7a8b9c0d",
+            "subject": "Members trust the plan.",
+            "state": "in_progress",
+        }]}),
+    );
     let cloned = answers("clone.json", json!({"clone": {"folder": place}}));
+    let bound = answers(
+        "bound.json",
+        json!({"status": {"repositories": [{"kinds": [
+            {"kind": "flume/change@13", "lands": true},
+        ]}]}}),
+    );
     let launched = answers(
         "launched.json",
         json!({"launched": {"place": {
             "place": place,
             "store_id": id,
-            "identity": "rollway/plan@2",
+            "identity": "rollway/plan@3",
         }}}),
     );
     stand_in(
         &bin,
         "boom",
         &format!(
-            "#!/bin/sh\ncase $1 in\nrepo) cat '{registered}' ;;\nquery) cat '{standing}' ;;\n*) exit 2 ;;\nesac\n"
+            "#!/bin/sh\ncase $1 in\nrepo) cat '{registered}' ;;\nquery) cat '{standing}' ;;\nshow) cat '{shown}' ;;\n*) exit 2 ;;\nesac\n"
         ),
     );
     stand_in(
         &bin,
         "flume",
         &format!(
-            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
+            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nstatus) cat '{bound}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
             kept.display()
         ),
     );
@@ -422,7 +438,9 @@ fn an_ask_end_to_end() {
     assert_eq!(asked.status.code(), Some(0), "{asked:?}");
     let answer = printed(&asked);
     assert_eq!(answer["claims"], json!([claim]));
-    assert_eq!(answer["kind"], "rollway/plan@2");
+    let served = &answer["brief"]["repositories"][0]["claims"][0]["intents"][0];
+    assert_eq!(served["intent"], format!("{intent}@5e6f7a8b9c0d"));
+    assert_eq!(answer["kind"], "rollway/plan@3");
     assert_eq!(answer["id"], id);
     for folder in ["data", "state"] {
         let stores = home.join(folder).join("rollway/stores");

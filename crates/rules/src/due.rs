@@ -1,5 +1,5 @@
 //! What is due next of a plan: which bolt's place starts, which unit
-//! starts, and which bolt's merge is asked for
+//! starts, and which bolt's merge is asked for or whose ask is taken back
 //! (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). It reads
 //! the plan and what its caller knows of the bolts' places, and calls
 //! nothing, so the command line on a drive with no cloud and the cloud do
@@ -47,6 +47,9 @@ pub enum Due {
     StartUnit(String),
     /// The merge of the bolt into its repository's branch is asked for.
     RequestMerge(String),
+    /// The ask for the merge of the bolt is taken back, since a unit joined
+    /// the bolt after it.
+    CancelMerge(String),
 }
 
 impl Plan {
@@ -60,12 +63,14 @@ impl Plan {
 
 /// What is due of `standing` now, where `places` is what is known of its
 /// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its pieces with no bolt.
+/// in the order of its line and then its units with no bolt.
 ///
 /// A bolt's place is due before its first unit, and its units once its
 /// branch stands and while no request for its merge does. Its merge is due
 /// once its units have ended, and for a manual bolt once an approval names
-/// its head. Of a held bolt nothing is due.
+/// its head. While its merge is asked for and a unit of it is queued, the
+/// ask is due to be taken back, and the unit once no ask stands. Of a held
+/// bolt nothing is due.
 pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let plan = &standing.plan;
     let turns = turns(standing);
@@ -96,7 +101,13 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
                         due.push(Due::RequestMerge(id.clone()));
                     }
                 }
-                Some(BoltStage::MergeRequested | BoltStage::Merged | BoltStage::Dropped) => {}
+                Some(BoltStage::MergeRequested) => {
+                    let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
+                    if units.any(|unit| unit.state == UnitState::Queued) {
+                        due.push(Due::CancelMerge(id.clone()));
+                    }
+                }
+                Some(BoltStage::Merged | BoltStage::Dropped) => {}
             }
         }
         let with_no_bolt = turns

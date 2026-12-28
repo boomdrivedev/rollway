@@ -1,0 +1,91 @@
+# The kind rollway/plan: a planning run, which plans new work by reasoning
+# and changed work by a small model's packets
+# (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets).
+# Its first stage, `rollway planning find`, sorts what the brief gives as
+# due, writes it whole with the whole plan, and says by its exit which stage
+# runs next: 0, new work alone, one session on the larger model that says
+# which units are needed and which bolt each goes into; 5, changed
+# work alone, a small model that answers a short question for each unit;
+# 6, both, the small model first, so that the session reads its answers; 7,
+# neither, no model. `rollway planning change` then checks what was written
+# and writes each act into Rollway's store. It exits 4 where it refuses the
+# session's file, and 3 where the small model's answers clash or a change
+# crosses a context's edge, which the larger model settles
+# (code-finds-a-cheap-model-answers-and-a-larger-model-takes-what-clashes;
+# a-planning-runs-code-writes-each-act-and-a-clash-reaches-the-larger-model).
+# Each of the two goes back once: its second time the command exits 1, which
+# no transition reads, so the place waits on its caller. The bound counts
+# both. Each agent sets Claude Code's autoCompactWindow to 600000, the
+# window of a stage that judges. The run lands nothing: its branch holds its
+# files alone.
+
+[kinds.plan]
+title = "A planning run"
+version = 3
+lands = false
+
+[kinds.plan.regions.main]
+initial = "walk"
+
+[kinds.plan.regions.main.states.walk]
+machine = "command"
+params = { command = ["rollway", "planning", "find", "{{params}}"] }
+transitions = [
+  { when = { ev = "stage.exit", is = 5 }, to = "answer" },
+  { when = { ev = "stage.exit", is = 6 }, to = "answer-first" },
+  { when = { ev = "stage.exit", is = 7 }, to = "propose" },
+  { when = { final = "passed" }, to = "plan" },
+]
+
+[kinds.plan.regions.main.states.answer]
+machine = "stage"
+params = { agents = [
+  { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/answers.json",
+], prompt = "prompts/answer.md" }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.answer-first]
+machine = "stage"
+params = { agents = [
+  { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/answers.json",
+], prompt = "prompts/answer.md" }
+transitions = [{ when = { final = "passed" }, to = "plan" }]
+
+[kinds.plan.regions.main.states.plan]
+machine = "stage"
+params = { agents = [
+  { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/plan.json",
+], prompt = "prompts/plan.md" }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.propose]
+machine = "command"
+params = { command = [
+  "rollway",
+  "planning",
+  "change",
+  "{{params}}",
+], max_send_backs = 2 }
+transitions = [
+  { when = { ev = "stage.exit", is = 4 }, to = "plan" },
+  { when = { ev = "stage.exit", is = 3 }, to = "settle" },
+  { when = { final = "passed" }, to = "done" },
+]
+
+[kinds.plan.regions.main.states.settle]
+machine = "stage"
+params = { agents = [
+  { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/settled.json",
+], prompt = "prompts/settle.md" }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.done]
+final = true

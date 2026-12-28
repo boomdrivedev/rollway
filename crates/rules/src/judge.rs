@@ -312,7 +312,7 @@ fn add_unit(plan: &mut Plan, unit: &NewUnit) -> Result<(), Refusal> {
     let Some(bolt) = &unit.bolt else {
         return Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{named} is in no bolt: a unit is added to an open bolt, and a piece with no bolt comes in a proposal"),
+            format!("{named} is in no bolt: a unit is added to an open bolt, and a unit with no bolt comes in a proposal"),
         ));
     };
     let bolt = bolt_open(plan, bolt)?;
@@ -400,9 +400,12 @@ fn hold(plan: &mut Plan, bolt: &str, held: bool) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// An open bolt that is not held closed, once each of its units has merged
-/// or been dropped. It leaves its repository's line
-/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act).
+/// An open bolt that is not held closed, once none of its units runs. It
+/// leaves its repository's line. A close says that the bolt has landed, so a
+/// unit that is still queued stays queued in the closed bolt, where nothing
+/// starts it, until a proposal moves or drops it
+/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act;
+/// a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
 fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let open = bolt_open(plan, bolt)?.clone();
     if open.held {
@@ -414,7 +417,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let mut work: Vec<&Unit> = plan
         .units
         .iter()
-        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.in_work())
+        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.state == UnitState::Started)
         .collect();
     work.sort_by(|a, b| a.id.cmp(&b.id));
     if let Some(unit) = work.first() {
@@ -581,7 +584,7 @@ pub(crate) fn circles(plan: &Plan, unit: &Unit) -> bool {
 /// bolt nor merged.
 pub(crate) fn across(unit: &Unit, waited: &Unit) -> Refusal {
     let beside = unit.bolt.as_ref().map_or_else(
-        || "one of its repository's pieces with no bolt".to_owned(),
+        || "one of its repository's units with no bolt".to_owned(),
         |bolt| format!("in bolt {bolt}"),
     );
     Refusal::new(

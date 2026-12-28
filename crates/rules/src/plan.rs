@@ -230,7 +230,7 @@ impl Unit {
     }
 
     /// Whether `other` is in this unit's bolt, or, where this unit has
-    /// no bolt, is another piece of its repository with none.
+    /// no bolt, is another unit of its repository with none.
     pub fn beside(&self, other: &Unit) -> bool {
         self.bolt == other.bolt && self.repository == other.repository
     }

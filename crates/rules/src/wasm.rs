@@ -46,8 +46,9 @@ pub fn part_standings(standing: &str) -> Result<String, JsError> {
 /// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is
 /// `branch-created`, `merge-requested`, `merge-failed`, `merged` or
 /// `dropped`, and a bolt with no place is in no entry. It gives the JSON text
-/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or
-/// `{ "request_merge": <id> }`, in the order in which each is done
+/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
+/// `{ "request_merge": <id> }` or
+/// `{ "cancel_merge": <id> }`, in the order in which each is done
 /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
@@ -55,15 +56,25 @@ pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
     crate::due_json(standing, places).map_err(|words| JsError::new(&words))
 }
 
-/// Gives the brief of the launch of the unit whose id is `unit`, of the plan
-/// of the standing whose JSON text is `standing`: the Markdown that the
-/// launch carries, with the unit's words, its claims, the names of the units
-/// that it waited for, and its bolt's name and goal
-/// (a-units-launch-carries-only-its-unit). Throws an `Error` whose words say
-/// why where the standing cannot be read or holds no such unit.
+/// Gives the brief of the launch on `drive`, by its id, of the unit whose id
+/// is `unit`, of the plan of the standing whose JSON text is `standing`: the
+/// Markdown that the launch carries, with the unit's words, its claims, its
+/// bolt's name and the path to the rest
+/// (a-units-launch-carries-only-its-unit). `serves`, which a host can leave
+/// out, is the JSON text of the intents of the unit's claims as Boom holds
+/// them, a list of `{ "intent", "words" }`. Without it the brief names the
+/// intents of the unit's part of its proposal, by their versions. Throws an
+/// `Error` whose words say why where the standing or the intents cannot be
+/// read, or the standing holds no such unit.
 #[wasm_bindgen]
-pub fn unit_brief(standing: &str, unit: &str) -> Result<String, JsError> {
-    crate::unit_brief_json(standing, unit).map_err(|words| JsError::new(&words))
+pub fn unit_brief(
+    standing: &str,
+    unit: &str,
+    drive: &str,
+    serves: Option<String>,
+) -> Result<String, JsError> {
+    crate::unit_brief_json(standing, unit, drive, serves.as_deref())
+        .map_err(|words| JsError::new(&words))
 }
 
 /// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over

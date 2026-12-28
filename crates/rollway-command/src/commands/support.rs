@@ -10,6 +10,7 @@ use std::rc::Rc;
 use rollway_rules::signed;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
+use weir_resident::kit::cloud::Cloud;
 use weir_resident::kit::{Answer, Kit, Scripted};
 
 use super::{printed, Host, Refused, Vars, WIDTH};
@@ -139,6 +140,33 @@ pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
     );
 }
 
+/// The drive `local`'s store, attached to a stand-in for the cloud that
+/// answers, and the stand-in, whose client is
+/// [`TOKEN`](weir_resident::kit::cloud::TOKEN). The two meet on a socket, so
+/// the test's clock runs from here on.
+pub(crate) async fn synced(kit: &Kit) -> (DriveStore, Cloud) {
+    tokio::time::resume();
+    let cloud = Cloud::serve().await;
+    let folder = kit.state().join("accounts");
+    open::tests::attach_at(
+        &cloud.origin,
+        &folder,
+        "a",
+        &[("local", open::tests::ROLLWAYS)],
+    );
+    let given = kit.state().join("given");
+    std::fs::create_dir_all(&given).unwrap();
+    let accounts = open::tests::accounts(&folder).given(cloud.attached(&given, "a").tokens);
+    let store = DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        Some(accounts),
+        build(),
+    );
+    (store, cloud)
+}
+
 /// A child call whose flume holds no launch, and nothing else scripted.
 pub(crate) fn empty_flume() -> Scripted {
     let flume = Scripted::default();
@@ -192,7 +220,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
     })
 }
 
-/// A piece of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
+/// A unit of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
 /// adds.
 pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     json!({

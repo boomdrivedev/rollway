@@ -92,7 +92,7 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 ### Requirement: An approval with no window says where no run has read it
 
-Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no piece as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no unit as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
 
 #### Scenario: A run that has not read the yes
 
@@ -185,9 +185,9 @@ A run SHALL go on after the computer slept as after any wait, and SHALL count no
 
 ### Requirement: A drive with the cloud starts nothing on the host
 
-On a drive whose store of Rollway an account's `host.toml` attaches to the cloud, an approval SHALL start no run and SHALL watch none. Its answer SHALL say that the cloud starts the pieces.
+On a drive whose store of Rollway an account's `host.toml` attaches to the cloud, an approval SHALL start no run and SHALL watch none. Its answer SHALL say that the cloud starts the units.
 
 #### Scenario: An approval on a drive with the cloud
 
 - **WHEN** a member approves a proposal of one unit on a drive that an account's `host.toml` attaches
-- **THEN** no run is started, the answer ends with `The cloud starts 1 piece.`, and the command returns
+- **THEN** no run is started, the answer ends with `The cloud starts 1 unit.`, and the command returns

@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/show.rs
 expression: short.text
 ---
-Build these 3 pieces?
+Build these 3 units?
 why: it was asked for, the move of the drive from crew
 
 boomdrivedev/flume
