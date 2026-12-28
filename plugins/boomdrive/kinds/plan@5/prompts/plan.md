@@ -39,7 +39,7 @@ flume needs --set - <<'JSON'
   "questions": [
     {
       "id": "account",
-      "text": "You want this: \"A customer can pay from the invoice alone.\" The plan comes after your answers.\n\nNo file of the shop names the account.\nWhich bank account do customers pay into?",
+      "text": "No file of the shop names the account.\nWhich bank account do customers pay into?",
       "answer": "words",
       "optional": true
     },
@@ -71,8 +71,7 @@ flume needs --set - <<'JSON'
 JSON
 ```
 
-- A question has 15 words at most, and it is the last line of its `text`. The form has no field for its reason, so give that in one short line above the question, and never inside it.
-- The `text` of the first question opens the set, with an empty line after the opening. The opening names the intent in the person's own words, and says that the plan comes after the answers.
+- A question has 15 words at most, and it is the last line of its `text`. The form has no field for its reason, so give that in one short line above the question, and never inside it. Where the question explains itself, give the question alone. Write nothing else in a `text`: the page names the intent, and says that the plan comes after the answers.
 - Give `options` wherever you know them, each with what follows from it in `detail`, and mark the one that you would pick in `advice`, with why. "The builder decides" is an option where that is true. A question in `words` has no `advice`: where you found a likely answer, give it in `suggestions`, with where it is `from`.
 - Give each question `"optional": true`, so that the person can leave it open. `only_if` names the option of another question that has to be picked before this one is asked.
 - `flume needs --help` gives the whole form. Where flume refuses the set, it asked nobody: mend what it names, and give the set again.
