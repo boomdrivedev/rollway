@@ -302,7 +302,7 @@ sluice exec main -- moon run <project>:test           # one project's tests, by 
 
 While nobody uses Rollway, a merge checks format, lint, types and specs,
 and the tests run by hand. The gate requires `check-static`,
-`check-openspec` and the program's three archives.
+`check-openspec` and, for main alone, the program's three archives.
 `check-openspec` runs plugin-openspec's program of that name over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny
