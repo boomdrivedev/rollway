@@ -84,6 +84,15 @@ An open bolt that holds a merged unit and no queued or started one SHALL have a 
 - **WHEN** three bolts whose units have merged are printed, one manual with no approval, one under test and one that came back
 - **THEN** each has one line by its goal, with `asks for your yes`, `checks run` and `came back`
 
+### Requirement: A bolt of which flume is slow says that it is on its way
+
+Where flume gives no answer in time on the merge of a bolt whose units have merged, and nothing in Rollway's store says that the bolt waits for the person or is held, its line SHALL say `on its way to main` with the mark of work.
+
+#### Scenario: A slow flume and an ended bolt
+
+- **WHEN** flume gives no answer in time for the place of a bolt whose units have merged and that needs no approval, and `rollway plan` is run
+- **THEN** the bolt's line says `on its way to main`, and nothing of it waits for the person
+
 ### Requirement: A bolt that an agent mends says so
 
 Where a fix of an ended bolt is at work, the bolt's line SHALL say `came back, and an agent mends it` with the mark of work, and the plan SHALL not give the merge among what waits for the person. Where the fix's agent waits for the person, the line SHALL say `asks you` instead, and the question waits.
@@ -145,7 +154,7 @@ The text of `rollway show` given a unit SHALL give of its bolt whether it is hel
 
 ### Requirement: A unit's text gives what waits for the person on it
 
-On a drive with no cloud, the text of `rollway show` given a unit SHALL ask flume where the unit stands, or where its bolt's merge stands once its units have ended. It SHALL give the question of its agent or of a fix's agent, or the merge queue's words, whole, with the whole command that answers them. It SHALL say why an approval of the unit does not verify. Where flume gives no answer in time, it SHALL say so.
+On a drive with no cloud, the text of `rollway show` given a unit SHALL ask flume where the unit stands, or where its bolt's merge stands once its units have ended. It SHALL give the question of its agent or of a fix's agent, or the merge queue's words, whole, with the whole command that answers them. It SHALL say why an approval of the unit does not verify. Where flume gives no answer in time, it SHALL say once `Flume is slow to answer; the work goes on`.
 
 #### Scenario: A question whole
 
@@ -207,17 +216,26 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 
 ### Requirement: The plan gives what a unit's agent asks
 
-On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`.
 
 #### Scenario: A question of an agent
 
 - **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
 - **THEN** the text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the question and the `flume retry` that answers it
 
+### Requirement: A slow flume makes nothing of the plan read as lost
+
+`rollway plan` SHALL ask for a unit's place by its one line first, and for its whole status only where the place can wait for a person. Where flume gives no answer in time, the text SHALL say once, below its first line, `Flume is slow to answer; the work goes on`, and the JSON SHALL give this as `slow`. The plan SHALL give nothing of it as not recorded. Where a one line got no answer, it SHALL ask flume for no other unit.
+
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says so of the first, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives both as at work and neither as not recorded, and flume is not asked for the second
+
+#### Scenario: A question whose words come late
+
+- **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
+- **THEN** the plan says once that flume is slow, its text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the `flume status` that shows the question
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 

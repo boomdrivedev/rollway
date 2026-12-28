@@ -26,7 +26,7 @@ Where the standard output is no terminal, `NO_COLOR` is set and not empty, or `T
 
 ### Requirement: A record keeps its first word
 
-Each record that `rollway run --follow`, `rollway start`, `rollway ask` or a window that watches prints as text SHALL start with the same first word with a terminal and without one: `started`, the stage, `merging`, `taken back`, `checks`, `sent back`, `landed`, `dropped`, `waits`, `not started` or `not recorded`.
+Each record that `rollway run --follow`, `rollway start`, `rollway ask` or a window that watches prints as text SHALL start with the same first word with a terminal and without one: `started`, the stage, `merging`, `taken back`, `checks`, `sent back`, `landed`, `dropped`, `waits`, `not started`, `not recorded`, `not read`, `not ended` or `not given`. The record that flume is slow, which is of no unit, SHALL start with `Flume` in both.
 
 #### Scenario: A landing in two looks
 

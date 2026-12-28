@@ -147,7 +147,10 @@ A follow and a window give the look a `LiveLine` with how long the work has
 gone on. They call `Screen::live` ten times a second while they wait, so that
 the mark turns. The reads of flume, of the file and of the store keep their own
 times. The look rounds a time to whole units, `2 min` for `2m 10s`. A `dumb`
-terminal, `NO_COLOR` and a pipe have no live line.
+terminal, `NO_COLOR` and a pipe have no live line. While flume
+is slow with a place, the live line is `Flume is slow to answer; the work goes
+on` with for how long, and where it is to be asked again, the seconds that are
+left.
 
 ### 9. Weir's revision
 
@@ -213,8 +216,11 @@ such as `<bold>`, so a snapshot holds no control character.
   one helper of `commands/support.rs`.
 - [A program reads the plan's text] → The JSON keeps its form, and the plugin's
   skill says to read it.
-- [flume is slow, and the plan asks it for each started unit] → As today: after
-  the first read with no answer it asks no more, and says so of that unit.
+- [flume is slow, and the plan asks it for each started unit] → It asks for a
+  place's one line first. After the first line with no answer it asks no more,
+  and says once, below its first line, that flume is slow. A unit then reads `at
+  work`, and an ended bolt `on its way to main`, which both hold wherever its
+  merge stands. `rollway show` says the same once.
 - [The first opening by a new build fills a store's tables again] → The look at
   the person's own plan runs on a copy of the store, never on the store.
 - [`bolt/rollway-next` moves on before the merge] → Task 1.2 holds each delta to

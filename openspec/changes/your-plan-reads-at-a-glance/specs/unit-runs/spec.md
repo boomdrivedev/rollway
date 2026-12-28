@@ -1,10 +1,21 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: In a terminal the live line says that flume is slow
+
+Where a follow prints text to a terminal with color, its live line SHALL say that flume is slow, with for how long, and no record SHALL say it. Elsewhere one record SHALL say it.
+
+#### Scenario: A slow place in a terminal
+
+- **WHEN** flume takes longer than 30 seconds for the place of a unit at work, in a terminal with color
+- **THEN** the live line says `Flume is slow to answer; the work goes on` with for how long, and no record says it
+
 ## MODIFIED Requirements
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal with color, its last line SHALL be the look's live line. While an agent works and nothing new comes, it SHALL say how long the agent has been at work, changed in place. Where flume's status says that the agent waits while something it started runs, it SHALL say so instead, with since when and what where flume names them. Each record SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, a follow SHALL print no such line.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line. While an agent works and nothing new comes, it SHALL say how long the agent has been at work, changed in place. Where the look read the whole status, and it says that the agent waits for something it started, it SHALL say so instead, with since when and what. Each record SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, a follow SHALL print no such line.
 
 #### Scenario: An agent at work
 
@@ -28,12 +39,17 @@ Where a follow prints text to a terminal with color, its last line SHALL be the 
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume gives no answer to a read within the read's limit, a follow SHALL say that flume is slow to answer and is asked again in 30 s, and ask again after that time, its first pass included. In a terminal with color that SHALL be the live line, with how long flume has been slow, and elsewhere one record, `Flume is slow to answer; asked again in 30 s`, until flume answers. Of such a read it SHALL NOT say that a unit is not recorded or not started.
+Where flume takes longer than 30 seconds for a read of a place, a follow SHALL say `Flume is slow to answer; the work goes on`, and SHALL go on with the other places, launches and ends. Where a read of its launches or of a clone gets no answer in time, it SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again then, its first pass included. It SHALL say either once until flume answers in time.
 
 #### Scenario: One slow status
 
 - **WHEN** flume gives no answer in time to one status of a unit, and answers the next
 - **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the unit lands
+
+#### Scenario: Three units under a flume that takes a minute
+
+- **WHEN** flume takes 60 seconds for each answer about a place, and three units are at work, one of which asks a question
+- **THEN** each unit is said as started and as landed, the question is said, flume's slowness is said once, and nothing reads as lost
 
 #### Scenario: A slow read after a launch
 
