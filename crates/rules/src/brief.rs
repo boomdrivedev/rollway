@@ -87,23 +87,36 @@ impl Standing {
         let approved = |proposal: &&Proposal| proposal.state == ProposalState::Approved;
         let mut approved = self.proposals.iter().rev().filter(approved);
         let named = approved.find_map(|proposal| {
-            let set = proposal.parts.last()?;
-            let mut intents: Vec<&str> = Vec::new();
-            let has_yes = |part: &&Part| {
+            let has_yes = |part: &Part| {
                 let answer = proposal.answer_of(part.owner.as_deref());
                 answer.is_some_and(|answer| answer.answer == Answer::Approved)
             };
-            let parts = set.parts.iter().filter(has_yes);
-            for part in parts.filter(|part| part.units.iter().any(|held| held == unit)) {
-                for intent in part.intents.iter().map(String::as_str) {
-                    if !intents.contains(&intent) {
-                        intents.push(intent);
-                    }
-                }
-            }
+            let intents = proposal.intents_of(unit, has_yes);
             (!intents.is_empty()).then_some(intents)
         });
         named.unwrap_or_default()
+    }
+}
+
+impl Proposal {
+    /// The intents that the proposal's parts name for its unit `unit`, each by
+    /// its version and once, whatever a member answered: what a member who
+    /// reads the proposal is shown.
+    pub fn intents_named(&self, unit: &str) -> Vec<&str> {
+        self.intents_of(unit, |_| true)
+    }
+
+    /// The intents of each part that holds `unit` and that `counts`.
+    fn intents_of(&self, unit: &str, counts: impl Fn(&Part) -> bool) -> Vec<&str> {
+        let mut intents: Vec<&str> = Vec::new();
+        let parts = self.parts.last().into_iter().flat_map(|set| &set.parts);
+        let holds = |part: &&Part| part.units.iter().any(|held| held == unit) && counts(part);
+        for intent in parts.filter(holds).flat_map(|part| &part.intents) {
+            if !intents.contains(&intent.as_str()) {
+                intents.push(intent);
+            }
+        }
+        intents
     }
 }
 

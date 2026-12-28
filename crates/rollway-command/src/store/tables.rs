@@ -1678,7 +1678,7 @@ pub(crate) mod tests {
         standing
     }
 
-    /// A commit that holds an event of version 3 is refused whole, naming
+    /// A commit that holds an event that no version has is refused whole, naming
     /// the store and the event, as a name that the cloud does not speak, and
     /// the store holds neither event.
     #[test]
@@ -1702,18 +1702,17 @@ pub(crate) mod tests {
         });
     }
 
-    /// The store speaks versions 1, 2, 4 and 5, and a bolt's hold and its
+    /// The store speaks versions 1 to 5, and a bolt's hold and its
     /// release each name their maker by `by`, as the cloud names them; no
-    /// other event names a maker, no event of version 2, not
+    /// other event names a maker, no event of versions 2 and 3, not
     /// `v4.BoltOwned` and no event of version 5.
     #[test]
     fn the_makers_of_the_stores_events() {
         let spoken = spoken();
         for name in events::NAMES {
-            let is_third = name.starts_with("v3.");
-            assert_eq!(spoken.names.contains(name), !is_third, "{name}");
+            assert!(spoken.names.contains(name), "{name}");
         }
-        assert_eq!(SPOKEN, [1, 2, 4, 5]);
+        assert_eq!(SPOKEN, [1, 2, 3, 4, 5]);
         assert!(events::NAMES.contains(&"v4.BoltOwned"));
         let fifth: Vec<&str> = events::NAMES
             .iter()
@@ -1754,8 +1753,7 @@ pub(crate) mod tests {
 
     /// Each version that the store speaks is one that the pinned published
     /// copy holds, and its `marks.json` marks it stable
-    /// (each-tool-offers-only-schema-versions-the-cloud-speaks). Version 3
-    /// is in the copy and is not spoken.
+    /// (each-tool-offers-only-schema-versions-the-cloud-speaks).
     #[test]
     fn each_spoken_version_is_marked_stable() {
         assert_eq!(events::VERSIONS, [1, 2, 3, 4, 5]);
@@ -2297,7 +2295,7 @@ pub(crate) mod tests {
                 log.push(changed(1, bolt));
                 log.push(drop);
             },
-            &[6],
+            &[5],
             |standing| {
                 assert!(standing.proposals[0].waits());
                 assert_eq!(standing.plan.bolts, []);

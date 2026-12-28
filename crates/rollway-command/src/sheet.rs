@@ -377,7 +377,7 @@ pub fn drawn(
         .iter()
         .map(|unit| {
             let given = &statements.intents;
-            let purpose = given.of_unit(standing, &unit.id, &unit.claims);
+            let purpose = given.of_proposed(proposal, &unit.id, &unit.claims);
             (unit.id.as_str(), purpose)
         })
         .collect();
