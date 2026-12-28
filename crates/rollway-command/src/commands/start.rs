@@ -155,7 +155,7 @@ pub async fn start(
     // (a-proposal-takes-a-yes-for-each-owners-part).
     events.retain(|event| event.name() != v5::ProposalPartsSet::NAME);
     let yes = Judged::of(&after, Answering::Approve, &proposal, None)?;
-    let signer = signing::signer(host, starting.key.as_deref(), "the start")?;
+    let signer = signing::signer(host, starting.key.as_deref(), "the start").await?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let of_bolt = bolt.as_deref().map_or_else(
         || "with no bolt".to_owned(),

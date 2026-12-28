@@ -110,7 +110,7 @@ pub async fn approve(
         }),
     )?;
 
-    let signer = signing::signer(host, key, "the approval")?;
+    let signer = signing::signer(host, key, "the approval").await?;
     let approver = ledger::member(
         &*host.store.ledger().await,
         signer.public_key(),

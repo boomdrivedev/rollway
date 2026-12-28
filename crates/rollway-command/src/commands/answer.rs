@@ -349,7 +349,7 @@ pub async fn answer(
     };
     let judged = Judged::of(standing, answering, &id, owner)?;
 
-    let signer = signing::signer(host, key, "the answer")?;
+    let signer = signing::signer(host, key, "the answer").await?;
 
     let (_, does, done) = answering.words();
     let whose = part_words(judged.owner.as_deref());
@@ -987,6 +987,33 @@ mod tests {
             let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
             let words = format!("{refused:?}");
             assert!(words.contains("1 event of rollway_local waits"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// Each answer with a key that the drive's ledger holds for no member is
+    /// refused with the drive's page, though an event waits for the cloud: the
+    /// key is told and asked nothing, and nothing is written.
+    #[test]
+    fn an_answer_with_a_key_that_the_ledger_lacks() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            support::with_a_silent_cloud(&kit, &mut host);
+            support::by_ledger(&mut host, &[]);
+            let before = support::logged(&kit).await;
+            for answering in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+                let (id, notes) = (Some(&*proposal), Some("Split it."));
+                let refused =
+                    answer(&mut host, answering, id, None, notes, Some(&path), false).await;
+                let Err(Refused::Words(words)) = refused else {
+                    panic!("{refused:?}");
+                };
+                assert!(words.starts_with("This key isn't yours"), "{words}");
+                assert!(words.ends_with("/a/a/d/local"), "{words}");
+            }
+            assert_eq!(keys.told(), "");
             assert_eq!(keys.signatures(), 0);
             assert_eq!(support::logged(&kit).await, before);
         });
