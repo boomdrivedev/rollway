@@ -36,54 +36,55 @@ serde_json = "1.0.154"
 serde_path_to_error = "0.1.20"
 insta = { version = "1.49", features = ["glob"] }
 proptest = "1"
-# Every weir crate is at one revision of weir's main, 6d8c5e7f, so a build
-# holds one copy of each.
+# Every weir crate is at one revision of weir, 5226c975, the head of its bolt
+# weirs-reader-knows-each-key-of-an-account, so a build holds one copy of
+# each.
 # weir-resident opens Rollway's store for each drive, as every tool of the
 # family opens its store
 # (a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives and lists the stores of each that sync, and the host's key
 # that the sync's tokens are asked with
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The reader of the host's copy of an account's ledger, by which a member's
 # act counts (timbers-ledger-is-one-object-for-each-account).
-weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
-# A member's answer signed on the host by their security key through
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
+# A member's answer signed on the host by their own key through
 # ssh-keygen, and the check of that signature, in the namespace `rollway`
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The one check of each event against its version, which the generated
 # events call.
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The check that the store's committed Rust is what weir's generator
 # writes from the published schemas that the devenv shell pins, with no weir
 # binary and no Node
 # (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The kind format, read and checked as flume reads a kind's package: the
 # plugin's test reads the package of rollway/plan through it.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The one form of a drive's id and its refusal, in a crate of no runtime
 # that builds for wasm32-unknown-unknown, which the brief's reader checks a
 # drive with
 # (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
-weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The bindings of each of Rollway's WebAssembly modules for a JavaScript
 # host. The wasm-bindgen CLI that devenv.nix pins is this release.
 wasm-bindgen = "=0.2.127"
 # The tree id that names the program's build, which the package `rollway`
 # alone takes in its build script. The crate needs no other package.
-weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # The hash tree of a store's log, whose head a signed act names with how far
 # its member had read (each-stores-log-is-proved-by-a-hash-tree). It needs
 # no other crate of weir.
-weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd5167790ee6d8650c460fc05cb69" }
+weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -111,7 +112,7 @@ serde_json_canonicalizer = "=0.4.1"
 # The SHA-256 of a proposal, a part and a signed act, at the version that
 # weir takes.
 sha2 = "0.11"
-# Rollway's settings, which are TOML.
+# The settings file that Rollway once had, which is TOML.
 toml = "1"
 # A test's own write to a store's tables, at the version that LiveStore
 # takes so that one build holds one copy of SQLite.

@@ -33,6 +33,7 @@ use crate::ledger::Ledger;
 use crate::programs::Programs;
 use crate::sign::SshKeygen;
 use crate::store::{open, DriveStore};
+use crate::timber::OnHost;
 use clap::{
     ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
 };
@@ -93,8 +94,8 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Start one unit of any kind from words: one touch of your
-    /// security key signs it, and the command follows it. In a session with
+    /// Start one unit of any kind from words: your key signs
+    /// it once, and the command follows it. In a session with
     /// a place, an agent's, it only proposes the unit
     Start {
         /// The kind, by the name that flume knows
@@ -107,8 +108,8 @@ enum Command {
         /// or its id, else no bolt
         #[arg(long)]
         bolt: Option<String>,
-        /// Your security key's private key file, else the key of Rollway's
-        /// settings
+        /// Your private key file, else the key that timber names on this
+        /// computer
         #[arg(long)]
         key: Option<PathBuf>,
         /// The place that proposes the unit, by its id
@@ -136,13 +137,12 @@ enum Command {
     /// units with no bolt
     Plan,
     /// Approve one part of a waiting proposal, or with --bolt one head of a
-    /// bolt, signed by your security key
+    /// bolt, signed by your key
     Approve(Approving),
-    /// Send one part of a waiting proposal back, signed by your security
-    /// key
+    /// Send one part of a waiting proposal back, signed by your key
     SendBack(Answering),
     /// Drop one part of a waiting proposal, or with --unit or --bolt work of
-    /// the plan that came back or never started, signed by your security key
+    /// the plan that came back or never started, signed by your key
     Drop(Dropping),
     /// What waits for you, each unit and bolt that came back with how it
     /// ended and the commands that answer it, then what runs and what is to start
@@ -207,7 +207,7 @@ enum OnBolt {
         /// waits for an approval of its head
         policy: Promotion,
         /// The place that sets it, by its id, else the member whom the
-        /// ledger holds the key of Rollway's settings for
+        /// ledger holds the key that timber names for
         #[arg(long)]
         place: Option<String>,
         /// The repository of the open bolt that the name names, as
@@ -291,8 +291,8 @@ struct Approving {
     /// The repository of the open bolt that the name names, as owner/name
     #[arg(long, conflicts_with = "proposal", requires = "bolt")]
     repository: Option<String>,
-    /// Your security key's private key file, else the key of Rollway's
-    /// settings
+    /// Your private key file, else the key that timber names on this
+    /// computer
     #[arg(long)]
     key: Option<PathBuf>,
 }
@@ -313,8 +313,8 @@ struct Answering {
     /// signs
     #[arg(long)]
     full: bool,
-    /// Your security key's private key file, else the key of Rollway's
-    /// settings
+    /// Your private key file, else the key that timber names on this
+    /// computer
     #[arg(long)]
     key: Option<PathBuf>,
 }
@@ -601,6 +601,7 @@ fn host(
     };
     let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
+    let timber = OnHost::beside(store.state());
     Host {
         store,
         stdin: Box::new(|| {
@@ -611,6 +612,7 @@ fn host(
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         keys: Box::new(SshKeygen::default()),
+        timber: Box::new(timber),
         run: Box::new(programs),
         offset,
         begin: Box::new(move |yes| {

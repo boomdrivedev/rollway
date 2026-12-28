@@ -239,7 +239,7 @@ rollway bolt policy <bolt> manual --place <place id>
   `--repository <owner/name>`.
 - `--place` names your place, by its id of 32 lowercase hexadecimal
   digits. Always give it. Without it, Rollway reads a member from the
-  key of Rollway's settings, and you are not that member.
+  key that timber names on the computer, and you are not that member.
 - `manual` only adds a wait for a member's approval. No key signs it.
   Where the bolt's merge is asked for on a drive with no cloud, it also
   takes the ask back. The answer says whether that came in time, and its
@@ -310,8 +310,11 @@ the intents that its work comes from, and the plan changes once every
 part has a yes. Each command takes the proposal by its id or a prefix
 of it, or with none the one that waits, `--part <member>` for the part of that owner, or `--part none`
 for the part of no owner, where the proposal has several parts,
-`--notes` for the answer's notes, and `--key` for the member's security
-key file. The member's security key signs each answer, with a touch.
+`--notes` for the answer's notes, and `--key` for the member's key
+file, else the key that timber names signs. The member's own key signs
+each answer: a security key with a touch, and a plain SSH key, which a
+computer's own ledger takes, with none. So a command that needs no touch
+is a member's act all the same, and never yours.
 `rollway proposals` gives each proposal's parts, and `rollway show
 --full` gives each part with its answer. With `--full` each command
 prints the full sheet before the key signs: each claim by its version, the
@@ -321,13 +324,12 @@ ids and the changes.
 policy is not `auto`. `--artifact <commit>` names the head by its full
 commit id. Without it, the head is the commit where the bolt's newest
 merged unit landed. The approval lets that commit through, and no
-other. The member's security key signs it, with a touch, and Rollway
-reads the member from that key.
+other. The member's own key signs it, and Rollway reads the member
+from that key.
 
 `rollway start <kind> <owner/name> "<words>"` starts one unit
 from words, in the open bolt that `--bolt` names or in no bolt. A start is
-a person's act: one touch of their security key signs it, and the unit
-starts at once. In an agent's session, one with a place, the same command
+a person's act: their key signs it once, and the unit starts at once. In an agent's session, one with a place, the same command
 only proposes the unit. It asks no key and starts nothing, and it answers
 the proposal's id, its sheet and, in `next`, the `rollway approve` that a
 person runs. You can run it there to propose one unit, with
@@ -343,7 +345,7 @@ manual bolt waits for an approval, tell the member the bolt's name and
 its head, and that `rollway plan` gives the head that is approved.
 
 Claims:
-`a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key`,
+`a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key`,
 `a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom`,
 `a-proposal-takes-a-yes-for-each-owners-part`,
 `a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed`,

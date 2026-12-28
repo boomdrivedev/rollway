@@ -42,7 +42,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 # The command line's arguments.
 clap.workspace = true
-# A member's signature of an answer, made by their security key and
+# A member's signature of an answer, made by their own key and
 # checked in the namespace `rollway`, through weir's signing crate.
 weir-sign.workspace = true
 # The drive's ledger, which says whose key signed an act.
@@ -51,7 +51,7 @@ weir-ledger.workspace = true
 weir-tree.workspace = true
 # The roots of the store's heads as the ledger holds them.
 base64.workspace = true
-# Rollway's settings.
+# The settings file that Rollway once had, which it refuses.
 toml.workspace = true
 # The moment of a proposal and of an answer, and of a launch.
 # `local-offset` gives the host's clock, on which an approval says when it

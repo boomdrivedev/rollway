@@ -389,7 +389,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway retry tries a unit again
 
-`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key in Rollway's settings, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
 
 #### Scenario: An agent tries a unit again
 
@@ -398,7 +398,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 #### Scenario: A key of no member
 
-- **WHEN** a person runs `rollway retry`, and the drive's ledger holds the key in Rollway's settings for no member
+- **WHEN** a person runs `rollway retry`, and the drive's ledger holds the key that timber names for no member
 - **THEN** the retry is refused, naming the key's fingerprint and `--place`, and the unit stays as it came back
 
 ### Requirement: rollway retry tries a bolt again
@@ -412,7 +412,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway drop takes work out of the plan
 
-`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's security key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
 
 #### Scenario: A drop with a unit that waits
 

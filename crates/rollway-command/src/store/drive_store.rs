@@ -64,6 +64,7 @@ use crate::events::{v1, v2, v3, v5, Event};
 use crate::ledger::{Ledger, Source, Told, Unread};
 use crate::not_judged;
 use crate::sign::PublicKey;
+use crate::timber::OnHost;
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
@@ -871,7 +872,8 @@ impl DriveStore {
         let accounts = open::accounts_folder(config.as_deref(), home.as_deref());
         let accounts = accounts.zip(state.as_ref());
         let accounts = accounts.map(|(folder, state)| Accounts::at(&folder, state));
-        let ledger = accounts.clone().map_or_else(Source::none, Source::host);
+        let timber = Arc::new(OnHost::beside(state.as_deref()));
+        let ledger = Source::of_accounts(accounts.clone(), timber);
         let store = DriveStore::new(
             open::data_folder(data.as_deref(), home.as_deref()),
             state,
@@ -886,6 +888,16 @@ impl DriveStore {
     pub fn by_ledger(self, ledger: Arc<dyn Ledger>) -> DriveStore {
         DriveStore {
             ledger: Source::Given(ledger),
+            ..self
+        }
+    }
+
+    /// The same store, which no account names, whose members' acts count by
+    /// the computer's own ledger that `timber` gives: a test's own.
+    #[cfg(test)]
+    pub(crate) fn by_timber(self, timber: Arc<dyn crate::timber::Ask>) -> DriveStore {
+        DriveStore {
+            ledger: Source::host(None, timber),
             ..self
         }
     }

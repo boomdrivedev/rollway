@@ -4,4 +4,4 @@ expression: answer(case)
 input_file: crates/rollway-command/tests/settings/no-file.json
 ---
 file: /h/.config/rollway/config.toml
-no key
+no setting

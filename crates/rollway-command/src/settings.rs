@@ -1,37 +1,15 @@
-//! Rollway's own settings on a host, in
+//! The settings file that Rollway once had on a host,
 //! `$XDG_CONFIG_HOME/rollway/config.toml`, under `$HOME/.config` where
-//! `XDG_CONFIG_HOME` is unset, in the form of Boom's
-//! (rollway-keeps-the-members-key-in-its-own-settings;
-//! boom-keeps-the-persons-key-in-its-own-settings). Its one table, `key`,
-//! names the member's security key, `path`, and the program that gives the
-//! key's passphrase, `askpass`, which `ssh-keygen` runs as `SSH_ASKPASS`.
-//! Each path is absolute, or starts with `~/`, read as `HOME`; Rollway
-//! reads no `$VAR` in it. No command writes the file, and Rollway never
-//! reads the passphrase.
-//!
-//! ```toml
-//! key = { path = "~/.ssh/id_ecdsa_sk", askpass = "~/.local/bin/rollway-askpass" }
-//! ```
+//! `XDG_CONFIG_HOME` is unset. Rollway has no setting: timber names the key
+//! that signs (rollway-signs-with-the-key-that-timber-names). A file that
+//! still holds one is refused, naming the file, the setting and what takes
+//! its place, wherever Rollway would else sign with another key than the one
+//! that the file names
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
-
 use crate::commands::Vars;
-use crate::sign::Key;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct File {
-    key: Option<KeyTable>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct KeyTable {
-    path: String,
-    askpass: Option<String>,
-}
 
 /// The settings file of `vars`: `$XDG_CONFIG_HOME/rollway/config.toml`,
 /// else `$HOME/.config/rollway/config.toml`; none where both are unset.
@@ -43,69 +21,46 @@ pub fn path(vars: &Vars) -> Option<PathBuf> {
     Some(config.join("rollway").join("config.toml"))
 }
 
-/// The member's key that the settings of `vars` name, with its passphrase
-/// program where they name one; none where there is no file or the file
-/// has no `key`.
-pub fn key(vars: &Vars) -> Result<Option<Key>, String> {
+/// That the settings file of `vars` holds no setting, or why it is refused.
+pub fn none(vars: &Vars) -> Result<(), String> {
     let Some(file) = path(vars) else {
-        return Ok(None);
+        return Ok(());
     };
-    let text = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(format!(
-                "Rollway's settings {} are not read: {error}",
-                file.display()
-            ))
-        }
-    };
-    read(&file, Some(&text), vars)
+    match std::fs::read_to_string(&file) {
+        Ok(text) => read(&file, &text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "Rollway's settings {} are not read: {error}",
+            file.display()
+        )),
+    }
 }
 
-/// The key that the settings `file`, whose text is `text`, or none where
-/// there is no file, name under `vars`. Refused naming the file and the
-/// setting where the text is not TOML, holds a table or a field that the
-/// settings do not hold, or gives a path that is neither absolute nor
-/// starts with `~/`.
-pub fn read(file: &Path, text: Option<&str>, vars: &Vars) -> Result<Option<Key>, String> {
-    let Some(text) = text else {
-        return Ok(None);
-    };
-    let read: File = toml::from_str(text).map_err(|error| {
+/// That `text`, of the settings `file`, holds no setting. A `key` is refused
+/// with the command that names the same key to timber, and any other setting
+/// by its name.
+pub fn read(file: &Path, text: &str) -> Result<(), String> {
+    let file = file.display();
+    let settings: toml::Table = text.parse().map_err(|error: toml::de::Error| {
         format!(
-            "Rollway's settings {} are not read: {}",
-            file.display(),
+            "Rollway's settings {file} are not read: {}",
             error.message()
         )
     })?;
-    let Some(table) = read.key else {
-        return Ok(None);
-    };
-    Ok(Some(Key {
-        path: read_path(&table.path, "path", file, vars)?,
-        askpass: table
-            .askpass
-            .as_deref()
-            .map(|askpass| read_path(askpass, "askpass", file, vars))
-            .transpose()?,
-    }))
-}
-
-/// A path of the file as Rollway reads it: absolute, or `~/` read as
-/// `HOME`. Refused otherwise, naming the file and the setting.
-fn read_path(written: &str, setting: &str, file: &Path, vars: &Vars) -> Result<PathBuf, String> {
-    let refused = |why: &str| format!("{}: key.{setting} {why}: {written:?}", file.display());
-    if let Some(rest) = written.strip_prefix("~/") {
-        let home = vars
-            .home
-            .as_ref()
-            .ok_or_else(|| refused("starts with ~/, and HOME is unset"))?;
-        return Ok(home.join(rest));
+    if let Some(key) = settings.get("key") {
+        let path = key.get("path").and_then(toml::Value::as_str);
+        let askpass = key.get("askpass").map_or("", |_| {
+            ". `ssh-keygen` asks for the key's passphrase itself, or through SSH_ASKPASS where that is set"
+        });
+        return Err(format!(
+            "{file} holds the setting `key`, and Rollway takes no key from its settings: timber names the key that signs. Name it with `timber init --key {}`, then remove `key` from the file{askpass}",
+            path.unwrap_or("<file>")
+        ));
     }
-    let path = PathBuf::from(written);
-    if !path.is_absolute() {
-        return Err(refused("is no path that is absolute or starts with ~/"));
+    match settings.keys().next() {
+        Some(name) => Err(format!(
+            "{file} holds the setting `{name}`, and Rollway has no settings: remove it"
+        )),
+        None => Ok(()),
     }
-    Ok(path)
 }
