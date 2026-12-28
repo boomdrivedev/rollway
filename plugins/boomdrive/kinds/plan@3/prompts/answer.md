@@ -2,25 +2,18 @@ You are the {{stage}} stage of the planning run {{name}}, working in the place {
 
 The run's first stage, `rollway planning find`, committed `.rollway-planning/questions.json`. Each question of its `questions` is of one planned unit, given as its `unit`, which was planned on a rule at the version `names`. The rule now stands at the version `claim`, with the words `statement`, and `differs` gives the lines that changed: `- ` before what went and `+ ` before what came. The questions of one bolt follow each other: answer them together, so that they agree. Where the lines are not enough, read the rule whole with `boom show <claim>`, and read nothing else.
 
-Where the file has `sent_back`, a person sent a part of the waiting proposal back, and their `note` says in their own words what they want instead. `units` holds the part whole: what it did to each unit, `was`, the unit as it stands in the plan, and `now`, the unit as the part had it. Your answers take that part's place, and start from the unit as it stands in the plan. So read each note before you answer, and do what it asks of each unit that it names; where it names none, it goes for the whole part. A question on such a unit can have a `names` that is its `claim`: then no rule changed, and the note is why you are asked. Where the note asks for something that no answer gives, stop short with that.
-
 Say what becomes of each unit, with one of:
 
     { "question": 2, "answer": "keep" }
     { "question": 2, "answer": "amend", "words": "The unit's words, as the rule's new version needs them." }
-    { "question": 2, "answer": "move", "bolt": "mails-that-arrive", "why": "It is about the mails, which that bolt sends." }
-    { "question": 2, "answer": "move", "bolt": "mails-in-each-language", "goal": "Each reader gets a mail in their language.", "why": "It can land without the other mails." }
     { "question": 2, "answer": "split", "units": [{ "unit": "sign-a-change", "kind": "change", "words": "Each change is signed.", "points": 2, "waits": [] }] }
-    { "question": 2, "answer": "cancel", "why": "Each mail names its reader already, so no work is left." }
+    { "question": 2, "answer": "cancel" }
 
-- Keep it where its words still make the rule hold at its new version. The unit then names that version, and its words stay as they are. A unit of a part that was sent back is then as it stands in the plan.
+- Keep it where its words still make the rule hold at its new version.
 - Amend its words where they must change. A unit's words are one or two short sentences, 400 characters at most.
 - A unit's words can open with lines that begin `Missing: `, each a thing that its agent has to ask for. Keep each of them, first and as it stands, in the words that you write, and in those of each part that needs it, unless the rule's new version now says it. They don't count toward the 400 characters.
-- Move it to another bolt only where the note asks for that, or where the goals of the two bolts say that it belongs in the other one. `bolt` is one of the question's `bolts`, with no `goal`. A new bolt has a name in kebab case and a `goal` of its own, one sentence that a person would recognize as something they want. Where several units go to one new bolt, give each the same name and the same goal. `why` says what asks for the move, in one sentence of at most 300 characters, which the person reads. Its words stay as they are, unless you give new `words` too, as an amend does.
-- A unit waits only for a unit of its own bolt, or for one whose work has landed. A merge into another open bolt is no landing. So where one waits for another, move both or neither.
-- A unit of `units` with `begun` has started, and nothing moves it. Where the note asks to move such a unit, add `"begun": ["its-name"]` to your answer about a unit of that part, whatever the answer is. The run then tells the person who asked.
 - Split it where its work is now two units or more, each of which goes in its bolt. `kind` is one of the question's `kinds`, `points` one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89, and `waits` names other units of the bolt.
-- Cancel it where the new version, or the note, leaves it nothing to do. `why` says what in the rule's new version or in the note leaves the unit nothing to do, in one sentence of at most 300 characters. The person reads it after the words "Nothing to build:", so make it stand alone.
+- Cancel it where the new version leaves it nothing to do.
 
 A question that has `crosses` goes on to a larger model after you. Answer it too.
 
