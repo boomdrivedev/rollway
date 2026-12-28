@@ -113,6 +113,15 @@ In version 3, `propose` SHALL be a command stage whose command is `rollway plann
 - **WHEN** the statechart of `rollway/plan@3` is read
 - **THEN** `main.propose` runs that command with those three transitions and that bound, and `main.settle` goes back to it
 
+### Requirement: Version 3's agents can run again
+
+In version 3, each prompt SHALL give its agent a commit that is made also where the file stands committed as the agent would write it.
+
+#### Scenario: An agent stage that runs again
+
+- **WHEN** an agent of version 3 writes the file that its branch holds already and commits it as its prompt says
+- **THEN** git makes the commit
+
 ### Requirement: Version 3's agents set the window of a stage that judges
 
 In version 3, the agent of each stage SHALL set `autoCompactWindow` to 600000 in `programs.claude.settings`, and `done` SHALL be final.

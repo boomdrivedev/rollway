@@ -174,8 +174,9 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Piece), Refuse
 
 /// Waits until the proposal of the planning run `run` stands, says each
 /// stage of the run, what its agent does and what it asks of the person on
-/// `screen`, and gives the proposal's sheet. It is refused in the run's own
-/// words where the run ends with no proposal, and where flume stays silent.
+/// `screen`, and gives the proposal's sheet, or why there is nothing to
+/// build. It is refused in the run's own words where the run ends with
+/// neither, and where flume stays silent.
 /// A person who stops the waiting stops that alone.
 pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome {
     let mut told = Told::default();
@@ -204,9 +205,13 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Piece) -> Outcome 
                 // flume can be about to take a stage that failed to the
                 // next, so a failure counts once two looks find it.
                 Ended::Failed(words) if failed.as_ref() != Some(&words) => failed = Some(words),
-                Ended::Failed(words) | Ended::Over(words) => {
+                Ended::Failed(words) => {
                     let folder = place.and_then(|place| place.place);
-                    return made(host, run, folder.as_deref(), &words).await;
+                    return made(host, run, folder.as_deref(), &words, false).await;
+                }
+                Ended::Over(words) => {
+                    let folder = place.and_then(|place| place.place);
+                    return made(host, run, folder.as_deref(), &words, true).await;
                 }
             },
             Err(why) if unread.as_ref() != Some(&why) => {
@@ -287,8 +292,16 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 
 /// The sheet of the proposal that the ended planning run `run` made or
 /// changed, with the reason of each choice that it left in `folder`, its
-/// place's; refused with `why` where it made none.
-async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) -> Outcome {
+/// place's. Where it made none, a run that is over and found that a rule
+/// needs no work answers with that and why, and another is refused with
+/// `why`.
+async fn made(
+    host: &mut Host,
+    run: &Piece,
+    folder: Option<&Path>,
+    why: &str,
+    is_over: bool,
+) -> Outcome {
     let place = run.id.clone().unwrap_or_default();
     let proposal = host
         .store
@@ -310,14 +323,27 @@ async fn made(host: &mut Host, run: &Piece, folder: Option<&Path>, why: &str) ->
                 if !words.is_empty() {
                     sheet.text.insert_str(0, &format!("{words}\n"));
                 }
+                sheet.json["nothing_to_build"] = json!(planned.nothing_to_build());
                 sheet.json["planned"] = json!(planned);
             }
             sheet.text.insert_str(0, "the plan is here:\n\n");
             Ok(sheet)
         }
-        None => Err(Refused::Words(format!(
-            "the planning run ended with no proposal: {why}"
-        ))),
+        None => {
+            let planned = folder.filter(|_| is_over).and_then(planned);
+            match planned.filter(|planned| !planned.nothing_to_build().is_empty()) {
+                Some(planned) => Ok(Answer {
+                    text: planned.words(host.width),
+                    json: json!({
+                        "nothing_to_build": planned.nothing_to_build(),
+                        "planned": planned,
+                    }),
+                }),
+                None => Err(Refused::Words(format!(
+                    "the planning run ended with no proposal: {why}"
+                ))),
+            }
+        }
     }
 }
 
@@ -1796,7 +1822,7 @@ mod tests {
                 let planned = json!({
                     "new": {
                         "work": {
-                            "none": [{"repository": REPOSITORY, "rule": GREETS_ACCEPTED, "why": "src/greet.rs does so."}],
+                            "none": [{"repository": REPOSITORY, "rule": GREETS_ACCEPTED, "why": "Each mail names its reader."}],
                             "missing": [{"repository": REPOSITORY, "pieces": ["greet"], "missing": "the reader's language"}],
                         },
                         "plan": {
@@ -1808,6 +1834,7 @@ mod tests {
                     "goals": [{"repository": REPOSITORY, "name": "greetings", "says": "A reader is greeted."}],
                     "titles": [{"repository": REPOSITORY, "name": "greet", "says": "Greet a reader"}],
                     "untold": [{"repository": REPOSITORY, "name": "greet", "says": "the reader's language"}],
+                    "nothing_to_build": [nothing()],
                 });
                 std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
                 let world = World::default();
@@ -1818,10 +1845,12 @@ mod tests {
                 let (mut screen, _) = screen(pending());
                 let answer = wait(&mut host, &mut screen, &run()).await.unwrap();
                 let reasons = "the plan is here:\n\n\
+                     Nothing to build: Each mail names its reader.\n  \
+                     the rule the-greeting-names-its-reader@3a91c0d2e8f4\n  \
+                     for each-reader-feels-welcome@5e6f7a8b9c0d\n\
                      Why the plan is so:\n  \
                      In no bolt\n    \
-                     tidy: It stands alone.\n  \
-                     the-greeting-names-its-reader needs no work: src/greet.rs does so.\n\
+                     tidy: It stands alone.\n\
                      For you to decide:\n  \
                      \"A reader is greeted\" could be split: It has two goals.\n\
                      Missing for work that has begun, whose agent is not told:\n  \
@@ -1831,6 +1860,47 @@ mod tests {
                 assert_eq!(
                     answer.json["planned"]["new"]["plan"]["places"][0]["piece"],
                     "tidy"
+                );
+                assert_eq!(answer.json["nothing_to_build"], json!([nothing()]));
+            });
+        }
+
+        /// The rule that needs no work, as a run's `planned.json` gives it.
+        fn nothing() -> Value {
+            json!({
+                "repository": REPOSITORY, "rule": GREETS_ACCEPTED, "intents": [WELCOME],
+                "why": "Each mail names its reader.",
+            })
+        }
+
+        /// A run that is over and found nothing to build made no proposal:
+        /// the ask answers with why.
+        #[test]
+        fn a_run_that_finds_nothing_to_build() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let place = kit.state().join("place");
+                let files = place.join(".rollway-planning");
+                std::fs::create_dir_all(&files).unwrap();
+                let planned = json!({"new": null, "held": [], "nothing_to_build": [nothing()]});
+                std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
+                let world = World::default();
+                let over = json!({"place": place, "statechart": {"over": true}});
+                world.goes(RUN, &[Step::Is(over)]);
+                host.run = Box::new(world);
+                let (mut screen, _) = screen(pending());
+                let outcome = wait(&mut host, &mut screen, &run()).await;
+                assert_eq!(
+                    outcome.as_ref().unwrap().json["nothing_to_build"],
+                    json!([nothing()])
+                );
+                let shown = printed(&outcome, false);
+                assert_eq!(shown.exit, 0, "{shown:?}");
+                assert_eq!(
+                    shown.stdout,
+                    format!(
+                        "Nothing to build: Each mail names its reader.\n  the rule {GREETS_ACCEPTED}\n  for {WELCOME}\n"
+                    )
                 );
             });
         }

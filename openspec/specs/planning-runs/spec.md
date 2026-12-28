@@ -134,12 +134,35 @@ The run SHALL write one `v1.ElaborationProposed` for each next elaboration that 
 
 ### Requirement: The run writes each act at the head and commits what it wrote
 
-The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, it SHALL stop, commit the clashes naming that act and its refusal, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
+The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, it SHALL stop, commit the clashes naming that act and its refusal, with `.rollway-planning/proposed.json`, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
 
 #### Scenario: A run that proposes
 
 - **WHEN** `rollway planning propose` runs in a git worktree on answers that clash nowhere
 - **THEN** the branch holds one new commit, of `.rollway-planning/proposed.json` alone, naming the proposal that the store holds, and the command exits 0
+
+### Requirement: A step run again proposes nothing twice
+
+A planning command that runs again on the same files SHALL end as it did, also where its files are committed as it would write them. Where the store holds the first write of the run's acts, `propose` and `change` SHALL write only the writes that the store does not hold, with the ids that they had.
+
+#### Scenario: A step whose commit stands
+
+- **WHEN** `rollway planning change` runs again after it proposed, and its files are committed
+- **THEN** it exits 0 with the same answer, and the store holds no new event
+
+#### Scenario: A run that stopped between two writes
+
+- **WHEN** a run stopped after the store took its proposal and before its next elaboration, and the command runs again
+- **THEN** the store holds that one proposal and the elaboration, and `proposed.json` is committed
+
+### Requirement: The run keeps the acts that it writes
+
+Before the store takes an act, `propose` and `change` SHALL write to `proposed.json` each act of the run and the git hash of each file that the acts came from. Where the store holds none of the acts, or one of the files differs, a later run of the command SHALL compose its acts again.
+
+#### Scenario: Answers that were settled after
+
+- **WHEN** a command runs again after a file that its acts came from changed
+- **THEN** it composes its acts from the files as they stand
 
 ### Requirement: The built command line walks and proposes in a worktree
 
@@ -495,6 +518,20 @@ Where nothing is refused and nothing clashes, `rollway planning change` SHALL wr
 
 - **WHEN** no rule is new or changed and no `plan.json` is there
 - **THEN** the command proposes each due elaboration, if any, and exits 0
+
+### Requirement: A run says where there is nothing to build
+
+For each due rule that `plan.json` says needs no work, `rollway planning change` SHALL say `Nothing to build: <why>`, with the rule and the intents that the brief gives it, each by its version. `planned.json` and the answer's JSON SHALL give each in `nothing_to_build`, as its `repository`, `rule`, `intents` and `why`.
+
+#### Scenario: A rule that main holds
+
+- **WHEN** the one new rule of a run holds already, as `plan.json` says with why
+- **THEN** the command says why under the rule and its intent, exits 0, and the store holds no new event
+
+#### Scenario: One rule with a unit and one with none
+
+- **WHEN** one new rule needs a unit and another needs no work
+- **THEN** one proposal holds the unit, and the command says why there is nothing to build for the other
 
 ### Requirement: A rule is named on the open piece that makes it hold
 

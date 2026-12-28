@@ -77,8 +77,9 @@ can run in the repository and land. Where a kind can't, the ask gives
 `boom` and the `flume` on `PATH`. On the drive `local` it names no drive
 to `boom`, which answers from the drive that it reads by default. It then waits, with a line for each
 stage of the planning run, until the run's proposal stands, and prints
-its sheet, with why each piece goes where it goes, each rule that needs no
-work, and what Boom doesn't say yet. `--no-wait` and `--json` answer with the place that flume made,
+its sheet, with why each piece goes where it goes, each rule with nothing
+to build, and what Boom doesn't say yet. Where no rule needs work, it says
+`Nothing to build:` and why. `--no-wait` and `--json` answer with the place that flume made,
 and open no store of Rollway's:
 
 ```console

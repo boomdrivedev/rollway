@@ -133,7 +133,7 @@ An ask that launches SHALL give the repository, each claim at its version, the k
 
 ### Requirement: An ask waits for its proposal
 
-Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run ends with no proposal, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.
+Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run ends with no proposal and no reason why there is nothing to build, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.
 
 #### Scenario: A run that proposes
 
@@ -149,6 +149,15 @@ Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a li
 
 - **WHEN** the person presses Ctrl-C while the ask waits
 - **THEN** the ask says that the planning run goes on, and ends nothing of it
+
+### Requirement: An ask says where there is nothing to build
+
+Where the run is over with no proposal and its `planned.json` gives a rule that needs no work, the ask SHALL say `Nothing to build: <why>` with the rule and its intents by their versions, give each in its JSON as `nothing_to_build`, and exit 0.
+
+#### Scenario: A run that finds nothing to build
+
+- **WHEN** a run is over, made no proposal, and left why its one rule needs no work
+- **THEN** the ask says why, with the rule and its intent, and exits 0
 
 ### Requirement: The built command line asks and its run walks the brief
 
@@ -212,7 +221,7 @@ An ask SHALL end its launch at one hour, and each other call to `boom` or `flume
 
 ### Requirement: The sheet of an ask says why
 
-Where the run left its reasons, the sheet that an ask prints SHALL say, under the goal of each bolt that the new work touches, why the bolt is new or stays as it is, and why each piece goes into it. It SHALL say which planned piece makes a rule hold, why two bolts can go on side by side, and why a rule needs no work. Under `For you to decide` it SHALL give each bolt that could be split or cancelled.
+Where the run left its reasons, the sheet that an ask prints SHALL say, under the goal of each bolt that the new work touches, why the bolt is new or stays as it is, and why each piece goes into it. It SHALL say which planned piece makes a rule hold and why two bolts can go on side by side. Before these it SHALL say `Nothing to build: <why>` for each rule that needs no work, with the rule and its intents. Under `For you to decide` it SHALL give each bolt that could be split or cancelled.
 
 #### Scenario: A run that left its reasons
 

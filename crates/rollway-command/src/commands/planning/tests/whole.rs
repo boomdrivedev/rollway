@@ -846,3 +846,86 @@ fn an_intent_that_boom_does_not_give() {
         assert_eq!(commits(&run.folder), 1);
     });
 }
+
+/// Why main needs no work for `WELL`.
+const HOLDS: &str = "Each mail wishes its reader well already.";
+
+/// Rollway's files of the run in `folder`, and how the branch stands.
+fn left(folder: &Path) -> (Vec<Value>, String) {
+    let files = ["planned.json", "proposed.json"];
+    let files = files.map(|file| run_file(folder, file));
+    (files.into(), git(folder, &["status", "--porcelain"]))
+}
+
+/// The rule that main holds already: the run says so with its intent and
+/// why, in the text, in the JSON and in its file, and proposes nothing. Each
+/// of its steps ends well when it runs again.
+#[test]
+fn a_rule_that_main_holds_already() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let mut run = run_on(&kit, folder, &[WELL], boom_of_an_intent());
+        run.file = params(&kit, &under_an_intent());
+        for _ in 0..2 {
+            assert_eq!(run.finds().await.exit, 0);
+        }
+        let plan = json!({
+            "work": {"none": [{"repository": ROLLWAY, "rule": WELL, "why": HOLDS}]},
+            "plan": {},
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let says = format!("Nothing to build: {HOLDS}\n  the rule {WELL}\n  for {WELCOME}\n");
+        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        let none = json!([
+            {"repository": ROLLWAY, "rule": WELL, "intents": [WELCOME], "why": HOLDS},
+        ]);
+        let before = left(&run.folder);
+        assert_eq!(before.0[0]["nothing_to_build"], none);
+
+        let again = change(&mut run.host, &run.file).await;
+        assert_eq!(again.as_ref().unwrap().json["nothing_to_build"], none);
+        let again = printed(&again, false);
+        assert_eq!((again.exit, again.stdout), (0, shown.stdout));
+        assert_eq!(left(&run.folder), before);
+        assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+    });
+}
+
+/// One rule that needs a unit and one that needs none: one proposal holds the
+/// unit, and the run says why the other needs nothing. The step run again
+/// proposes nothing twice, also where the run's last commit was not made.
+#[test]
+fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[LANGUAGE, PRICES]).await;
+        for _ in 0..2 {
+            assert_eq!(run.finds().await.exit, 0);
+        }
+        let mut plan = four_ways();
+        plan["work"] = json!({
+            "pieces": [piece("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[])],
+            "none": [{"repository": ROLLWAY, "rule": PRICES, "why": "Each price shows it."}],
+        });
+        plan["plan"] = json!({
+            "places": [place("greet-in-a-language", Some("greetings"))],
+            "bolts": [answer("greetings", "amend"), answer("mails", "keep")],
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let says = format!("Nothing to build: Each price shows it.\n  the rule {PRICES}\n");
+        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        let (before, logged) = (left(&run.folder), support::logged(&kit).await);
+
+        let again = run.changes(None).await;
+        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        git(&run.folder, &["reset", "--quiet", "--soft", "HEAD~2"]);
+        let again = run.changes(None).await;
+        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        assert_eq!(left(&run.folder), before);
+        assert_eq!(support::logged(&kit).await, logged);
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let waiting = standing.proposals.iter().filter(|each| each.waits());
+        assert_eq!(waiting.count(), 1);
+    });
+}

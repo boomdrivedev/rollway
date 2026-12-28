@@ -172,8 +172,12 @@ rollway ask --no-wait <owner/name> <claim>...
 
 Without `--no-wait` and `--json`, the command stays until the run's
 proposal stands and prints its sheet, which can take minutes. The sheet
-says why each piece goes where it goes, each rule that needs no work, what
-the member decides, and what Boom doesn't say yet.
+says why each piece goes where it goes, each rule with nothing to build,
+what the member decides, and what Boom doesn't say yet. Where no rule needs
+work there is no proposal: the command says `Nothing to build:` and why, for
+each rule. Tell the member that. Only an ask that waits says it: `rollway
+show` and `rollway plan` don't, and after `--no-wait` the reason stands in
+`.rollway-planning/planned.json` of the run's place, as `nothing_to_build`.
 
 One session on the larger model plans all new work of the run together,
 over the whole plan: a piece goes into a bolt that waits, one in progress

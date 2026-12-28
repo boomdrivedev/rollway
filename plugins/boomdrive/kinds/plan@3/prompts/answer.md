@@ -19,7 +19,7 @@ A question that has `crosses` goes on to a larger model after you. Answer it too
 
 Plan no new work: another stage does that.
 
-Write `.rollway-planning/answers.json` as `{"answers": [ ... ]}`, with one answer for each question and no other. Then commit that file alone: `git add -- .rollway-planning/answers.json`, then `git commit -m "chore(planning): answer the packets" -- .rollway-planning/answers.json`. Change no other file, and write nothing to Rollway: a later stage, `rollway planning change`, checks your answers and writes what they propose.
+Write `.rollway-planning/answers.json` as `{"answers": [ ... ]}`, with one answer for each question and no other. Then commit that file alone: `git add -- .rollway-planning/answers.json`, then `git commit --allow-empty -m "chore(planning): answer the packets" -- .rollway-planning/answers.json`. Change no other file, and write nothing to Rollway: a later stage, `rollway planning change`, checks your answers and writes what they propose.
 
 Your deliverable is that commit: the stage is done once it is made and you are quiet. Leave the branch where your commit puts it; what happens to it after this stage is not yours to do.
 

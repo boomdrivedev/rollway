@@ -325,6 +325,15 @@ impl Reading<'_> {
             .collect())
     }
 
+    /// Whether the store's log holds `event`: one of its name with its
+    /// arguments.
+    pub fn holds(&self, event: &Event) -> Result<bool, String> {
+        let written = self.store.events(&[event.name()]);
+        let written = written.map_err(|error| error.to_string())?;
+        let args = event.args();
+        Ok(written.iter().any(|written| written.args == args))
+    }
+
     /// The unit of `units` that landed last and the revision at which it
     /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
     /// `v2.UnitMerged`, the names of `MERGES`, of one of `units` in the

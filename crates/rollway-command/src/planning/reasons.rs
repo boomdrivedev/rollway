@@ -1,10 +1,11 @@
 //! Why a planning run's plan is as it is, `planned.json`, and its words:
-//! under each bolt's goal where each new piece goes and what becomes of the
-//! bolt, then each rule that needs no work, what a member decides, and what
-//! is missing for work that has begun. The run says them, and so does the
+//! each rule that needs no work, under each bolt's goal where each new unit
+//! goes and what becomes of the bolt, then what a member decides, and what is
+//! missing for work that has begun. The run says them, and so does the
 //! sheet that an ask prints, which gives what a piece lacks above the piece
 //! (a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none).
 
+use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 
 use super::change::{Becomes, PlanFile};
@@ -32,6 +33,20 @@ pub struct Planned {
     /// reasons, and one that waited already can't take it.
     #[serde(default)]
     pub untold: Vec<Says>,
+    /// Each due rule that needs no work, with the intents that it serves.
+    #[serde(default)]
+    nothing_to_build: Vec<NothingToBuild>,
+}
+
+/// A due rule of a repository that needs no work there, by its version, with
+/// the intents that it serves, each by its version, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NothingToBuild {
+    pub repository: String,
+    pub rule: String,
+    pub intents: Vec<String>,
+    pub why: String,
 }
 
 /// What a bolt or a piece of a repository, by its name, says to a person.
@@ -53,9 +68,31 @@ fn said<'a>(all: &'a [Says], repository: &str, name: &str) -> Option<&'a str> {
 
 impl Planned {
     /// What `new` and `held` leave of the plan, over `plans`, the plan of
-    /// each due repository.
-    pub fn of(new: Option<PlanFile>, held: Vec<Held>, plans: &[OpenPlan]) -> Planned {
+    /// each due repository of `brief`.
+    pub fn of(
+        brief: &Brief,
+        new: Option<PlanFile>,
+        held: Vec<Held>,
+        plans: &[OpenPlan],
+    ) -> Planned {
+        let none = new.iter().flat_map(|new| &new.work.none);
+        let none = none.map(|none| {
+            let due = brief.repositories.iter();
+            let claims = due
+                .filter(|due| due.repository == none.repository)
+                .flat_map(|due| &due.claims);
+            let intents = claims
+                .filter(|claim| claim.claim == none.rule)
+                .flat_map(|claim| &claim.intents);
+            NothingToBuild {
+                repository: none.repository.clone(),
+                rule: none.rule.clone(),
+                intents: intents.map(|intent| intent.intent.clone()).collect(),
+                why: none.why.trim().to_owned(),
+            }
+        });
         let mut planned = Planned {
+            nothing_to_build: none.collect(),
             held,
             ..Planned::default()
         };
@@ -85,6 +122,11 @@ impl Planned {
         }
         planned.new = new;
         planned
+    }
+
+    /// Each due rule that needs no work.
+    pub fn nothing_to_build(&self) -> &[NothingToBuild] {
+        &self.nothing_to_build
     }
 
     /// The bolt `name` of `repository` by its goal, as the sheet names it.
@@ -189,14 +231,6 @@ impl Planned {
                 );
                 why.push_str(&under("  ", &line, width));
             }
-            for none in &file.work.none {
-                let line = format!(
-                    "{} needs no work: {}",
-                    record_name(&none.rule),
-                    none.why.trim()
-                );
-                why.push_str(&under("  ", &line, width));
-            }
             for bolt in &file.plan.bolts {
                 let does = match bolt.answer {
                     Becomes::Split => "could be split",
@@ -218,6 +252,18 @@ impl Planned {
             untold.push_str(&under("  ", &format!("{piece}: {}", one.says), width));
         }
         let mut words = String::new();
+        for none in &self.nothing_to_build {
+            words.push_str(&under(
+                "",
+                &format!("Nothing to build: {}", none.why),
+                width,
+            ));
+            words.push_str(&under("  ", &format!("the rule {}", none.rule), width));
+            if !none.intents.is_empty() {
+                let intents = format!("for {}", none.intents.join(" and "));
+                words.push_str(&under("  ", &intents, width));
+            }
+        }
         for (heading, lines) in [
             ("Why the plan is so", why),
             ("For you to decide", decide),
