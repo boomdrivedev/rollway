@@ -1,10 +1,10 @@
 //! Work that came back, and the two answers that it waits for: `rollway
-//! retry` tries a unit again with what is known, and `rollway drop --unit`
+//! retry` tries a unit or a bolt again with what is known, and `rollway drop --unit`
 //! or `--bolt` takes work out of the plan
 //! (a-unit-that-came-back-is-tried-again-or-dropped).
 //!
 //! A retry changes nothing that a member approved, so it has no signature: a
-//! member asks for it, or an agent with its place. A drop is a member's act
+//! member asks for it, or for a unit an agent with its place. A drop is a member's act
 //! alone, signed on the host by their security key. It takes each queued
 //! unit that waits for the dropped one with it, and names each before the
 //! key signs. A dropped bolt whose merge is asked for has the ask taken back
@@ -56,6 +56,23 @@ pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     .collect()
 }
 
+/// The record of each bolt of `standing` that came back, as [`units`] gives a
+/// unit's. The store holds the end of a bolt's launch only where the drive's
+/// broker launches it; else flume says it ([`bolts::waiting`]).
+pub(super) fn bolts(host: &Host, standing: &Standing) -> Vec<Change> {
+    let bolts = standing.plan.bolts.iter();
+    let back = bolts.filter_map(|bolt| Some((bolt, standing.bolt_came_back(&bolt.bolt)?)));
+    back.map(|(bolt, last)| {
+        let named = format!("--bolt {} --repository {}", bolt.name, bolt.repository);
+        Change {
+            command: Some(next_command(host, &format!("rollway retry {named}"))),
+            drop_command: Some(next_command(host, &format!("rollway drop {named}"))),
+            ..bolts::change_of(bolt, What::CameBack).with_words(last.said())
+        }
+    })
+    .collect()
+}
+
 /// `unit` as a command names it: its name, with its repository where a unit
 /// in work of another has the same.
 fn named_as(standing: &Standing, unit: &Unit) -> String {
@@ -102,13 +119,14 @@ fn unit_named<'a>(
     }
 }
 
-/// Asks for the unit that `given` names, of `repository` where one is given,
-/// to be tried again, with `words` for its next try, as the person or as the
-/// place of `session`.
+/// Asks for the unit or the bolt that `given` names, of `repository` where one
+/// is given, to be tried again, with `words` for its next try, as the person
+/// or as the place of `session`. The rules refuse a place that asks for a
+/// bolt, whose question is a member's alone.
 pub async fn retry(
     host: &mut Host,
     session: &Session,
-    given: &str,
+    given: Named<'_>,
     repository: Option<&str>,
     words: Option<&str>,
 ) -> Result<Written, Refused> {
@@ -117,12 +135,29 @@ pub async fn retry(
         .reading(|reading| reading.judged().and_then(|()| reading.standing()));
     let read = read.await;
     let standing = read.map_err(Refused::Words)?;
-    let unit = unit_named(&standing, given, repository)?;
+    let (work, name, last) = match given {
+        Named::Unit(given) => {
+            let unit = unit_named(&standing, given, repository)?;
+            let work = Work {
+                id: unit.id.clone(),
+                kind: WorkType::Unit,
+            };
+            (work, unit.name.clone(), standing.tries(&unit.id).last())
+        }
+        Named::Bolt(given) => {
+            let bolt = bolt_named(&standing, given, repository)?;
+            let last = standing.bolt_tries(&bolt.bolt).last();
+            let work = Work {
+                id: bolt.bolt,
+                kind: WorkType::Bolt,
+            };
+            (work, format!("bolt {}", bolt.name), last)
+        }
+    };
     let words = words.map(str::trim).filter(|words| !words.is_empty());
-    let last = standing.tries(&unit.id).last();
-    let next = launch_id(host.store.drive().as_str(), WorkType::Unit, &unit.id, 1);
+    let next = launch_id(host.store.drive().as_str(), work.kind, &work.id, 1);
     let mut args = json!({
-        "work": {"type": "unit", "id": unit.id},
+        "work": work,
         "launch": last.map_or(next, |last| last.launch.clone()),
         "words": words,
         "member": null,
@@ -141,19 +176,21 @@ pub async fn retry(
         }
         Session::Person => args["member"] = json!(person(host).await?),
     }
+    // Who asks decides too: a place tries no bolt again.
+    judged(&standing, v5::WorkRetryRequested::NAME, &args)?;
     let event = Event::write(v5::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
     let answer = Answer {
-        text: format!("{} is tried again.\n", unit.name),
+        text: format!("{name} is tried again.\n"),
         json: args,
     };
     Ok(goes_on(host, answer).await)
 }
 
-/// What a drop takes out of the plan, as its command names it.
+/// The work of the plan that a retry or a drop is of, as its command names it.
 #[derive(Clone, Copy, Debug)]
-pub enum Dropping<'a> {
+pub enum Named<'a> {
     Unit(&'a str),
     Bolt(&'a str),
 }
@@ -163,7 +200,7 @@ pub enum Dropping<'a> {
 /// key of Rollway's settings.
 pub async fn drop(
     host: &mut Host,
-    given: Dropping<'_>,
+    given: Named<'_>,
     repository: Option<&str>,
     key: Option<&Path>,
 ) -> Result<Written, Refused> {
@@ -173,7 +210,7 @@ pub async fn drop(
     let (head, entered) = read.await.map_err(Refused::Words)?;
     let (standing, acts) = (&head.standing, &head.acts);
     let (work, named, launch, bolt) = match given {
-        Dropping::Unit(given) => {
+        Named::Unit(given) => {
             let unit = unit_named(standing, given, repository)?;
             let last = standing.tries(&unit.id).last();
             let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
@@ -187,7 +224,7 @@ pub async fn drop(
                 bolt.cloned(),
             )
         }
-        Dropping::Bolt(given) => {
+        Named::Bolt(given) => {
             let bolt = bolt_named(standing, given, repository)?;
             let units = standing.plan.units.iter();
             let units = units.filter(|unit| unit.bolt.as_ref() == Some(&bolt.bolt));
@@ -198,7 +235,7 @@ pub async fn drop(
                     kind: WorkType::Bolt,
                 },
                 format!("bolt {} of {}", bolt.name, bolt.repository),
-                launch_of(host, &bolt, since.map_or("", String::as_str))?,
+                launch_of(host, standing, &bolt, since.map_or("", String::as_str))?,
                 Some(bolt),
             )
         }
@@ -347,11 +384,20 @@ fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
 }
 
 /// The launch whose end a drop of `bolt`, in the plan since `since`, answers:
-/// its last by flume's records, or none where it had none.
-fn launch_of(host: &Host, bolt: &Bolt, since: &str) -> Result<Option<String>, Refused> {
+/// the one that brought it back, else its last by flume's records, or none
+/// where it had none.
+fn launch_of(
+    host: &Host,
+    standing: &Standing,
+    bolt: &Bolt,
+    since: &str,
+) -> Result<Option<String>, Refused> {
+    if let Some(last) = standing.bolt_came_back(&bolt.bolt) {
+        return Ok(Some(last.launch.clone()));
+    }
     if host.store.syncing().is_some() {
         return Err(Refused::Words(
-            "the drive's broker launches its bolts, so a bolt is dropped where the broker runs"
+            "the drive's broker launches its bolts, so a bolt that did not come back is dropped where the broker runs"
                 .to_owned(),
         ));
     }
@@ -470,7 +516,7 @@ mod tests {
             assert_eq!(shown.text, expected);
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 
-            let dropped = drop(&mut host, Dropping::Unit("second"), None, Some(&key)).await;
+            let dropped = drop(&mut host, Named::Unit("second"), None, Some(&key)).await;
             let answer = dropped.unwrap().returned();
             assert!(
                 answer
@@ -504,7 +550,7 @@ mod tests {
             assert_eq!(world.calls("launch").len(), 3);
             let agent = Session::Place(Some(PLACE.to_owned()));
             let words = Some("Read the log.");
-            let asked = retry(&mut host, &agent, "second", None, words).await;
+            let asked = retry(&mut host, &agent, Named::Unit("second"), None, words).await;
             let answer = asked.unwrap().returned();
             assert_eq!(answer.json["place"], PLACE);
             assert_eq!(answer.json["member"], Value::Null);
@@ -522,7 +568,7 @@ mod tests {
             for part in ["its place was dropped", "Read the log."] {
                 assert!(brief.contains(part), "{brief}");
             }
-            let again = retry(&mut host, &agent, "second", None, None).await;
+            let again = retry(&mut host, &agent, Named::Unit("second"), None, None).await;
             assert!(matches!(again, Err(Refused::NotFound { .. })), "{again:?}");
         });
     }
@@ -536,7 +582,7 @@ mod tests {
             let (mut host, _, key) = three_units(&kit).await;
             let _ = followed(&mut host).await;
             let nobody = Session::Place(None);
-            let refused = retry(&mut host, &nobody, "second", None, None).await;
+            let refused = retry(&mut host, &nobody, Named::Unit("second"), None, None).await;
             assert!(matches!(refused, Err(Refused::InvalidInput(_))));
             let folder = kit.state().join("config");
             std::fs::create_dir_all(folder.join("rollway")).unwrap();
@@ -554,7 +600,14 @@ mod tests {
             }
             let of_a_member = std::mem::replace(&mut host.keys, Box::new(keys));
             set(&paths[4]);
-            let refused = retry(&mut host, &Session::Person, "second", None, None).await;
+            let refused = retry(
+                &mut host,
+                &Session::Person,
+                Named::Unit("second"),
+                None,
+                None,
+            )
+            .await;
             let Err(Refused::Words(why)) = refused else {
                 panic!("a key of no member asked for the retry");
             };
@@ -562,10 +615,111 @@ mod tests {
 
             host.keys = of_a_member;
             set(&key);
-            let asked = retry(&mut host, &Session::Person, "second", None, None).await;
+            let asked = retry(
+                &mut host,
+                &Session::Person,
+                Named::Unit("second"),
+                None,
+                None,
+            )
+            .await;
             let answer = asked.unwrap().returned();
             assert_eq!(answer.json["member"], member_of(1));
             assert_eq!(logged(&kit).await.pop().unwrap(), "v5.WorkRetryRequested");
+        });
+    }
+
+    /// The arguments of the event of the first launch of `the-bolt`, with the
+    /// fields `more`.
+    fn of_first_launch(more: Value) -> Value {
+        let bolt = id(0xb1);
+        let mut args = json!({
+            "work": {"type": "bolt", "id": bolt},
+            "launch": launch_id("local", WorkType::Bolt, &bolt, 1),
+            "at": support::NOW,
+        });
+        let more = more.as_object().unwrap().clone();
+        args.as_object_mut().unwrap().extend(more);
+        args
+    }
+
+    /// The refused end of the first launch of `the-bolt`, as a broker writes
+    /// it.
+    fn refused_bolt() -> Value {
+        of_first_launch(json!({
+            "outcome": "refused", "words": "The policy names no checks.",
+            "branch": null, "revision": null, "head": null, "seq": 7,
+        }))
+    }
+
+    /// The retry of `the-bolt` that answers its first launch, by a member.
+    fn retried_bolt() -> Value {
+        of_first_launch(json!({
+            "words": null, "member": member_of(1), "place": null, "request_number": null,
+        }))
+    }
+
+    /// A bolt whose launch was refused stands first in the status, with the
+    /// words of its end and both commands, and its units wait for it. An
+    /// agent's place cannot try it again. A member drops it, and the drop
+    /// answers the launch that the store holds.
+    #[test]
+    fn a_bolt_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, key) = three_units(&kit).await;
+            support::write(&host, "v5.WorkAttemptFinished", refused_bolt()).await;
+            let shown = status(&mut host).await.unwrap();
+            for part in [
+                "came back bolt/the-bolt  its launch was refused: The policy names no checks.; try it again: rollway retry --bolt the-bolt --repository ",
+                "or drop it: rollway drop --bolt the-bolt --repository ",
+                "queued    first  waits for bolt/the-bolt\n",
+                "queued    second  waits for bolt/the-bolt, first\n",
+            ] {
+                assert!(shown.text.contains(part), "{part}: {}", shown.text);
+            }
+            assert_eq!(shown.json["waiting"][0]["change"], "came_back");
+
+            let agent = Session::Place(Some(PLACE.to_owned()));
+            let asked = retry(&mut host, &agent, Named::Bolt("the-bolt"), None, None).await;
+            let Err(Refused::Rules(refusal)) = asked else {
+                panic!("a place tried a bolt again");
+            };
+            assert_eq!(refusal.rule, rollway_rules::Rule::BoltRetryNotAMembers);
+
+            let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned();
+            let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
+            assert_eq!(answer.json["launch"], launch);
+            assert_eq!(state(&host).await, BoltState::Dropped);
+        });
+    }
+
+    /// A store that holds retries of a bolt from before the rules kept its
+    /// tries reads to its end: one that answers no launch that came back is
+    /// passed over and named, and each event after it counts.
+    #[test]
+    fn a_store_with_a_bolts_retries_from_any_time() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _, _) = three_units(&kit).await;
+            let retried = "v5.WorkRetryRequested";
+            support::commit(&kit, retried, retried_bolt()).await;
+            support::commit(&kit, "v5.WorkAttemptFinished", refused_bolt()).await;
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.bolt_came_back(&id(0xb1)).is_some());
+            for _ in 0..2 {
+                support::commit(&kit, retried, retried_bolt()).await;
+            }
+            let of_merge = {
+                let mut args = retried_bolt();
+                args["request_number"] = json!(1);
+                args
+            };
+            support::commit(&kit, retried, of_merge).await;
+            let (standing, passed) = host.store.read().await.unwrap();
+            assert_eq!(standing.bolt_came_back(&id(0xb1)), None);
+            assert_eq!(standing.bolt_tries(&id(0xb1)).len(), 1);
+            let rules: Vec<&str> = passed.iter().map(|each| each.rule.as_str()).collect();
+            assert_eq!(rules, ["bolt-not-came-back"; 2]);
         });
     }
 
@@ -576,7 +730,7 @@ mod tests {
         let key = kit.state().join("id_ed25519_sk");
         keys.make(&key, Made::Ed25519Sk);
         host.keys = Box::new(keys);
-        let dropped = drop(host, Dropping::Bolt("the-bolt"), None, Some(&key)).await;
+        let dropped = drop(host, Named::Bolt("the-bolt"), None, Some(&key)).await;
         dropped.map(Written::returned)
     }
 
@@ -852,7 +1006,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, key) = three_units(&kit).await;
             let _ = followed(&mut host).await;
-            let dropped = drop(&mut host, Dropping::Bolt("the-bolt"), None, Some(&key)).await;
+            let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
             let answer = dropped.unwrap().returned();
             for part in ["second, third", "flume drop bolt--the-bolt"] {
                 assert!(answer.text.contains(part), "{part}: {}", answer.text);

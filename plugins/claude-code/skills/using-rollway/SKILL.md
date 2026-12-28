@@ -416,7 +416,10 @@ and what waits for it wait until someone answers. `rollway status` gives
 each first, with its words and two commands. `rollway retry <unit>`, with
 `--words "<what to do otherwise>"`, tries it again, and you may run it with
 your place. `rollway drop --unit <unit>` is the member's alone, as their
-key signs it. A bolt whose merge failed stands there in the same way, and
+key signs it. A bolt whose own launch was refused, or whose place was
+dropped, came back too: its units wait on with it, and its two answers,
+`rollway retry --bolt <bolt>` and `rollway drop --bolt <bolt>`, are the
+member's alone. A bolt whose merge failed stands there in the same way, and
 its answer is the member's.
 
 The answer names each unit started, merged and back. It names each

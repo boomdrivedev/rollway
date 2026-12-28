@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-bolt-tried-again-whose-units-have-merged.json
+---
+[
+  {
+    "start_bolt": "b0000000000000000000000000000001"
+  },
+  {
+    "start_unit": "a0000000000000000000000000000003"
+  }
+]

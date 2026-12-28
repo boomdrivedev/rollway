@@ -95,8 +95,13 @@ pub enum Rule {
     UnitNotStarted,
     /// A retry of a unit that did not come back.
     UnitNotCameBack,
+    /// A retry of a bolt that did not come back.
+    BoltNotCameBack,
+    /// A retry of a bolt that came back, from an agent's place: a bolt's own
+    /// question is a member's alone.
+    BoltRetryNotAMembers,
     /// An end that the plan holds already, or an answer that names another
-    /// launch than the unit's last that ended.
+    /// launch than the work's last that ended.
     LaunchNotLast,
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
@@ -158,7 +163,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 46] = [
+    pub const ALL: [Rule; 48] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -181,6 +186,8 @@ impl Rule {
         Rule::UnitNotQueued,
         Rule::UnitNotStarted,
         Rule::UnitNotCameBack,
+        Rule::BoltNotCameBack,
+        Rule::BoltRetryNotAMembers,
         Rule::LaunchNotLast,
         Rule::DependentsDiffer,
         Rule::WorkChangedSince,

@@ -145,7 +145,9 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// `standing`, where `places` is the JSON text of a list of what is known of
 /// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is
 /// `branch-created`, `merge-requested`, `merge-failed`, `merged` or
-/// `dropped`, and a bolt with no place is in no entry. It gives the JSON text
+/// `dropped`, and a bolt with no place is in no entry: one that a member tries
+/// again has none until its next launch makes one. Of a bolt that came back,
+/// `came_back` in the standing, nothing is due. It gives the JSON text
 /// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
 /// `{ "request_merge": <id> }` or
 /// `{ "cancel_merge": <id> }`, in the order in which each is done

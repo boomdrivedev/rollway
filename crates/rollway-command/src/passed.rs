@@ -207,6 +207,7 @@ mod tests {
                 held: true,
                 policy: None,
                 approvals: Vec::new(),
+                came_back: false,
             }],
             ..Plan::default()
         }

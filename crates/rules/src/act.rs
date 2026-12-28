@@ -196,7 +196,7 @@ pub enum Outcome {
 }
 
 /// The arguments of `v5.WorkRetryRequested` that the rules read: neither
-/// who asked nor when.
+/// the member who asked nor when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retry {
     pub work: Work,
@@ -205,6 +205,13 @@ pub struct Retry {
     /// The words that it gives the next try, or none.
     #[serde(deserialize_with = "present")]
     pub words: Option<String>,
+    /// The bolt's request to merge that failed or was rejected and that it
+    /// answers, or none where it answers a launch that ended.
+    #[serde(default)]
+    pub request_number: Option<i64>,
+    /// The place of the agent that asked, or none where a member did.
+    #[serde(default)]
+    pub place: Option<String>,
 }
 
 /// The arguments of `v5.WorkRemoved` that the rules read: neither its

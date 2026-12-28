@@ -379,6 +379,15 @@ The rules SHALL say what is due of a plan from the plan and what is known of its
 - **WHEN** the machine's build and the WebAssembly module's `due` each read a case of `crates/rules/tests/due`
 - **THEN** each gives what the case's snapshot holds
 
+### Requirement: Nothing of a bolt that came back is due until its retry
+
+Of a bolt that came back nothing SHALL be due. Once a member's retry answers it, its place SHALL be due while the caller gives none for it, also where each of its units has merged.
+
+#### Scenario: A bolt tried again whose units have merged
+
+- **WHEN** a bolt whose units have each merged came back, a member tries it again, and the caller gives no place of it
+- **THEN** its place is due
+
 ### Requirement: A new unit makes the ask for a merge due to be taken back
 
 While the merge of a bolt that is not held is asked for and one of its units is queued, the rules SHALL say that the ask is due to be taken back, and that no unit of the bolt is due.

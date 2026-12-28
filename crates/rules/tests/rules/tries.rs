@@ -2,7 +2,8 @@
 //! waits for (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged;
 //! a-unit-that-came-back-is-tried-again-or-dropped): one test for each end,
 //! by the rules alone, over a bolt of three units, of which `second` waits
-//! for `first`, and `third` for `second`.
+//! for `first`, and `third` for `second`. The bolt's own launch ends and is
+//! answered in the same way, by a member alone.
 
 use std::collections::BTreeMap;
 
@@ -331,10 +332,7 @@ fn a_bolt_whose_units_were_all_dropped() {
 /// none that merged; one with a unit that runs is not dropped.
 #[test]
 fn a_bolt_dropped() {
-    let bolt = Work {
-        id: id(BOLT),
-        kind: WorkType::Bolt,
-    };
+    let bolt = bolt();
     let mut standing = ended("landed");
     let whole = removal(&standing, &bolt, None);
     assert_eq!(whole["dependents"], json!([id(SECOND), id(THIRD)]));
@@ -346,6 +344,136 @@ fn a_bolt_dropped() {
     let dropped = UnitState::Dropped;
     assert_eq!(states(&standing), [UnitState::Merged, dropped, dropped]);
     assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+}
+
+fn bolt() -> Work {
+    Work {
+        id: id(BOLT),
+        kind: WorkType::Bolt,
+    }
+}
+
+const ENDED: &str = "v5.WorkAttemptFinished";
+const RETRY: &str = "v5.WorkRetryRequested";
+
+/// The end `outcome` of the try number `attempt` of the bolt.
+fn bolt_end(attempt: usize, outcome: &str) -> Value {
+    let mut end = end(BOLT, attempt, outcome);
+    end["work"] = json!(bolt());
+    end["launch"] = json!(launch_id(DRIVE, WorkType::Bolt, &id(BOLT), attempt));
+    end
+}
+
+/// A member's retry of the bolt that answers its try number `attempt`.
+fn bolt_retry(attempt: usize) -> Value {
+    json!({
+        "work": bolt(), "launch": launch_id(DRIVE, WorkType::Bolt, &id(BOLT), attempt),
+        "words": "The policy is mended.", "member": "mbr-ada", "place": null,
+        "request_number": null, "at": AT,
+    })
+}
+
+/// The plan whose bolt's first launch ended by `outcome`.
+fn bolt_ended(outcome: &str) -> Standing {
+    let mut standing = planned();
+    takes(&mut standing, ENDED, bolt_end(1, outcome));
+    standing
+}
+
+/// A bolt whose launch ended with nothing merged waits for an answer, and
+/// its units wait on, queued. A retry has its place due again, and the next
+/// end brings it back once more. A drop takes its units with it.
+#[test]
+fn a_bolt_that_came_back_is_tried_again_and_then_dropped() {
+    for (outcome, as_try, words) in [
+        ("refused", TryEnd::Refused, "its launch was refused"),
+        ("dropped", TryEnd::Dropped, "its place was dropped"),
+        ("canceled", TryEnd::Canceled, "its launch was canceled"),
+    ] {
+        let mut standing = bolt_ended(outcome);
+        let last = standing.bolt_came_back(&id(BOLT)).unwrap();
+        assert_eq!(last.outcome, as_try);
+        assert_eq!(last.said(), format!("{words}: It ended {outcome}."));
+        assert_eq!(states(&standing), [UnitState::Queued; 3]);
+        assert!(turns(&standing).is_empty());
+        assert_eq!(due(&standing, &[]), []);
+        assert_eq!(next(&standing), []);
+
+        takes(&mut standing, RETRY, bolt_retry(1));
+        assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
+        let asked = standing.bolt_tries(&id(BOLT))[0].asked.as_deref();
+        assert_eq!(asked, Some("The policy is mended."));
+        assert_eq!(due(&standing, &[]), [Due::StartBolt(id(BOLT))]);
+        assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
+
+        takes(&mut standing, ENDED, bolt_end(2, outcome));
+        assert_eq!(standing.bolt_tries(&id(BOLT)).len(), 2);
+        let launch = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 2);
+        let whole = removal(&standing, &bolt(), Some(launch));
+        takes(&mut standing, "v5.WorkRemoved", whole);
+        assert_eq!(states(&standing), [UnitState::Dropped; 3]);
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+        assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
+    }
+}
+
+/// A retry of a bolt that did not come back is refused: one that never ended,
+/// one that runs again, one whose launch landed and one that is closed. So is
+/// a retry that names another launch than the last.
+#[test]
+fn a_retry_of_a_bolt_that_did_not_come_back() {
+    let refused = |standing: &Standing| refuses(standing, RETRY, bolt_retry(1));
+    assert_eq!(refused(&planned()), Rule::BoltNotCameBack);
+    let mut runs = bolt_ended("refused");
+    assert_eq!(refuses(&runs, RETRY, bolt_retry(2)), Rule::LaunchNotLast);
+    takes(&mut runs, RETRY, bolt_retry(1));
+    assert_eq!(refused(&runs), Rule::BoltNotCameBack);
+    let late = bolt_end(1, "refused");
+    assert_eq!(refuses(&runs, ENDED, late), Rule::LaunchNotLast);
+    takes(&mut runs, ENDED, bolt_end(2, "landed"));
+    assert_eq!(refused(&runs), Rule::BoltNotCameBack);
+    takes(&mut runs, "v1.BoltClosed", json!({"bolt": id(BOLT)}));
+    assert_eq!(refused(&runs), Rule::BoltNotOpen);
+    // An end that comes after the close changes nothing.
+    let closed = runs.clone();
+    takes(&mut runs, ENDED, bolt_end(3, "dropped"));
+    assert_eq!(runs, closed);
+}
+
+/// The place of an earlier try of a bolt that came back lands all the same,
+/// so nobody is asked.
+#[test]
+fn a_bolt_that_came_back_and_landed() {
+    let mut standing = bolt_ended("dropped");
+    takes(&mut standing, ENDED, bolt_end(1, "landed"));
+    assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
+}
+
+/// No agent answers for a bolt.
+#[test]
+fn a_retry_of_a_bolt_from_a_place() {
+    let standing = bolt_ended("refused");
+    let mut asked = bolt_retry(1);
+    asked["member"] = Value::Null;
+    asked["place"] = json!(PLACE);
+    assert_eq!(refuses(&standing, RETRY, asked), Rule::BoltRetryNotAMembers);
+}
+
+/// A retry that names a request to merge is of a launch that has not ended:
+/// the rules take it from anyone while the bolt is open, and it answers no
+/// try.
+#[test]
+fn a_retry_of_a_bolts_failed_merge() {
+    for mut standing in [planned(), bolt_ended("dropped")] {
+        let before = standing.clone();
+        for place in [Value::Null, json!(PLACE)] {
+            let mut asked = bolt_retry(1);
+            asked["request_number"] = json!(1);
+            asked["place"] = place;
+            takes(&mut standing, RETRY, asked);
+        }
+        assert_eq!(standing, before);
+    }
 }
 
 /// The ids of the first launches of the published examples.
