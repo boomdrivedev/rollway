@@ -58,6 +58,9 @@ use crate::timber::{Answer, Ask, Question};
 /// no ledger of its own.
 pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, and it has none yet: make it with `timber init --key <file>`, where <file> is your SSH key";
 
+/// Why no act counts where the folder of the computer's accounts is unknown.
+const NO_FOLDER: &str = "nothing says whether an account of this computer names the drive: neither XDG_CONFIG_HOME nor HOME names the folder of its accounts";
+
 /// The domain of the origin of each head that the cloud signs.
 const HEADS_DOMAIN: &str = "boomdrive.dev";
 
@@ -485,7 +488,8 @@ pub enum Source {
     /// The one that is given.
     Given(Arc<dyn Ledger>),
     /// The ledger of the account of these that names the drive, or this
-    /// computer's own where none does, or where the accounts are unknown.
+    /// computer's own where each of them reads and none does, or where there
+    /// are none.
     Host {
         accounts: Option<Accounts>,
         /// timber, which alone opens the computer's own.
@@ -503,6 +507,16 @@ impl Source {
             accounts,
             timber,
             read: Arc::default(),
+        }
+    }
+
+    /// The ledger of a drive on this computer, whose `accounts` are none where
+    /// no variable says which folder holds them: nothing says then whether one
+    /// names the drive, so its ledger does not read.
+    pub fn of_accounts(accounts: Option<Accounts>, timber: Arc<dyn Ask>) -> Source {
+        match accounts {
+            Some(accounts) => Source::host(Some(accounts), timber),
+            None => Source::Given(Arc::new(UnreadOwn::new(NO_FOLDER.to_owned()))),
         }
     }
 
@@ -536,10 +550,21 @@ impl Source {
         }
         let attached = accounts.and_then(|accounts| accounts.ledger_of(drive));
         let ledger: Arc<dyn Ledger> = match attached {
-            None => match of_computer(&folders.data, drive, &**timber, &words()) {
-                Ok(ledger) => Arc::new(ledger),
-                Err(why) => Arc::new(UnreadOwn::new(why)),
-            },
+            None => {
+                // One that does not read can name the drive.
+                let unread = accounts.map_or(Ok(()), Accounts::each_reads);
+                let unread = unread.map_err(|why| {
+                    format!(
+                        "nothing says whether an account of this computer names the drive: {why}"
+                    )
+                });
+                let of_computer =
+                    unread.and_then(|()| of_computer(&folders.data, drive, &**timber, &words()));
+                match of_computer {
+                    Ok(ledger) => Arc::new(ledger),
+                    Err(why) => Arc::new(UnreadOwn::new(why)),
+                }
+            }
             Some(attached) => {
                 let is_synced = accounts.and_then(|accounts| accounts.naming(drive));
                 let store = Store {
@@ -814,7 +839,13 @@ fn of_computer(
 ) -> Result<AsRead, String> {
     let ledgers = data.join(DOMAINS);
     let of_an_account = ledgers.join(store_id(drive));
-    if of_an_account.exists() {
+    let is_an_accounts = of_an_account.try_exists().map_err(|error| {
+        format!(
+            "nothing says whether the drive's ledger was an account's: {} does not read: {error}",
+            of_an_account.display()
+        )
+    })?;
+    if is_an_accounts {
         return Err(format!(
             "no account of this computer names the drive now, and its ledger was an account's, as {} keeps it: attach this computer to that account again; remove that file only where the drive left the account for good",
             of_an_account.display()
@@ -1791,6 +1822,52 @@ mod tests {
             let refused = read(None).await.holder(&plain(1).public_key()).unwrap_err();
             assert!(refused.contains("was an account's"), "{refused}");
             assert!(refused.contains(&file.display().to_string()), "{refused}");
+        });
+    }
+
+    /// Where an account's `host.toml` does not read, it can name the drive, so
+    /// the drive does not count by the computer's own ledger, nor where the
+    /// folder of the accounts is unknown or does not read. An account that
+    /// reads and names another drive changes nothing, nor does a folder that
+    /// is not there.
+    #[test]
+    fn an_account_that_does_not_read_can_name_the_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Script::default();
+            timber.ledger(Log::made(&plain(1)).given());
+            let folders = folders(&kit);
+            let folder = kit.state().join("accounts");
+            let accounts = || Some(crate::store::open::tests::accounts(&folder));
+            let read = |accounts| {
+                let source = Source::of_accounts(accounts, Arc::new(timber.clone()));
+                let (folders, build) = (folders.clone(), build());
+                async move {
+                    let (drive, wait) = (local(), Wait::None);
+                    let read = source.read(&folders, &drive, &build, Duration::ZERO, wait);
+                    read.await.holder(&plain(1).public_key())
+                }
+            };
+            let refused = read(None).await.unwrap_err();
+            assert!(refused.contains("XDG_CONFIG_HOME"), "{refused}");
+            assert!(read(accounts()).await.unwrap().is_some());
+
+            let of_another = [("d1", crate::store::open::tests::ROLLWAYS)];
+            crate::store::open::tests::attach(&folder, "a", &of_another);
+            assert!(read(accounts()).await.unwrap().is_some());
+
+            let asked = timber.asked();
+            let file = folder.join("b").join("host.toml");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            for text in ["", "drives = [", "format = \"weir-attachment/1\"\n"] {
+                std::fs::write(&file, text).unwrap();
+                let refused = read(accounts()).await.unwrap_err();
+                assert!(refused.contains("whether an account"), "{refused}");
+            }
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::write(&folder, "no folder").unwrap();
+            let refused = read(accounts()).await.unwrap_err();
+            assert!(refused.contains("whether an account"), "{refused}");
+            assert_eq!(timber.asked(), asked);
         });
     }
 

@@ -873,7 +873,7 @@ impl DriveStore {
         let accounts = accounts.zip(state.as_ref());
         let accounts = accounts.map(|(folder, state)| Accounts::at(&folder, state));
         let timber = Arc::new(OnHost::beside(state.as_deref()));
-        let ledger = Source::host(accounts.clone(), timber);
+        let ledger = Source::of_accounts(accounts.clone(), timber);
         let store = DriveStore::new(
             open::data_folder(data.as_deref(), home.as_deref()),
             state,

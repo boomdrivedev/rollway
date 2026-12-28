@@ -176,12 +176,17 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 
 ### Requirement: A drive that no account names counts by its computer's own ledger
 
-A drive that no account names SHALL have its own computer's ledger, which `timber init` makes and timber alone opens. At each read of the ledger, Rollway SHALL ask timber for its entries, judge them through weir's reader, from the first, and keep none. No setting of Rollway's SHALL stand in for the ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). A drive that an account names SHALL count by the account's ledger, with nothing asked of timber.
+A drive that no account names SHALL have its own computer's ledger, which `timber init` makes and timber alone opens. At each read of the ledger, Rollway SHALL ask timber for its entries, judge them through weir's reader, from the first, and keep none. No setting of Rollway's SHALL stand in for the ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). A drive that an account names SHALL count by the account's ledger, with nothing asked of timber. Where no account that reads names the drive, and an account's `host.toml` does not read, or the folder of the accounts is unknown or does not read, nothing says whose the drive is: its ledger SHALL not read, and the refusal SHALL say why.
 
 #### Scenario: A yes by the owner's plain key
 
 - **WHEN** a member approves a proposal of the drive `local`, which no account names, with the plain SSH key by which this computer's own ledger begins
 - **THEN** the yes counts, and the proposal is approved
+
+#### Scenario: An account's file that does not read
+
+- **WHEN** the one `host.toml` of this computer does not read, and a member approves a proposal of a drive with the plain SSH key by which this computer's own ledger begins
+- **THEN** the command is refused before a touch, naming the file
 
 #### Scenario: A computer with no ledger
 
