@@ -338,7 +338,26 @@ Of a store that syncs, Rollway SHALL take from the ledger only the heads that th
 
 ### Requirement: Rollway gives timber the head of a store that counts by the computer's own ledger
 
-After each write that added events to the store of a drive that counts by the computer's own ledger, whichever command wrote them, Rollway SHALL give timber the store's newest head, which timber checks, signs and writes into that ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). After a write that added none it SHALL give none, and where several wait it SHALL give the newest alone. A drive that an account names SHALL give none to timber.
+After a write that added events to the store of a drive that counts by the computer's own ledger, Rollway SHALL give timber the store's newest head where one is due, which timber checks, signs and writes into that ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). After a write that added none it SHALL give none, and where several wait it SHALL give the newest alone. A drive that an account names SHALL give none to timber.
+
+#### Scenario: Three processes at once
+
+- **WHEN** three processes are to give the head of one store at one moment
+- **THEN** one gives it, one waits and finds it given, and one ends
+
+### Requirement: A signed act and a store's first head are due at once
+
+A head SHALL be due where the ledger holds none of the store, and where the store holds a signed act past the ledger's last one, whichever write added that act. So the next write of any sort makes good a head of a signed act that was not taken.
+
+#### Scenario: A signed act soon after a head
+
+- **WHEN** the ledger holds a head from a moment ago, and a member approves a proposal
+- **THEN** Rollway gives a head that covers the yes at once
+
+#### Scenario: The first write of a store that stood for a year
+
+- **WHEN** a store stood for a year on a computer with no ledger, the person makes the ledger, and a command then writes an event that nobody signs
+- **THEN** Rollway gives one head, which covers every event of the store
 
 #### Scenario: A yes, its head and a revocation
 
@@ -350,19 +369,28 @@ After each write that added events to the store of a drive that counts by the co
 - **WHEN** a member approves a proposal of the drive `local`, and the owner revokes the key that signed before timber takes a head of the store
 - **THEN** the yes does not count, nor once timber takes one
 
-#### Scenario: Three processes at once
+### Requirement: Events that nobody signed give one head a day at most
 
-- **WHEN** three processes are to give the head of one store at one moment
-- **THEN** one gives it, one waits and finds it given, and one ends
+A write after which the store holds no signed act past the ledger's last head SHALL give a head only where that one is more than a day old, by the time that the ledger holds of it, or is from after now, as when the clock was set back. Rollway SHALL judge the day at a write alone, by no timer and no serving process, so a store that nobody writes to gives none. Such events since the last head can change with no trace in the ledger.
+
+#### Scenario: A day of writes that nobody signs
+
+- **WHEN** a store with a new head takes a write every four hours that nobody signs, and one more a second after the day ended
+- **THEN** the last write alone gives a head
+
+#### Scenario: The clock is set back by a day
+
+- **WHEN** the clock is set back by a day after a head, and two writes follow that nobody signs
+- **THEN** the first gives a head, and the second does not
 
 ### Requirement: No command waits for a head
 
-A process of its own, `rollway give-head`, SHALL give the head, started by the command that wrote, which waits for nothing of it. No write SHALL fail for a head. Where the ledger lacks the store's newest head at a read, the read SHALL start such a process too, but for a head that this command gave or that timber did not take within the last 10 minutes.
+A process of its own, `rollway give-head`, SHALL give the head, started by the command that wrote, which waits for nothing of it. No write SHALL fail for a head. That process SHALL judge again whether a head is due, once no other gives one. A read SHALL start none.
 
 #### Scenario: A process that ended before it gave the head
 
-- **WHEN** the process that a write started ends before timber takes the head, and `rollway plan` then reads the store
-- **THEN** the read starts another, which gives the newest head
+- **WHEN** the process that a yes started ends before timber takes the head, and a command then writes an event that nobody signs
+- **THEN** that write starts another, which gives the newest head, and the yes counts for good
 
 ### Requirement: A head goes on from the ledger's last
 
@@ -370,7 +398,7 @@ A head SHALL carry the store, the drive, the size and the root, and no signature
 
 #### Scenario: The first head of a store that stood before
 
-- **WHEN** a store holds 1000 events and the ledger holds no head of it, and one more event is written once timber took the first head
+- **WHEN** a store holds 1000 events and the ledger holds no head of it, and one more event is written two days after timber took the first head
 - **THEN** the first head is at size 1000 with no event, and the next at size 1001 with one
 
 ### Requirement: Each answer of timber to a head has its own end
@@ -384,7 +412,7 @@ Rollway SHALL give a head as `store_head` on timber's socket where the process s
 
 ### Requirement: A head that timber did not take is told once
 
-Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where the ledger holds the store's newest head by then, or where the drive counts by an account's ledger.
+Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where a head in the ledger covers each signed act by then, where nobody signed what no head covers, or where the drive counts by an account's ledger.
 
 #### Scenario: An answer that went astray
 
@@ -393,13 +421,13 @@ Any other refusal, an answer that does not read, no timber and one that is too o
 
 #### Scenario: A refusal at each of two writes
 
-- **WHEN** timber refuses the heads of two writes with the same words, and the person runs a command after each in a terminal
+- **WHEN** timber refuses the heads of two signed acts with the same words, and the person runs a command after each in a terminal
 - **THEN** the first says why, and the second does not
 
 #### Scenario: A timber that knows no such command
 
 - **WHEN** timber's process speaks protocol 12, and its command does not know `ledger head`
-- **THEN** the write stands, and the next command in a terminal says to update timber
+- **THEN** a member's yes stands, and the next command in a terminal says to update timber
 
 ### Requirement: An act that is not for good yet says so
 
@@ -410,9 +438,14 @@ Where an act that a member signed counts by the computer's own ledger and no hea
 - **WHEN** a member approves a proposal of the drive `local`, and runs `rollway show` for it before timber took the head, and again after
 - **THEN** the first says that it is not for good yet, and the second does not
 
+#### Scenario: Events that nobody signed
+
+- **WHEN** no head covers an event that nobody signed, and one covers each signed act
+- **THEN** `rollway status` says nothing of it, and its JSON holds no `not_for_good`
+
 ### Requirement: An act in another store than the ledger's says what it waits for
 
-Where the ledger's last head is not of the store's own tree, the lines on an act that is not for good yet SHALL say so and what puts it right, and SHALL NOT say that Rollway gives the head by itself.
+Where the ledger's last head is not of the store's own tree, the lines on an act that is not for good yet SHALL say so and what puts it right, and SHALL NOT say that Rollway gives the head again.
 
 #### Scenario: A yes in a store put back from an earlier backup
 

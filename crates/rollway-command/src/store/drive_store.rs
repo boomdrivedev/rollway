@@ -389,11 +389,14 @@ pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
 /// ([`crate::heads`]), and waits for nothing of it.
 pub type Gives = Arc<dyn Fn() + Send + Sync>;
 
+/// Gives the moment, by which a write judges how old the ledger's last head is.
+pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
 /// What the store has to give timber for the computer's own ledger.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ToGive {
-    /// Nothing: the ledger holds the store's newest head, or the store holds
-    /// no event.
+    /// Nothing: the store holds no event, or none that is due past the
+    /// ledger's last head ([`Reading::to_give`]).
     Nothing,
     /// Its newest head, as it goes on from the ledger's last.
     Head(Box<StoreHead>),
@@ -454,12 +457,10 @@ pub struct DriveStore {
     tells: Option<Tells>,
     /// What was told, which each clone of the store shares: each once.
     told: Arc<Mutex<BTreeSet<&'static str>>>,
-    /// Starts the process that gives timber the store's head; none in that
-    /// process itself, and in a test that starts none.
-    gives: Option<Gives>,
-    /// For which size of the store that process was started last, and when,
-    /// which each clone of the store shares.
-    gave: Arc<Mutex<Option<(u64, Instant)>>>,
+    /// Starts the process that gives timber the store's head, with the clock
+    /// that says when one is due; none in that process itself, and in a test
+    /// that starts none.
+    gives: Option<(Gives, Clock)>,
 }
 
 /// An opening of a store, on the heap.
@@ -633,6 +634,7 @@ impl Reading<'_> {
         let Some(heads) = self.ledger.own_heads() else {
             return Ok(None);
         };
+        let heads: Vec<HeldHead> = heads.into_iter().map(|own| own.head).collect();
         let sizes: Vec<u64> = heads.iter().map(|head| head.size).collect();
         let roots = self.roots(&sizes)?;
         let is_own = |head: &&HeldHead| {
@@ -661,14 +663,50 @@ impl Reading<'_> {
         self.not_yet(&self.acts()?, is_of)
     }
 
-    /// What the store has to give timber, going on from the head `last`, else
-    /// from the last that the ledger holds; none where the drive counts by no
-    /// ledger of the computer's own that reads.
-    pub fn to_give(&self, last: Option<&HeldHead>) -> Result<Option<ToGive>, String> {
+    /// Whether a write that this read follows owes timber a head at `now`, as
+    /// [`Reading::to_give`] says, by the ledger's last head and the log past
+    /// it alone.
+    fn owes(&self, now: OffsetDateTime) -> Result<bool, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(false);
+        };
+        let Some(last) = heads.last() else {
+            return Ok(true);
+        };
+        // The ledger was read before the write, so a head of as many events as
+        // the store now holds is another store's, and the process says so.
+        let size = last.head.size;
+        if heads::is_old(&last.at, now) || self.size()? <= size {
+            return Ok(true);
+        }
+        let signed = self.log(&format!(
+            "SELECT seqNumGlobal FROM eventlog WHERE seqNumClient = 0 AND seqNumGlobal > {size} \
+             AND json_type(argsJson, '$.signature') = 'text' LIMIT 1"
+        ))?;
+        Ok(!signed.is_empty())
+    }
+
+    /// What the store has to give timber at `now`, going on from the head
+    /// `last`, else from the last that the ledger holds; none where the drive
+    /// counts by no ledger of the computer's own that reads. A store's first
+    /// head is due at once, and so is one past which the store holds a signed
+    /// act. Events that nobody signed wait until the last head is more than a
+    /// day old, so that the ledger, which is never shortened, grows by what a
+    /// person signs.
+    pub fn to_give(
+        &self,
+        last: Option<&HeldHead>,
+        now: OffsetDateTime,
+    ) -> Result<Option<ToGive>, String> {
         let Some(heads) = self.ledger.own_heads() else {
             return Ok(None);
         };
-        let last = last.or(heads.last());
+        let last = last.or(heads.last().map(|own| &own.head));
+        // One that the ledger lacks was written since the ledger was read.
+        let is_old = heads
+            .iter()
+            .rfind(|own| Some(&own.head) == last)
+            .is_some_and(|own| heads::is_old(&own.at, now));
         let mut edge = weir_tree::RightEdge::default();
         // The edge at the last head, once the log reached it.
         let mut before = None;
@@ -688,7 +726,8 @@ impl Reading<'_> {
         let before = match (last, before) {
             (None, _) => Vec::new(),
             (Some(last), Some(before)) if root_text(before.root()) == last.root => {
-                if events.is_empty() {
+                let is_signed = |event: &weir_tree::Event| event.args["signature"].is_string();
+                if events.is_empty() || !(is_old || events.iter().any(is_signed)) {
                     return Ok(Some(ToGive::Nothing));
                 }
                 before.subtrees().to_vec()
@@ -987,7 +1026,6 @@ impl DriveStore {
             tells: None,
             told: Arc::default(),
             gives: None,
-            gave: Arc::default(),
         }
     }
 
@@ -1106,11 +1144,10 @@ impl DriveStore {
     }
 
     /// The same store, which starts by `gives` the process that gives timber
-    /// its newest head: after each write that added events, and at a read that
-    /// finds that the ledger lacks it.
-    pub fn giving(self, gives: Gives) -> DriveStore {
+    /// its newest head, after each write that finds one due by `clock`.
+    pub fn giving(self, gives: Gives, clock: Clock) -> DriveStore {
         DriveStore {
-            gives: Some(gives),
+            gives: Some((gives, clock)),
             ..self
         }
     }
@@ -1140,41 +1177,16 @@ impl DriveStore {
         })
     }
 
-    /// Whether to start the process that gives timber the store's head, after
-    /// this read or write of the store: where the ledger is the computer's own
-    /// and lacks it. A read starts none for a head that was given, or that
-    /// timber did not take, a short time ago.
-    fn owes(&self, holding: &Holding, is_written: bool) -> bool {
-        if self.gives.is_none() {
-            return false;
-        }
-        let Some(heads) = holding.ledger.own_heads() else {
-            return false;
-        };
-        let size = holding.reading(&self.drive).size().unwrap_or_default();
-        if size == 0 || heads.last().is_some_and(|head| head.size == size) {
-            return false;
-        }
-        let mut gave = self.gave.lock().unwrap_or_else(PoisonError::into_inner);
-        let is_lately = gave.is_some_and(|(of, at)| of == size && at.elapsed() < heads::AGAIN);
-        let waits = || {
-            let last = self.heads().ok().and_then(|heads| heads.last());
-            last.is_some_and(|last| last.waits(size, now()))
-        };
-        if !is_written && (is_lately || waits()) {
-            return false;
-        }
-        *gave = Some((size, Instant::now()));
-        true
-    }
-
-    /// Shuts `holding` after a read, or after a write that added events where
-    /// `is_written`, and then starts the process that gives timber the store's
-    /// head where it owes one. It waits for nothing of that process.
-    async fn shut(&self, holding: Holding, is_written: bool) {
-        let owes = self.owes(&holding, is_written);
+    /// Shuts `holding` after a write that added events, and then starts the
+    /// process that gives timber the store's head where one is due. It waits
+    /// for nothing of that process, which judges by itself again.
+    async fn shut_written(&self, holding: Holding) {
+        let gives = self.gives.as_ref().filter(|(_, clock)| {
+            // A log that does not read here leaves the process to judge.
+            holding.reading(&self.drive).owes(clock()).unwrap_or(true)
+        });
         holding.shut().await;
-        if let Some(gives) = self.gives.as_ref().filter(|_| owes) {
+        if let Some((gives, _)) = gives {
             gives();
         }
     }
@@ -1545,7 +1557,11 @@ impl DriveStore {
             Ok(reached)
         }
         .await;
-        self.shut(holding, is_written).await;
+        if is_written {
+            self.shut_written(holding).await;
+        } else {
+            holding.shut().await;
+        }
         written
     }
 
@@ -1559,7 +1575,7 @@ impl DriveStore {
             tables::passed_over(|sql, binds| query(store, sql, binds))
                 .map(|passed| (standing, passed))
         });
-        self.shut(holding, false).await;
+        holding.shut().await;
         read
     }
 
@@ -1571,7 +1587,7 @@ impl DriveStore {
     ) -> Result<T, String> {
         let holding = self.opened().await?;
         let read = self.read_of(&holding, read);
-        self.shut(holding, false).await;
+        holding.shut().await;
         read
     }
 
@@ -1583,7 +1599,7 @@ impl DriveStore {
     ) -> Result<T, String> {
         let holding = self.opened_to_sign().await?;
         let read = self.read_of(&holding, read);
-        self.shut(holding, false).await;
+        holding.shut().await;
         read
     }
 

@@ -481,20 +481,21 @@ fn give_head(build: Build, drive: DriveId) -> Outcome {
 }
 
 /// `store`, whose head this same program gives timber in a process of its own.
-/// One that does not start leaves the head owed, and the next write or read
-/// starts another.
+/// One that does not start leaves the head owed, and the next write starts
+/// another.
 fn giving(store: DriveStore) -> DriveStore {
     let (Ok(program), Ok(folder)) = (std::env::current_exe(), store.heads()) else {
         return store;
     };
     let drive = store.drive().clone();
-    store.giving(Arc::new(move || {
+    let gives = Arc::new(move || {
         let _ = background::give_head(&program, &drive, folder.path());
-    }))
+    });
+    store.giving(gives, Arc::new(commands::now))
 }
 
-/// Tells the person at `host` once why the ledger lacks the store's newest
-/// head. A program that reads the answer finds it in the JSON.
+/// Tells the person at `host` once why the ledger lacks a head that covers
+/// what they signed. A program that reads the answer finds it in the JSON.
 async fn tell_not_taken(host: &Host) {
     if let Some(words) = crate::heads::untold(&host.store).await {
         (host.warn)(&words);

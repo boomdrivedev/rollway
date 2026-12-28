@@ -54,6 +54,9 @@ use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 use crate::timber::{Answer, Ask, HeldHead, Question};
 
+/// The entry of the ledger that holds a store's head as a computer wrote it.
+const HEAD_WRITTEN: &str = "v1.HeadWritten";
+
 /// Why no act counts on a drive that no account names, on a computer that has
 /// no ledger of its own.
 pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, and it has none yet: make it with `timber init --key <file>`, where <file> is your SSH key";
@@ -151,7 +154,7 @@ pub trait Ledger: Send + Sync {
 
     /// The heads of the drive's store that a computer's own ledger holds, in
     /// the ledger's order; none of another ledger, and where it does not read.
-    fn own_heads(&self) -> Option<Vec<HeldHead>> {
+    fn own_heads(&self) -> Option<Vec<OwnHead>> {
         None
     }
 
@@ -235,6 +238,14 @@ pub struct Told {
     pub not_for_good: Option<NotForGood>,
 }
 
+/// A head of the drive's store in the computer's own ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnHead {
+    pub head: HeldHead,
+    /// When timber wrote it, as the ledger holds it; empty where it says none.
+    pub at: String,
+}
+
 /// An act that a member signed counts, and no head of the store that covers it
 /// is in the computer's own ledger yet
 /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
@@ -243,7 +254,7 @@ pub struct NotForGood {
     /// Why timber did not take the head that was given last, or why none can
     /// be given; none where nothing says so.
     pub why: Option<String>,
-    /// Whether Rollway gives timber a head that covers it by itself.
+    /// Whether Rollway gives timber a head that covers it after its writes.
     pub is_given_again: bool,
 }
 
@@ -266,7 +277,7 @@ impl NotForGood {
             format!(" The last time timber did not take it: {why}.")
         };
         format!(
-            "What you signed here counts, and is not for good yet: timber has not written it into this computer's ledger of keys. Until then it counts only while your key stands. Rollway gives it to timber by itself.{last}"
+            "What you signed here counts, and is not for good yet: timber has not written it into this computer's ledger of keys. Until then it counts only while your key stands. Rollway gives it to timber after each write, until timber takes it.{last}"
         )
     }
 }
@@ -458,6 +469,9 @@ struct AsRead {
     ledger: Arc<weir_ledger::Ledger>,
     named: String,
     heads: Heads,
+    /// When timber wrote each head of a computer's own ledger, by its entry;
+    /// none of an account's.
+    written: BTreeMap<u64, String>,
     as_last_read: Option<AsLastRead>,
     is_unanswered: bool,
 }
@@ -498,10 +512,13 @@ impl Ledger for AsRead {
         self.is_own
     }
 
-    fn own_heads(&self) -> Option<Vec<HeldHead>> {
-        let heads = self.heads.held.iter().map(|(head, root)| HeldHead {
-            size: head.size,
-            root: root.clone(),
+    fn own_heads(&self) -> Option<Vec<OwnHead>> {
+        let heads = self.heads.held.iter().map(|(head, root)| OwnHead {
+            head: HeldHead {
+                size: head.size,
+                root: root.clone(),
+            },
+            at: self.written.get(&head.entry).cloned().unwrap_or_default(),
         });
         self.is_own.then(|| heads.collect())
     }
@@ -873,6 +890,7 @@ fn as_read(
         },
         named: format!("{id} at entry {last_key}{}", stop.unwrap_or_default()),
         ledger: Arc::new(ledger),
+        written: BTreeMap::new(),
         as_last_read: None,
         is_unanswered: false,
     }
@@ -914,10 +932,14 @@ fn of_computer(
     let own = ledgers.join(OWN);
     let (of_drive, last) = (own.join(store_id(drive)), own.join(LAST));
     let mut asks = 0..ASKS;
-    let (ledger, last_key) = loop {
+    let OwnLedger {
+        ledger,
+        last_key,
+        written,
+    } = loop {
         let before = known(&own, &of_drive, &last)?;
         let read = given_by(timber, &before, (&own, &last), words)?;
-        if keep_last(&own, &of_drive, &last, &before, &read.0)? {
+        if keep_last(&own, &of_drive, &last, &before, &read.ledger)? {
             break read;
         }
         if asks.next().is_none() {
@@ -937,19 +959,30 @@ fn of_computer(
     let id = format!("own ledger {domain}");
     Ok(AsRead {
         is_own: true,
+        written,
         ..as_read(ledger, &id, last_key, is_ours)
     })
 }
 
-/// This computer's own ledger as `timber` gives it now, with the number of its
-/// last entry of a key, judged by `words` as going on from `known`, which the
-/// file `last` of the folder `own` keeps; or why it does not read.
+/// This computer's own ledger as timber gave it.
+struct OwnLedger {
+    ledger: weir_ledger::Ledger,
+    /// The number of its last entry of a key.
+    last_key: u64,
+    /// When timber wrote each head, by its entry, which weir's reader does not
+    /// give.
+    written: BTreeMap<u64, String>,
+}
+
+/// This computer's own ledger as `timber` gives it now, judged by `words` as
+/// going on from `known`, which the file `last` of the folder `own` keeps; or
+/// why it does not read.
 fn given_by(
     timber: &dyn Ask,
     known: &Known,
     (own, last): (&Path, &Path),
     words: &Words,
-) -> Result<(weir_ledger::Ledger, u64), String> {
+) -> Result<OwnLedger, String> {
     let value = match (timber.ask(Question::Ledger), known) {
         (Answer::Given(value), _) => value,
         (Answer::Absent(_), Known::Nothing) => return Err(NO_LEDGER.to_owned()),
@@ -969,6 +1002,9 @@ fn given_by(
         })?;
     let of_keys = entries.iter().filter(|entry| is_of_a_key(&entry.name));
     let of_keys: Vec<u64> = of_keys.map(|entry| entry.number).collect();
+    let heads = entries.iter().filter(|entry| entry.name == HEAD_WRITTEN);
+    let written = heads.filter_map(|entry| Some((entry.number, entry.args["at"].as_str()?.into())));
+    let written = written.collect();
     let ledger = weir_ledger::Ledger::read_entries(entries, known, words).map_err(refused)?;
     if let Known::Domain(_) = known {
         return Err(format!(
@@ -979,7 +1015,11 @@ fn given_by(
     }
     let size = ledger.head().size;
     let last_key = of_keys.into_iter().filter(|number| *number <= size).max();
-    Ok((ledger, last_key.unwrap_or_default()))
+    Ok(OwnLedger {
+        ledger,
+        last_key: last_key.unwrap_or_default(),
+        written,
+    })
 }
 
 /// Why this computer's own ledger is refused, in words that say which of the
@@ -1400,15 +1440,17 @@ pub(crate) mod own {
         /// Rollway's store of `drive`, signed by the plain key of the seed
         /// `seed` as the host's whose key it is.
         pub(crate) fn with_head(self, drive: &str, size: u64, seed: u8) -> Log {
-            self.with_head_of(drive, size, TreeHash([7; 32]), seed)
+            self.with_head_of(drive, size, TreeHash([7; 32]), "2026-12-14T12:00:00Z", seed)
         }
 
-        /// The same as [`Log::with_head`], whose root is `root`.
+        /// The same as [`Log::with_head`], whose root is `root`, written at
+        /// `at`.
         pub(crate) fn with_head_of(
             mut self,
             drive: &str,
             size: u64,
             root: TreeHash,
+            at: &str,
             seed: u8,
         ) -> Log {
             let public = plain(seed).public_key();
@@ -1421,9 +1463,9 @@ pub(crate) mod own {
                 "store": STORE, "drive": drive, "host": host, "size": size,
                 "root": STANDARD.encode(root.0),
                 "checkpoint": head_note(&origin, size, root, [seed; 32]),
-                "at": "2026-12-14T12:00:00Z",
+                "at": at,
             });
-            self.push("v1.HeadWritten", args);
+            self.push(HEAD_WRITTEN, args);
             self
         }
 

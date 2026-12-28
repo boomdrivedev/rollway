@@ -1,17 +1,22 @@
-//! The head of Rollway's store, given to timber after each write, so that a
-//! member's act counts for good: timber checks it, signs it as the computer
-//! and writes it into the computer's own ledger
+//! The head of Rollway's store, given to timber so that a member's act counts
+//! for good: timber checks it, signs it as the computer and writes it into the
+//! computer's own ledger
 //! (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself;
 //! an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+//!
+//! A write gives one where the ledger holds no head of the store, where a
+//! signed act is past the last one, whichever write held it, or where the last
+//! one is more than a day old. So the ledger, which is never shortened, grows
+//! by what a person signs, and by one head a day at most of what nobody signed.
+//! No read, timer or serving process gives one.
 //!
 //! No command waits for it, since timber can take half a minute. A command
 //! that wrote starts this same program again, with the hidden `give-head`, in
 //! a process group of its own, and ends. That process reads the store, gives its
 //! newest head and ends too. What is owed is kept nowhere: the ledger's last
-//! head of the store says it at each read, so where the process ended before
-//! it gave the head, the next write or the next read starts another. The head
-//! covers every event before it, and a store's first one those from before any
-//! head was given.
+//! head of the store says it at each write, so where the process ended before
+//! it gave the head, the next write starts another. The head covers every event
+//! before it, and a store's first one those from before any head was given.
 //!
 //! Of the processes of one drive, one gives a head and one waits for it, which
 //! then gives the newest alone; any other ends at once.
@@ -30,15 +35,23 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::store::DriveId;
 
-use crate::commands::moment;
-use crate::store::drive_store::ToGive;
+use crate::store::drive_store::{NotYet, ToGive};
 use crate::store::open::store_id;
 use crate::store::DriveStore;
 use crate::timber::{Give, Taken};
 
-/// How long a read gives no head again of the size that was given last. A
-/// write always gives its own.
-pub const AGAIN: Duration = Duration::from_secs(600);
+/// How old the ledger's last head of a store is at most, before a write that
+/// holds no signed act gives another.
+const A_DAY: time::Duration = time::Duration::DAY;
+
+/// Whether a head that was written `at`, in RFC 3339, no longer stands for the
+/// day at `now`. One from after `now` does not either: the clock was set back,
+/// and else nothing would be given until it is there again. The next head has
+/// the new clock's time, so that is one more, and no more.
+pub fn is_old(at: &str, now: OffsetDateTime) -> bool {
+    let at = OffsetDateTime::parse(at, &Rfc3339);
+    !at.is_ok_and(|at| at <= now && now - at <= A_DAY)
+}
 
 /// How often one process gives a head, each from the last one that timber says
 /// it holds: another process can give one meanwhile.
@@ -65,19 +78,8 @@ pub struct Folder(PathBuf);
 pub struct Last {
     /// How many of the store's events it covers.
     pub size: u64,
-    /// When it was given, in RFC 3339.
-    pub at: String,
     /// Why it was not taken.
     pub why: String,
-}
-
-impl Last {
-    /// Whether a read at `now` leaves a store of `size` events as it is, since
-    /// the same head was not taken a short time ago.
-    pub fn waits(&self, size: u64, now: OffsetDateTime) -> bool {
-        let at = OffsetDateTime::parse(&self.at, &Rfc3339);
-        self.size == size && at.is_ok_and(|at| at <= now && now - at < AGAIN)
-    }
 }
 
 impl Folder {
@@ -165,9 +167,8 @@ impl Folder {
     }
 }
 
-/// Gives `timber` the newest head of `store` where the computer's own ledger
-/// lacks it, at the moment that `now` gives, and keeps why where it was not
-/// taken. It gives none where the drive counts by no such ledger that reads.
+/// Gives `timber` the newest head of `store` where one is due at the moment
+/// that `now` gives, and keeps why where it was not taken. It gives none where the drive counts by no such ledger that reads.
 pub async fn give(
     store: &DriveStore,
     timber: &dyn Give,
@@ -180,7 +181,7 @@ pub async fn give(
     let mut from = None;
     let mut not_taken = None;
     for _ in 0..TRIES {
-        let owed = store.reading(|reading| reading.to_give(from.as_ref()));
+        let owed = store.reading(|reading| reading.to_give(from.as_ref(), now()));
         let (size, why) = match owed.await? {
             None => return Ok(()),
             Some(ToGive::Nothing) => {
@@ -210,42 +211,36 @@ pub async fn give(
         not_taken = Some((size, why));
         break;
     }
-    let last = not_taken.map(|(size, why)| Last {
-        size,
-        at: moment(now()),
-        why,
-    });
+    let last = not_taken.map(|(size, why)| Last { size, why });
     let kept = folder.keep(last.as_ref());
     kept.map_err(|error| format!("{} keeps nothing: {error}", folder.0.display()))
 }
 
-/// Why the ledger lacks the newest head of `store`, in words for the person,
-/// once: none where they were told the same. The store and the ledger say
-/// first that it lacks it still, since timber can have taken a head whose
-/// answer went astray, and the drive can count by an account's ledger since.
+/// Why no head in the ledger covers an act that a member signed in `store`, in
+/// words for the person, once: none where they were told the same, and none of
+/// events that nobody signed. The store and the ledger say first that an act
+/// waits still, since timber can have taken a head whose answer went astray,
+/// and the drive can count by an account's ledger since.
 pub async fn untold(store: &DriveStore) -> Option<String> {
     let folder = store.heads().ok()?;
     let last = folder.last()?;
     if folder.is_told(&last.why) {
         return None;
     }
-    let owed = store.reading(|reading| reading.to_give(None)).await.ok()?;
-    let words = match owed {
-        Some(ToGive::Head(_)) => format!(
-            "What you sign on this drive counts, and is not for good yet, as timber did not write it into this computer's ledger of keys: {}. Rollway gives it again by itself.",
+    let not_yet = store.reading(|reading| reading.acts_not_yet(|_| true));
+    let words = match not_yet.await.ok()? {
+        Some(NotYet::Owed) => format!(
+            "What you sign on this drive counts, and is not for good yet, as timber did not write it into this computer's ledger of keys: {}. Rollway gives it again after its next write.",
             last.why.trim_end_matches('.')
         ),
-        Some(ToGive::Another(_)) => format!(
+        Some(NotYet::Another) => format!(
             "What you sign on this drive counts only while your key stands, and is not for good yet: {ANOTHER}."
         ),
-        Some(ToGive::Nothing) => {
-            let _ = folder.keep(None);
-            return None;
-        }
         None => {
             // The computer's own ledger that does not read now can lack the
             // head still, and an account's holds none of this computer.
-            if !store.ledger().await.is_own() {
+            let ledger = store.ledger().await;
+            if !ledger.is_own() || ledger.own_heads().is_some() {
                 let _ = folder.keep(None);
             }
             return None;
@@ -259,7 +254,6 @@ pub async fn untold(store: &DriveStore) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use serde_json::json;
@@ -285,6 +279,10 @@ mod tests {
         /// What it answers first, in place of taking a head.
         says: VecDeque<Taken>,
         given: Vec<StoreHead>,
+        /// The computer's clock, which timber and Rollway read.
+        now: OffsetDateTime,
+        /// How often a write started the process that gives a head.
+        starts: usize,
     }
 
     /// The seeds of the owner's key, of the machine's and of the owner's
@@ -301,6 +299,8 @@ mod tests {
                 last: None,
                 says: VecDeque::new(),
                 given: Vec::new(),
+                now: at(NOW),
+                starts: 0,
             })))
         }
 
@@ -312,6 +312,20 @@ mod tests {
         fn given(&self) -> Vec<u64> {
             let held = self.0.lock().unwrap();
             held.given.iter().map(|head| head.size).collect()
+        }
+
+        fn now(&self) -> OffsetDateTime {
+            self.0.lock().unwrap().now
+        }
+
+        /// Sets the computer's clock on, or back, by `by`.
+        fn passes(&self, by: time::Duration) {
+            self.0.lock().unwrap().now += by;
+        }
+
+        /// How many processes the writes started since this was asked last.
+        fn started(&self) -> usize {
+            std::mem::take(&mut self.0.lock().unwrap().starts)
         }
 
         /// The owner revokes the key that signed so far.
@@ -369,7 +383,8 @@ mod tests {
             let bytes: [u8; 32] = bytes.unwrap().try_into().unwrap();
             let (drive, size) = (&head.drive, head.size);
             let log = held.log.clone();
-            held.log = log.with_head_of(drive, size, TreeHash(bytes), MACHINE);
+            let now = crate::commands::moment(held.now);
+            held.log = log.with_head_of(drive, size, TreeHash(bytes), &now, MACHINE);
             held.last = Some(HeldHead {
                 size,
                 root: head.root.clone(),
@@ -379,19 +394,33 @@ mod tests {
     }
 
     /// The drive `local`'s store as a new process opens it, by `timber`'s
-    /// ledger.
+    /// ledger and the computer's clock. `timber` counts each process that a
+    /// write starts, and none runs by itself.
     fn store(kit: &Kit, timber: &Timber) -> DriveStore {
-        support::store(kit).by_timber(Arc::new(timber.clone()))
+        let store = support::store(kit).by_timber(Arc::new(timber.clone()));
+        let (starts, clock) = (timber.clone(), timber.clone());
+        store.giving(
+            Arc::new(move || starts.0.lock().unwrap().starts += 1),
+            Arc::new(move || clock.now()),
+        )
     }
 
     fn at(moment: &str) -> OffsetDateTime {
         OffsetDateTime::parse(moment, &Rfc3339).unwrap()
     }
 
-    /// The process that gives a head, at the tests' moment.
+    /// The process that gives a head.
     async fn gives(kit: &Kit, timber: &Timber) {
-        let given = give(&store(kit, timber), timber, || at(NOW)).await;
+        let given = give(&store(kit, timber), timber, || timber.now()).await;
         given.unwrap_or_else(|why| panic!("{why}"));
+    }
+
+    /// Writes `n` events that no member signs, and answers how many processes
+    /// the write started.
+    async fn plans(kit: &Kit, timber: &Timber, n: u64) -> usize {
+        timber.started();
+        store(kit, timber).write_all(&planned(n)).await.unwrap();
+        timber.started()
     }
 
     /// The host of a test, whose store counts by `timber`'s ledger.
@@ -516,7 +545,6 @@ mod tests {
             let folder = store(&kit, &timber).heads().unwrap();
             let astray = Last {
                 size: 2,
-                at: NOW.to_owned(),
                 why: "it gave no answer".to_owned(),
             };
             folder.keep(Some(&astray)).unwrap();
@@ -574,7 +602,7 @@ mod tests {
             early.read().await.unwrap();
             gives(&kit, &timber).await;
             says_yes(&kit, &timber, 2).await;
-            give(&early, &timber, || at(NOW)).await.unwrap();
+            give(&early, &timber, || timber.now()).await.unwrap();
             assert_eq!(timber.given(), [2, 4, 4]);
             let given = timber.0.lock().unwrap().given.clone();
             assert!(given[1].events.is_empty() && given[1].before.is_empty());
@@ -600,19 +628,16 @@ mod tests {
     }
 
     /// A store of a thousand events from before any head: its first head
-    /// covers them all and carries none, and the next carries the one event
-    /// since, with the edge of the tree at the first.
+    /// covers them all and carries none, and the next, more than a day later,
+    /// carries the one event since, with the edge of the tree at the first.
     #[test]
     fn the_first_head_of_a_store_of_a_thousand_events() {
         kit::run(Setup::default(), |kit| async move {
             let timber = Timber::new();
-            let write = |events: Vec<Event>| {
-                let store = store(&kit, &timber);
-                async move { store.write_all(&events).await.unwrap() }
-            };
-            write(planned(1000)).await;
+            assert_eq!(plans(&kit, &timber, 1000).await, 1);
             gives(&kit, &timber).await;
-            write(planned(1)).await;
+            timber.passes(time::Duration::hours(25));
+            assert_eq!(plans(&kit, &timber, 1).await, 1);
             gives(&kit, &timber).await;
             let given = timber.0.lock().unwrap().given.clone();
             let carries = |head: &StoreHead| (head.size, head.before.len(), head.events.len());
@@ -642,7 +667,7 @@ mod tests {
             }
             let told = tells(&kit, &timber).await.unwrap();
             assert!(told.contains("later backup"), "{told}");
-            assert!(!told.contains("by itself"), "{told}");
+            assert!(!told.contains("gives it again"), "{told}");
             assert_eq!(tells(&kit, &timber).await, None);
         });
     }
@@ -659,9 +684,11 @@ mod tests {
                 {
                     let mut held = timber.0.lock().unwrap();
                     held.log = held.log.clone().with_head("local", size, MACHINE);
+                    held.now = at("2026-12-14T13:00:00Z");
                 }
                 if size == 2 {
                     says_yes(&kit, &timber, 1).await;
+                    assert_eq!(timber.started(), 2, "each says that it is another");
                 } else {
                     std::fs::remove_dir_all(kit.data().join("ledgers")).unwrap();
                 }
@@ -671,64 +698,153 @@ mod tests {
                 let text = said.text.replace("\n  ", " ");
                 let says = |words: &str| text.contains(words);
                 assert!(says("not for good yet"), "{}", said.text);
-                assert!(!says("by itself"), "{}", said.text);
+                assert!(!says("gives it to timber"), "{}", said.text);
             }
         });
     }
 
-    /// The process is started after a write that added events, and after a read
-    /// that finds the head owed; and not after a write of nothing, one that is
-    /// refused, a second read, a read just after timber did not take the head,
-    /// or a read of a store whose head is in the ledger.
+    /// A write of nothing, one that is refused and a read start no process,
+    /// also where a head is owed.
     #[test]
-    fn when_a_head_is_given() {
+    fn what_starts_no_process() {
         kit::run(Setup::default(), |kit| async move {
             let timber = Timber::new();
-            let starts = Arc::new(AtomicUsize::new(0));
-            let counts: Gives = {
-                let starts = Arc::clone(&starts);
-                Arc::new(move || {
-                    starts.fetch_add(1, Ordering::SeqCst);
-                })
-            };
-            let process = || store(&kit, &timber).giving(Arc::clone(&counts));
-            let started = || starts.swap(0, Ordering::SeqCst);
-
-            process().read().await.unwrap();
-            assert_eq!(started(), 0, "the store holds no event");
-            let one = process();
-            one.write_all(&[]).await.unwrap();
-            assert_eq!(started(), 0);
-            one.write_all(&planned(1)).await.unwrap();
-            assert_eq!(started(), 1);
-            one.read().await.unwrap();
-            assert_eq!(started(), 0, "it was given just now");
-            one.write_all(&planned(1)).await.unwrap();
-            assert_eq!(started(), 1);
+            store(&kit, &timber).write_all(&[]).await.unwrap();
+            store(&kit, &timber).read().await.unwrap();
+            assert_eq!(timber.started(), 0);
+            says_yes(&kit, &timber, 1).await;
+            assert_eq!(timber.started(), 2, "the ledger holds no head yet");
             let merge = json!({
-                "unit": id(1), "revision": "b".repeat(40), "branch": "main", "at": AT, "seq": 1,
+                "unit": id(9), "revision": "b".repeat(40), "branch": "main", "at": AT, "seq": 1,
             });
             let refused = Event::read("v2.UnitMerged", merge).unwrap();
-            assert!(one.write(&refused).await.is_err());
-            assert_eq!(started(), 0);
+            assert!(store(&kit, &timber).write(&refused).await.is_err());
+            store(&kit, &timber).read().await.unwrap();
+            status::status(&mut host(&kit, &timber)).await.unwrap();
+            assert_eq!(timber.started(), 0);
+        });
+    }
 
-            let next = process();
-            next.read().await.unwrap();
-            next.read().await.unwrap();
-            assert_eq!(started(), 1, "the first process ended before it gave it");
-
-            timber.says(Taken::Unread("it is busy".to_owned()));
-            let giver = store(&kit, &timber);
-            let given = give(&giver, &timber, crate::commands::now).await;
-            given.unwrap();
-            process().read().await.unwrap();
-            assert_eq!(started(), 0, "timber did not take it just now");
-            process().write_all(&planned(1)).await.unwrap();
-            assert_eq!(started(), 1);
-
+    /// The writes of a day that no member signs give one head: the first gives
+    /// it, none does up to a day later, and the next one after that does. A
+    /// process that started before another gave the head gives none either.
+    #[test]
+    fn a_day_of_writes_that_nobody_signs() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            assert_eq!(plans(&kit, &timber, 1).await, 1);
             gives(&kit, &timber).await;
-            process().read().await.unwrap();
-            assert_eq!(started(), 0);
+            for _ in 0..6 {
+                timber.passes(time::Duration::hours(4));
+                assert_eq!(plans(&kit, &timber, 1).await, 0);
+                gives(&kit, &timber).await;
+            }
+            assert_eq!(timber.given(), [1]);
+            timber.passes(time::Duration::SECOND);
+            assert_eq!(plans(&kit, &timber, 1).await, 1);
+            gives(&kit, &timber).await;
+            assert_eq!(plans(&kit, &timber, 1).await, 0);
+            gives(&kit, &timber).await;
+            assert_eq!(timber.given(), [1, 8]);
+        });
+    }
+
+    /// A signed act gives a head at once, however new the last one is, and the
+    /// proposal before it, which nobody signs, gives none.
+    #[test]
+    fn a_signed_act_gives_a_head_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            plans(&kit, &timber, 1).await;
+            gives(&kit, &timber).await;
+            for (n, given) in [(1, vec![1, 3]), (2, vec![1, 3, 5])] {
+                says_yes(&kit, &timber, n).await;
+                assert_eq!(timber.started(), 1);
+                gives(&kit, &timber).await;
+                assert_eq!(timber.given(), given);
+            }
+        });
+    }
+
+    /// The process of a signed act ended before it gave the head: no read
+    /// starts another, and the next write does, though nobody signs it. The act
+    /// then counts for good, and the write after it gives none.
+    #[test]
+    fn a_lost_head_after_a_signed_act() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            plans(&kit, &timber, 1).await;
+            gives(&kit, &timber).await;
+            says_yes(&kit, &timber, 1).await;
+            timber.started();
+            store(&kit, &timber).read().await.unwrap();
+            assert_eq!(timber.started(), 0);
+            assert_eq!(plans(&kit, &timber, 1).await, 1);
+            gives(&kit, &timber).await;
+            assert_eq!(timber.given(), [1, 4]);
+            assert_eq!(plans(&kit, &timber, 1).await, 0);
+            timber.revokes();
+            assert_eq!(units(&kit, &timber).await, 1);
+        });
+    }
+
+    /// The clock is set back by a day, so the last head is from after now: the
+    /// next write gives one, and the one after it none.
+    #[test]
+    fn a_clock_that_is_set_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            plans(&kit, &timber, 1).await;
+            gives(&kit, &timber).await;
+            timber.passes(-time::Duration::DAY);
+            for started in [1, 0] {
+                assert_eq!(plans(&kit, &timber, 1).await, started);
+                gives(&kit, &timber).await;
+                assert_eq!(timber.given(), [1, 2]);
+            }
+        });
+    }
+
+    /// A store that stood for a year gives one head at its first write, whatever
+    /// that holds: where the computer had no ledger until now, and where the
+    /// ledger's last head is from a year ago. Nothing comes before that write.
+    #[test]
+    fn the_first_write_of_a_store_of_a_year() {
+        for had_ledger in [false, true] {
+            kit::run(Setup::default(), |kit| async move {
+                let timber = Timber::new();
+                if had_ledger {
+                    plans(&kit, &timber, 3).await;
+                    gives(&kit, &timber).await;
+                } else {
+                    let none = crate::ledger::UnreadOwn::new("there is none".to_owned());
+                    let none = support::store(&kit).by_ledger(Arc::new(none));
+                    none.write_all(&planned(3)).await.unwrap();
+                }
+                timber.passes(time::Duration::days(365));
+                store(&kit, &timber).read().await.unwrap();
+                assert_eq!(timber.started(), 0);
+                assert_eq!(plans(&kit, &timber, 1).await, 1);
+                gives(&kit, &timber).await;
+                let given: &[u64] = if had_ledger { &[3, 4] } else { &[4] };
+                assert_eq!(timber.given(), given);
+            });
+        }
+    }
+
+    /// Events that nobody signed and that no head covers are told nowhere,
+    /// though timber did not take their head.
+    #[test]
+    fn unsigned_events_with_no_head_are_told_nowhere() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Timber::new();
+            plans(&kit, &timber, 1).await;
+            timber.says(Taken::Unread("it is busy".to_owned()));
+            gives(&kit, &timber).await;
+            assert!(store(&kit, &timber).heads().unwrap().last().is_some());
+            let said = status::status(&mut host(&kit, &timber)).await.unwrap();
+            assert_eq!(said.json.get("not_for_good"), None);
+            assert_eq!(tells(&kit, &timber).await, None);
         });
     }
 
@@ -738,33 +854,28 @@ mod tests {
     fn a_drive_of_an_account_gives_nothing_here() {
         kit::run(Setup::default(), |kit| async move {
             let starts: Gives = Arc::new(|| panic!("a head is given"));
-            let of_account = support::store(&kit).giving(starts);
+            let of_account = support::store(&kit).giving(starts, Arc::new(|| at(NOW)));
             of_account.write_all(&planned(2)).await.unwrap();
             of_account.read().await.unwrap();
             let timber = Timber::new();
-            let given = give(&of_account, &timber, || at(NOW)).await;
+            let given = give(&of_account, &timber, || timber.now()).await;
             assert_eq!(given, Ok(()));
             assert_eq!(timber.given(), Vec::<u64>::new());
         });
     }
 
-    /// How long a read leaves a head that was not taken.
+    /// How old a head is at which the next write gives another.
     #[test]
-    fn a_read_after_a_head_that_was_not_taken() {
-        let last = Last {
-            size: 4,
-            at: NOW.to_owned(),
-            why: String::new(),
-        };
-        for (size, now, waits) in [
-            (4, "2026-12-11T09:00:00Z", true),
-            (4, "2026-12-11T09:09:59Z", true),
-            (4, "2026-12-11T09:10:00Z", false),
-            (4, "2026-12-11T08:59:59Z", false),
-            (5, "2026-12-11T09:00:00Z", false),
+    fn a_head_that_is_more_than_a_day_old() {
+        for (now, old) in [
+            ("2026-12-11T09:00:00Z", false),
+            ("2026-12-12T09:00:00Z", false),
+            ("2026-12-12T09:00:01Z", true),
+            ("2026-12-11T08:59:59Z", true),
         ] {
-            assert_eq!(last.waits(size, at(now)), waits, "{size} {now}");
+            assert_eq!(is_old(NOW, at(now)), old, "{now}");
         }
+        assert!(is_old("", at(NOW)));
     }
 
     /// Where a member looks whether their yes counts, the proposal, its unit

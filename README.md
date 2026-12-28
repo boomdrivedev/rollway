@@ -221,13 +221,18 @@ drive that no other account names has no ledger until it does.
 By this computer's own ledger, a signed act counts at once, and for good
 once timber wrote the head of Rollway's store that covers it into the
 ledger: a key that is revoked later takes away no act that counts for
-good. After each write Rollway starts a process of its own that gives
-timber the newest head, and no command waits for it. Where that process
-ended first, the next write or the next read starts another. `rollway
-show` and `rollway status` say where an act that you signed is not for
-good yet, and why where timber did not take the last head, and with
-`--json` `not_for_good` holds `why`. A terminal says once why timber did
-not take a head. A store that was begun anew or put back from an earlier
+good. After each write that holds an act that you signed, Rollway starts
+a process of its own that gives timber the newest head, and no command
+waits for it. Where timber did not take that head, the next write of any
+sort gives it again. A write that holds nothing signed gives a head only
+where the ledger holds none of the store yet, or where the last one is
+more than a day old, so the ledger, which is never shortened, grows by
+what you sign and by one head a day at most of the rest. So a change of
+events that nobody signed, since the last head, leaves no trace in the
+ledger. `rollway show` and `rollway status` say where an act that you
+signed is not for good yet, and why where timber did not take the last
+head, and with `--json` `not_for_good` holds `why`. A terminal says once
+why timber did not take the head of what you signed. A store that was begun anew or put back from an earlier
 backup is another one to the ledger, and no new act in it counts for
 good until the store that the ledger knows is back from a later backup.
 
