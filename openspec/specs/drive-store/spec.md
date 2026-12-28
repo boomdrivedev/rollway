@@ -167,12 +167,21 @@ Of a store that syncs, a command that has a member sign SHALL wait for the store
 
 ### Requirement: The store counts each member's act by the drive's ledger
 
-Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none. A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. Until Rollway reads that ledger, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive and that the computer's own ledger is not read yet. A yes there counts once it is.
+Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none.
 
 #### Scenario: A cloud that gives no head
 
 - **WHEN** the host's copy of an account's ledger took a head that holds a member's key, and the cloud then gives no head
 - **THEN** the key is the member's still, and a key that the ledger does not hold is no member's
+
+### Requirement: A drive that no account names counts by its computer's own ledger
+
+A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. Until Rollway reads that ledger, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive and that the computer's own ledger is not read yet. A yes there counts once it is.
+
+#### Scenario: A yes on the drive local
+
+- **WHEN** a member approves a proposal of the drive `local`, which no account names, with the key that Rollway's settings name
+- **THEN** the command is refused before a touch, saying that no account names the drive and that the computer's own ledger is not read yet
 
 ### Requirement: A ledger whose head is refused is not read
 

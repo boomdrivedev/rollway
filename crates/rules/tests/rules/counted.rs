@@ -167,8 +167,8 @@ impl Store {
         last: Option<String>,
         key: &SoftKey,
     ) -> Value {
-        let made = self.standing.proposal(&id(n)).unwrap();
-        let changes = made.last_change();
+        let read = self.standing.proposal(&id(n)).unwrap();
+        let changes = read.last_change();
         let units = self.standing.part_yes_units(&id(n), Some(owner), changes);
         let units = units.filter(|_| answer == "approved").unwrap_or_default();
         let own = json!({

@@ -68,17 +68,30 @@ The module SHALL give `judge_event`, which judges an event of a store with its s
 
 ### Requirement: The caller of `judge_event` gives the store's place and the ledger
 
-The caller of `judge_event` SHALL give the standing before the event, the drive, the event's number, the store's head at the number that the act says it read, and each member's last act. It SHALL give each key that the drive's ledger ever held for a member, with the entries that registered and revoked it, and the heads of the store that the ledger holds. The module's text SHALL say what the caller proves of these: that the head comes from its own tree and never from the event, that the heads are only those that the store's own object wrote and that its own tree has, and that the keys are complete up to a head that it checked. Where they are not, the caller SHALL say why in `incomplete`, which it always gives. A key SHALL then count only for the acts that the largest of the heads holds, and an act by a key that the list lacks SHALL be refused with that reason.
-
-#### Scenario: A list of keys that is not complete
-
-- **WHEN** the caller's `incomplete` says that an entry of the ledger does not read, and an act by a key that the list lacks is judged
-- **THEN** the verdict refuses it under `act-not-counted`, with those words
+The caller of `judge_event` SHALL give the standing before the event, the drive, the event's number, the store's head at the number that the act says it read, and each member's last act. It SHALL give each key that the drive's ledger ever held for a member, with the entries that registered and revoked it, and the heads of the store that the ledger holds.
 
 #### Scenario: A revoked key
 
 - **WHEN** the ledger revoked a key after it held a head of the store of size 4, and an act numbered 5 that the key signed and that names its member's last act is judged
 - **THEN** the verdict refuses it under `act-not-counted`, and names the act's hash as its member's last act
+
+### Requirement: The module says what the caller of `judge_event` proves
+
+The module's text SHALL say that the head comes from the caller's own tree and never from the event, that the heads are only those that the store's own object wrote and that the caller's own tree has, and that the keys are complete up to a head of the ledger that the caller checked.
+
+#### Scenario: The text of the export
+
+- **WHEN** the author of a caller reads the module's declaration of `judge_event`
+- **THEN** it names each of the three, and what `incomplete` says where the keys are not complete
+
+### Requirement: A caller says where its list of keys is not complete
+
+The ledger's text SHALL always have `incomplete`: null, or why the ledger can hold more keys than the list. Where it says why, a key SHALL count only for the acts that the largest of the heads holds, and an act by a key that the list lacks SHALL be refused with that reason.
+
+#### Scenario: A list of keys that is not complete
+
+- **WHEN** the caller's `incomplete` says that an entry of the ledger does not read, and an act by a key that the list lacks is judged
+- **THEN** the verdict refuses it under `act-not-counted`, with those words
 
 ### Requirement: An event that does not read never stops the caller of `judge_event`
 
