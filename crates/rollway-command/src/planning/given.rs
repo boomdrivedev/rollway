@@ -391,10 +391,21 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
 
 fn due(text: &mut String, giving: &Giving<'_>) {
     let read = &giving.drive.read;
-    let kinds = giving.brief.kinds.join(", ");
-    text.push_str(&format!(
-        "\n## What is due\n\nThe kinds that a unit may have: {kinds}.\n"
-    ));
+    text.push_str("\n## What is due\n");
+    for runs in &giving.found.kinds {
+        text.push_str(&format!(
+            "\nThe kinds that a unit of {} may have: {}.\n",
+            runs.repository,
+            runs.kinds.join(", ")
+        ));
+        for one in &runs.left_out {
+            text.push_str(&format!("- {}\n", one.words()));
+        }
+        let is_left_out = runs.left_out.iter().any(|one| one.kind == "change");
+        if is_left_out && runs.kinds.iter().any(|kind| kind == "fix") {
+            text.push_str("- new behaviour is a fix there\n");
+        }
+    }
     let mut said: Vec<&str> = Vec::new();
     for due in &giving.found.due {
         let is = match due.is {

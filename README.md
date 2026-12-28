@@ -39,7 +39,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start and each end from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a unit; where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@3`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
+| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@3`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they

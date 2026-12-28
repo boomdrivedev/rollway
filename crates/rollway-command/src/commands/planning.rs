@@ -26,6 +26,7 @@ use super::{moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, v5, Event};
+use crate::flume;
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
 use crate::planning::change::{self as plan_change, PlanFile, Refusals};
@@ -34,6 +35,7 @@ use crate::planning::commit::{
 };
 use crate::planning::find::{self, Changed, Found, Next};
 use crate::planning::given::{self, Drive, Giving};
+use crate::planning::kinds::Runs;
 use crate::planning::open::{MembersChange, OpenPlan};
 use crate::planning::reasons::Planned;
 use crate::planning::walk::{self, record_name, Questions};
@@ -61,7 +63,7 @@ pub struct Planning {
     /// names none, an empty one passed over.
     pub place: Option<String>,
     /// The call that runs `boom`, from which version 3 reads each due rule
-    /// whole.
+    /// whole, and `flume`, which says the kinds that can run.
     pub run: Box<dyn Run>,
 }
 
@@ -843,6 +845,41 @@ fn changed(planning: &Planning, plans: &[OpenPlan]) -> (Vec<Changed>, Vec<(Strin
     (changed, unread)
 }
 
+/// The kinds of `brief` that flume on this host would run in each of
+/// `repositories`: in the run's own tree where that is the repository's, else
+/// in the host's clone. A run stops where flume does not say, and where no
+/// kind is left in one of them.
+fn able(planning: &Planning, brief: &Brief, repositories: &[&str]) -> Result<Vec<Runs>, Refused> {
+    let remote = ["remote", "get-url", "origin"];
+    let remote = commit::printed(&planning.git, &planning.folder, &remote).unwrap_or_default();
+    let runs = repositories.iter().map(|repository| {
+        let is_here =
+            brief.repositories.len() == 1 || boom::is_remote_of(remote.trim(), repository);
+        let folder = if is_here {
+            Ok(planning.folder.clone())
+        } else {
+            flume::clone(&*planning.run, repository).and_then(|folder| {
+                folder.ok_or_else(|| format!("the host keeps no clone of {repository}"))
+            })
+        };
+        let runs = folder
+            .and_then(|folder| Runs::of(&*planning.run, &folder, repository, &brief.kinds))
+            .map_err(|why| {
+                Refused::Words(format!(
+                    "the run stops, since flume does not say which kinds can run in {repository}: {why}"
+                ))
+            })?;
+        if runs.kinds.is_empty() {
+            return Err(Refused::Words(format!(
+                "nothing was planned, since {}",
+                runs.no_work()
+            )));
+        }
+        Ok(runs)
+    });
+    runs.collect()
+}
+
 /// Finds all that is due by the brief of the file `file` over the whole
 /// plan, commits what the run's models are given, what it sorted and
 /// marked, and the packets of changed work, and says by its exit which
@@ -858,7 +895,7 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
         from_boom(&*planning.run, &brief, &due, &plans).map_err(Refused::Words)?
     };
     let (changed, unread) = changed(planning, &plans);
-    let packets = find::packets(
+    let mut packets = find::packets(
         &brief,
         &held.standing,
         held.point,
@@ -866,6 +903,8 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
         &due,
         &drive.read,
     );
+    let kinds = able(planning, &brief, &find::planned_in(&due, &packets))?;
+    find::narrow(&mut packets, &kinds);
     let next = Next::of(&due, &packets);
     let marked = find::marked(&due, &plans, &drive.read, &changed);
     let found = Found {
@@ -877,6 +916,7 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
         changed,
         elaborations: packets.elaborations.clone(),
         unplanned,
+        kinds,
     };
     let given = if found.due.is_empty() {
         "# What this run is given\n\nNothing is due.\n".to_owned()

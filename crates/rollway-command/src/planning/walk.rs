@@ -22,6 +22,7 @@ use rollway_brief::{Brief, Claim, IntentState};
 use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
+use super::kinds::LeftOut;
 use crate::store::tables::PartAnswerColumns;
 
 /// What the walk gives, which `questions.json` holds.
@@ -66,6 +67,10 @@ pub struct Question {
     pub units: Vec<UnitLine>,
     /// The kinds that a unit may name.
     pub kinds: Vec<String>,
+    /// For a packet of version 3, each kind of the brief that can't run in
+    /// the repository, with why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
     /// For a `place` question of a claim that only units of sent-back
     /// parts named, each such part with those units and its notes; absent
     /// where none.
@@ -369,6 +374,7 @@ pub fn walk(
                         bolts: bolts.clone(),
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
+                        left_out: Vec::new(),
                         back: Vec::new(),
                         differs: Vec::new(),
                         crosses: None,
@@ -406,6 +412,7 @@ pub fn walk(
                 bolts: bolts.clone(),
                 units: units.clone(),
                 kinds: brief.kinds.clone(),
+                left_out: Vec::new(),
                 back,
                 differs: Vec::new(),
                 crosses: None,
@@ -671,6 +678,7 @@ mod tests {
                     claims: vec![other.to_owned()],
                 }],
                 kinds: vec!["change".to_owned(), "chore".to_owned()],
+                left_out: Vec::new(),
                 back: Vec::new(),
                 differs: Vec::new(),
                 crosses: None,

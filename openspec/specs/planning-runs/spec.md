@@ -323,6 +323,24 @@ Where the answers of a run clash, `rollway planning propose` with `--json` SHALL
 - **WHEN** Boom holds no constitution and no context
 - **THEN** the first lines of `given.md` say so
 
+### Requirement: A run plans with the kinds that can run
+
+Before a model starts, the find SHALL ask flume which of the brief's kinds can run in each due repository whose rules a model plans, by the same reading as an ask's. `given.md`, each question of `questions.json` and the checks of what the models write SHALL take these kinds alone. Each kind left out SHALL be given in one line with flume's reason, and a unit that names it SHALL be refused with that reason.
+
+#### Scenario: A repository that takes no change
+
+- **WHEN** a brief names `change`, `fix` and `chore`, and flume refuses `change` in its repository
+- **THEN** `given.md` gives `fix` and `chore`, and flume's reason for `change`, and a plan whose unit is a `change` is refused with that reason
+
+### Requirement: A run with no kind that can run stops
+
+Where flume runs none of the brief's kinds in a due repository whose rules a model plans, or does not answer, the find SHALL fail with why, and commit nothing.
+
+#### Scenario: No kind is left
+
+- **WHEN** flume refuses each kind of the brief in its repository
+- **THEN** the find exits 1 with flume's words for each kind, names `.config/flume.toml`, and commits nothing
+
 ### Requirement: The session is given each open bolt whole
 
 `given.md` SHALL give each open bolt of a due repository with its goal, its state, its owner and the paths that its branch has changed, each of its units with its words, its state, its rules and its waits, and each waiting proposal with the notes of a send back. A bolt that a waiting proposal makes SHALL be there as an open one.

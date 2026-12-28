@@ -40,15 +40,13 @@ use crate::boom;
 use crate::drive::LOCAL;
 use crate::flume;
 use crate::planning::commit::{self, PLANNED};
+use crate::planning::kinds::Runs;
 use crate::planning::reasons::Planned;
 use crate::planning::walk::unplanned;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
 pub(super) const KIND: &str = "rollway/plan";
-
-/// The file of a repository that says how flume runs its kinds.
-const BINDING: &str = ".config/flume.toml";
 
 /// What an ask takes from the host.
 pub struct Asking {
@@ -436,65 +434,19 @@ fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
 /// unit names. It is refused, before anything is launched, with flume's
 /// words for each kind that can't run.
 fn kinds(asking: &Asking, asked: &Asked, folder: &Path) -> Result<Vec<String>, Refused> {
-    let held = flume::kinds(&*asking.run, folder).map_err(Refused::Words)?;
-    let of_the_repository = |name: &str| {
-        let named = format!("repo/{name}");
-        held.iter().any(|kind| kind.name == named)
-    };
-    let held = held.iter().filter_map(|kind| {
-        let (source, name) = kind.name.split_once('/')?;
-        match source {
-            // A repository can declare a bolt's kind of its own.
-            _ if name == "bolt" => None,
-            "rollway" => None,
-            // flume reads a bare name as the repository's kind, else its own.
-            "flume" if of_the_repository(name) => None,
-            "flume" | "repo" => Some((name, kind)),
-            _ => Some((kind.name.as_str(), kind)),
-        }
-    });
-    let held: Vec<(&str, &flume::Kind)> = held.collect();
-    let refusal = |lines: Vec<String>| {
-        Refused::Words(format!(
-            "nothing was launched, since no work could run in {}:\n{}\n{BINDING} of that repository says how flume runs its kinds",
-            asked.repository,
-            lines.join("\n")
-        ))
-    };
-    let line = |kind: &flume::Kind| {
-        let why = kind.refused.as_deref().unwrap_or_default();
-        format!("  {}@{}: {why}", kind.name, kind.version)
-    };
-    if asked.kinds.is_empty() {
-        let able = held.iter().filter(|(_, kind)| kind.refused.is_none());
-        let able: Vec<String> = able.map(|(name, _)| (*name).to_owned()).collect();
-        if able.is_empty() {
-            let lines = held.iter().map(|(_, kind)| line(kind)).collect();
-            return Err(refusal(lines));
-        }
-        return Ok(able);
+    let runs = Runs::of(&*asking.run, folder, &asked.repository, &asked.kinds);
+    let runs = runs.map_err(Refused::Words)?;
+    if let Some(unheld) = runs.left_out.iter().find(|one| !one.is_held) {
+        return Err(Refused::InvalidInput(unheld.why.clone()));
     }
-    let mut lines = Vec::new();
-    for named in &asked.kinds {
-        let is_named = |(name, kind): &&(&str, &flume::Kind)| name == named || kind.name == *named;
-        match held.iter().find(is_named) {
-            Some((_, kind)) if kind.refused.is_some() => lines.push(line(kind)),
-            Some(_) => {}
-            None => {
-                let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
-                return Err(Refused::InvalidInput(format!(
-                    "flume holds no kind {named:?} for {}: it holds {}",
-                    asked.repository,
-                    names.join(", ")
-                )));
-            }
-        }
+    let is_refused = !asked.kinds.is_empty() && !runs.left_out.is_empty();
+    if is_refused || runs.kinds.is_empty() {
+        return Err(Refused::Words(format!(
+            "nothing was launched, since {}",
+            runs.no_work()
+        )));
     }
-    if lines.is_empty() {
-        Ok(asked.kinds.clone())
-    } else {
-        Err(refusal(lines))
-    }
+    Ok(runs.kinds)
 }
 
 /// The text of the brief of `asked`: its repository, due because a member
