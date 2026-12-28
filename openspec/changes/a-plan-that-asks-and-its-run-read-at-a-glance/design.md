@@ -96,11 +96,11 @@ they are who hears of its end.
   and why: `asked` gives `because you asked`, `not-holding` `because a claim does
   not hold yet`, `signal` `because a signal came in`, `proposal-back` `because a
   proposal came back`, `unit-back` `because a unit came back`. Two reasons are
-  joined by `and`. The link of a reason stands with `--full` alone. Where the
+  joined by `and`, and one that comes twice is said once. The link of a reason stands with `--full` alone. Where the
   proposal adds nothing, the reason has a line of its own.
 - **The repository** is headed by its short name, by the plan's own function for
   two of one name.
-- **The bolt** is its goal, and dim under it `new bolt <name>` or `open bolt
+- **The bolt** is its goal with no final period, and dim under it `new bolt <name>` or `open bolt
   <name>`.
 - **The unit** is an `Item::numbered` with its note, an empty line before each
   but the first under a heading. Under it: what is missing, whole, with the mark
