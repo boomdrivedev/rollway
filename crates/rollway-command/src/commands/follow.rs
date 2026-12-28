@@ -46,15 +46,16 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, as_told, change_of, Bolts};
+use super::idle::Idle;
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
 use super::watch::{self, Beside};
 use super::{
     last_value, moment, next_command, refused_of, Answer, Host, Outcome, Refused, FOLLOW, WAITING,
 };
-use crate::background::{Folder, Lines, Lock, Read};
+use crate::background::{Folder, Lines, Lock, Read, Yes};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, OwnTask, Place, Queued, Waiting};
+use crate::flume::{self, Fix, OwnTask, Place, Queued, Waiting};
 use crate::store::drive_store::{MergeAsk, Reading};
 
 /// How long a look waits for the next where something changed.
@@ -433,6 +434,17 @@ pub struct Piece {
 impl Piece {
     fn change(&self, change: What) -> Change {
         Change::of(&self.repository, &self.name, change)
+    }
+
+    /// The place of `fix`, which flume launched for this one, a bolt's.
+    pub(super) fn fix(&self, fix: &Fix) -> Piece {
+        Piece {
+            name: format!("fix/{}", fix.name),
+            place: fix.place.clone(),
+            id: None,
+            given: None,
+            ..self.clone()
+        }
     }
 
     /// The command `flume <act> <place> <more>` in the piece's repository.
@@ -1068,8 +1080,15 @@ fn asks(piece: &Piece, waiting: &Waiting) -> Change {
 pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
+    // Before the lock is taken, which is then in use.
+    let idle = Idle::read(host).await?;
     let lock = match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => lock,
+        Some(lock) => {
+            if let Some(idle) = idle {
+                idle.tell_that_it_goes_on(host);
+            }
+            lock
+        }
         None => match watch::beside(host, &folder, screen).await? {
             Beside::Free(lock) => lock,
             Beside::Watched(answer) => return Ok(answer),
@@ -1079,7 +1098,8 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
 }
 
 /// Follows the plan for the yes of the number `yes`, in the background: once
-/// nothing else makes passes, or not at all where a run has read the yes.
+/// nothing else makes passes, or not at all where the run at work has read
+/// the yes.
 pub async fn follow_for(
     host: &mut Host,
     recipient: Option<&str>,
@@ -1088,15 +1108,23 @@ pub async fn follow_for(
 ) -> Outcome {
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
+    let mut own: Option<Yes> = None;
     loop {
-        if folder.last_read().is_some_and(|read| read.yes >= yes) {
+        // The lock before the file: with nothing at work a run begins,
+        // whatever an earlier one wrote. One with nothing to do just ends.
+        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
+            return run_under(lock, &folder, host, recipient, screen).await;
+        }
+        if own.is_none() {
+            // A store that does not read now is read at the next look.
+            let store = host.store.reading(|reading| reading.first()).await.ok();
+            own = store.map(|store| Yes { number: yes, store });
+        }
+        if own.as_ref().is_some_and(|yes| folder.is_reading(yes)) {
             return Ok(Answer {
                 text: "another run has read the yes, and does its work\n".to_owned(),
                 json: json!({"done": false, "next": [next_command(host, FOLLOW)]}),
             });
-        }
-        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return run_under(lock, &folder, host, recipient, screen).await;
         }
         if screen.stopped_within(TICK, &|| None).await {
             return Ok(stopped(host));
@@ -1122,9 +1150,10 @@ async fn run_under(
 }
 
 /// How far a follow knows Rollway's store: how many events its log holds
-/// once each that the follow wrote itself is counted.
+/// once each that the follow wrote itself is counted, and which store it is.
 struct StoreRead {
     count: u64,
+    store: String,
 }
 
 impl StoreRead {
@@ -1135,30 +1164,41 @@ impl StoreRead {
     }
 
     async fn read(host: &Host) -> Result<Read, String> {
-        let read = |reading: &Reading<'_>| Ok((reading.count()?, reading.newest_yes()?));
-        let (count, yes) = host.store.reading(read).await?;
-        let at = moment((host.clock)());
-        Ok(Read { count, yes, at })
+        let read = |reading: &Reading<'_>| {
+            Ok(Read {
+                count: reading.count()?,
+                yes: reading.newest_yes()?,
+                store: reading.first()?,
+                at: moment((host.clock)()),
+            })
+        };
+        host.store.reading(read).await
     }
 
     fn kept(read: Read, screen: &mut Screen) -> StoreRead {
         if let Some(lines) = &mut screen.lines {
             lines.read(&read);
         }
-        StoreRead { count: read.count }
+        StoreRead {
+            count: read.count,
+            store: read.store,
+        }
     }
 
-    /// Whether something else wrote to the store since, which the next pass
-    /// then reads. A store that does not read is said once, and the next
-    /// look reads it again.
+    /// Whether something else wrote to the store since, or began it anew,
+    /// which the next pass then reads. A store that does not read is said
+    /// once, and the next look reads it again.
     async fn has_moved(
         &mut self,
         host: &Host,
         screen: &mut Screen,
         told: &mut BTreeMap<String, Told>,
     ) -> bool {
+        if let Some(lines) = &screen.lines {
+            lines.is_at_work();
+        }
         match StoreRead::read(host).await {
-            Ok(read) if read.count > self.count => {
+            Ok(read) if read.count > self.count || read.store != self.store => {
                 *self = StoreRead::kept(read, screen);
                 true
             }
@@ -1612,13 +1652,7 @@ fn look(
         looked.is_freed |=
             due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
         for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
-            let of_fix = Piece {
-                name: format!("fix/{}", fix.name),
-                place: fix.place.clone(),
-                id: None,
-                given: None,
-                ..piece.clone()
-            };
+            let of_fix = piece.fix(fix);
             // A fix that no earlier look at its bolt found began since.
             let told = told.entry(fix.place.clone()).or_insert_with(|| Told {
                 is_watched,
@@ -2245,6 +2279,12 @@ pub(super) mod world {
         (screen, shown)
     }
 
+    /// Takes the stores of `kit` away, as a person does who begins a drive's
+    /// data anew. The folder of its run stays.
+    pub(in crate::commands) fn begins_anew(kit: &weir_resident::kit::Kit) {
+        std::fs::remove_dir_all(kit.data().join("stores")).unwrap();
+    }
+
     /// Moves the clock of `host` with the kit's.
     pub(in crate::commands) fn ticks(host: &mut Host) {
         let start = Instant::now();
@@ -2259,7 +2299,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        at, between, queued, screen, support_now, terminal, ticks, works, Step, World, FIX,
+        at, begins_anew, between, queued, screen, support_now, terminal, ticks, works, Step, World,
+        FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -2404,7 +2445,8 @@ mod tests {
         });
     }
 
-    /// Stopped after its launch and started again: one launch.
+    /// Stopped after its launch and started again, which says since when
+    /// nothing ran: one launch.
     #[test]
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
@@ -2418,7 +2460,14 @@ mod tests {
                 "{}",
                 answer.text
             );
+            support::last_ran(&host, "2026-12-11T08:51:00Z");
+            let warned = support::warned(&mut host);
             let (said, outcome) = followed(&mut host).await;
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive since 8:51 AM UTC, and 1 piece waits for it. \
+                 This goes on with it.\n"
+            );
             assert!(
                 said.ends_with("landed    tidy  aaaaaaa on main\n"),
                 "{said}"
@@ -3969,6 +4018,66 @@ mod tests {
             let mut launched = world.launched();
             launched.sort();
             assert_eq!(launched, ["chore--later", "chore--tidy"]);
+        });
+    }
+
+    /// A yes of a store begun anew, whose number is less than the last that
+    /// the old store's run read: its run begins where the lock is free, and
+    /// once it is free where a single pass holds it.
+    #[test]
+    fn no_yes_is_lost_of_a_store_begun_anew() {
+        for is_held in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                two_units(&host).await;
+                approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
+                let folder = host.store.run().unwrap();
+                let old = newest(&host).await;
+                let held = folder.take().await.unwrap();
+                Lines::of(&folder).read(&StoreRead::read(&host).await.unwrap());
+                assert_eq!(folder.last_read().unwrap().yes, old);
+                begins_anew(&kit);
+                later(&host).await;
+                world.goes("chore--later", &[works(1), Step::Lands(B)]);
+                let yes = newest(&host).await;
+                assert!(yes < old);
+                let held = held.filter(|_| is_held);
+                let ends = async {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    assert_eq!(world.launched().is_empty(), held.is_some());
+                    drop(held);
+                };
+                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
+                done(outcome);
+                assert_eq!(world.launched(), ["chore--later"]);
+            });
+        }
+    }
+
+    /// A store begun anew, and a yes of it, while a run works for the old one:
+    /// that run starts the yes's unit, and the run for the yes ends.
+    #[test]
+    fn no_yes_is_lost_of_a_store_begun_anew_under_a_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut first, world) = host(&kit);
+            let (mut second, others) = host(&kit);
+            two_units(&first).await;
+            approved(&first, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1)]);
+            world.goes("change--first", &[works(1)]);
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let yes = async {
+                tokio::time::sleep(Duration::from_millis(5500)).await;
+                begins_anew(&kit);
+                later(&second).await;
+                let yes = newest(&second).await;
+                let answer = followed_for(&mut second, yes).await.unwrap();
+                assert_eq!(answer.json["done"], false);
+            };
+            let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
+            done(outcome);
+            assert_eq!(world.launched().last().unwrap(), "chore--later");
+            assert!(others.0.lock().unwrap().calls.is_empty());
         });
     }
 

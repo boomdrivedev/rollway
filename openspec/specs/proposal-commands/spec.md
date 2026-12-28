@@ -131,12 +131,40 @@ The title of a unit on a sheet SHALL be the first line of its words, where that 
 
 ### Requirement: A sheet says what the plan holds already
 
-A sheet SHALL say beside a unit that the proposal changes, moves or drops `changed`, `moved` or `dropped`. It SHALL say of each bolt that it is new or open already, and that it goes to main by itself only where the bolt's policy is `auto`. Where the proposal gives a reason, one line SHALL say in plain words why the plan is asked for.
+A sheet SHALL say beside a unit that the proposal changes, moves or drops `changed`, `moved` or `dropped`. It SHALL say of each bolt that it is new or open already. Where the proposal gives a reason, one line SHALL say in plain words why the plan is asked for.
 
 #### Scenario: A proposal on an open bolt
 
 - **WHEN** a proposal is shown that changes, moves and drops a unit of an open bolt whose policy is `auto`
 - **THEN** each unit stands with its word, and the bolt as open already and going to main by itself
+
+### Requirement: A sheet says what goes to main by itself
+
+A sheet SHALL say of a bolt whose policy is `manual` that it waits for the person's send. Of each other bolt that is not held, and of each piece with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
+
+#### Scenario: A new bolt and a piece with no bolt
+
+- **WHEN** a proposal is shown that makes a bolt, which no policy names, and adds a piece with no bolt
+- **THEN** the sheet says under each that it goes to main by itself once its checks pass
+
+#### Scenario: A manual bolt
+
+- **WHEN** a proposal is shown that adds a unit to an open bolt whose policy is `manual`
+- **THEN** the sheet says under the bolt that it waits for the person's send, and not that it goes to main by itself
+
+### Requirement: A sheet shows what changed in a unit's words
+
+Where a waiting proposal gives a unit of the plan another title, or other words in its first two sentences, the sheet SHALL give what changed of these, as it was and as it is now, in place of the unit's words. Where its words change past these alone, the sheet SHALL say so. The full sheet SHALL give the whole of the title and the words, as they were and as they are now, and the sheet's JSON the name and the words that the plan holds.
+
+#### Scenario: Three pieces changed
+
+- **WHEN** a waiting proposal is shown that changes one piece in its title, one in its second sentence and one in its third
+- **THEN** the sheet gives the first's two titles, the second's first two sentences before and after, and of the third that the change is further on; and `--full` gives the whole of each before and after
+
+#### Scenario: A change of what is missing alone
+
+- **WHEN** a waiting proposal changes a unit only in a line of its words that begins `Missing: `
+- **THEN** the sheet gives two lines of the unit's words and says under them what changed of what is missing, and `--full` gives the words with each such line, before and after
 
 ### Requirement: A sheet gives each owner's part
 
@@ -147,14 +175,19 @@ Where a proposal has several parts, a sheet SHALL give each with its owner, its 
 - **WHEN** member A approves their part of a proposal of two parts with notes, and member B then answers theirs
 - **THEN** the words told to B before the signature give A's part approved with its notes, and B's waiting
 
-### Requirement: The sheet gives a unit's words whole
+### Requirement: The sheet gives two lines of a unit's words
 
-A sheet SHALL give each unit's words whole, broken between two words where a line would pass the terminal's width, and SHALL cut no line.
+A sheet SHALL give two lines at most of the words of a unit in which it shows no change. Where a unit has more, the second line SHALL end with `...`. Where the sheet leaves out words of a unit, or gives a unit's rules by their names alone, its end SHALL say that the agents get more words than are shown, with the command that prints them all, `rollway show <id> --full`.
 
 #### Scenario: Words longer than two lines
 
-- **WHEN** a proposal is shown whose unit's words take four lines
-- **THEN** the sheet gives all four
+- **WHEN** a proposal is shown whose unit's words take three lines, then one whose unit's words take four
+- **THEN** each sheet gives two, the second ending with `...`, and names `rollway show <id> --full`, and the full sheet gives them all
+
+#### Scenario: Short words with a rule
+
+- **WHEN** a proposal is shown whose unit's words take one line and that names a claim
+- **THEN** the sheet names `rollway show <id> --full`
 
 ### Requirement: A sheet names the intents that the work serves
 
@@ -172,7 +205,7 @@ A sheet SHALL give, above the repositories, each intent that the proposal's unit
 
 ### Requirement: What is missing stands above its unit
 
-Where a unit's words open with lines that begin `Missing: `, a sheet SHALL give each above the unit as `! missing:` with its words, and the unit's other words below. The sheet's JSON SHALL give them as the unit's `missing`.
+Where a unit's words open with lines that begin `Missing: `, a sheet SHALL give each above the unit as `! missing:` with its words, whole, and the unit's other words below. The two lines that a sheet gives of a unit's words SHALL count none of them. The sheet's JSON SHALL give them as the unit's `missing`.
 
 #### Scenario: A unit that lacks something
 
@@ -197,11 +230,11 @@ For a unit that a proposal changes, a sheet SHALL say what differs from the unit
 - **WHEN** a proposal names one more rule on a queued unit and changes nothing else of it
 - **THEN** the sheet says under the unit that one rule more is kept by it, with the rule's name
 
-### Requirement: The full sheet gives each version and id
+### Requirement: The full sheet gives every word, version and id
 
-Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with each claim by its version, the name and id of each bolt and unit, each bolt's owner, the proposal's place, point, parts and answers, the numbers of the log, each key's fingerprint, and its changes in order. What the member signs SHALL not change by it.
+Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with every word of each unit, each claim by its version, the name and id of each bolt and unit, each bolt's owner, the proposal's place, point, parts and answers, the numbers of the log, each key's fingerprint, and its changes in order. What the member signs SHALL not change by it.
 
-#### Scenario: A yes that reads each version
+#### Scenario: A yes that reads every word and version
 
 - **WHEN** a member approves a proposal with `--full`, and another member the same proposal in another store without it
 - **THEN** the first is told each claim by its version and the second by its name, and the arguments that the two sign differ in the store's head alone

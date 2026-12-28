@@ -4,7 +4,8 @@
 //! A start is a draft of one unit and its yes
 //! (every-change-comes-from-an-approved-plan). It reads the store and shuts
 //! it, judges the proposal, its parts and the yes on a copy of the
-//! standing, has the person's key sign, and writes the three events in one
+//! standing, checks the three events as the store does at the commit, has
+//! the person's key sign, and writes the three events in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
 //! approval does ([`super::watch`]): it starts the drive's run in the
@@ -22,12 +23,15 @@ use std::path::PathBuf;
 use rollway_rules::{Bolt, Standing};
 use serde_json::json;
 
-use super::answer::{event_of, Answering, Judged};
+use super::answer::{Answering, Judged};
 use super::follow::Screen;
 use super::propose::{self, Made};
+use super::starts::Starts;
 use super::watch::Written;
-use super::{bolt_named, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN};
-use crate::sheet::shown;
+use super::{
+    bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
+};
+use crate::sheet::{shown, BY_ITSELF};
 use crate::sign;
 
 /// The variable that names the folder of the place that a session of
@@ -96,14 +100,15 @@ pub async fn start(
             "the words are empty: say what the piece does".to_owned(),
         ));
     }
-    let (standing, count, acts) = host
+    let (head, count) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?, reading.acts()?)))
+        .reading(|reading| Ok((reading.head()?, reading.count()?)))
         .await
         .map_err(Refused::Words)?;
+    let standing = &head.standing;
     let bolt = starting.bolt.as_deref();
     let bolt = bolt
-        .map(|given| open_bolt(&standing, given, repository))
+        .map(|given| open_bolt(standing, given, repository))
         .transpose()?;
     let bolt = bolt.map(|bolt| bolt.name);
     let id = (host.ids)().map_err(Refused::Words)?;
@@ -126,7 +131,7 @@ pub async fn start(
         Session::Person => None,
         Session::Place(id) => id.as_deref(),
     };
-    let made = propose::made(host, &draft, place, &standing, count)?;
+    let made = propose::made(host, &draft, place, standing, count)?;
     if matches!(session, Session::Place(_)) {
         return proposed(host, &made).await;
     }
@@ -146,10 +151,14 @@ pub async fn start(
         |bolt| format!("in the bolt {bolt}"),
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
-    let told = format!("{}\n", one_line(&told));
+    let starts = Starts::of(host, (standing, &yes.after), &head.acts, Some(&proposal));
+    let mut told = format!("{}{}\n", starts.asked(host.width), one_line(&told));
+    if bolt.is_none() {
+        told.push_str(&format!("{BY_ITSELF}\n"));
+    }
     let at = moment((host.clock)());
-    let args = yes.signed(&acts, signer.as_ref(), ("", &at), &told)?;
-    events.push(event_of(args)?);
+    let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
+    events.push(signed);
     host.store.write_all(&events).await?;
     drop(signer);
 
@@ -171,6 +180,7 @@ pub async fn start(
             "unit": unit,
             "proposal": proposal,
             "key": fingerprint,
+            "from_before": starts.json(),
         }),
     };
     if host.store.syncing().is_some() {
@@ -218,9 +228,9 @@ fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt,
 
 /// The name of a piece of the words `words`: their ASCII letters and
 /// digits in lower case, joined by hyphens and cut at a word's end to
-/// [`LONGEST`] characters, or `piece` where they have none, then the last
-/// 8 digits of `id`, since flume keeps the places and branches of ended
-/// work. An id's last digits are random, and its first are its moment.
+/// [`LONGEST`] characters, or `piece` where they have none, then the
+/// [`last_digits`] of `id`, since flume keeps the places and branches of
+/// ended work.
 fn name_of(words: &str, id: &str) -> String {
     let mut name = String::new();
     let words = words.split(|c: char| !c.is_ascii_alphanumeric());
@@ -238,7 +248,7 @@ fn name_of(words: &str, id: &str) -> String {
     if name.is_empty() {
         name.push_str("piece");
     }
-    let digits = &id[id.len().saturating_sub(8)..];
+    let digits = last_digits(id);
     format!("{}-{digits}", name.to_ascii_lowercase())
 }
 
@@ -414,7 +424,7 @@ mod tests {
     #[test]
     fn a_piece_in_a_bolt_by_name_and_by_id() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, world, _) = host(&kit);
+            let (mut host, world, keys) = host(&kit);
             let bolt = id(0xb1);
             let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
             approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
@@ -432,6 +442,7 @@ mod tests {
                 let base = launch_option(&world, "--base");
                 assert_eq!(base.as_deref(), Some("bolt/the-bolt"), "{given}");
             }
+            assert!(!keys.told().contains(BY_ITSELF), "{}", keys.told());
         });
     }
 
@@ -512,7 +523,7 @@ mod tests {
         counted
     }
 
-    /// One signature, one line told, and the three events in one write
+    /// One signature, what it starts and where it goes told, and the three events in one write
     /// after it, before the piece's start. What a terminal obeys is not
     /// told.
     #[test]
@@ -528,7 +539,8 @@ mod tests {
             assert_eq!(
                 keys.told(),
                 format!(
-                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n"
+                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n\
+                     Goes to main by itself once its checks pass.\n"
                 )
             );
             let logged = support::logged(&kit).await;
@@ -597,6 +609,24 @@ mod tests {
 
             assert_eq!(keys.asked(), []);
             assert_eq!(support::logged(&kit).await, held);
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// Words that the store refuses at the commit are refused before the key
+    /// is told anything or signs.
+    #[test]
+    fn words_that_the_store_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, keys) = host(&kit);
+            for (words, why) in support::refused_words() {
+                let starting = starting(&kit, "chore", &words);
+                let refused = started(&kit, &world, &mut host, &starting).await;
+                let said = printed(&refused, false).stderr;
+                assert!(said.contains(why) && !said.contains(&words), "{said}");
+                assert_eq!((keys.signatures(), &*keys.told()), (0, ""), "{why}");
+            }
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }
@@ -719,6 +749,27 @@ mod tests {
         });
     }
 
+    /// A piece that was approved before and never started stands by its
+    /// title over the line of the piece that the key starts.
+    #[test]
+    fn a_start_names_the_earlier_piece_that_it_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, keys) = host(&kit);
+            host.begin = Box::new(|_| Err("no program".to_owned()));
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "sweep-up")]).await;
+            let starting = starting(&kit, "chore", WORDS);
+            let (mut screen, _) = screen(pending());
+            let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
+            let told = keys.told();
+            let also = "Your yes also starts 1 piece that you approved before: sweep up.\n";
+            assert!(
+                told.starts_with(&format!("{also}your key starts chore")),
+                "{told}"
+            );
+            assert_eq!(answer.unwrap().json["from_before"], json!([]));
+        });
+    }
+
     /// A run that does not start: the yes stands, and the command says why
     /// nothing started and gives the command that starts it.
     #[test]
@@ -730,7 +781,7 @@ mod tests {
             let (mut screen, told) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let answer = answer.unwrap();
-            let end = "Nothing started: no program.\nSee it: rollway run --follow\n";
+            let end = "Nothing started: no program.\nStart it: rollway run --follow\n";
             assert!(answer.text.contains(TYPO), "{}", answer.text);
             assert!(answer.text.ends_with(end), "{}", answer.text);
             assert_eq!(answer.json["not_begun"], "no program");

@@ -4,7 +4,7 @@
 //! ledger that holds the keys that a test gives for their members, and the
 //! kit's scripted child call; and the events that set a test's plan up.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rollway_rules::signed;
@@ -32,6 +32,16 @@ pub(crate) use crate::store::tables::tests::{
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
+
+/// Words that the store refuses at a commit though the rules take them, each
+/// by what it holds, with a word of the refusal: a secret of a made-up value,
+/// and a path of a computer.
+pub(crate) fn refused_words() -> [(String, &'static str); 2] {
+    [
+        (format!("Use the token ghp_{}", "a1B2".repeat(9)), "secret"),
+        ("Fix /Users/ada/notes.md".to_owned(), "path"),
+    ]
+}
 
 /// The keys of a test that asks for none.
 pub(crate) struct NoKeys;
@@ -92,8 +102,29 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
+        warn: Box::new(|_| ()),
         width: WIDTH,
     }
+}
+
+/// What `host` warns a person of from now on, each line with its end.
+pub(crate) fn warned(host: &mut Host) -> Rc<RefCell<String>> {
+    let warned = Rc::new(RefCell::new(String::new()));
+    let kept = Rc::clone(&warned);
+    host.warn = Box::new(move |words| {
+        kept.borrow_mut().push_str(words);
+        kept.borrow_mut().push('\n');
+    });
+    warned
+}
+
+/// The last run of the drive of `host` was last at work at `at`.
+pub(crate) fn last_ran(host: &Host, at: &str) {
+    let folder = host.store.run().unwrap();
+    drop(folder.try_take().unwrap());
+    let at = OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339).unwrap();
+    let lock = std::fs::File::open(folder.path().join("lock")).unwrap();
+    lock.set_modified(at.into()).unwrap();
 }
 
 /// Attaches the drive `local` of `host` to a cloud that does not answer.

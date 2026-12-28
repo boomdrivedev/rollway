@@ -13,12 +13,13 @@
 //! command starts (the-service-manager-starts-each-resident), so it is
 //! started apart from the child call, which ends each child with its owner.
 
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -50,11 +51,18 @@ pub struct Lock(File);
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        is_in_use(&self.0);
         // A process that another thread starts at this moment holds a copy
         // of the file until it runs its program, so the end of this one
         // alone could free the lock late.
         let _ = self.0.unlock();
     }
+}
+
+/// Marks the lock's file `lock` as in use now, by the time of its last
+/// change, so that the time stays once its holder died.
+fn is_in_use(lock: &File) {
+    let _ = lock.set_modified(SystemTime::now());
 }
 
 impl Folder {
@@ -97,7 +105,10 @@ impl Folder {
         let file = options.write(true).create(true).truncate(false);
         let file = file.open(&lock).map_err(unopened)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Lock(file))),
+            Ok(()) => {
+                is_in_use(&file);
+                Ok(Some(Lock(file)))
+            }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(unopened(error)),
         }
@@ -116,6 +127,14 @@ impl Folder {
         is_held
     }
 
+    /// When the lock was last seen in use, or none where nothing ever held
+    /// it. A run says so at each look, so of one that died this is at most
+    /// one look, or one launch, too early.
+    pub fn last_held(&self) -> Option<OffsetDateTime> {
+        let lock = std::fs::metadata(self.lock()).ok()?;
+        lock.modified().ok().map(OffsetDateTime::from)
+    }
+
     /// What the last run that read Rollway's store read, by the file.
     pub fn last_read(&self) -> Option<Read> {
         let lines = Reader::of(self).new_lines().into_iter().rev();
@@ -127,6 +146,12 @@ impl Folder {
             .next()
     }
 
+    /// Whether the run that holds the lock has read the yes `yes`. Where
+    /// nothing holds it, no run has, whatever the file says.
+    pub fn is_reading(&self, yes: &Yes) -> bool {
+        self.is_held() && self.is_amid_a_run() && self.last_read().is_some_and(|read| read.has(yes))
+    }
+
     /// Whether the file ends in the middle of a run.
     pub fn is_amid_a_run(&self) -> bool {
         let last = Reader::of(self).new_lines().pop();
@@ -134,14 +159,41 @@ impl Folder {
     }
 }
 
-/// How far a run read Rollway's store: how many events its log held, and
-/// the number of its newest yes, or 0.
+/// A yes of Rollway's store. A store that is begun anew counts from the
+/// start again, so a number alone names no yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Yes {
+    /// Its number in the store's log.
+    pub number: i64,
+    /// The store, by the first event of its log.
+    pub store: String,
+}
+
+/// How far a run read Rollway's store: how many events its log held, the
+/// number of its newest yes, or 0, and the store, by the first event of its
+/// log. A line of an earlier version names no store.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Read {
     pub count: u64,
     pub yes: i64,
+    pub store: String,
     pub at: String,
+}
+
+impl Read {
+    /// Whether it read the yes `yes`.
+    pub fn has(&self, yes: &Yes) -> bool {
+        self.store == yes.store && self.yes >= yes.number
+    }
+
+    /// Its newest yes.
+    pub fn newest(&self) -> Yes {
+        Yes {
+            number: self.yes,
+            store: self.store.clone(),
+        }
+    }
 }
 
 /// What an agent does, as a line holds it.
@@ -294,12 +346,13 @@ impl Lines {
     }
 
     /// Writes how far the run read Rollway's store. The first one begins a
-    /// new file where its yes is newer than the last that the file holds.
+    /// new file where its yes is newer than the last that the file holds,
+    /// or of another store.
     pub fn read(&mut self, read: &Read) {
         let value = json!({ "read": read });
         if self.file.is_none() {
             let last = self.folder.last_read();
-            if last.is_none_or(|last| last.yes < read.yes) {
+            if last.is_none_or(|last| last.store != read.store || last.yes < read.yes) {
                 if let Ok(file) = self.fresh(&value) {
                     self.file = Some(file);
                     return;
@@ -307,6 +360,14 @@ impl Lines {
             }
         }
         self.write(&value);
+    }
+
+    /// Says that the run is at work still, by its lock.
+    pub fn is_at_work(&self) {
+        // It opens the file beside the holder's, whose lock that leaves.
+        if let Ok(lock) = File::open(self.folder.lock()) {
+            is_in_use(&lock);
+        }
     }
 
     /// Writes what the agents do now, where that changed.
@@ -355,12 +416,34 @@ impl Lines {
     }
 }
 
+/// Whether the variable `name` names the window that a command runs in: the
+/// place or the standing agent that flume runs there, whom flume answers,
+/// or the pane of a terminal multiplexer.
+fn is_of_the_window(name: &OsString) -> bool {
+    let name = name.to_string_lossy();
+    let mut kinds = ["FLUME_", "HERDR_", "REX_", "ZELLIJ"].iter();
+    kinds.any(|kind| name.starts_with(kind)) || name == "TMUX" || name == "TMUX_PANE"
+}
+
 /// The program `program` as the run for the yes of the number `yes` on
-/// `drive`: with this process's variables but the owner of its children,
-/// which the run outlives, and with no input and no output.
-fn run_for(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Command {
+/// `drive`: with this process's variables, whose names are `variables`, but
+/// the owner of its children, which the run outlives, and those of the
+/// window that starts it, and with no input and no output. Its places
+/// belong to the drive: their questions go to the recipient of the drive's
+/// name, which no window has to hold.
+fn run_for(
+    program: &Path,
+    drive: &DriveId,
+    folder: &Folder,
+    yes: i64,
+    variables: impl Iterator<Item = OsString>,
+) -> Command {
     let mut run = Command::new(program);
-    run.args(["--drive", drive.as_str(), "run", "--follow", "--for-yes"])
+    for name in variables.filter(is_of_the_window) {
+        run.env_remove(name);
+    }
+    run.args(["--drive", drive.as_str(), "run", "--follow"])
+        .args(["--recipient", drive.as_str(), "--for-yes"])
         .arg(yes.to_string())
         .current_dir(folder.path())
         .env_remove(OWNER)
@@ -373,7 +456,8 @@ fn run_for(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Comman
 /// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
 /// on `drive`, whose run's folder is `folder`, and does not wait for it.
 pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Result<(), String> {
-    let mut run = run_for(program, drive, folder, yes);
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut run = run_for(program, drive, folder, yes, variables);
     let begun = std::fs::create_dir_all(folder.path()).and_then(|()| run.spawn());
     begun
         .map(drop)
@@ -417,6 +501,37 @@ mod tests {
         });
     }
 
+    /// The lock's last use: none before the first, its holder's end, and a
+    /// run's last look where the holder died.
+    #[test]
+    fn the_locks_last_use() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            assert_eq!(folder.last_held(), None);
+            let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_115_600);
+            let ages = || {
+                let lock = OpenOptions::new().write(true).open(folder.lock());
+                lock.unwrap().set_modified(long_ago).unwrap();
+                assert_eq!(folder.last_held(), Some(long_ago.into()));
+            };
+            let held = folder.take().await.unwrap().unwrap();
+            assert!(folder.last_held().is_some());
+            ages();
+            assert!(folder.is_held());
+            assert_eq!(
+                folder.last_held(),
+                Some(long_ago.into()),
+                "a look is no use"
+            );
+            Lines::of(&folder).is_at_work();
+            assert!(folder.last_held() > Some(long_ago.into()));
+            assert!(folder.is_held(), "the holder keeps the lock");
+            ages();
+            drop(held);
+            assert!(folder.last_held() > Some(long_ago.into()));
+        });
+    }
+
     /// A look shares the lock for a moment: a taker waits that out, and
     /// another look does not take it for a holder.
     #[test]
@@ -451,26 +566,49 @@ mod tests {
         });
     }
 
-    /// The run for a yes: its arguments, its folder, and the variables that
-    /// it does not take from its starter.
+    /// The run for a yes: its arguments, with the drive as the recipient of
+    /// its places' ends, its folder, and the variables that it does not take
+    /// from its starter, each that names the window among them.
     #[test]
     fn the_program_for_yes() {
         let folder = Folder::of(Path::new("/state/rollway"), &local());
-        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9);
+        let window = [
+            "FLUME_PLACE",
+            "FLUME_RECIPIENT",
+            "HERDR_PANE_ID",
+            "TMUX",
+            "ZELLIJ",
+        ];
+        let names = window.iter().chain(&["HOME", "PATH", "TMUX_TMPDIR"]);
+        let names = names.map(OsString::from);
+        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9, names);
         assert_eq!(run.get_program(), "/bin/rollway");
         let arguments: Vec<_> = run.get_args().collect();
-        let expected = ["--drive", "local", "run", "--follow", "--for-yes", "9"];
+        let expected = [
+            "--drive",
+            "local",
+            "run",
+            "--follow",
+            "--recipient",
+            "local",
+            "--for-yes",
+            "9",
+        ];
         assert_eq!(arguments, expected);
         let runs = Path::new("/state/rollway/runs/rollway_local");
         assert_eq!(run.get_current_dir(), Some(runs));
         let variables: Vec<_> = run.get_envs().collect();
-        assert_eq!(variables, [("WEIR_RESIDENT_OWNER".as_ref(), None)]);
+        let removed = window.iter().chain(&["WEIR_RESIDENT_OWNER"]);
+        let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
+        removed.sort_unstable();
+        assert_eq!(variables, removed);
     }
 
     fn read(yes: i64) -> Read {
         Read {
             count: 14,
             yes,
+            store: "first".into(),
             at: "2026-12-11T09:00:00Z".into(),
         }
     }
@@ -626,6 +764,14 @@ mod tests {
             let last = Line::Last(json!({"done": true}));
             assert_eq!(reader.new_lines(), [&since[..], &[last]].concat());
             assert_eq!(folder.last_read(), Some(read(12)));
+
+            let anew = Read {
+                store: "anew".into(),
+                ..read(2)
+            };
+            Lines::of(&folder).read(&anew);
+            assert_eq!(text(&folder).lines().count(), 1);
+            assert_eq!(folder.last_read(), Some(anew));
         });
     }
 }

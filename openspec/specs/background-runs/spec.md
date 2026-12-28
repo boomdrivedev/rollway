@@ -27,7 +27,16 @@ On a drive with no cloud, an approval of a proposal or of a bolt that leaves wor
 #### Scenario: A run that does not start
 
 - **WHEN** the run's program does not start after a yes is written
-- **THEN** the answer exits 0, says why nothing started, and gives `rollway run --follow`
+- **THEN** the answer exits 0, says why nothing started, and ends with `Start it: rollway run --follow`
+
+### Requirement: A run belongs to its drive and not to the window that started it
+
+A run that a yes starts SHALL take no variable that names the window of the yes: none of flume's (`FLUME_*`), and none of a terminal multiplexer's session or pane (`HERDR_*`, `REX_*`, `ZELLIJ*`, `TMUX`, `TMUX_PANE`). Each launch that it asks for SHALL name the drive as the recipient of the place's ends, so that a question of an agent goes to no pane, and `rollway plan` gives it.
+
+#### Scenario: A yes in an agent's window
+
+- **WHEN** a yes is given in a session with `FLUME_PLACE`, `FLUME_RECIPIENT` and `HERDR_PANE_ID` set, on the drive `local`
+- **THEN** flume gets none of the three from the run, and each launch has `--recipient local`
 
 ### Requirement: One run of a drive makes passes at a time
 
@@ -69,7 +78,7 @@ A run SHALL write each of its records, and its last value, as the JSON of `--jso
 
 ### Requirement: After a yes the same window shows the work
 
-Where `rollway approve` prints text to a terminal and has started a run, it SHALL go on with the run's lines from its own yes on, until the run ends or the person stops watching, and SHALL exit 0 whatever the run ends with. With `--json`, or with no terminal, it SHALL answer and return.
+Where `rollway approve` prints text to a terminal and has started a run, it SHALL go on with the run's lines from its own yes on, until the run ends or the person stops watching, and SHALL exit 0 whatever the run ends with. With `--json`, or with no terminal, it SHALL answer and return once a run has read the yes.
 
 #### Scenario: An approval in a terminal
 
@@ -80,6 +89,15 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 - **WHEN** the same is approved with `--json`, and then with no terminal
 - **THEN** each answers and returns while the run is at work, and gives `rollway run --follow`
+
+### Requirement: An approval with no window says where no run has read it
+
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no piece as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+
+#### Scenario: A run that has not read the yes
+
+- **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds, once with no run at work and once beside one
+- **THEN** each answer says that no run has read it yet, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
 
 ### Requirement: The end of a window ends the watching alone
 
@@ -111,7 +129,7 @@ A window that watches SHALL end nothing but itself, on Ctrl-C or in any other wa
 
 ### Requirement: No yes is lost to a run that ends
 
-A yes that is written while anything holds the drive's lock SHALL be taken up by the run that holds it, or by a run that begins once the lock is free. No more than one run SHALL come of it.
+A yes that is written while anything holds the drive's lock SHALL be taken up by the run that holds it, or by a run that begins once the lock is free. Where nothing holds the lock, the run started for the yes SHALL take it and make its pass, whatever the drive's file says; one that finds nothing to do ends by itself. Only the run at work SHALL make another run needless, once it has read the yes in the store that holds it now.
 
 #### Scenario: A yes as the run ends
 
@@ -128,9 +146,23 @@ A yes that is written while anything holds the drive's lock SHALL be taken up by
 - **WHEN** a yes is written while `rollway run` makes its pass
 - **THEN** a run begins once that pass has ended, and starts the yes's unit
 
+### Requirement: A drive begun anew takes a yes like any other
+
+A drive's data can be begun anew, and its yeses then count from the start again. So each read that a run writes to the drive's file SHALL name the store too, and a window and a run SHALL take no read of another store for one of the yes.
+
+#### Scenario: A yes of a drive begun anew
+
+- **WHEN** a run has read a yes and ended, the drive's store is begun anew, and a member approves a unit in a terminal with a yes of a lower number
+- **THEN** the run started for the yes starts the unit, and the window prints that unit's lines alone, up to its landing
+
+#### Scenario: A drive begun anew under a run
+
+- **WHEN** a drive's store is begun anew while a run is at work, and a yes is then written
+- **THEN** that run reads the new store at its next look and starts the yes's unit, and the run started for the yes ends with no pass of its own
+
 ### Requirement: A run that dies loses nothing
 
-Where a run ends with no last value, a window that watches it SHALL say that the run ended before its work was done, SHALL give `rollway run --follow`, and that command SHALL exit 1. A run started after it SHALL go on from Rollway's position in flume's store, and SHALL ask for no launch that flume holds.
+Where a run ends with no last value, a window that watches it SHALL say that the run ended before its work was done, SHALL give `rollway run --follow`, and that command SHALL exit 1. Each command that reads the drive SHALL then say since when nothing runs, by the moment at which the run last looked at its work. A run started after it, by a person or by the computer's service manager, SHALL go on from Rollway's position in flume's store, and SHALL ask for no launch that flume holds.
 
 #### Scenario: A run that is killed
 
