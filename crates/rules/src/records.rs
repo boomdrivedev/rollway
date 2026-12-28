@@ -10,6 +10,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::plan::{Bolt, Standing, Unit, UnitState};
+use crate::signed::sha256;
 
 /// One launch or end, by its number in flume's store of the drive, with the
 /// place that it is of.
@@ -93,6 +94,13 @@ pub enum UnitEnd<'a> {
 /// The branch of the bolt named `name`.
 pub fn branch(name: &str) -> String {
     format!("bolt/{name}")
+}
+
+/// The id of the launch of the bolt `bolt` of `drive` at its attempt
+/// `attempt`, from 1, as the store's events name it.
+pub fn bolt_launch(drive: &str, bolt: &str, attempt: u32) -> String {
+    let digest = sha256(format!("bolt:{drive}:{bolt}:{attempt}").as_bytes());
+    format!("lch-{}", &digest[..32])
 }
 
 /// The branch that `unit` starts from, its bolt's, or none where it has

@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts, which Rollway does not write, read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+
+### Requirement: The store holds each ask for a bolt's merge by its number
+
+Rollway SHALL write `v5.BoltMergeRequested` before it asks flume for a bolt's merge, and `v5.BoltMergeCancelRequested` before it takes that ask back, each with the bolt, its launch and the ask's number. A bolt's asks SHALL be numbered from 1. An ask that is made again for the same head, with no cancel between, SHALL keep its number and write nothing. The two events SHALL change nothing of the plan. A cancel of an ask that the store does not hold SHALL name the number 1.
+
+#### Scenario: An ask, its cancel and the next ask
+
+- **WHEN** the merge of a bolt is asked for, the ask is taken back, and the merge is asked for again
+- **THEN** the store gains `v5.BoltMergeRequested` numbered 1, `v5.BoltMergeCancelRequested` numbered 1 and `v5.BoltMergeRequested` numbered 2, and the plan is as before
 
 ### Requirement: Rollway writes the newer of two events and reads both
 
@@ -222,6 +231,52 @@ Where the store has a backend, a write SHALL wait for its events to reach the cl
 
 - **WHEN** an act is written to a drive that an account's `host.toml` names with `rollway` among its stores, and the cloud does not answer
 - **THEN** the write takes the act once the wait of 30 seconds ends, and the host's copy holds its event, waiting to be pushed
+
+### Requirement: A command begins from what the cloud holds
+
+Where the store has a backend, each read and each write of a command SHALL first wait, up to 10 seconds, until the host's copy holds every event that the store's object held when the sync connected. A planning run's commands SHALL do the same. A store with no backend SHALL wait for no pull (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A piece that the cloud started
+
+- **WHEN** the host's copy holds a queued piece, the cloud's broker then writes its `v2.UnitStarted`, and `rollway plan` or `rollway show` of the piece runs
+- **THEN** its first answer gives the piece as started
+
+#### Scenario: A planning run's look
+
+- **WHEN** the host's copy holds a queued unit that names a claim of the brief at another version, the cloud's broker then writes its `v2.UnitStarted`, and `rollway planning walk` runs
+- **THEN** the walk gives the unit as in flight
+
+#### Scenario: A read of a drive with no cloud
+
+- **WHEN** `rollway plan` runs on a drive that no account's `host.toml` attaches
+- **THEN** it answers with no wait for a pull
+
+### Requirement: A copy that has not caught up answers as last read
+
+Where the host's copy does not catch up in that time, a command other than a planning run's SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
+
+#### Scenario: A read while the cloud does not answer
+
+- **WHEN** the cloud answers no pull, and `rollway plan` runs on a drive whose copy caught up before
+- **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
+
+### Requirement: A planning run plans only from a copy that caught up
+
+Where the host's copy does not catch up in that time, each command of `rollway planning` SHALL be refused with why, and SHALL commit and write nothing from that copy, since the run acts on what it reads (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A planning run while the cloud does not answer
+
+- **WHEN** the cloud answers no pull, and `rollway planning walk` runs
+- **THEN** it exits 1 saying that the copy of the store has not caught up with its object, and commits nothing
+
+### Requirement: The moment at which a copy caught up is kept
+
+Rollway SHALL keep the moment at which a drive's copy last caught up with the cloud in `read/rollway_<drive>` of its state folder. An answer from a copy that caught up SHALL have no `as_last_read`.
+
+#### Scenario: A read that the cloud answers
+
+- **WHEN** the cloud answers the pull of `rollway plan`
+- **THEN** `read/rollway_<drive>` of the state folder holds the moment, and the answer's JSON has no `as_last_read`
 
 ### Requirement: A drive's store opens in the folder that holds it
 
