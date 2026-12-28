@@ -1,10 +1,10 @@
 # The signed acts of version 6 of Rollway's events
 
 Version 6 holds two events: `v6.ElaborationAnswered` and `v6.UnitAdded`.
-Each is an act that a member signs. The release that writes them is the one
-from which `v1.ElaborationAnswered` and `v1.UnitAdded` stop counting where
-they are signed after it. Until then these two count by their signature and
-by their key alone, since the page writes the first of them.
+Each is an act that a member signs, and each goes in with whatever writes it,
+and not before. `v1.ElaborationAnswered` and `v1.UnitAdded`, which they
+follow, do not count: they name neither their drive nor what their member
+read, and nothing writes either, in Rollway or in the cloud.
 
 ## What every signed act holds
 
@@ -70,8 +70,8 @@ work's hash. No command writes it, and the rules read it as no act.
 
 ## The older events
 
-A store keeps every event that it holds, and an act that counted when it
-entered the plan goes on counting, or a plan would lose work that a member
-approved. So the release of version 6 fixes, for each store, the number of
-the last event at which the two older events count. What fixes that number
-is open: a time in an event is its writer's word, and proves nothing.
+A store keeps every event that it holds. The rules pass over each
+`v1.ElaborationAnswered` and each `v1.UnitAdded` with the reason, as they pass
+over `v1.ProposalAnswered` and `v5.PartAnswered`, and none of them stops the
+store. No plan loses work by it, since no store took either event from a
+writer.
