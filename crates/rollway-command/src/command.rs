@@ -21,7 +21,7 @@ use std::rc::Rc;
 use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
-use crate::commands::follow::{Last, Piece, Screen};
+use crate::commands::follow::{Followed, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
@@ -57,7 +57,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Propose the bolts and pieces of a draft, from a file or
+    /// Propose the bolts and units of a draft, from a file or
     /// standard input
     Propose {
         /// The place that proposes, by its id
@@ -91,17 +91,17 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Start one piece of work of any kind from words: one touch of your
+    /// Start one unit of any kind from words: one touch of your
     /// security key signs it, and the command follows it. In a session with
-    /// a place, an agent's, it only proposes the piece
+    /// a place, an agent's, it only proposes the unit
     Start {
         /// The kind, by the name that flume knows
         kind: String,
         /// The repository, as owner/name
         repository: String,
-        /// What the piece does, in one argument
+        /// What the unit does, in one argument
         words: String,
-        /// The open bolt of the repository that the piece is in, by its name
+        /// The open bolt of the repository that the unit is in, by its name
         /// or its id, else no bolt
         #[arg(long)]
         bolt: Option<String>,
@@ -109,7 +109,7 @@ enum Command {
         /// settings
         #[arg(long)]
         key: Option<PathBuf>,
-        /// The place that proposes the piece, by its id
+        /// The place that proposes the unit, by its id
         #[arg(long)]
         place: Option<String>,
     },
@@ -131,7 +131,7 @@ enum Command {
         full: bool,
     },
     /// Each repository's line of open bolts, with their units, and its
-    /// pieces with no bolt
+    /// units with no bolt
     Plan,
     /// Approve one part of a waiting proposal, or with --bolt one head of a
     /// bolt, signed by your security key
@@ -153,7 +153,7 @@ enum Command {
         #[arg(long)]
         recipient: Option<String>,
         /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a piece,
+        /// branch and ask for its landing, and say each change of a unit,
         /// with --json as one object on a line
         #[arg(long)]
         follow: bool,
@@ -536,7 +536,7 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId, json: bool) -> 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
 /// the `flume` on `PATH`, each through the child call of [`Programs`]. It
 /// opens no store.
-fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
+fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
@@ -736,10 +736,10 @@ mod tests {
         dispatch(host, false, command).await.unwrap()
     }
 
-    /// The host's copy holds two queued pieces, and the cloud's broker starts
+    /// The host's copy holds two queued units, and the cloud's broker starts
     /// each after: `plan` shows the first as started at its first call, and
     /// `show` the second at its own; neither is as last read (drive-store, "A
-    /// piece that the cloud started").
+    /// unit that the cloud started").
     #[test]
     fn a_read_begins_from_what_the_cloud_holds() {
         kit::run(Setup::default(), |kit| async move {
@@ -747,8 +747,8 @@ mod tests {
             let (store, cloud) = support::synced(&kit).await;
             host.store = store;
             let (first, second) = (id(0xc1), id(0xc2));
-            let pieces = [no_bolt(&first, "tidy"), no_bolt(&second, "sweep")];
-            support::approved(&host, id(0xa1), &[], &pieces).await;
+            let units = [no_bolt(&first, "tidy"), no_bolt(&second, "sweep")];
+            support::approved(&host, id(0xa1), &[], &units).await;
             let before = looked(&mut host, None).await;
             assert!(!before.text.contains("started"), "{}", before.text);
 
@@ -777,11 +777,11 @@ mod tests {
             let mut host = support::host(&kit, "");
             let (store, cloud) = support::synced(&kit).await;
             host.store = store.clone();
-            let piece = id(0xc1);
-            support::approved(&host, id(0xa1), &[], &[no_bolt(&piece, "tidy")]).await;
+            let unit = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&unit, "tidy")]).await;
             let since = std::fs::read_to_string(kit.state().join("read/rollway_local")).unwrap();
             cloud.hold_pulls_of(TOKEN);
-            cloud.write("v2.UnitStarted", started(&piece, 1));
+            cloud.write("v2.UnitStarted", started(&unit, 1));
 
             host.store = store.pulling(bound);
             let begun = Instant::now();
@@ -942,7 +942,7 @@ mod tests {
         }
         let record = Answer {
             text: "landed    tidy\n".into(),
-            json: serde_json::json!({"piece": "tidy"}),
+            json: serde_json::json!({"unit": "tidy"}),
         };
         let kept = Kept::default();
         let stop = || Box::pin(std::future::pending());
@@ -968,7 +968,7 @@ mod tests {
         assert!(plain.last.is_none());
         plain.says(&record);
         drop(plain);
-        assert_eq!(kept.taken(), "{\"piece\":\"tidy\"}\n");
+        assert_eq!(kept.taken(), "{\"unit\":\"tidy\"}\n");
 
         let xterm = Some(OsStr::new("xterm-256color"));
         assert!(has_last_line(false, true, xterm) && has_last_line(false, true, None));

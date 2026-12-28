@@ -221,7 +221,7 @@ An ask SHALL end its launch at one hour, and each other call to `boom` or `flume
 
 ### Requirement: The sheet of an ask says why
 
-Where the run left its reasons, the sheet that an ask prints SHALL say, under the goal of each bolt that the new work touches, why the bolt is new or stays as it is, and why each piece goes into it. It SHALL say which planned piece makes a rule hold and why two bolts can go on side by side. Before these it SHALL say `Nothing to build: <why>` for each rule that needs no work, with the rule and its intents. Under `For you to decide` it SHALL give each bolt that could be split or cancelled.
+Where the run left its reasons, the sheet that an ask prints SHALL say, under the goal of each bolt that the new work touches, why the bolt is new or stays as it is, and why each unit goes into it. It SHALL say which planned unit makes a rule hold and why two bolts can go on side by side. Before these it SHALL say `Nothing to build: <why>` for each rule that needs no work, with the rule and its intents. Under `For you to decide` it SHALL give each bolt that could be split or cancelled.
 
 #### Scenario: A run that left its reasons
 
@@ -230,21 +230,21 @@ Where the run left its reasons, the sheet that an ask prints SHALL say, under th
 
 ### Requirement: The reasons name work as the sheet does, and once
 
-The reasons of an ask's sheet SHALL name each bolt by its goal and each piece by its title, as the sheet below them does. They SHALL give no reason for a bolt that takes work besides the reasons of that work.
+The reasons of an ask's sheet SHALL name each bolt by its goal and each unit by its title, as the sheet below them does. They SHALL give no reason for a bolt that takes work besides the reasons of that work.
 
-#### Scenario: A piece in an open bolt
+#### Scenario: A unit in an open bolt
 
-- **WHEN** `planned.json` has a piece that goes into an open bolt, with a reason for each of the two
-- **THEN** the sheet gives the bolt's goal, and under it the piece's title with the piece's reason alone
+- **WHEN** `planned.json` has a unit that goes into an open bolt, with a reason for each of the two
+- **THEN** the sheet gives the bolt's goal, and under it the unit's title with the unit's reason alone
 
-### Requirement: An ask says what a started piece lacks
+### Requirement: An ask says what a started unit lacks
 
-Where the run's plan says that a piece which has started lacks something, and the proposal's reasons do not hold it, since the proposal waited before the run, the sheet that an ask prints SHALL give the piece and what is missing, and SHALL say that its agent is not told.
+Where the run's plan says that a unit which has started lacks something, and the proposal's reasons do not hold it, since the proposal waited before the run, the sheet that an ask prints SHALL give the unit and what is missing, and SHALL say that its agent is not told.
 
-#### Scenario: A piece that has started
+#### Scenario: A unit that has started
 
-- **WHEN** the plan's `missing` names a started piece, and the work joins a proposal that waited already
-- **THEN** the words before the sheet give the piece's title with the sentence, and the proposal changes nothing of the piece
+- **WHEN** the plan's `missing` names a started unit, and the work joins a proposal that waited already
+- **THEN** the words before the sheet give the unit's title with the sentence, and the proposal changes nothing of the unit
 
 ### Requirement: An ask plans with the kinds that can run
 

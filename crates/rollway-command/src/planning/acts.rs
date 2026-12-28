@@ -741,10 +741,10 @@ fn placed_again(
 /// owner from `brief`, then each unit, each that another waits for before
 /// it. `here` is the run's place and the moment.
 ///
-/// No change names a rule on a piece of a proposal or gives it other words,
-/// so a piece that the session names is dropped and added again under a new id, which
+/// No change names a rule on a unit of a proposal or gives it other words,
+/// so a unit that the session names is dropped and added again under a new id, which
 /// `again` takes with the old one. Each change is judged as it is taken, so
-/// a wait on such a piece is taken off first and put back last.
+/// a wait on such a unit is taken off first and put back last.
 #[allow(clippy::too_many_arguments)]
 fn joined_work<'a>(
     made: &mut Making<'a>,
@@ -785,8 +785,8 @@ fn joined_work<'a>(
         made.push(owned(brief, work, bolt, id, at));
     }
 
-    let held = pieces(standing, proposal, repository);
-    // The pieces that come again, by the id that each had.
+    let held = units(standing, proposal, repository);
+    // The units that come again, by the id that each had.
     let mut new_ids: BTreeMap<String, String> = BTreeMap::new();
     for named in &work.named {
         new_ids.insert(named.unit.clone(), ids().map_err(Failed::Words)?);
@@ -852,10 +852,10 @@ fn joined_work<'a>(
     Ok(())
 }
 
-/// The pieces of `repository` that `proposal` or a change of it can touch,
+/// The units of `repository` that `proposal` or a change of it can touch,
 /// as its last change leaves them: each that it touches and does not drop,
 /// but those of a part that was sent back, and each queued unit of the plan.
-fn pieces(standing: &Standing, proposal: &Proposal, repository: &str) -> Vec<ProposedUnit> {
+fn units(standing: &Standing, proposal: &Proposal, repository: &str) -> Vec<ProposedUnit> {
     let proposed = standing.proposed(&proposal.proposal, proposal.last_change());
     let touched = proposed.map_or_else(Vec::new, |proposed| proposed.units);
     let back: BTreeSet<String> = walk::sent_back(standing, &proposal.proposal, &[])

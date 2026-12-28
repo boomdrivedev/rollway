@@ -63,7 +63,7 @@ impl Plan {
 
 /// What is due of `standing` now, where `places` is what is known of its
 /// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its pieces with no bolt.
+/// in the order of its line and then its units with no bolt.
 ///
 /// A bolt's place is due before its first unit, and its units once its
 /// branch stands and while no request for its merge does. Its merge is due

@@ -26,7 +26,7 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: A unit's turn comes when it can start and its bolt is not held
 
-A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands and its bolt, if it has one, is not held. Rollway SHALL ask flume to run no other unit. It SHALL ask in the order of the repositories' names, each repository's bolts in the order of its line and then its pieces with no bolt.
+A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands and its bolt, if it has one, is not held. Rollway SHALL ask flume to run no other unit. It SHALL ask in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
 
 #### Scenario: Each unit whose turn has come
 
@@ -40,8 +40,8 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 
 #### Scenario: Two bolts and a chore
 
-- **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued piece with no bolt, none waiting
-- **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the piece with no bolt
+- **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued unit with no bolt, none waiting
+- **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the unit with no bolt
 
 ### Requirement: Nothing starts from an approval that does not verify
 
@@ -59,7 +59,7 @@ A pass SHALL start a unit only where the last yes that made or changed it verifi
 
 ### Requirement: Rollway names the branch that a unit starts from
 
-Rollway SHALL ask flume to run a unit under the unit's name and kind, in the unit's repository and on Rollway's drive. For a unit in a bolt it SHALL name the bolt's branch, `bolt/<the bolt's name>`, as the branch to start from. For a piece with no bolt it SHALL name no branch, so that flume starts it from the repository's default branch. No argument but the branch and the brief SHALL name the bolt.
+Rollway SHALL ask flume to run a unit under the unit's name and kind, in the unit's repository and on Rollway's drive. For a unit in a bolt it SHALL name the bolt's branch, `bolt/<the bolt's name>`, as the branch to start from. For a unit with no bolt it SHALL name no branch, so that flume starts it from the repository's default branch. No argument but the branch and the brief SHALL name the bolt.
 
 #### Scenario: A bolt's unit
 
@@ -68,7 +68,7 @@ Rollway SHALL ask flume to run a unit under the unit's name and kind, in the uni
 
 #### Scenario: A chore
 
-- **WHEN** a pass asks flume to run a piece with no bolt
+- **WHEN** a pass asks flume to run a unit with no bolt
 - **THEN** the launch names no base, and the start that Rollway records holds the base that flume's launch record gives
 
 ### Requirement: A launch's brief carries its unit alone
@@ -254,7 +254,7 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
-`rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each piece that is left and why.
+`rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each unit that is left and why.
 
 #### Scenario: A unit that waits for another
 
@@ -295,11 +295,11 @@ Each look of a follow SHALL ask flume for the records past the last that it read
 - **WHEN** flume refuses the first read of a follow's later pass, and answers the next
 - **THEN** the follow says it once, waits as after a look, and goes on until the unit lands
 
-### Requirement: A follow says each change of a piece once
+### Requirement: A follow says each change of a unit once
 
 A follow SHALL print one record for each change of a unit or a bolt: started, the stage that works, its merge asked for, under test, sent back with the merge queue's words, landed with the commit, dropped, not started with flume's words, and what waits for the person with the command that answers it. As text a record SHALL be a line, and with `--json` one JSON object on a line, as SHALL the last value be.
 
-#### Scenario: A piece sent back
+#### Scenario: A unit sent back
 
 - **WHEN** the merge queue fails a unit's first submission, and lands its second
 - **THEN** the follow gives the merge queue's words once, then the stage that works again, and then the landing with its commit
@@ -503,17 +503,17 @@ Where flume refuses a call of `rollway run` and prints JSON, flume's words SHALL
 
 ### Requirement: A follow says what each agent was given
 
-Where an agent begins a stage of a piece, a follow SHALL say so in one record. For the first stage of a unit's place it SHALL name what the unit's launch gave: the piece's words, and the claims that the unit makes hold, as the first one's name and how many more. Of a later stage, a later start or a fix it SHALL name nothing given. It SHALL say `begins` only where it saw the stage begin, and else `works`, or `works again` for a later start.
+Where an agent begins a stage of a unit, a follow SHALL say so in one record. For the first stage of a unit's place it SHALL name what the unit's launch gave: the unit's words, and the claims that the unit makes hold, as the first one's name and how many more. Of a later stage, a later start or a fix it SHALL name nothing given. It SHALL say `begins` only where it saw the stage begin, and else `works`, or `works again` for a later start.
 
 #### Scenario: A unit with one claim
 
 - **WHEN** a follow launches the unit `greeting`, which makes `a-greeting-is-friendly` hold, and its agent begins the stage `code`
-- **THEN** the follow says `code      greeting  a Claude begins, with the piece's words and the rule a-greeting-is-friendly`
+- **THEN** the follow says `code      greeting  a Claude begins, with the unit's words and the rule a-greeting-is-friendly`
 
 #### Scenario: A unit with three claims, and one with none
 
 - **WHEN** the agents of a unit with three claims and of a unit with no claim begin
-- **THEN** the first line ends with the first claim's name and `and 2 more`, and the second with `with the piece's words`
+- **THEN** the first line ends with the first claim's name and `and 2 more`, and the second with `with the unit's words`
 
 #### Scenario: A later stage
 
@@ -523,11 +523,11 @@ Where an agent begins a stage of a piece, a follow SHALL say so in one record. F
 #### Scenario: A follow that comes later
 
 - **WHEN** a follow starts while a unit's agent is at work in its first stage
-- **THEN** it says that a Claude works, with the piece's words and its rules, and not that one begins
+- **THEN** it says that a Claude works, with the unit's words and its rules, and not that one begins
 
 ### Requirement: A follow says each new commit of an agent once
 
-While an agent works at a stage, and once the stage has ended, a follow SHALL say each commit that is new on the piece's branch, oldest first, by its subject. It SHALL take the branch's head from flume's status, and the subjects from the host's clone. It SHALL pass over merges and the commits of the branch that the place was cut from. Where the clone does not give the commits, it SHALL say none and ask at the next look.
+While an agent works at a stage, and once the stage has ended, a follow SHALL say each commit that is new on the unit's branch, oldest first, by its subject. It SHALL take the branch's head from flume's status, and the subjects from the host's clone. It SHALL pass over merges and the commits of the branch that the place was cut from. Where the clone does not give the commits, it SHALL say none and ask at the next look.
 
 #### Scenario: Two commits between two looks
 
@@ -536,7 +536,7 @@ While an agent works at a stage, and once the stage has ended, a follow SHALL sa
 
 #### Scenario: A branch that takes its base
 
-- **WHEN** a piece's branch gains a merge of its base with two commits of another piece, and then one commit of its agent
+- **WHEN** a unit's branch gains a merge of its base with two commits of another unit, and then one commit of its agent
 - **THEN** the follow says the agent's commit alone
 
 #### Scenario: A clone that does not answer
@@ -544,13 +544,13 @@ While an agent works at a stage, and once the stage has ended, a follow SHALL sa
 - **WHEN** the clone does not give the commits at one look, and gives them at the next
 - **THEN** the follow says nothing of them at the first, and each once at the next
 
-### Requirement: A follow says how many of a piece's tasks are done
+### Requirement: A follow says how many of a unit's tasks are done
 
-Where flume's status gives the tasks of a piece, a follow SHALL say how many of them are done, at the stage that works, at each change of that number. It SHALL say nothing of a piece with no tasks, and nothing before the first task is done.
+Where flume's status gives the tasks of a unit, a follow SHALL say how many of them are done, at the stage that works, at each change of that number. It SHALL say nothing of a unit with no tasks, and nothing before the first task is done.
 
 #### Scenario: Tasks that are ticked
 
-- **WHEN** looks at a piece at `apply` find 0, then 3, then 3 and then 4 of 13 tasks done
+- **WHEN** looks at a unit at `apply` find 0, then 3, then 3 and then 4 of 13 tasks done
 - **THEN** the follow says `apply     greeting  3 of 13 tasks done` once and then `4 of 13 tasks done` once
 
 ### Requirement: A follow says how each agent ended
@@ -598,12 +598,12 @@ Where a follow prints text to a terminal, its last line SHALL say, while an agen
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume gives no answer to a read within the read's limit, a follow SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again after that time, its first pass included. In a terminal that SHALL be the last line, changed in place, and elsewhere one record until flume answers. Of such a read it SHALL NOT say that a piece is not recorded or not started.
+Where flume gives no answer to a read within the read's limit, a follow SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again after that time, its first pass included. In a terminal that SHALL be the last line, changed in place, and elsewhere one record until flume answers. Of such a read it SHALL NOT say that a unit is not recorded or not started.
 
 #### Scenario: One slow status
 
-- **WHEN** flume gives no answer in time to one status of a piece, and answers the next
-- **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the piece lands
+- **WHEN** flume gives no answer in time to one status of a unit, and answers the next
+- **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the unit lands
 
 #### Scenario: A slow read after a launch
 
@@ -621,7 +621,7 @@ Where flume gave no answer to any read for 30 minutes, a follow SHALL end with e
 
 ### Requirement: A follow with --json gives the facts of an agent as fields
 
-With `--json`, each record of an agent SHALL give its facts as fields beside those that each record has: the agent's program, the claims given by name and version and whether the piece's words were, a commit with its subject, the tasks done and in all, the number of commits, and the start and the end. The record of a slow flume SHALL give when it is asked again. Each time SHALL be RFC 3339 in UTC in a field whose name ends in `_at`, and a fact that is not known SHALL be null.
+With `--json`, each record of an agent SHALL give its facts as fields beside those that each record has: the agent's program, the claims given by name and version and whether the unit's words were, a commit with its subject, the tasks done and in all, the number of commits, and the start and the end. The record of a slow flume SHALL give when it is asked again. Each time SHALL be RFC 3339 in UTC in a field whose name ends in `_at`, and a fact that is not known SHALL be null.
 
 #### Scenario: The end of an agent as JSON
 

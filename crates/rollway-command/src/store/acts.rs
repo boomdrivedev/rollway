@@ -274,7 +274,7 @@ mod tests {
     use crate::commands::support::{id, no_bolt, proposal_made, signed_by, AT};
     use crate::sign::soft::{Made, SoftKey};
 
-    /// A log of one proposal of a piece with no bolt, with its acts.
+    /// A log of one proposal of a unit with no bolt, with its acts.
     fn proposed() -> (Vec<weir_tree::Event>, Acts) {
         let args = proposal_made(&id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]);
         let log = vec![event(1, "v1.ProposalMade", args)];

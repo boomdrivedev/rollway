@@ -200,7 +200,7 @@ impl Read {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Does {
-    piece: String,
+    unit: String,
     stage: String,
     began_at: Option<String>,
     /// Whether it waits for what it started itself, since `since_at`.
@@ -213,7 +213,7 @@ impl From<&Doing> for Does {
     fn from(doing: &Doing) -> Does {
         let own = doing.waits.as_ref();
         Does {
-            piece: doing.piece.clone(),
+            unit: doing.unit.clone(),
             stage: doing.stage.clone(),
             began_at: doing.began.map(moment),
             waits: own.is_some(),
@@ -231,7 +231,7 @@ impl From<Does> for Doing {
             since: read(does.since_at),
         };
         Doing {
-            piece: does.piece,
+            unit: does.unit,
             stage: does.stage,
             began: read(does.began_at),
             waits: does.waits.then_some(own),
@@ -613,8 +613,8 @@ mod tests {
         }
     }
 
-    fn landed(piece: &str) -> Change {
-        Change::of("acme/atlas", piece, What::Landed)
+    fn landed(unit: &str) -> Change {
+        Change::of("acme/atlas", unit, What::Landed)
     }
 
     fn text(folder: &Folder) -> String {
@@ -632,13 +632,13 @@ mod tests {
                 |seconds: i64| OffsetDateTime::from_unix_timestamp(1_796_115_600 + seconds).ok();
             let doing = [
                 Doing {
-                    piece: "first".into(),
+                    unit: "first".into(),
                     stage: "code".into(),
                     began: at(0),
                     waits: None,
                 },
                 Doing {
-                    piece: "second".into(),
+                    unit: "second".into(),
                     stage: "verify".into(),
                     began: None,
                     waits: Some(OwnTask {
@@ -671,7 +671,7 @@ mod tests {
             assert_eq!(
                 does["doing"][1],
                 json!({
-                    "piece": "second", "stage": "verify", "began_at": null, "waits": true,
+                    "unit": "second", "stage": "verify", "began_at": null, "waits": true,
                     "since_at": "2026-12-01T09:01:00Z", "description": "run the suite",
                 })
             );
@@ -685,7 +685,7 @@ mod tests {
     fn the_lines_of_another_version() {
         let of = |value: Value| Line::of(value.to_string().as_bytes());
         let sparse = json!({
-            "change": "tasks", "piece": "first", "given": {"claims": ["a@1"]},
+            "change": "tasks", "unit": "first", "given": {"claims": ["a@1"]},
             "tasks": {"done": 1}, "moon": 3,
         });
         let Some(Line::Record(change, value)) = of(sparse.clone()) else {
@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(change.tasks.unwrap().total, 0);
 
         for value in [
-            json!({"change": "eclipsed", "piece": "a"}),
+            json!({"change": "eclipsed", "unit": "a"}),
             json!({"moon": 3}),
         ] {
             assert_eq!(of(value.clone()), Some(Line::Unknown(value)));
