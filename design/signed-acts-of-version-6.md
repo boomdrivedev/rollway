@@ -1,11 +1,10 @@
 # The signed acts of version 6 of Rollway's events
 
-Version 6 holds three events: `v6.BoltApproved`, `v6.ElaborationAnswered`
-and `v6.UnitAdded`. Each is an act that a member signs. The release that
-writes them is the one from which `v2.BoltApproved`,
-`v1.ElaborationAnswered` and `v1.UnitAdded` stop counting where they are
-signed after it. Until then these three count by their signature and by
-their key alone, since the page writes the second of them.
+Version 6 holds two events: `v6.ElaborationAnswered` and `v6.UnitAdded`.
+Each is an act that a member signs. The release that writes them is the one
+from which `v1.ElaborationAnswered` and `v1.UnitAdded` stop counting where
+they are signed after it. Until then these two count by their signature and
+by their key alone, since the page writes the first of them.
 
 ## What every signed act holds
 
@@ -32,15 +31,7 @@ field names another does not count. An act counts by the check that the
 answers of version 5 have: its signature, its key's time in the ledger, its
 drive, its content hash, its head and its member's last act.
 
-## The three events
-
-**`v6.BoltApproved`** names the bolt by its id, the bolt's repository and
-the head commit that it lets through, by its full id. The commit is its
-content hash. The repository is a field that the member signs. The check
-compares it with the repository of the bolt in the plan, and an event with
-no repository is refused by its schema. No reader fills it, or the head,
-from `v5.BoltMergeRequested` or from another event that nobody signed.
-`approver` is compared with the key's member.
+## The two events
 
 **`v6.ElaborationAnswered`** names the elaboration by its id, its hash as
 the member read it, the answer and the notes. The hash is over the
@@ -55,6 +46,14 @@ unit's own `bolt`. The check makes the hash again from the unit's words.
 `rollway-rules` makes each of the hashes and checks them, beside those of a
 proposal and of a part, so the command line, the page and the cloud never
 make one apart.
+
+## The approval of a bolt
+
+Version 6 has no signed form for the approval of a bolt. An approval lets one
+head commit of a bolt land, and sluice records it, signed, as it does every
+approval; Rollway keeps the bolt's policy alone
+(`a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed@01b91199dedd`).
+`v2.BoltApproved` counts as it does today, by its signature and its key.
 
 ## A unit that came back or was started
 
@@ -74,5 +73,5 @@ work's hash. No command writes it, and the rules read it as no act.
 A store keeps every event that it holds, and an act that counted when it
 entered the plan goes on counting, or a plan would lose work that a member
 approved. So the release of version 6 fixes, for each store, the number of
-the last event at which the three older events count. What fixes that number
+the last event at which the two older events count. What fixes that number
 is open: a time in an event is its writer's word, and proves nothing.
