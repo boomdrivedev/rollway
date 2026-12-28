@@ -43,6 +43,7 @@ pub mod signed;
 pub mod tries;
 mod turns;
 pub mod verdict;
+pub mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

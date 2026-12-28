@@ -1,6 +1,7 @@
 //! The WebAssembly module's exports, for a JavaScript host through
 //! wasm-bindgen: the composition of a planning run's brief and its
-//! reading, the code that the machine runs, in JSON text
+//! reading, and which accepted rules wait for a plan, the code that the
+//! machine runs, in JSON text
 //! (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
 
 use wasm_bindgen::prelude::*;
@@ -21,4 +22,25 @@ pub fn compose(due: &str) -> Result<String, JsError> {
 pub fn read(brief: &str) -> Result<String, JsError> {
     let brief = crate::read(brief).map_err(|words| JsError::new(&words))?;
     Ok(serde_json::to_string(&brief)?)
+}
+
+/// Says which accepted rules of a drive wait for a plan now, from the JSON
+/// text `given` of what the host read: `{ "rules": [{ "rule", "binds" }],
+/// "repositories", "units": [{ "repository", "rules" }], "runs": [{
+/// "repository", "rules", "came_to" }] }`. A rule is `<name>@<version>`, and
+/// `binds` is `"whole-system"` or `{ "repositories": [<owner/name>] }`.
+/// `units` are those of the plan and of each waiting proposal, and `runs`
+/// each planning run of the drive in the order in which they started,
+/// whoever started them, with `came_to` as `goes-on`, `wrote-plan`,
+/// `found-nothing`, `failed` or `dropped`.
+///
+/// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
+/// }], "rules": [{ "rule", "repository", "is" }] }`: `start` is what a
+/// planning run is started for now, empty while one goes on, and `is` is
+/// `waits`, `planning`, `planned`, `no-work`, or `failed`, after which only a
+/// member starts the next. Throws an `Error` whose words say why where the
+/// text cannot be read.
+#[wasm_bindgen]
+pub fn waiting(given: &str) -> Result<String, JsError> {
+    crate::waiting::waiting_json(given).map_err(|words| JsError::new(&words))
 }

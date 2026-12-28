@@ -875,6 +875,18 @@ impl DriveStore {
         self.accounts.as_ref()?.naming(&self.drive)
     }
 
+    /// Whether the store is on this host already, or the cloud holds it, so
+    /// that a read of it makes no store of a drive that has none.
+    pub fn is_there(&self) -> bool {
+        let is_made = self.folders.as_ref().is_ok_and(|folders| {
+            let tools = [&folders.data, &folders.state];
+            tools
+                .iter()
+                .any(|tools| open::folder(tools, &self.drive).exists())
+        });
+        is_made || self.syncing().is_some()
+    }
+
     /// The store's id, `rollway_<drive>`.
     pub fn id(&self) -> String {
         open::store_id(&self.drive)

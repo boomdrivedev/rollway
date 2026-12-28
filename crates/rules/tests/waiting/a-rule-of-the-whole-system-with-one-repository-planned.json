@@ -1,0 +1,48 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": "whole-system"
+      }
+    ],
+    "repositories": ["trial/greeter", "trial/mailer", "trial/pages"],
+    "units": [
+      {
+        "repository": "trial/mailer",
+        "rules": ["the-greeting-names-its-reader@3a91c0d2e8f4"]
+      }
+    ],
+    "runs": []
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/pages"
+      }
+    ],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/mailer",
+        "is": "planned"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/pages",
+        "is": "waits"
+      }
+    ]
+  }
+}

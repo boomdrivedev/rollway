@@ -198,8 +198,10 @@ model says what becomes of the unit.
 - `--recipient <recipient>` names who flume wakes for the run's ends.
   Without it, flume finds one, and else the launch names `rollway`.
 
-Rollway answers with each claim at its version and the run's place. Tell
-the member both. The plan does not change until a member answers the
+Rollway answers with each claim at its version and the run's place. It
+also says which of the claims are planned already, which an earlier run
+found to need no work, and which another run plans now; `--json` gives
+them as `already`. Tell the member all of it. The plan does not change until a member answers the
 proposal that the run makes.
 
 The run plans for the intents that the claims name in Boom, and the

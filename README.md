@@ -82,8 +82,11 @@ to `boom`, which answers from the drive that it reads by default. It then waits,
 stage of the planning run, until the run's proposal stands, and prints
 its sheet, with why each unit goes where it goes, each rule with nothing
 to build, and what Boom doesn't say yet. Where no rule needs work, it says
-`Nothing to build:` and why. `--no-wait` and `--json` answer with the place that flume made,
-and open no store of Rollway's:
+`Nothing to build:` and why. `--no-wait` and `--json` answer with the place that flume made.
+Each ask also says which of its claims are planned already, which an
+earlier planning run on the host found to need no work, and which another
+run plans now. It launches its run all the same, and makes no store where
+the drive has none:
 
 ```console
 $ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
@@ -291,9 +294,10 @@ host.
 
 The flake gives `rollway-rules-wasm` and `rollway-brief-wasm` beside
 `rollway` and its plugin, from the same revision: Rollway's rules, and
-the composition of a planning run's brief, each as a WebAssembly module
-and its bindings for a JavaScript host, built for size by the script that
-the module's test builds it with. The cloud takes each from Rollway's
+the composition of a planning run's brief with the function that says
+which accepted rules wait for a plan, each as a WebAssembly module and
+its bindings for a JavaScript host, built for size by the script that the
+module's test builds it with. The cloud takes each from Rollway's
 flake at its pin of Rollway, and the page loads the rules.
 
 ## Working here
