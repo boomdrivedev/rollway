@@ -67,6 +67,11 @@ pub const PULL_FOR: Duration = Duration::from_secs(10);
 /// not in it.
 const READ: &str = "read";
 
+/// How many times a store is opened for one read or write where its ledger's
+/// heads do not hold to its tree: one finds that, one opens it by the heads
+/// that do, and one is left for events that came between.
+const OPENINGS: usize = 3;
+
 /// How often an opening of a held store, and a write's wait for its push,
 /// look again.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
@@ -415,6 +420,22 @@ impl Reading<'_> {
         }))
     }
 
+    /// The root of the store's tree at each of `sizes` that its log reaches.
+    fn roots(&self, sizes: &[u64]) -> Result<BTreeMap<u64, weir_tree::TreeHash>, String> {
+        let mut roots = BTreeMap::new();
+        let Some(largest) = sizes.iter().max() else {
+            return Ok(roots);
+        };
+        let mut edge = weir_tree::RightEdge::default();
+        for event in self.leaves(&format!("LIMIT {largest}"))? {
+            edge.push(weir_tree::leaf(&event));
+            if sizes.contains(&edge.size()) {
+                roots.insert(edge.size(), edge.root());
+            }
+        }
+        Ok(roots)
+    }
+
     /// How many events the store's log holds.
     pub fn count(&self) -> Result<u64, String> {
         let rows = self.log("SELECT count(*) AS events FROM eventlog")?;
@@ -745,17 +766,48 @@ impl DriveStore {
         open::store_id(&self.drive)
     }
 
+    /// Opens the store, its members' acts counted by the drive's ledger. The
+    /// ledger's heads are checked against the store's own tree, which only the
+    /// open store gives: where one is not a head of it, the store is opened
+    /// again by the ledger without that head.
+    async fn opened(&self) -> Result<Holding, String> {
+        let read = self.ledger().await;
+        let sizes = read.turns_on();
+        let mut ledger = read.clone();
+        for _ in 0..OPENINGS {
+            let holding = self.opened_by(ledger.clone()).await?;
+            if sizes.is_empty() {
+                return Ok(holding);
+            }
+            let roots = holding.reading(&self.drive).roots(&sizes);
+            let held = roots.map(|roots| read.held_to(&roots).unwrap_or_else(|| read.clone()));
+            match held {
+                Ok(held) if held.named() == ledger.named() => return Ok(holding),
+                Ok(held) => ledger = held,
+                Err(why) => {
+                    holding.shut().await;
+                    return Err(why);
+                }
+            }
+            holding.shut().await;
+        }
+        Err(format!(
+            "{} changed under each of {OPENINGS} checks of its ledger's heads",
+            self.id()
+        ))
+    }
+
     /// Opens the store on the current runtime, with its build, trying
     /// again while another process holds it, for up to `held_for`, and
     /// waits for its copy to catch up with the cloud; why where it does not
-    /// open, or where it needs its source and did not catch up.
-    async fn opened(&self) -> Result<Holding, String> {
+    /// open, or where it needs its source and did not catch up. Its members'
+    /// acts count by `ledger`.
+    async fn opened_by(&self, ledger: Arc<dyn Ledger>) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
             .accounts
             .as_ref()
             .and_then(|accounts| accounts.attached(&self.drive));
-        let ledger = self.ledger().await;
         let (tasks, stop) = (TaskTracker::new(), CancellationToken::new());
         let started = Instant::now();
         let opened = loop {
@@ -1049,6 +1101,58 @@ mod tests {
             assert!(kit.data().join("stores/rollway_local").is_dir());
             assert!(!kit.state().join("stores/rollway_local").exists());
             assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
+        });
+    }
+
+    /// A ledger with one head of the store's first event, whose name says
+    /// whether the head is the store's own.
+    struct Headed {
+        root: weir_tree::TreeHash,
+        is_held: bool,
+    }
+
+    impl Ledger for Headed {
+        fn named(&self) -> String {
+            format!("held {}", self.is_held)
+        }
+
+        fn holder(&self, _: &PublicKey) -> Result<Option<rollway_rules::counted::Holder>, String> {
+            Ok(None)
+        }
+
+        fn turns_on(&self) -> Vec<u64> {
+            vec![1]
+        }
+
+        fn held_to(&self, roots: &BTreeMap<u64, weir_tree::TreeHash>) -> Option<Arc<dyn Ledger>> {
+            Some(Arc::new(Headed {
+                root: self.root,
+                is_held: roots.get(&1) == Some(&self.root),
+            }))
+        }
+    }
+
+    /// A store whose ledger holds a head of its first event: it is read by the
+    /// ledger with the head where the head's root is the store's own, and
+    /// without it where it is another.
+    #[test]
+    fn a_ledgers_head_is_held_to_the_stores_tree() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let own = store.reading(|reading| reading.roots(&[1, 2])).await;
+            let own = own.unwrap();
+            assert_eq!(own.len(), 1);
+            let another = weir_tree::TreeHash([7; 32]);
+            for (root, is_held) in [(own[&1], true), (another, false)] {
+                let ledger = Headed {
+                    root,
+                    is_held: true,
+                };
+                let store = local_store(&kit).by_ledger(Arc::new(ledger));
+                let named = store.reading(|reading| Ok(reading.ledger.named())).await;
+                assert_eq!(named, Ok(format!("held {is_held}")));
+            }
         });
     }
 

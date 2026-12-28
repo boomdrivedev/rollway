@@ -27,6 +27,7 @@ impl Ledger for Members {
             member: "mbr-ada".to_owned(),
             after: 0,
             until: None,
+            unsure: None,
         }))
     }
 }

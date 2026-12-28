@@ -15,9 +15,12 @@
 //! gives a host a copy of one that weir-ledger reads, so the ledger of such
 //! a drive holds no key, and says so, and no act of a member counts there.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use rollway_rules::counted::{self, Checked, Holder, Place, StoreHead};
 use rollway_rules::Standing;
 use serde_json::Value;
@@ -27,8 +30,8 @@ use weir_attach::HeadWords;
 use weir_ledger::{At, Principal, Words};
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
 use weir_resident::sync::Attached;
+use weir_tree::TreeHash;
 
-use crate::drive::LOCAL;
 use crate::sign::PublicKey;
 use crate::store::open::{call_labels, Accounts};
 use crate::store::STORE;
@@ -63,6 +66,19 @@ pub trait Ledger: Send + Sync {
     /// it for a member, or why the ledger does not read.
     fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String>;
 
+    /// The sizes of the store's heads on which this read's answers turn, each
+    /// of which the caller proves by the store's own tree.
+    fn turns_on(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// The same read, by which no head proves an act that is not a head of
+    /// the store's own tree, whose root at each size that it holds `roots`
+    /// gives; none where the read stays as it is.
+    fn held_to(&self, _roots: &BTreeMap<u64, TreeHash>) -> Option<Arc<dyn Ledger>> {
+        None
+    }
+
     /// Checks an event of the drive's store as the rules do
     /// ([`counted::checked`]). The product has no other check; a test of the
     /// tables alone gives its own.
@@ -90,17 +106,98 @@ impl Ledger for Unread {
     }
 }
 
+/// The heads of the drive's own store that its ledger holds.
+#[derive(Clone, Default)]
+struct Heads {
+    /// Each head with its root in base64, as the ledger holds it.
+    held: Vec<(StoreHead, String)>,
+    /// The entry of the ledger up to which a head can change an answer: that
+    /// of its last key, or no entry where the ledger was not read to its
+    /// end, since each key then counts by the largest head.
+    turns_at: Option<u64>,
+    /// The entries of the heads that are no head of the store's own tree.
+    unproved: BTreeSet<u64>,
+}
+
+impl Heads {
+    /// The heads that can change an answer.
+    fn turned_on(&self) -> impl Iterator<Item = &(StoreHead, String)> {
+        let turns = |entry| self.turns_at.is_none_or(|last| entry < last);
+        self.held.iter().filter(move |(head, _)| turns(head.entry))
+    }
+
+    /// The same heads, held to the store's own tree, whose root at each size
+    /// that it holds `roots` gives.
+    fn held_to(&self, roots: &BTreeMap<u64, TreeHash>) -> Heads {
+        let is_proved = |(head, root): &(StoreHead, String)| {
+            let own = roots.get(&head.size);
+            own.is_some_and(|own| STANDARD.encode(own.0) == *root)
+        };
+        let unproved = self.turned_on().filter(|head| !is_proved(head));
+        Heads {
+            unproved: unproved.map(|(head, _)| head.entry).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The holder of a key of `member`, which the ledger registered at the
+    /// entry `registered` and revoked at `revoked`. A head that is not proved
+    /// makes no act count. An act that it says the store held before the key
+    /// was registered does not count by the key either.
+    fn holder(
+        &self,
+        member: String,
+        registered: u64,
+        revoked: Option<u64>,
+        incomplete: Option<&str>,
+    ) -> Holder {
+        let held = |takes: &dyn Fn(&StoreHead) -> bool| -> Vec<StoreHead> {
+            let heads = self.held.iter().map(|(head, _)| *head);
+            heads.filter(|head| takes(head)).collect()
+        };
+        let proved = held(&|head| !self.unproved.contains(&head.entry));
+        let before = held(&|head| head.entry < registered);
+        let before = before.iter().map(|head| head.size).max();
+        let holder = Holder::of(member, registered, revoked, &proved, incomplete);
+        Holder {
+            after: before.unwrap_or_default(),
+            ..holder
+        }
+    }
+
+    /// What names the heads that are not proved, or nothing where each is.
+    fn named(&self) -> String {
+        let entries: Vec<String> = self.unproved.iter().map(u64::to_string).collect();
+        match entries.as_slice() {
+            [] => String::new(),
+            entries => format!(", no head of the store at {}", entries.join(" ")),
+        }
+    }
+}
+
 /// An account's ledger, as the host's copy holds it up to its last head.
+#[derive(Clone)]
 struct OfAccount {
-    ledger: weir_ledger::Ledger,
+    ledger: Arc<weir_ledger::Ledger>,
     named: String,
-    /// The heads of the drive's own store.
-    heads: Vec<StoreHead>,
+    heads: Heads,
 }
 
 impl Ledger for OfAccount {
     fn named(&self) -> String {
-        self.named.clone()
+        format!("{}{}", self.named, self.heads.named())
+    }
+
+    fn turns_on(&self) -> Vec<u64> {
+        let heads = self.heads.turned_on();
+        heads.map(|(head, _)| head.size).collect()
+    }
+
+    fn held_to(&self, roots: &BTreeMap<u64, TreeHash>) -> Option<Arc<dyn Ledger>> {
+        Some(Arc::new(OfAccount {
+            heads: self.heads.held_to(roots),
+            ..self.clone()
+        }))
     }
 
     fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String> {
@@ -108,11 +205,10 @@ impl Ledger for OfAccount {
         let answer = answer.map_err(|behind| behind.to_string())?;
         match (answer.value, answer.stale) {
             (Some(held), stop) => Ok(match held.principal {
-                Principal::Member(member) => Some(Holder::of(
+                Principal::Member(member) => Some(self.heads.holder(
                     member,
                     held.registered,
                     held.revoked,
-                    &self.heads,
                     stop.map(|stop| stop.to_string()).as_deref(),
                 )),
                 Principal::Machine(_) | Principal::Host(_) => None,
@@ -174,7 +270,11 @@ impl Source {
         let ledger: Arc<dyn Ledger> = match accounts.ledger_of(drive) {
             None => Arc::new(Unread(NO_COPY.to_owned())),
             Some(attached) => {
-                match of_account(folders, drive, build, attached, &words(), held_for).await {
+                let store = Store {
+                    drive,
+                    is_synced: accounts.naming(drive).is_some(),
+                };
+                match of_account(folders, store, build, attached, &words(), held_for).await {
                     Ok(ledger) => Arc::new(ledger),
                     Err(why) => Arc::new(Unread(why)),
                 }
@@ -193,11 +293,20 @@ fn words() -> Words {
     Words::new(heads, call_labels())
 }
 
-/// The ledger of the account that `attached` names, read by `words` for the
-/// store of `drive`, or why it does not read.
+/// The store whose heads a read of the ledger takes.
+#[derive(Clone, Copy)]
+struct Store<'a> {
+    drive: &'a DriveId,
+    /// Whether the store has an object in the cloud, which alone then writes
+    /// its heads. Any host of the account can write a head that names itself.
+    is_synced: bool,
+}
+
+/// The ledger of the account that `attached` names, read by `words` for
+/// `store`, or why it does not read.
 async fn of_account(
     folders: &Folders,
-    drive: &DriveId,
+    store: Store<'_>,
     build: &Build,
     attached: Attached,
     words: &Words,
@@ -227,7 +336,7 @@ async fn of_account(
     };
     let read = match opened {
         Ok(copy) => {
-            let read = read_copy(&copy, drive, &attachment.host_id, words).await;
+            let read = read_copy(&copy, store, &attachment.host_id, words).await;
             // A lock still held at the end goes with the process, and what
             // was read stands.
             let _ = copy.shut().await;
@@ -242,10 +351,10 @@ async fn of_account(
 }
 
 /// The ledger that `copy` holds up to the newest head that it can take, for
-/// the store of `drive` on the host `host`.
+/// `store` on the host `host`.
 async fn read_copy(
     copy: &OpenStore,
-    drive: &DriveId,
+    store: Store<'_>,
     host: &str,
     words: &Words,
 ) -> Result<OfAccount, String> {
@@ -271,24 +380,30 @@ async fn read_copy(
     // The key events that a stop hides are not read, so it names the read too.
     let stop = ledger.stop();
     let stop = stop.map(|stop| format!(", read up to entry {}", stop.number));
+    let writer = (!store.is_synced).then_some(host);
     let is_ours = |head: &&weir_ledger::StoreHead| {
-        head.store == STORE
-            && head.drive == drive.as_str()
-            && (head.drive != LOCAL || head.host.as_deref() == Some(host))
+        head.store == STORE && head.drive == store.drive.as_str() && head.host.as_deref() == writer
     };
-    let heads = ledger.heads().iter().filter(is_ours).map(|head| StoreHead {
-        entry: head.entry,
-        size: head.size,
+    let heads = ledger.heads().iter().filter(is_ours).map(|head| {
+        let (entry, size) = (head.entry, head.size);
+        (StoreHead { entry, size }, head.root.clone())
     });
     Ok(OfAccount {
-        heads: heads.collect(),
+        heads: Heads {
+            held: heads.collect(),
+            turns_at: match stop {
+                Some(_) => None,
+                None => Some(last_key.unwrap_or_default()),
+            },
+            unproved: BTreeSet::new(),
+        },
         named: format!(
             "{} at entry {}{}",
             copy.id(),
             last_key.unwrap_or_default(),
             stop.unwrap_or_default()
         ),
-        ledger,
+        ledger: Arc::new(ledger),
     })
 }
 
@@ -438,16 +553,52 @@ pub(crate) mod given {
 mod tests {
     use super::given::Given;
     use super::*;
-    use crate::drive::local;
     use crate::sign::soft::{Made, SoftKey};
     use crate::store::open::tests::{build, folders};
     use rollway_rules::counted::Unsure;
     use weir_resident::kit::cloud::DOMAIN;
     use weir_resident::kit::{self, Cloud, Setup};
 
+    /// The heads of a store whose tree has the roots `roots`, at the entries 2
+    /// and 4 of a ledger that registers a key at 1, revokes it at 5, and
+    /// registers another at 3: the acts by the first that count are those of
+    /// the largest head that is the tree's own, and none by the second that
+    /// either head before it holds.
+    #[test]
+    fn a_head_that_is_not_the_stores() {
+        let root = |fill: u8| TreeHash([fill; 32]);
+        let head = |entry, size, fill: u8| {
+            let written = STANDARD.encode(root(fill).0);
+            (StoreHead { entry, size }, written)
+        };
+        let heads = Heads {
+            held: vec![head(2, 3, 3), head(4, 9, 9)],
+            turns_at: Some(5),
+            unproved: BTreeSet::new(),
+        };
+        let cases = [
+            // Each is the tree's own.
+            (vec![(3, root(3)), (9, root(9))], 9, 3, ""),
+            // The tree has another root at the second, or no event there.
+            (vec![(3, root(3)), (9, root(8))], 3, 3, "store at 4"),
+            (vec![(3, root(3))], 3, 3, "store at 4"),
+            (vec![(3, root(2)), (9, root(8))], 0, 3, "store at 2 4"),
+        ];
+        for (roots, until, after, named) in cases {
+            let held = heads.held_to(&roots.into_iter().collect());
+            assert!(held.named().ends_with(named), "{}", held.named());
+            assert_eq!(held.named().is_empty(), named.is_empty());
+            let first = held.holder("mbr-ada".to_owned(), 1, Some(5), None);
+            assert_eq!((first.after, first.until), (0, Some(until)));
+            let second = held.holder("mbr-sam".to_owned(), 3, None, None);
+            assert_eq!((second.after, second.until), (after, None));
+        }
+    }
+
     /// The host's copy of an account's ledger, from a stand-in for the cloud:
-    /// it holds a member's key, and no other. It holds the key still where the
-    /// cloud then gives no head. The two meet on a socket, so the test runs on
+    /// it holds a member's key, and no other, and of a synced store the heads
+    /// that its object wrote and none that a host did. It holds the key still
+    /// where the cloud then gives no head. The two meet on a socket, so the test runs on
     /// the real clock.
     #[test]
     fn the_copy_of_an_accounts_ledger() {
@@ -466,6 +617,21 @@ mod tests {
                     "at": "2026-12-14T09:00:00Z",
                 }),
             );
+            let drive = DriveId::new("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap();
+            let head = |size: u64| {
+                serde_json::json!({
+                    "store": STORE,
+                    "drive": drive.as_str(),
+                    "size": size,
+                    "root": STANDARD.encode([7; 32]),
+                    "checkpoint": "a note",
+                    "at": "2026-12-14T10:00:00Z",
+                })
+            };
+            cloud.write("v1.HourlyHeadWritten", head(2));
+            let mut hosts = head(40);
+            hosts["host"] = serde_json::json!("hst-21fe31dfa154a261626bf854046fd227");
+            cloud.write("v1.HeadWritten", hosts);
             let words = Words::new(HeadWords::new(DOMAIN, "example").unwrap(), call_labels());
             let host = kit.state().join("host");
             std::fs::create_dir_all(&host).unwrap();
@@ -475,8 +641,12 @@ mod tests {
                     cloud.keep_no_snapshot();
                 }
                 let attached = cloud.attached(&host, "acct-1");
-                let (folders, drive, build) = (folders(&kit), local(), build());
-                let read = of_account(&folders, &drive, &build, attached, &words, Duration::ZERO);
+                let (folders, build) = (folders(&kit), build());
+                let store = Store {
+                    drive: &drive,
+                    is_synced: true,
+                };
+                let read = of_account(&folders, store, &build, attached, &words, Duration::ZERO);
                 let ledger = read.await.unwrap_or_else(|why| panic!("{why}"));
                 let holder = Holder {
                     member: ada.clone(),
@@ -486,6 +656,13 @@ mod tests {
                 };
                 assert_eq!(ledger.holder(&key), Ok(Some(holder)));
                 assert_eq!(ledger.holder(&other), Ok(None));
+                let sizes: Vec<u64> = ledger
+                    .heads
+                    .held
+                    .iter()
+                    .map(|(head, _)| head.size)
+                    .collect();
+                assert_eq!(sizes, [2]);
             }
         });
     }

@@ -49,6 +49,8 @@ weir-sign.workspace = true
 weir-ledger.workspace = true
 # The head of the store's hash tree, which a signed act names.
 weir-tree.workspace = true
+# The roots of the store's heads as the ledger holds them.
+base64.workspace = true
 # Rollway's settings.
 toml.workspace = true
 # The moment of a proposal and of an answer, and of a launch.

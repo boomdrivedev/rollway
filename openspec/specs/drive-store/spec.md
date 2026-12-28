@@ -165,6 +165,20 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 - **WHEN** the host's copy of an account's ledger took a head that holds a member's key, and the cloud then gives no head
 - **THEN** the key is the member's still, and a key that the ledger does not hold is no member's
 
+### Requirement: Only a head of the store's own tree proves an act
+
+Of a store that syncs, Rollway SHALL take from the ledger only the heads that the store's own object in the cloud wrote, and none that names a host. Of any other store it SHALL take only the heads that its own host wrote. A head SHALL make an act count only where its root is the root of the store's own tree at its size. An act that a head says the store held before a key was registered SHALL not count by that key, whether or not the head is the tree's.
+
+#### Scenario: A head that a host wrote for a synced store
+
+- **WHEN** an account's ledger holds a head of a synced store's first 2 events from the store's object, and a head of 40 events that names a host
+- **THEN** Rollway takes the first alone
+
+#### Scenario: A head with another root
+
+- **WHEN** a ledger that revoked a key holds two heads of the store before that, and the second's root is not that of the store's tree at its size
+- **THEN** the key counts for the acts that the first head holds, and for none after them
+
 ### Requirement: A store opens whatever its ledger gives
 
 Where the drive's ledger does not read, no act of a member SHALL count, each SHALL be passed over with why, and the store SHALL open. Once the ledger registers or revokes a key, the next opening SHALL make the tables again from the store's log.

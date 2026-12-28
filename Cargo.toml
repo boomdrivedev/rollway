@@ -113,6 +113,9 @@ serde_json_canonicalizer = "=0.4.1"
 sha2 = "0.11"
 # Rollway's settings, which are TOML.
 toml = "1"
+# The root of a store's head, which the ledger holds in base64, at the
+# version that weir takes so that one build holds one copy.
+base64 = "0.22"
 # The moment of a launch and of a unit's entry, read from RFC 3339; the
 # command line adds the writing of one, and the host's clock.
 time = { version = "0.3", features = ["parsing"] }
