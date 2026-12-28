@@ -196,7 +196,14 @@ mod tests {
                 format!("{proposed:?}").contains(support::NOT_READ),
                 "{proposed:?}"
             );
-            let again = back::retry(&mut host, &Session::Place(None), "first", None, None).await;
+            let again = back::retry(
+                &mut host,
+                &Session::Place(None),
+                back::Named::Unit("first"),
+                None,
+                None,
+            )
+            .await;
             assert!(
                 format!("{again:?}").contains(support::NOT_READ),
                 "{again:?}"

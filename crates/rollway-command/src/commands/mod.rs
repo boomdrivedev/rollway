@@ -481,7 +481,10 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
         | Rule::WaitNotMerged => Some(PLAN),
-        Rule::UnitNotCameBack | Rule::LaunchNotLast => Some(STATUS),
+        Rule::UnitNotCameBack
+        | Rule::BoltNotCameBack
+        | Rule::BoltRetryNotAMembers
+        | Rule::LaunchNotLast => Some(STATUS),
         Rule::NamedTwice
         | Rule::LineAfterItself
         | Rule::PointsOffScale
@@ -850,7 +853,12 @@ mod tests {
         let table: [(Option<&str>, &[&str]); 5] = [
             (
                 Some("rollway status"),
-                &["unit-not-came-back", "launch-not-last"],
+                &[
+                    "unit-not-came-back",
+                    "bolt-not-came-back",
+                    "bolt-retry-not-a-members",
+                    "launch-not-last",
+                ],
             ),
             (Some("rollway proposals"), &["repository-waits"]),
             (

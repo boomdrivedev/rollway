@@ -427,7 +427,7 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 
 ### Requirement: The tables hold each try that merged nothing
 
-The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it.
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
 
 #### Scenario: A try read back
 

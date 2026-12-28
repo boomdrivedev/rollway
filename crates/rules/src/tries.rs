@@ -8,8 +8,11 @@
 //! for it. A retry queues it again, and its next launch is another try. A
 //! member's removal drops it with each queued unit that waits for it.
 //!
-//! The rules keep no try of a bolt, whose places its host reads from flume.
-//! They take a removal of a bolt alone.
+//! A bolt whose own launch was refused, dropped or canceled comes back too. It
+//! stays open, and its units wait on with it: none has its turn until a
+//! member's retry starts the bolt again, or a member's removal drops it. No
+//! agent answers for a bolt. A retry that names a request to merge answers
+//! the merge queue and no launch, and changes nothing here.
 
 use std::collections::BTreeSet;
 
@@ -25,7 +28,7 @@ use crate::proposing::View;
 use crate::signed::{canonical, sha256};
 use crate::verdict::{Refusal, Rule};
 
-/// A launch of a unit that ended with nothing merged.
+/// A launch of a unit or a bolt that ended with nothing merged.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Try {
     /// The launch, by its id.
@@ -88,6 +91,19 @@ impl Standing {
         let held = self.plan.unit(unit)?;
         let last = self.tries(unit).last();
         last.filter(|_| held.state == UnitState::CameBack)
+    }
+
+    /// The tries of the bolt `bolt` that merged nothing, in their order.
+    pub fn bolt_tries(&self, bolt: &str) -> &[Try] {
+        self.bolt_tries.get(bolt).map_or(&[], Vec::as_slice)
+    }
+
+    /// The try that brought the open bolt `bolt` back, where it waits for a
+    /// member's answer.
+    pub fn bolt_came_back(&self, bolt: &str) -> Option<&Try> {
+        let held = self.plan.bolt(bolt)?;
+        let last = self.bolt_tries(bolt).last();
+        last.filter(|_| held.is_open() && held.came_back)
     }
 
     /// Each unit that a removal of `work` takes with it, by its id, in
@@ -170,18 +186,14 @@ fn whole(unit: &Unit) -> Value {
 
 /// The end of a launch. A unit whose place landed, or had nothing left to
 /// do, has merged. Any other end brings it back, and so does the refusal of
-/// a launch that never started it. The end of a bolt's launch changes
-/// nothing of the plan.
+/// a launch that never started it.
 pub(crate) fn finish(standing: &mut Standing, end: &FinishTry) -> Result<(), Refusal> {
     let id = &end.work.id;
     if end.work.kind == WorkType::Bolt {
-        return known_bolt(&standing.plan, id);
+        return finish_bolt(standing, end);
     }
-    let outcome = match end.outcome {
-        Outcome::Landed | Outcome::Done => return merge(standing, id),
-        Outcome::Dropped => TryEnd::Dropped,
-        Outcome::Refused => TryEnd::Refused,
-        Outcome::Canceled => TryEnd::Canceled,
+    let Some(outcome) = nothing_merged(end.outcome) else {
+        return merge(standing, id);
     };
     let unit = known_unit(&standing.plan, id)?;
     match unit.state {
@@ -189,29 +201,66 @@ pub(crate) fn finish(standing: &mut Standing, end: &FinishTry) -> Result<(), Ref
         UnitState::Queued => turn_has_come(&standing.plan, unit)?,
         _ => return Err(not_started(unit)),
     }
-    if standing
-        .tries(id)
-        .iter()
-        .any(|each| each.launch == end.launch)
-    {
-        return Err(Refusal::new(
-            Rule::LaunchNotLast,
-            format!(
-                "the plan holds the end of the launch {} of {} already",
-                end.launch,
-                unit_words(unit)
-            ),
-        ));
+    not_held(standing.tries(id), end, &unit_words(unit))?;
+    let tries = standing.tries.entry(id.clone()).or_default();
+    tries.push(ended(end, outcome));
+    set(&mut standing.plan, id, UnitState::CameBack);
+    Ok(())
+}
+
+/// The end of a bolt's launch. One that merged nothing brings the open bolt
+/// back. One that landed asks nothing, and the bolt's close says that it
+/// merged. Of a bolt that is no longer open it changes nothing.
+fn finish_bolt(standing: &mut Standing, end: &FinishTry) -> Result<(), Refusal> {
+    let id = &end.work.id;
+    let bolt = known_bolt(&standing.plan, id)?;
+    if !bolt.is_open() {
+        return Ok(());
     }
-    standing.tries.entry(id.clone()).or_default().push(Try {
+    let outcome = nothing_merged(end.outcome);
+    if let Some(outcome) = outcome {
+        not_held(standing.bolt_tries(id), end, &bolt_words(bolt))?;
+        let tries = standing.bolt_tries.entry(id.clone()).or_default();
+        tries.push(ended(end, outcome));
+    }
+    set_back(&mut standing.plan, id, outcome.is_some());
+    Ok(())
+}
+
+/// How a launch that ended by `outcome` merged nothing, or none where it left
+/// its work merged.
+fn nothing_merged(outcome: Outcome) -> Option<TryEnd> {
+    match outcome {
+        Outcome::Landed | Outcome::Done => None,
+        Outcome::Dropped => Some(TryEnd::Dropped),
+        Outcome::Refused => Some(TryEnd::Refused),
+        Outcome::Canceled => Some(TryEnd::Canceled),
+    }
+}
+
+/// The try that `end` ended by `outcome`.
+fn ended(end: &FinishTry, outcome: TryEnd) -> Try {
+    Try {
         launch: end.launch.clone(),
         outcome,
         words: end.words.clone(),
         head: end.head.clone(),
         asked: None,
-    });
-    set(&mut standing.plan, id, UnitState::CameBack);
-    Ok(())
+    }
+}
+
+/// That `tries`, those of the work `named`, do not hold the launch of `end`.
+fn not_held(tries: &[Try], end: &FinishTry, named: &str) -> Result<(), Refusal> {
+    if !tries.iter().any(|each| each.launch == end.launch) {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::LaunchNotLast,
+        format!(
+            "the plan holds the end of the launch {} of {named} already",
+            end.launch
+        ),
+    ))
 }
 
 /// A unit merged: one that runs, and one that came back since, or that was
@@ -230,12 +279,11 @@ pub(crate) fn merge(standing: &mut Standing, id: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A unit that came back queued again, where its bolt still takes work. A bolt's place starts again with no
-/// change of the plan.
+/// A unit that came back queued again, where its bolt still takes work.
 pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
     let id = &retry.work.id;
     if retry.work.kind == WorkType::Bolt {
-        return bolt_open(&standing.plan, id).map(|_| ());
+        return retry_bolt(standing, retry);
     }
     let unit = known_unit(&standing.plan, id)?;
     if unit.state != UnitState::CameBack {
@@ -248,7 +296,7 @@ pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusa
             ),
         ));
     }
-    answers_last(standing, unit, Some(&retry.launch))?;
+    answers_last(standing.tries(id), &unit_words(unit), Some(&retry.launch))?;
     if let Some(bolt) = &unit.bolt {
         bolt_open(&standing.plan, bolt)?;
     }
@@ -263,8 +311,46 @@ pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusa
     Ok(())
 }
 
+/// A bolt that came back to be started again, by a member. A retry that names
+/// a request to merge answers the merge queue, whose launch has not ended, so
+/// it changes nothing.
+fn retry_bolt(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
+    let id = &retry.work.id;
+    let bolt = bolt_open(&standing.plan, id)?;
+    if retry.request_number.is_some() {
+        return Ok(());
+    }
+    let named = bolt_words(bolt);
+    if let Some(place) = &retry.place {
+        return Err(Refusal::new(
+            Rule::BoltRetryNotAMembers,
+            format!("the place {place} asks to try {named} again, and only a member can"),
+        ));
+    }
+    if !bolt.came_back {
+        let why = if standing.bolt_tries(id).is_empty() {
+            "no launch of it ended with nothing merged"
+        } else {
+            "its last launch that ended has its answer already"
+        };
+        return Err(Refusal::new(
+            Rule::BoltNotCameBack,
+            format!("{named} did not come back, so no try of it waits for an answer: {why}"),
+        ));
+    }
+    answers_last(standing.bolt_tries(id), &named, Some(&retry.launch))?;
+    let last = standing.bolt_tries.get_mut(id);
+    if let Some(last) = last.and_then(|tries| tries.last_mut()) {
+        last.asked.clone_from(&retry.words);
+    }
+    set_back(&mut standing.plan, id, false);
+    Ok(())
+}
+
 /// Work removed from the plan with each unit that goes with it. A bolt that
-/// this leaves with nothing to do and nothing merged is dropped with it.
+/// this leaves with nothing to do and nothing merged is dropped with it. A
+/// removal of a bolt is taken whichever launch it names, since a host that
+/// launches its bolts itself writes no end of them.
 pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Refusal> {
     let id = &remove.work.id;
     let (named, bolt) = match remove.work.kind {
@@ -273,7 +359,8 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
             if !matches!(unit.state, UnitState::Queued | UnitState::CameBack) {
                 return Err(not_queued(unit));
             }
-            answers_last(standing, unit, remove.launch.as_ref())?;
+            let launch = remove.launch.as_ref();
+            answers_last(standing.tries(id), &unit_words(unit), launch)?;
             (unit_words(unit), unit.bolt.clone())
         }
         WorkType::Bolt => {
@@ -378,6 +465,7 @@ fn drop_bolt(plan: &mut Plan, id: &str) {
     };
     bolt.state = BoltState::Dropped;
     bolt.held = false;
+    bolt.came_back = false;
     let repository = bolt.repository.clone();
     plan.dequeue(&repository, id);
 }
@@ -388,20 +476,27 @@ fn set(plan: &mut Plan, id: &str, state: UnitState) {
     }
 }
 
-fn known_bolt(plan: &Plan, id: &str) -> Result<(), Refusal> {
+/// Has the bolt `id` wait for a member's answer, or no more.
+fn set_back(plan: &mut Plan, id: &str, came_back: bool) {
+    if let Some(bolt) = plan.bolt_mut(id) {
+        bolt.came_back = came_back;
+    }
+}
+
+fn known_bolt<'a>(plan: &'a Plan, id: &str) -> Result<&'a Bolt, Refusal> {
     let unknown = || {
         Refusal::new(
             Rule::BoltNotOpen,
             format!("bolt {id} is no bolt of the plan"),
         )
     };
-    plan.bolt(id).map(|_| ()).ok_or_else(unknown)
+    plan.bolt(id).ok_or_else(unknown)
 }
 
-/// That an answer about `unit` names its last launch that ended, or none
-/// where none has.
-fn answers_last(standing: &Standing, unit: &Unit, named: Option<&String>) -> Result<(), Refusal> {
-    let last = standing.tries(&unit.id).last().map(|last| &last.launch);
+/// That an answer about `work`, whose tries are `tries`, names its last launch
+/// that ended, or none where none has.
+fn answers_last(tries: &[Try], work: &str, named: Option<&String>) -> Result<(), Refusal> {
+    let last = tries.last().map(|last| &last.launch);
     if last == named {
         return Ok(());
     }
@@ -409,9 +504,8 @@ fn answers_last(standing: &Standing, unit: &Unit, named: Option<&String>) -> Res
     Err(Refusal::new(
         Rule::LaunchNotLast,
         format!(
-            "this answers {}, and the last launch of {} that ended is {}",
+            "this answers {}, and the last launch of {work} that ended is {}",
             words(named),
-            unit_words(unit),
             words(last)
         ),
     ))

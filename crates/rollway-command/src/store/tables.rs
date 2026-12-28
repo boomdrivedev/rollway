@@ -28,7 +28,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use weir_tree::TreeHash;
 
-/// The store's twenty-one tables, in the order in which a materializer gives
+/// The store's twenty-two tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -42,6 +42,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("goal"))
             .column(Column::text("state"))
             .column(Column::boolean("held"))
+            .column(Column::boolean("came_back"))
             .column(Column::integer("line").nullable())
             .column(Column::text("proposal").nullable())
             .column(Column::text("branch").nullable())
@@ -220,6 +221,17 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("retried").nullable()),
+        // Each try of a bolt that merged nothing, as `unit_tries` holds a
+        // unit's. Rollway's store holds no place of a bolt.
+        Table::new("bolt_tries")
+            .column(Column::text("bolt").primary_key())
+            .column(Column::integer("number").primary_key())
+            .column(Column::text("launch"))
+            .column(Column::text("outcome"))
+            .column(Column::text("words").nullable())
+            .column(Column::text("head").nullable())
+            .column(Column::text("asked").nullable())
+            .column(Column::text("retried").nullable()),
         table_of_acts(PASSED_OVER),
         // Each act that nothing can judge, as the drive's ledger does not
         // read or is not known up to it. The other tables hold it as its
@@ -229,8 +241,8 @@ pub fn tables() -> Vec<Table> {
         // The position in flume's store of the drive, in one row, whose
         // `id` is 0: the greatest `seq` of the store's unit runs that the
         // rules took. A run takes no signature, so one that they passed over
-        // moves nothing, and nor does the end of a bolt's launch, which they
-        // take whatever it says (a-reader-keeps-its-own-position).
+        // moves nothing, and nor does the end of a bolt's launch, whose number
+        // they do not check (a-reader-keeps-its-own-position).
         Table::new("flume_position")
             .column(Column::integer("id").primary_key())
             .column(Column::integer("seq")),
@@ -384,7 +396,7 @@ struct Shape {
 }
 
 /// The tables that hold the standing, in the order of [`tables`].
-const SHAPES: [Shape; 14] = [
+const SHAPES: [Shape; 15] = [
     Shape {
         table: "bolts",
         keys: &["bolt"],
@@ -396,6 +408,7 @@ const SHAPES: [Shape; 14] = [
             "held",
             "line",
             "policy",
+            "came_back",
         ],
     },
     Shape {
@@ -479,6 +492,11 @@ const SHAPES: [Shape; 14] = [
         keys: &["unit", "number"],
         columns: &["launch", "outcome", "words", "head", "asked"],
     },
+    Shape {
+        table: "bolt_tries",
+        keys: &["bolt", "number"],
+        columns: &["launch", "outcome", "words", "head", "asked"],
+    },
 ];
 
 /// One part of a row's key, ordered as SQLite orders it.
@@ -547,8 +565,8 @@ fn claim(cited: &str) -> [SqlValue; 2] {
 }
 
 /// The rows of each table of [`SHAPES`] that `standing` gives.
-fn rows(standing: &Standing) -> [Rows; 14] {
-    let mut tables: [Rows; 14] = Default::default();
+fn rows(standing: &Standing) -> [Rows; 15] {
+    let mut tables: [Rows; 15] = Default::default();
     let plan = &standing.plan;
     let mut lines = BTreeMap::new();
     for line in plan.lines.values() {
@@ -571,6 +589,7 @@ fn rows(standing: &Standing) -> [Rows; 14] {
                         SqlValue::Integer(number(*index as u64))
                     }),
                 bolt.policy.as_ref().map_or(SqlValue::Null, word),
+                boolean(bolt.came_back),
             ],
         );
     }
@@ -682,18 +701,20 @@ fn rows(standing: &Standing) -> [Rows; 14] {
             ],
         );
     }
-    for (unit, tries) in &standing.tries {
-        for (index, each) in tries.iter().enumerate() {
-            tables[13].insert(
-                vec![key(unit), position(index + 1)],
-                vec![
-                    text(&each.launch),
-                    word(&each.outcome),
-                    optional(each.words.as_deref()),
-                    optional(each.head.as_deref()),
-                    optional(each.asked.as_deref()),
-                ],
-            );
+    for (table, of_work) in [(13, &standing.tries), (14, &standing.bolt_tries)] {
+        for (work, tries) in of_work {
+            for (index, each) in tries.iter().enumerate() {
+                tables[table].insert(
+                    vec![key(work), position(index + 1)],
+                    vec![
+                        text(&each.launch),
+                        word(&each.outcome),
+                        optional(each.words.as_deref()),
+                        optional(each.head.as_deref()),
+                        optional(each.asked.as_deref()),
+                    ],
+                );
+            }
         }
     }
     tables
@@ -905,7 +926,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT bolt, repository, name, goal, state, held, line, policy FROM bolts ORDER BY bolt",
+        "SELECT bolt, repository, name, goal, state, held, line, policy, came_back FROM bolts ORDER BY bolt",
     )? {
         let id = text_of(table, &row, "bolt")?;
         let policy = match optional_of(table, &row, "policy")? {
@@ -920,6 +941,7 @@ pub fn standing<E: Display>(
             held: boolean_of(table, &row, "held")?,
             policy,
             approvals: approvals.remove(&id).unwrap_or_default(),
+            came_back: boolean_of(table, &row, "came_back")?,
             bolt: id,
         };
         if let Some(line) = row.get("line").and_then(Value::as_i64) {
@@ -1166,15 +1188,34 @@ pub fn standing<E: Display>(
         });
     }
 
+    let tries = tries_of(&query, "unit_tries", "unit")?;
+    let bolt_tries = tries_of(&query, "bolt_tries", "bolt")?;
+    let mut standing = Standing {
+        plan,
+        proposals,
+        elaborations,
+        owners,
+        tries,
+        bolt_tries,
+    };
+    standing.normalize();
+    Ok(standing)
+}
+
+/// The tries that `table` holds, in their order, by the work that its column
+/// `work` names.
+fn tries_of<E: Display>(
+    query: &impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+    table: &str,
+    work: &str,
+) -> Result<BTreeMap<String, Vec<Try>>, String> {
+    let sql = format!(
+        "SELECT {work}, launch, outcome, words, head, asked FROM {table} ORDER BY {work}, number"
+    );
     let mut tries: BTreeMap<String, Vec<Try>> = BTreeMap::new();
-    let table = "unit_tries";
-    for row in read(
-        &query,
-        table,
-        "SELECT unit, launch, outcome, words, head, asked FROM unit_tries ORDER BY unit, number",
-    )? {
+    for row in read(query, table, &sql)? {
         tries
-            .entry(text_of(table, &row, "unit")?)
+            .entry(text_of(table, &row, work)?)
             .or_default()
             .push(Try {
                 launch: text_of(table, &row, "launch")?,
@@ -1184,16 +1225,7 @@ pub fn standing<E: Display>(
                 asked: optional_of(table, &row, "asked")?,
             });
     }
-
-    let mut standing = Standing {
-        plan,
-        proposals,
-        elaborations,
-        owners,
-        tries,
-    };
-    standing.normalize();
-    Ok(standing)
+    Ok(tries)
 }
 
 /// Why a proposal is due, as a row of `proposal_reasons` holds it.

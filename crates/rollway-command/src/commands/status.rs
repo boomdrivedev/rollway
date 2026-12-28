@@ -1,10 +1,11 @@
-//! `rollway status`: first what waits for a person, each unit that came back
-//! with how its launch ended and each bolt whose place was dropped or whose
+//! `rollway status`: first what waits for a person, each unit and each bolt that
+//! came back with how its launch ended, and each bolt whose place was dropped or whose
 //! merge failed, with the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
 //! what is still to start. Rollway's store holds each end of a unit, and
 //! flume says where a bolt's place stands, on a drive with no cloud.
 
+use rollway_rules::records::branch;
 use rollway_rules::UnitState;
 use serde_json::{json, Value};
 
@@ -26,6 +27,7 @@ pub async fn status(host: &mut Host) -> Outcome {
         .into_iter()
         .map(|(_, change)| change)
         .collect();
+    waiting.extend(back::bolts(host, &standing));
     if idle.is_some() {
         waiting.extend(bolts::waiting(host, &standing, &runs));
     }
@@ -51,7 +53,13 @@ pub async fn status(host: &mut Host) -> Outcome {
                 let waited = plan.unit(id);
                 waited.is_none_or(|waited| waited.state != UnitState::Merged)
             });
-            let waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
+            let mut waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
+            // Its bolt came back, so it waits for the bolt's answer first.
+            let bolt = unit.bolt.as_ref();
+            let bolt = bolt.filter(|bolt| standing.bolt_came_back(bolt).is_some());
+            if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
+                waits.insert(0, branch(&bolt.name));
+            }
             let line = format!("{word:<9} {}  {}", unit.name, waits_words(&waits));
             text.push_str(&format!("{}\n", line.trim_end()));
             json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits})

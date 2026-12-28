@@ -378,6 +378,15 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
 
+### Requirement: rollway status gives each bolt that came back
+
+After the units that came back, `rollway status` SHALL give each bolt that the store holds as back, with how its launch ended, the words of that end, `rollway retry --bolt` and `rollway drop --bolt`. Each queued unit of such a bolt SHALL wait for the bolt first.
+
+#### Scenario: A bolt that came back
+
+- **WHEN** the store holds the refused end of a bolt's launch, and `rollway status` is run
+- **THEN** it names the bolt with the words of the refusal and both commands, and each queued unit of the bolt as waiting for the bolt
+
 ### Requirement: rollway retry tries a unit again
 
 `rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
@@ -392,6 +401,15 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 - **WHEN** a person runs `rollway retry`, and the drive's ledger holds the key that timber names for no member
 - **THEN** the retry is refused, naming the key's fingerprint and `--place`, and the unit stays as it came back
 
+### Requirement: rollway retry tries a bolt again
+
+`rollway retry --bolt` SHALL ask for a bolt that came back to be tried again, as a member alone.
+
+#### Scenario: An agent asks for a bolt
+
+- **WHEN** an agent with a place runs `rollway retry --bolt` on a bolt that came back
+- **THEN** the retry is refused, since only a member tries a bolt again, and the store gains no event
+
 ### Requirement: rollway drop takes work out of the plan
 
 `rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
@@ -403,7 +421,7 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 

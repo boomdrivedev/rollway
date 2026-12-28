@@ -22,7 +22,7 @@ use std::sync::Arc;
 use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
-use crate::commands::back::Dropping as Dropped;
+use crate::commands::back::Named;
 use crate::commands::follow::{Followed, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
@@ -144,18 +144,24 @@ enum Command {
     /// Drop one part of a waiting proposal, or with --unit or --bolt work of
     /// the plan that came back or never started, signed by your key
     Drop(Dropping),
-    /// What waits for you, each unit that came back with how it ended and
-    /// the commands that answer it, then what runs and what is to start
+    /// What waits for you, each unit and bolt that came back with how it
+    /// ended and the commands that answer it, then what runs and what is to start
     Status,
-    /// Try a unit again that came back, with what is known of it. In a
-    /// session with a place, an agent's, the place asks
+    /// Try a unit again that came back, with what is known of it, or with
+    /// --bolt a bolt. In a session with a place, an agent's, the place asks,
+    /// for a unit alone
     Retry {
         /// The unit, by its name or its id
-        unit: String,
-        /// Words for the next try, which its brief then holds
+        #[arg(required_unless_present = "bolt")]
+        unit: Option<String>,
+        /// The bolt instead, by its name or its id, whose launch was refused
+        /// or whose place was dropped
+        #[arg(long, conflicts_with = "unit")]
+        bolt: Option<String>,
+        /// Words for the next try, which a unit's brief then holds
         #[arg(long)]
         words: Option<String>,
-        /// The repository of the unit, as owner/name
+        /// The repository of the unit or the bolt, as owner/name
         #[arg(long)]
         repository: Option<String>,
         /// The place that asks, by its id
@@ -760,8 +766,8 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
             bolt,
             repository,
         }) => {
-            let work = unit.as_deref().map(Dropped::Unit);
-            let work = work.or(bolt.as_deref().map(Dropped::Bolt));
+            let work = unit.as_deref().map(Named::Unit);
+            let work = work.or(bolt.as_deref().map(Named::Bolt));
             let dropped = match work {
                 None => answer(host, Given::Drop, answering).await,
                 Some(work) => {
@@ -774,13 +780,18 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
         Command::Status => commands::status::status(host).await,
         Command::Retry {
             unit,
+            bolt,
             words,
             repository,
             place,
         } => {
             let session = Session::of(place, variable(FLUME_PLACE_ID), variable(FLUME_PLACE));
             let (repository, words) = (repository.as_deref(), words.as_deref());
-            let asked = commands::back::retry(host, &session, &unit, repository, words);
+            let work = match (&bolt, &unit) {
+                (Some(bolt), _) => Named::Bolt(bolt),
+                (None, unit) => Named::Unit(unit.as_deref().unwrap_or_default()),
+            };
+            let asked = commands::back::retry(host, &session, work, repository, words);
             asked.await.map(Written::returned)
         }
         Command::Bolt(OnBolt::Policy {
@@ -1093,6 +1104,13 @@ mod tests {
                 "--place",
                 place,
             ],
+            &[
+                "retry",
+                "--bolt",
+                "the-bolt",
+                "--words",
+                "The policy is mended.",
+            ],
             &["status"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
             &["bolt", "policy", "the-bolt", "manual", "--place", place],
@@ -1103,6 +1121,8 @@ mod tests {
             &["approve", "0a1b", "--bolt", "the-bolt"][..],
             &["drop", "0a1b", "--unit", "first"],
             &["drop", "--unit", "first", "--bolt", "the-bolt"],
+            &["retry"],
+            &["retry", "first", "--bolt", "the-bolt"],
             &["drop", "--repository", "boomdrivedev/rollway"],
             &["approve", "--artifact", commit],
             &["approve", "0a1b", "--artifact", commit],

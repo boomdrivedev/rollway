@@ -170,6 +170,7 @@ impl View {
                         held: false,
                         policy: None,
                         approvals: Vec::new(),
+                        came_back: false,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -1093,6 +1094,7 @@ mod tests {
             held: false,
             policy: None,
             approvals: Vec::new(),
+            came_back: false,
         });
         standing
             .plan

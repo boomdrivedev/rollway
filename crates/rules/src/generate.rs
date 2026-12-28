@@ -31,6 +31,7 @@ use crate::act::{
 use crate::events::{v1, v2, v4, v5};
 use crate::proposing::View;
 use crate::signed::{part_hash, proposal_hash, FORMAT};
+use crate::tries::Try;
 use crate::{
     judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
     Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
@@ -213,7 +214,8 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     // so that most acts are taken.
     // Twenty-five kinds, so that some kinds of each of the top nibbles 0xe
     // and 0xf, which a proposal reads, are a proposal.
-    let came_back = !units_in(standing, UnitState::CameBack).is_empty();
+    let came_back = !units_in(standing, UnitState::CameBack).is_empty()
+        || open.iter().any(|bolt| bolt.came_back);
     let kind = match seed.kind % 25 {
         16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         17 | 18 | 20 if !waiting => 0,
@@ -294,15 +296,31 @@ fn unit_of(standing: &Standing, states: &[UnitState], at: u8) -> Work {
     }
 }
 
+/// The tries of `work` that merged nothing.
+fn tries_of<'a>(standing: &'a Standing, work: &Work) -> &'a [Try] {
+    match work.kind {
+        WorkType::Unit => standing.tries(&work.id),
+        WorkType::Bolt => standing.bolt_tries(&work.id),
+    }
+}
+
+/// `bolt` as work.
+fn bolt_work(bolt: &Bolt) -> Work {
+    Work {
+        id: bolt.bolt.clone(),
+        kind: WorkType::Bolt,
+    }
+}
+
 /// The last launch of `work` that ended, or its next where none has.
 fn last_launch(standing: &Standing, work: &Work) -> String {
-    let last = standing.tries(&work.id).last();
+    let last = tries_of(standing, work).last();
     let next = || launch_id("local", work.kind, &work.id, 1);
     last.map_or_else(next, |last| last.launch.clone())
 }
 
-/// The end of a launch of a unit, mostly of one that runs, and now and then
-/// one that the plan holds already.
+/// The end of a launch of a unit, mostly of one that runs, or now and then of
+/// a bolt, and now and then one that the plan holds already.
 fn finish_try(standing: &Standing, seed: &Seed) -> Act {
     use Outcome::{Canceled, Done, Dropped, Landed, Refused};
     let states: &[UnitState] = if seed.b.is_multiple_of(4) {
@@ -310,8 +328,11 @@ fn finish_try(standing: &Standing, seed: &Seed) -> Act {
     } else {
         &[UnitState::Started, UnitState::CameBack]
     };
-    let work = unit_of(standing, states, seed.a);
-    let attempt = standing.tries(&work.id).len() + 1;
+    let work = match pick(&open_bolts(standing), seed.a) {
+        Some(bolt) if seed.b % 4 == 1 => bolt_work(bolt),
+        _ => unit_of(standing, states, seed.a),
+    };
+    let attempt = tries_of(standing, &work).len() + 1;
     let launch = if seed.d.is_multiple_of(8) {
         last_launch(standing, &work)
     } else {
@@ -327,9 +348,16 @@ fn finish_try(standing: &Standing, seed: &Seed) -> Act {
     })
 }
 
-/// A retry of a unit that came back, now and then of another launch.
+/// A retry of a unit or a bolt that came back, now and then of another launch,
+/// or of a bolt's failed merge.
 fn retry(standing: &Standing, seed: &Seed) -> Act {
-    let work = unit_of(standing, &[UnitState::CameBack], seed.a);
+    let has_unit = !units_in(standing, UnitState::CameBack).is_empty();
+    let back = open_bolts(standing).into_iter().find(|bolt| bolt.came_back);
+    let work = match back {
+        Some(bolt) if seed.b.is_multiple_of(2) || !has_unit => bolt_work(bolt),
+        _ => unit_of(standing, &[UnitState::CameBack], seed.a),
+    };
+    let is_of_merge = work.kind == WorkType::Bolt && seed.b.is_multiple_of(8);
     let launch = if seed.d.is_multiple_of(8) {
         launch_id("local", work.kind, &work.id, 9)
     } else {
@@ -339,6 +367,8 @@ fn retry(standing: &Standing, seed: &Seed) -> Act {
         work,
         launch,
         words: seed.c.is_multiple_of(2).then(|| "Read the log.".to_owned()),
+        request_number: is_of_merge.then_some(1),
+        place: (!seed.d.is_multiple_of(2)).then(|| PLACE.to_owned()),
     })
 }
 
@@ -346,10 +376,7 @@ fn retry(standing: &Standing, seed: &Seed) -> Act {
 /// and then one that names no unit that goes with it, or another hash.
 fn remove(standing: &Standing, seed: &Seed) -> Act {
     let work = match pick(&open_bolts(standing), seed.b) {
-        Some(bolt) if seed.c.is_multiple_of(4) => Work {
-            id: bolt.bolt.clone(),
-            kind: WorkType::Bolt,
-        },
+        Some(bolt) if seed.c.is_multiple_of(4) => bolt_work(bolt),
         _ => unit_of(standing, &[UnitState::CameBack, UnitState::Queued], seed.a),
     };
     let hash = standing
@@ -357,8 +384,7 @@ fn remove(standing: &Standing, seed: &Seed) -> Act {
         .filter(|_| !seed.d.is_multiple_of(16));
     Act::Remove(Remove {
         work_hash: hash.unwrap_or_else(|| "0".repeat(64)),
-        launch: standing
-            .tries(&work.id)
+        launch: tries_of(standing, &work)
             .last()
             .map(|last| last.launch.clone()),
         dependents: if seed.d % 16 == 1 {
@@ -1137,8 +1163,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(retry),
             json!({
                 "member": by_member.then_some(MEMBER),
-                "place": (!by_member).then_some(PLACE),
-                "request_number": null,
                 "at": at,
             }),
         ),

@@ -34,6 +34,10 @@ pub struct Standing {
     /// `elaborations` is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tries: BTreeMap<String, Vec<Try>>,
+    /// The tries that merged nothing of each bolt that has one, by the
+    /// bolt's id, kept apart from the units' as `tries` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bolt_tries: BTreeMap<String, Vec<Try>>,
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent
@@ -121,6 +125,12 @@ pub struct Bolt {
     /// the text where empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approvals: Vec<Approval>,
+    /// Whether its last launch ended with nothing merged, so that it waits
+    /// for a member's answer: try again, or drop
+    /// (a-unit-that-came-back-is-tried-again-or-dropped). Left out of the
+    /// text where it did not, as `policy` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub came_back: bool,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks

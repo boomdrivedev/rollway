@@ -144,6 +144,24 @@ A retry SHALL queue a unit that came back, and SHALL name the unit's last launch
 - **WHEN** a removal of a unit names no unit, and a queued unit waits for it
 - **THEN** the rules refuse it under the rule that the dependents differ
 
+### Requirement: A bolt that came back is tried again or dropped by a member
+
+The end of an open bolt's launch SHALL bring the bolt back where it was dropped, refused or canceled. The bolt SHALL stay open, its units SHALL stay as they are, and none of them SHALL have its turn, until a member's retry of the bolt or a removal.
+
+#### Scenario: A bolt whose launch was refused
+
+- **WHEN** a bolt's launch ends refused, and a member's retry of the bolt is judged and then a second
+- **THEN** nothing of the bolt is due before the first, the bolt's place is due after it, and the rules refuse the second under the rule that a bolt did not come back
+
+### Requirement: A bolt's retry answers its last end, and is a member's
+
+The rules SHALL refuse a retry of a bolt that did not come back, one from an agent's place, and one that names another launch than the bolt's last that ended. A retry that names a request to merge SHALL be taken while the bolt is open, and SHALL change nothing.
+
+#### Scenario: An agent's retry of a bolt
+
+- **WHEN** a bolt came back, and a retry of it that names a place is judged
+- **THEN** the rules refuse it, since a bolt's retry is a member's, and the bolt still waits for its answer
+
 ### Requirement: A removal counts only by its member's signature
 
 A removal SHALL count only where it is an act of the form `rollway-act/1` that a key signed which the drive's ledger holds for a member, by the check that a member's answer has. One that does not count SHALL be refused under `act-not-counted` and SHALL drop nothing.

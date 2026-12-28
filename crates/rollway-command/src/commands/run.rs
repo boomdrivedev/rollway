@@ -1129,6 +1129,7 @@ pub(super) mod tests {
             held: false,
             policy: None,
             approvals: Vec::new(),
+            came_back: false,
         }
     }
 

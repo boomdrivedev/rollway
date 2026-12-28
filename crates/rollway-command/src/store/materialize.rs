@@ -236,7 +236,7 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
         Err(refusal) => vec![passed(context, refusal.rule, &refusal.words)],
         Ok(not_judged) => {
             let seq = event.args["seq"].as_i64();
-            // The end of a bolt's launch changes nothing, so the rules take any.
+            // The rules check no number of the end of a bolt's launch.
             let is_of_bolt = matches!(&act, Act::FinishTry(end) if end.work.kind == WorkType::Bolt);
             let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()) && !is_of_bolt);
             let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
@@ -643,12 +643,20 @@ fn event_columns(
         )],
         Act::FinishTry(end) => finished(&end.work, args, before, after),
         Act::Retry(retry) => {
-            let (unit, launch) = (retry.work.id.clone(), retry.launch.clone());
+            // One that answers a request to merge answers no try.
+            if retry.request_number.is_some() {
+                return Vec::new();
+            }
+            let (id, launch) = (retry.work.id.clone(), retry.launch.clone());
+            let sql = match retry.work.kind {
+                WorkType::Unit => "UPDATE unit_tries SET retried = ? WHERE unit = ? AND launch = ?",
+                WorkType::Bolt => "UPDATE bolt_tries SET retried = ? WHERE bolt = ? AND launch = ?",
+            };
             vec![SqlStatement::new(
-                "UPDATE unit_tries SET retried = ? WHERE unit = ? AND launch = ?",
+                sql,
                 [
                     argument(args, "at"),
-                    SqlValue::Text(unit),
+                    SqlValue::Text(id),
                     SqlValue::Text(launch),
                 ],
             )]
