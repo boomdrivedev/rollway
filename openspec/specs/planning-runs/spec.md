@@ -141,6 +141,34 @@ The run SHALL write each act through Rollway's store, judged at the head of the 
 - **WHEN** `rollway planning propose` runs in a git worktree on answers that clash nowhere
 - **THEN** the branch holds one new commit, of `.rollway-planning/proposed.json` alone, naming the proposal that the store holds, and the command exits 0
 
+### Requirement: A run of every due rule writes which repositories it planned
+
+Where the brief gives a repository's `boom_point`, `propose` and `change` SHALL write one `v3.RepositoriesPlanned` that names each such repository, the point and the brief's place. It SHALL be the last event of the run's last write, or a write by itself where the run proposes nothing. A run SHALL write none at its start, and none where it fails, clashes or is refused.
+
+#### Scenario: Nothing to build
+
+- **WHEN** a run of every due rule finds that each needs no work
+- **THEN** the store holds one `v3.RepositoriesPlanned` with the brief's point, and no more where the step runs again
+
+#### Scenario: A run that proposes and names its repository
+
+- **WHEN** a run of every due rule makes a proposal
+- **THEN** `v3.RepositoriesPlanned` is the last event that it writes
+
+### Requirement: A run names no repository of which it left a rule
+
+A run SHALL name no repository whose brief gives no `boom_point`, since its rules were chosen. It SHALL name none where it leaves a rule for later: one with no intent in progress, or one whose unit stays on another version.
+
+#### Scenario: A run of chosen rules
+
+- **WHEN** an ask names one rule, and its run finds that the rule needs no work
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
+#### Scenario: A rule left for later
+
+- **WHEN** a run of every due rule leaves one unplanned, since its intent is only proposed
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
 ### Requirement: A step run again proposes nothing twice
 
 A planning command that runs again on the same files SHALL end as it did, also where its files are committed as it would write them. Where the store holds the first write of the run's acts, `propose` and `change` SHALL write only the writes that the store does not hold, with the ids that they had.
@@ -544,7 +572,7 @@ For each due rule that `plan.json` says needs no work, `rollway planning change`
 #### Scenario: A rule that main holds
 
 - **WHEN** the one new rule of a run holds already, as `plan.json` says with why
-- **THEN** the command says why under the rule and its intent, exits 0, and the store holds no new event
+- **THEN** the command says why under the rule and its intent, exits 0, and the store holds no new event but which repositories the run planned, where its brief held every due rule
 
 #### Scenario: One rule with a unit and one with none
 

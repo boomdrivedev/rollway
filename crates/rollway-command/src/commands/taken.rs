@@ -4,10 +4,13 @@
 //!
 //! The plan and its proposals come from Rollway's store, where the drive has
 //! one, and the planning runs from the places that flume holds on this host,
-//! each with the files that its run left. A run of another host that found
-//! nothing to build is in neither, so an ask here does not say it.
+//! each with the files that its run left. A run of another host that planned
+//! every due rule of the repository left the entry of Boom to which it did in
+//! Rollway's store, also where it found nothing to build.
 
-use rollway_rules::waiting::{waiting, Accepted, Binds, CameTo, Given, Is, Named, Run, Stands};
+use rollway_rules::waiting::{
+    waiting, Accepted, Binds, CameTo, Given, Is, Named, PlannedTo, Run, Stands,
+};
 use rollway_rules::UnitState;
 use serde_json::json;
 
@@ -15,6 +18,7 @@ use super::ask::{ended, planned, Ended, KIND};
 use super::follow::Followed;
 use super::planning::Proposed;
 use super::{Answer, Host};
+use crate::boom;
 use crate::flume::{self, Listed};
 use crate::planning::commit::{self, FOUND, PROPOSED};
 use crate::planning::find::Found;
@@ -27,26 +31,43 @@ use crate::planning::open::OpenPlan;
 pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let claims = run.given.as_ref().map_or(&[][..], |given| &given.claims);
     let mut unread = Vec::new();
-    let units = units(host, &run.repository).await.unwrap_or_else(|why| {
+    let (units, planned_to) = held(host, &run.repository).await.unwrap_or_else(|why| {
         unread.push(why);
-        Vec::new()
+        (Vec::new(), None)
     });
     let runs = runs(host, run, claims).unwrap_or_else(|why| {
         unread.push(why);
         Vec::new()
     });
-    let rules = claims.iter().map(|claim| Accepted {
-        rule: claim.clone(),
-        binds: Binds::Repositories(vec![run.repository.clone()]),
+    let mut rules = Vec::new();
+    for claim in claims {
+        // Boom is asked only where a run planned to an entry of its store.
+        let accepted_in = match planned_to {
+            Some(_) => boom::accepted_in(&*host.run, claim, host.store.drive().as_str()),
+            None => Ok(None),
+        };
+        rules.push(Accepted {
+            rule: claim.clone(),
+            binds: Binds::Repositories(vec![run.repository.clone()]),
+            accepted_in: accepted_in.unwrap_or_else(|why| {
+                unread.push(why);
+                None
+            }),
+        });
+    }
+    let planned = planned_to.map(|boom_point| PlannedTo {
+        repository: run.repository.clone(),
+        boom_point,
     });
     let stands = waiting(&Given {
-        rules: rules.collect(),
+        rules,
         repositories: vec![run.repository.clone()],
         units: vec![Named {
             repository: run.repository.clone(),
             rules: units,
         }],
         runs,
+        planned: planned.into_iter().collect(),
     });
     let mut already: Vec<&Stands> = Vec::new();
     for stands in &stands.rules {
@@ -77,14 +98,22 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
 
 /// The rules that the units of `repository` name: those of the plan but the
 /// dropped ones, and those of the proposal that waits but the ones that a
-/// member sent back. A drive with no store has none, and none is made.
-async fn units(host: &Host, repository: &str) -> Result<Vec<String>, String> {
+/// member sent back; and the entry of Boom's store to which a run planned
+/// every due rule of it, or none. A drive with no store has neither, and none
+/// is made.
+async fn held(host: &Host, repository: &str) -> Result<(Vec<String>, Option<u64>), String> {
     if !host.store.is_there() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
-    let (standing, answers) = host
+    let (standing, answers, planned_to) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.part_answers()?)))
+        .reading(|reading| {
+            Ok((
+                reading.standing()?,
+                reading.part_answers()?,
+                reading.planned_to(repository)?,
+            ))
+        })
         .await?;
     let open = OpenPlan::of(&standing, repository, &answers);
     let planned = standing.plan.units.iter();
@@ -92,7 +121,8 @@ async fn units(host: &Host, repository: &str) -> Result<Vec<String>, String> {
         planned.filter(|unit| unit.repository == repository && unit.state != UnitState::Dropped);
     let proposed = open.units.iter().filter(|held| held.covers());
     let units = planned.chain(proposed.map(|held| &held.unit));
-    Ok(units.flat_map(|unit| unit.claims.clone()).collect())
+    let rules = units.flat_map(|unit| unit.claims.clone()).collect();
+    Ok((rules, planned_to))
 }
 
 /// Each planning run of the host's drive on this host, but `own`, that was
@@ -276,6 +306,33 @@ mod tests {
             );
             assert_eq!(answer.json["already"][0]["is"], "planned");
         });
+    }
+
+    /// A run of another host planned every due rule of the repository to an
+    /// entry of Boom: a claim accepted at it is planned already, and one
+    /// accepted after it is not.
+    #[test]
+    fn a_claim_that_a_run_of_another_host_planned() {
+        for (accepted_in, is_planned) in [(4725, true), (4726, false)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let planned = json!({
+                    "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+                });
+                support::write(&host, "v3.RepositoriesPlanned", planned).await;
+                let programs = flume(None);
+                let shown = json!({"decided_in": accepted_in}).to_string();
+                let shows = ["show", CLAIM, "--json"];
+                programs.script("boom", &shows, Said::code(0).stdout(shown));
+                host.run = Box::new(programs);
+                let words = if is_planned {
+                    format!("{CLAIM} is planned already in {ROLLWAY}\n")
+                } else {
+                    String::new()
+                };
+                assert_eq!(added(&host).await.text, words);
+            });
+        }
     }
 
     /// An earlier run of this host by what it came to: it found nothing to

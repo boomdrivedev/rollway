@@ -27,7 +27,7 @@ use weir_resident::store::DriveId;
 use super::{moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
-use crate::events::{v1, v5, Event};
+use crate::events::{v1, v3, v5, Event};
 use crate::flume;
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
@@ -334,10 +334,14 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     let read = |name: &str| commit::read(&planning.folder, name).map_err(Refused::Words);
     let answers = read(ANSWERS)?;
     let settled = read(SETTLED)?;
-    let (standing, acts) = store
+    let (standing, acts, part_answers) = store
         .reading(|reading| {
             reading.judged()?;
-            Ok((reading.standing()?, reading.acts()?))
+            Ok((
+                reading.standing()?,
+                reading.acts()?,
+                reading.part_answers()?,
+            ))
         })
         .await
         .map_err(Refused::Words)?;
@@ -359,13 +363,49 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
                 ids: &mut *planning.ids,
             };
             match acts::composed(&brief, &walked, &checked, against) {
-                Ok(composed) => Ok(composed),
+                Ok(composed) => {
+                    let plans = brief.repositories.iter();
+                    let plans = plans
+                        .map(|due| OpenPlan::of(&standing, &due.repository, &part_answers))
+                        .collect::<Vec<_>>();
+                    let (due, unplanned) = find::due(&brief, &plans);
+                    let whole = find::planned_whole(&brief, &due, &unplanned, &walked);
+                    Ok(with_planned(composed, whole, &brief, &at))
+                }
                 Err(Failed::Clashes(clashes)) => Err(clashes),
                 Err(Failed::Words(words)) => return Err(Refused::Words(words)),
             }
         }
     };
     Ok(Composition { store, composed })
+}
+
+/// `composed` with the event of the repositories that `whole` names, planned
+/// to its entry of Boom's store. It is the last act of the run's last write,
+/// or a write by itself where the run proposes nothing, so the store holds it
+/// only once it holds all that the run proposed.
+fn with_planned(
+    mut composed: Vec<Composed>,
+    whole: Option<(u64, Vec<String>)>,
+    brief: &Brief,
+    at: &str,
+) -> Vec<Composed> {
+    let Some((point, repositories)) = whole else {
+        return composed;
+    };
+    let event = v3::RepositoriesPlanned {
+        at: at.to_owned().into(),
+        // A brief that reads gives no greater one.
+        boom_point: i64::try_from(point).unwrap_or(i64::MAX).into(),
+        place: brief.place.clone(),
+        repositories: repositories.into_iter().map(Into::into).collect(),
+    };
+    composed.push(Composed {
+        event: event.into(),
+        questions: Vec::new(),
+        write: composed.last().map_or(0, |last| last.write),
+    });
+    composed
 }
 
 /// The writes of `composed`, in order: the acts of each write that the
@@ -1063,6 +1103,8 @@ async fn changing(
         Err(clashes) => Err(clashes),
         Ok(checked) => composed(planning, brief, walked, &checked, &held, &at)?,
     };
+    let whole = find::planned_whole(brief, &found.due, &found.unplanned, walked);
+    let composed = composed.map(|composed| with_planned(composed, whole, brief, &at));
     let planned = Planned::of(brief, file, found.held, &held.plans(brief));
     if composed.is_ok() {
         commit::committed_all(

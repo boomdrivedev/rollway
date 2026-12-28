@@ -324,6 +324,42 @@ pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
     held
 }
 
+/// The repositories of which `brief` holds every due rule and the run planned
+/// each, with the entry of Boom's store that the brief was read after, or none
+/// where there is no such repository. `due` and `unplanned` are the brief's
+/// rules as [`due`] sorts them, and `walked` what the run asked.
+///
+/// A repository is left out where the run leaves a rule of it for later: one
+/// with no intent in progress, or one whose unit stays on another version.
+/// The rule would else wait for no plan again.
+pub fn planned_whole(
+    brief: &Brief,
+    due: &[Due],
+    unplanned: &[Unplanned],
+    walked: &Questions,
+) -> Option<(u64, Vec<String>)> {
+    let held = held(due, walked);
+    let is_placed = |held: &Held| {
+        let mut questions = walked.questions.iter();
+        questions.any(|question| {
+            question.ask == Ask::Place
+                && question.repository == held.repository
+                && question.claim == held.rule
+        })
+    };
+    let is_left = |repository: &str| {
+        unplanned.iter().any(|one| one.repository == repository)
+            || held
+                .iter()
+                .any(|one| one.repository == repository && !is_placed(one))
+    };
+    let whole = brief.repositories.iter();
+    let whole = whole.filter(|one| one.boom_point.is_some() && !is_left(&one.repository));
+    // A brief gives one point.
+    let point = whole.clone().find_map(|one| one.boom_point)?;
+    Some((point, whole.map(|one| one.repository.clone()).collect()))
+}
+
 /// The lines that `new` takes out of `old` and those that it adds, `- ` and
 /// `+ ` before each, in their order.
 pub fn differing(old: &str, new: &str) -> Vec<String> {

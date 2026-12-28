@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::read::{
-    are_kinds, due_intents, is_drive, is_due, repository, unread, Brief, Claim, DueIntent,
-    GivenDueIntent, GivenRepository, Repository,
+    are_kinds, are_of_one_point, due_intents, is_drive, is_due, repository, unread, Brief, Claim,
+    DueIntent, GivenDueIntent, GivenRepository, Repository,
 };
 
 /// The most code points that a launch's parameters hold: the `maxLength`
@@ -47,6 +47,7 @@ pub fn compose(due: &str) -> Result<String, String> {
         .map(|(at, given)| repository(at, given))
         .collect::<Result<Vec<_>, _>>()?;
     let intents = due_intents(due.intents)?;
+    are_of_one_point("what is due", &repositories)?;
     are_one_version_each(&repositories)?;
     are_due_once(&intents)?;
     let brief = Brief {
@@ -195,8 +196,9 @@ fn are_due_once(intents: &[DueIntent]) -> Result<(), String> {
 }
 
 /// `repositories`, each one once, at its first place, with the reasons and
-/// the claims of each of its entries. Refused where two entries of one
-/// repository give two owners.
+/// the claims of each of its entries, and with the `boom_point` that one of
+/// them gives: what holds every due rule still does beside another entry.
+/// Refused where two entries of one repository give two owners.
 fn joined(repositories: Vec<Repository>) -> Result<Vec<Repository>, String> {
     let mut joined: Vec<(usize, Repository)> = Vec::new();
     for (at, given) in repositories.into_iter().enumerate() {
@@ -224,12 +226,14 @@ fn joined(repositories: Vec<Repository>) -> Result<Vec<Repository>, String> {
                         owner: given.owner,
                         reasons: Vec::new(),
                         claims: Vec::new(),
+                        boom_point: None,
                     },
                 ));
                 joined.len() - 1
             }
         };
         let held = &mut joined[into].1;
+        held.boom_point = held.boom_point.or(given.boom_point);
         for reason in given.reasons {
             if !held.reasons.contains(&reason) {
                 held.reasons.push(reason);

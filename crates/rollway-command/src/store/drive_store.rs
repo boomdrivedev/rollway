@@ -54,7 +54,7 @@ use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, Propos
 use super::{fields, query, spoken};
 use crate::background::Folder;
 use crate::commands::{moment, now};
-use crate::events::{v1, v2, v5, Event};
+use crate::events::{v1, v2, v3, v5, Event};
 use crate::ledger::{Ledger, Source, Told, Unread};
 use crate::not_judged;
 use crate::sign::PublicKey;
@@ -101,10 +101,18 @@ pub(crate) const RUNS: [&str; 4] = [
 ];
 
 /// The names of the ask for a bolt's merge and of its cancel, by their
-/// generated types. They are no acts, so a write judges neither.
+/// generated types.
 const MERGE_ASKS: [&str; 2] = [
     v5::BoltMergeRequested::NAME,
     v5::BoltMergeCancelRequested::NAME,
+];
+
+/// The names of the events that a write commits as they are, since they are
+/// no acts: [`MERGE_ASKS`], and which repositories a planning run planned.
+const NO_ACTS: [&str; 3] = [
+    v5::BoltMergeRequested::NAME,
+    v5::BoltMergeCancelRequested::NAME,
+    v3::RepositoriesPlanned::NAME,
 ];
 
 /// The newest ask for a bolt's merge that the store holds.
@@ -221,11 +229,11 @@ pub struct Behind {
     pub why: String,
 }
 
-/// The act of each of `events`, none of an ask for a bolt's merge or of its
-/// cancel, or why another is no act that the rules judge.
+/// The act of each of `events`, none of one of [`NO_ACTS`], or why another is
+/// no act that the rules judge.
 fn acts_of(events: &[Event]) -> Result<Vec<Option<Act>>, WriteError> {
     let act = |event: &Event| {
-        if MERGE_ASKS.contains(&event.name()) {
+        if NO_ACTS.contains(&event.name()) {
             return Ok(None);
         }
         let act = Act::from_event(event.name(), event.args());
@@ -695,6 +703,21 @@ impl Reading<'_> {
         Ok((standing, runs))
     }
 
+    /// The newest entry of Boom's store to which a planning run planned every
+    /// due rule of `repository`: the greatest `boom_point` of the store's
+    /// `v3.RepositoriesPlanned` that name it, or none.
+    pub fn planned_to(&self, repository: &str) -> Result<Option<u64>, String> {
+        let written = self.store.events(&[v3::RepositoriesPlanned::NAME]);
+        let written = written.map_err(|error| error.to_string())?;
+        let named = written.iter().filter(|event| {
+            let named = event.args["repositories"].as_array();
+            named.is_some_and(|named| named.iter().any(|one| one == repository))
+        });
+        Ok(named
+            .filter_map(|event| event.args["boom_point"].as_u64())
+            .max())
+    }
+
     /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
     /// of an ask that the store does not hold stands for the ask.
     pub fn merge_asks(&self) -> Result<BTreeMap<String, MergeAsk>, String> {
@@ -1105,8 +1128,8 @@ impl DriveStore {
     /// shuts the store. The cloud can put another event before a signed act
     /// at its push, by which the act then does not count: the write fails and
     /// says so, though the log holds the act. Where the push did not end
-    /// within the wait, the write says that its events wait. The ask for a bolt's merge and its cancel are no
-    /// acts, and are committed as they are. A write of no event opens no store.
+    /// within the wait, the write says that its events wait. The events of `NO_ACTS` are
+    /// committed as they are. A write of no event opens no store.
     pub async fn write_all(&self, events: &[Event]) -> Result<Reached, WriteError> {
         if events.is_empty() {
             return Ok(Reached::Store);

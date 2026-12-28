@@ -512,6 +512,7 @@ mod tests {
                 owner: None,
                 reasons: Vec::new(),
                 claims,
+                boom_point: None,
             }],
             intents,
         }
