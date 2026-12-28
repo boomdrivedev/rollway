@@ -108,7 +108,10 @@ pub async fn retry(
     repository: Option<&str>,
     words: Option<&str>,
 ) -> Result<Written, Refused> {
-    let read = host.store.reading(|reading| reading.standing()).await;
+    let read = host
+        .store
+        .reading(|reading| reading.judged().and_then(|()| reading.standing()));
+    let read = read.await;
     let standing = read.map_err(Refused::Words)?;
     let unit = unit_named(&standing, given, repository)?;
     let words = words.map(str::trim).filter(|words| !words.is_empty());

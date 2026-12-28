@@ -36,7 +36,10 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
     };
     let (standing, count) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+        .reading(|reading| {
+            reading.judged()?;
+            Ok((reading.standing()?, reading.count()?))
+        })
         .await
         .map_err(Refused::Words)?;
     let made = made(host, &text, place, &standing, count)?;

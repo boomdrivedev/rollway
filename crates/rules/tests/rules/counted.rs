@@ -5,10 +5,11 @@
 use std::collections::BTreeMap;
 
 use rollway_rules::counted::{
-    judge_event, Holder, Holders, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE,
+    checked, judge_event, judge_shown, Holder, Holders, Judged, Ledger, MemberKey, Place,
+    StoreHead, NAMESPACE,
 };
 use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
-use rollway_rules::{judge_event_json, PartState, Rule, Standing, UnitState};
+use rollway_rules::{judge_event_json, Act, PartState, Rule, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -279,7 +280,8 @@ fn a_yes_that_is_not_the_members_own() {
 
 /// The ledger holds an entry that nobody could read after its head of the
 /// store's first 3 events. Ada's key counts for the act that this head holds,
-/// and for none past it, which says why.
+/// and nothing judges one past it: neither a yes nor none, it changes nothing
+/// and says why. One that is wrong by itself counts for nothing even so.
 #[test]
 fn a_ledger_that_was_not_read_to_its_end() {
     let [_, key, _] = keys();
@@ -293,13 +295,62 @@ fn a_ledger_that_was_not_read_to_its_end() {
     assert_eq!(store.judged_by(YES, &first, &holders).taken, Ok(()));
     let next = store.yes(2, DRIVE, Some(act_hash(&first)), &key);
     let refused = store.judged_by(YES, &next, &holders).taken.unwrap_err();
-    assert_eq!(refused.rule, Rule::ActNotCounted);
+    assert_eq!(refused.rule, Rule::ActNotJudged);
     assert!(
         refused.words.contains("before entry 6"),
         "{}",
         refused.words
     );
     assert!(store.standing.proposals[1].waits());
+
+    let another = store.yes(2, "another-drive", Some(act_hash(&next)), &key);
+    let refused = store.judged_by(YES, &another, &holders).taken.unwrap_err();
+    assert_eq!(refused.rule, Rule::ActNotCounted, "{}", refused.words);
+}
+
+/// By a ledger that does not read, nothing judges a yes whose own words hold,
+/// and the refusal names its key and the ledger's reason; and one that is
+/// wrong whoever signed it counts for nothing. Shown, the yes is taken as its
+/// member gave it, with why nothing judges it, and the wrong one never is.
+#[test]
+fn a_ledger_that_does_not_read() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let holders = |_: &_| Err("its head was refused".to_owned());
+    let yes = store.yes(1, DRIVE, None, &key);
+    let mut altered = yes.clone();
+    altered["notes"] = json!("Another's.");
+    let elsewhere = store.yes(1, "another-drive", None, &key);
+    let mut of_no_form = yes.clone();
+    of_no_form["format"] = json!("another/1");
+    let of_no_form = signed(&key, of_no_form);
+
+    let before = store.standing.clone();
+    for wrong in [&altered, &elsewhere, &of_no_form] {
+        let refused = store.judged_by(YES, wrong, &holders).taken.unwrap_err();
+        assert_eq!(refused.rule, Rule::ActNotCounted, "{}", refused.words);
+    }
+    let refused = store.judged_by(YES, &yes, &holders).taken.unwrap_err();
+    assert_eq!(refused.rule, Rule::ActNotJudged);
+    let by = weir_sign::fingerprint(&key.public_key()).to_string();
+    for says in ["its head was refused", &*by] {
+        assert!(refused.words.contains(says), "{}", refused.words);
+    }
+    assert_eq!(store.standing, before);
+
+    let place = Place {
+        drive: DRIVE.to_owned(),
+        number: 3,
+        head: Some(head(2)),
+        last_acts: BTreeMap::new(),
+    };
+    for (args, shown) in [(&altered, None), (&yes, Some("its head was refused"))] {
+        let act = Act::from_event(YES, args.clone()).unwrap();
+        let checked = checked(&store.standing, YES, args, &place, &holders);
+        let taken = judge_shown(&mut store.standing, &act, checked.as_ref());
+        assert_eq!(taken.ok().flatten().as_deref(), shown);
+        assert_eq!(store.standing.proposals[0].waits(), shown.is_none());
+    }
 }
 
 /// Ada answers one proposal, approves a part of another and sends that part
@@ -711,4 +762,16 @@ fn a_ledger_whose_keys_are_not_complete() {
     assert_eq!(unknown, Err("entry 8 does not read".to_owned()));
     let held = ledger.holder(&second.public_key()).unwrap().unwrap();
     assert_eq!(held.unsure.map(|unsure| unsure.past), Some(9));
+
+    let store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &sams);
+    let judged = judge_event_json(
+        &serde_json::to_string(&store.standing).unwrap(),
+        &json!({"name": YES, "args": yes}).to_string(),
+        &json!({"drive": DRIVE, "number": 3, "head": head(2), "last_acts": {}}).to_string(),
+        &serde_json::to_string(&ledger).unwrap(),
+    );
+    let judged: Value = serde_json::from_str(&judged.unwrap()).unwrap();
+    assert_eq!(judged["verdict"]["refused"]["rule"], "act-not-judged");
+    assert_eq!(judged["member"], Value::Null);
 }

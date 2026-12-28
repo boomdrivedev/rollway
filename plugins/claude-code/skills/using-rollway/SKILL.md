@@ -291,6 +291,11 @@ usage as text and exits 2, with `--json` too.
 Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`,
 `every-tool-prints-an-error-in-one-json-form`.
 
+A line that begins `Not judged:` means that Rollway cannot read whose key
+signed an act, so it knows neither a yes nor none. The plan is shown as
+the member gave it, and each write is refused with why and what to do.
+Do that, or tell the person. Never propose the work again.
+
 ## The acts that are a member's
 
 `rollway approve`, `rollway send-back` and `rollway drop` answer one

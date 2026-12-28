@@ -551,6 +551,15 @@ For each due rule that `plan.json` says needs no work, `rollway planning change`
 - **WHEN** one new rule needs a unit and another needs no work
 - **THEN** one proposal holds the unit, and the command says why there is nothing to build for the other
 
+### Requirement: A run ends short where an act cannot be judged
+
+Where the store holds an act that cannot be judged, each planning command that reads the plan SHALL exit 1 with the act, the ledger's own reason and what to do. It SHALL write nothing to the store, and never say that there is nothing to build.
+
+#### Scenario: A new rule after a yes, by three ledgers
+
+- **WHEN** a repository's one proposal was approved, built and its bolt closed, and a run for a new rule of that repository reads the store by a ledger that holds the yes's key, by one that does not read, and by one that reads and holds another key alone
+- **THEN** the first makes a proposal of its own, the second exits 1 with the ledger's reason and writes no event, and the third joins the work to the proposal, which waits
+
 ### Requirement: A rule is named on the open unit that makes it hold
 
 A new rule that an open unit makes hold SHALL be named on that unit where the unit waits. Where the unit has started, `planned.json` SHALL give the rule, the unit and the reason, and the run SHALL change nothing of it. A unit that a waiting proposal adds SHALL keep each wait on it.

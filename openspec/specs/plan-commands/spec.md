@@ -130,6 +130,15 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 - **WHEN** `rollway --json show` is run for a waiting proposal whose second `v1.ProposalChanged` numbered 1, a change of the old form, the store passed over under `act-not-counted`, signed by a member's key on this host
 - **THEN** its `passed_over` gives that change with the SHA-256 fingerprint of the key that its signature carries, no place and no member, marked as an act of this host
 
+### Requirement: An answer says in one line which act cannot be judged
+
+Where the store holds an act that cannot be judged, the text that a command answers SHALL begin with one line that names the act by what it is on and its key, how many more there are, and why, in the ledger's own words. The JSON SHALL have `not_judged`, with `why` and each act in `acts`.
+
+#### Scenario: The plan with a yes that cannot be judged
+
+- **WHEN** `rollway plan` is run on a store whose ledger does not read and that holds a member's signed yes
+- **THEN** its first line names the yes's proposal and the ledger's reason, and the plan after it is as the yes left it
+
 ### Requirement: The plan gives the acts passed over on bolts and units
 
 `rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
