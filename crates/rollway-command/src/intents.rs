@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use rollway_rules::owners::ClaimIntents;
 use rollway_rules::{Serves, Standing};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -104,6 +105,15 @@ impl Intents {
             });
             self.of.insert(claim.to_owned(), served.collect());
         }
+    }
+
+    /// The intents of each claim that Boom gave them for.
+    pub fn of_claims(&self) -> Vec<ClaimIntents> {
+        let of = self.of.iter().map(|(claim, served)| ClaimIntents {
+            claim: claim.clone(),
+            intents: served.iter().map(|each| each.intent.clone()).collect(),
+        });
+        of.collect()
     }
 
     /// The intents of the unit `unit`, which names `claims`: those of its

@@ -51,6 +51,7 @@ use super::{
 };
 use crate::events::{v5, Event};
 use crate::flume;
+use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
 use crate::sign::{self, Signer};
 use crate::store::drive_store::{Head, Reached};
@@ -330,11 +331,12 @@ pub async fn answer(
             };
             let columns = own(&reading.proposals()?, &id);
             let has_place = planned::has_place(reading, &id)?;
-            Ok(Ok((head, id, columns, has_place, reading.told_of_ledger())))
+            Ok(Ok((head, id, columns, has_place, reading.ledger())))
         })
         .await
         .map_err(Refused::Words)?;
-    let (head, id, columns, has_place, told) = read?;
+    let (head, id, columns, has_place, ledger) = read?;
+    let told = Told::of(&*ledger);
     let standing = &head.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
@@ -357,7 +359,7 @@ pub async fn answer(
     let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
-        Statements::of(host, standing, &id)
+        Statements::of(host, standing, &id, &*ledger)
     } else {
         Statements::default()
     };

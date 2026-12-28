@@ -202,6 +202,29 @@ Where a proposal has several parts, a sheet SHALL give each with its owner, its 
 - **WHEN** member A approves their part of a proposal of two parts with notes, and member B then answers theirs
 - **THEN** the words told to B before the signature give A's part approved with its notes, and B's waiting
 
+### Requirement: A sheet says who wanted the plan
+
+A sheet drawn with what Boom says SHALL give under its question `wanted by: ` with the id of the member whose key, by the drive's ledger, signed the yes that put the plan's intents in progress in Boom's log. Where the proposal has several parts, each part SHALL give its own. Where that is not one known member, the sheet SHALL give no such line. Rollway SHALL write that member in no event, and SHALL refuse no answer by it.
+
+#### Scenario: A plan that another member's computer made
+
+- **WHEN** a proposal whose part of no member names an intent that member A accepted in Boom with their key is shown
+- **THEN** the sheet gives `wanted by: ` with A's id, and its JSON gives A as `owner`
+
+#### Scenario: A yes whose key the ledger does not hold
+
+- **WHEN** the key that signed the accept is held for no member
+- **THEN** the sheet gives no `wanted by: ` line, and its JSON gives `owner` as null
+
+### Requirement: The sheet's JSON gives who wanted each part
+
+The sheet's JSON SHALL give the member who wanted the plan as `owner`, the one who wanted each part as its `wanted_by`, and each intent of a part with its owner under the part's `wanted`, each null where it is not one known member. Where Boom gave no log, `unowned` SHALL say why.
+
+#### Scenario: A part for each of two members' intents
+
+- **WHEN** a proposal is shown that has a part for an intent of member A and a part for an intent of member B
+- **THEN** the JSON gives A and B each as the `wanted_by` of their part, and `owner` as null
+
 ### Requirement: The sheet gives two lines of a unit's words
 
 A sheet SHALL give two lines at most of the words of a unit in which it shows no change. Where a unit has more, the second line SHALL end with `...`. Where the sheet leaves out words of a unit, or gives a unit's rules by their names alone, its end SHALL say that the agents get more words than are shown, with the command that prints them all, `rollway show <id> --full`.

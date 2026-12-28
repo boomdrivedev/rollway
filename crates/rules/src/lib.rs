@@ -35,6 +35,7 @@ pub mod generate;
 mod json;
 mod judge;
 mod missing;
+pub mod owners;
 mod parts;
 pub mod plan;
 pub mod proposal;
@@ -55,8 +56,8 @@ pub use changes::{
 };
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, judge_event_json, judge_json, made_act_json, part_standings_json,
-    proposed_json, unit_brief_json,
+    check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
+    part_standings_json, proposed_json, unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};

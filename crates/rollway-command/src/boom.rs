@@ -6,6 +6,7 @@
 
 use std::process::Command;
 
+use rollway_rules::owners::BoomEntry;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -317,6 +318,28 @@ pub fn intent(run: &dyn Run, intent: &str, drive: &str) -> Result<Intent, String
         ));
     }
     Ok(whole)
+}
+
+/// Each entry of Boom's log that is an act on an intent, in the log's order.
+pub fn intent_entries(run: &dyn Run, drive: &str) -> Result<Vec<BoomEntry>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        entries: Vec<Logged>,
+    }
+    #[derive(Deserialize)]
+    struct Logged {
+        #[serde(default)]
+        act: Value,
+        #[serde(flatten)]
+        entry: BoomEntry,
+    }
+    let answer: Answer = asked(run, &["log"], drive)?;
+    let on_an_intent = |logged: &Logged| {
+        let act = logged.act.as_str().unwrap_or_default();
+        act.starts_with("intent_")
+    };
+    let entries = answer.entries.into_iter().filter(on_an_intent);
+    Ok(entries.map(|logged| logged.entry).collect())
 }
 
 /// The repositories that Boom registers.

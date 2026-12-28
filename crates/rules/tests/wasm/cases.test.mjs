@@ -377,3 +377,16 @@ test("the module's readings throw an Error for a proposal that lacks its reposit
     expect(error.message).toMatch(/^the standing cannot be read: missing field `repositories`/);
   }
 });
+
+test("the module reads whom a proposal counts for, and gives no owner that it does not know", () => {
+  const standing = JSON.stringify(standingOf("a-yes-beside-a-part-that-waits.json"));
+  const ledger = JSON.stringify({ keys: [], heads: [], incomplete: null });
+  const [entry] = JSON.parse(rules.owners(standing, "[]", "[]", ledger));
+  expect(entry.owner).toBeNull();
+  expect(entry.parts.map((part) => part.owner)).toEqual([null, null]);
+  expect(entry.parts[0].intents).toEqual([
+    { intent: "every-act-is-signed-with-a-passkey@4b6d8f0a2c1e", owner: null },
+  ]);
+  const error = thrown(() => rules.owners(standing, "[{}]", "[]", ledger));
+  expect(error.message).toContain("Boom's log");
+});

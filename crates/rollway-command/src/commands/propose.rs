@@ -124,12 +124,13 @@ pub(super) fn made(
 pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     host.store.write_all(&made.events).await?;
     let id = &made.proposal;
-    let told = Told::of(&*host.store.ledger().await);
+    let ledger = host.store.ledger().await;
+    let told = Told::of(&*ledger);
     // The sheet is drawn from the standing that the read gave with the
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
     let drawn = made.after.as_ref().ok().and_then(|after| {
-        let statements = Statements::of(host, after, id);
+        let statements = Statements::of(host, after, id, &*ledger);
         let look = Look::of(host, id, false);
         let sheet = sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)?;
         Some(sheet::with_ledger(sheet, &told, host.width))

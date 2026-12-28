@@ -56,7 +56,8 @@ gives JSON text, and which bun holds to the machine's answers. Beside
 repositories and its state as its changes leave the plan, and
 `part_standings`, where each part of each
 proposal stands, each as JSON text, for a materializer that folds each
-event, and `due`, what is due of a plan: a bolt's place, a unit, or a
+event, `owners`, the member whose signed yes put the intent of each
+proposal and of each of its parts in progress, and `due`, what is due of a plan: a bolt's place, a unit, or a
 bolt's merge, and `unit_brief`, the text that a unit's launch carries:
 the unit's words, its claims and its bolt's name, then the path by which
 its agent learns the rest from Rollway, Boom and the code.

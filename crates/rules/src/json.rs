@@ -18,6 +18,7 @@ use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
+use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
 use crate::signed::{self, Log, Maker};
@@ -182,6 +183,59 @@ pub fn part_standings_json(standing: &str) -> Result<String, String> {
             changes: proposal.last_change(),
             parts: standing
                 .part_standings(&proposal.proposal, proposal.last_change())
+                .expect("each proposal of a standing is read from it"),
+        })
+        .collect();
+    Ok(written(&entries))
+}
+
+/// Whom a proposal counts for, an entry of `owners_json`.
+#[derive(Serialize)]
+struct OwnersEntry<'a> {
+    proposal: &'a str,
+    changes: u64,
+    #[serde(flatten)]
+    owner: ProposalOwner,
+}
+
+/// Reads whom each proposal of the standing whose text is `standing` counts
+/// for at its last change. `log` is the text of a list of the entries of
+/// Boom's log, in its order, each `{ "counted", "signed", "signature" }`;
+/// `claims` that of the intents that claims name in Boom, a list of
+/// `{ "claim", "intents" }`; and `ledger` that of the drive's ledger, as
+/// [`judge_event_json`] takes it. It gives the text of a list of one entry
+/// for each proposal, in the standing's order, `{ "proposal", "changes",
+/// "owner", "parts" }`, each part `{ "part", "owner", "intents" }`, or the
+/// words that say why a text cannot be read.
+pub fn owners_json(
+    standing: &str,
+    log: &str,
+    claims: &str,
+    ledger: &str,
+) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let log: Vec<BoomEntry> =
+        serde_json::from_str(log).map_err(|error| unread("Boom's log", &error))?;
+    let claims: Vec<ClaimIntents> =
+        serde_json::from_str(claims).map_err(|error| unread("the claims' intents", &error))?;
+    let ledger: Ledger =
+        serde_json::from_str(ledger).map_err(|error| unread("the ledger", &error))?;
+    ledger.reads()?;
+    let served: Vec<String> = standing
+        .proposals
+        .iter()
+        .flat_map(|proposal| standing.intents_served(&proposal.proposal, &claims))
+        .collect();
+    let served = served.iter().map(String::as_str);
+    let owners = intent_owners(&log, served, &|key| ledger.holder(key));
+    let entries: Vec<OwnersEntry> = standing
+        .proposals
+        .iter()
+        .map(|proposal| OwnersEntry {
+            proposal: &proposal.proposal,
+            changes: proposal.last_change(),
+            owner: standing
+                .owners_of(&proposal.proposal, &claims, &owners)
                 .expect("each proposal of a standing is read from it"),
         })
         .collect();
