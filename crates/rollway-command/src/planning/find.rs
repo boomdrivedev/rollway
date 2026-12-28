@@ -9,11 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
+use rollway_rules::waiting::Until;
 use rollway_rules::Standing;
 use serde::{Deserialize, Serialize};
 
 use super::kinds::Runs;
-use super::open::{BoltStands, OpenPlan, UnitStands};
+use super::open::{BoltStands, OpenPlan, OpenUnit, UnitStands};
 use super::paths::shares;
 use super::walk::{self, record_name, Ask, DueElaboration, Question, Questions, Unplanned};
 use crate::boom::Whole;
@@ -59,7 +60,8 @@ pub struct Due {
     /// The rule by the brief's version.
     pub rule: String,
     pub is: Is,
-    /// The units that name it at another version.
+    /// The units that name it at another version, or that a part sent back
+    /// changes to name it.
     pub on: Vec<On>,
 }
 
@@ -92,6 +94,10 @@ pub struct Held {
     pub rule: String,
     pub unit: String,
     pub why: String,
+    /// What the rule waits for, as `waiting` says it before a run starts; none
+    /// in a file of an older Rollway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Until>,
 }
 
 /// An open bolt that a due rule touches, with why.
@@ -164,6 +170,10 @@ pub type Read = BTreeMap<String, Whole>;
 
 /// Each due rule of `brief` over `plans`, the plan of each due repository in
 /// the brief's order, with the rules that are not planned.
+///
+/// A unit that the waiting proposal touches counts as the proposal leaves it
+/// and as the plan holds it, since either can stand once the proposal has
+/// ended. One that a part sent back changes makes no rule hold that way.
 pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
     let (mut due, mut unplanned) = (Vec::new(), Vec::new());
     for (repository, plan) in brief.repositories.iter().zip(plans) {
@@ -176,23 +186,48 @@ pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
                 });
                 continue;
             }
-            let covering = || plan.units.iter().filter(|held| held.covers());
-            if covering().any(|held| held.unit.claims.contains(&claim.claim)) {
+            let covering = || {
+                let units = plan.units.iter().chain(&plan.until_then);
+                units.filter(|held| held.covers())
+            };
+            let is_named = |held: &OpenUnit| held.unit.claims.contains(&claim.claim);
+            let is_back = |held: &OpenUnit| {
+                plan.changes_back(&held.unit.id) && !plan.until_then.contains(held)
+            };
+            if covering().any(|held| is_named(held) && !is_back(held)) {
                 continue;
             }
-            let on: Vec<On> = covering()
-                .filter_map(|held| {
-                    let mut claims = held.unit.claims.iter();
-                    let names = claims.find(|cited| same_rule(cited, &claim.claim))?;
-                    let bolt = held.unit.bolt.as_ref();
-                    Some(On {
-                        unit: held.unit.name.clone(),
-                        bolt: bolt.map(|bolt| plan.bolt_name(bolt)),
-                        names: names.clone(),
-                        started: held.stands == UnitStands::Started,
-                    })
-                })
-                .collect();
+            let begun = |id: &str| {
+                covering().any(|held| held.unit.id == id && held.stands == UnitStands::Started)
+            };
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            let mut on: Vec<On> = Vec::new();
+            for held in covering() {
+                let mut claims = held.unit.claims.iter();
+                let Some(names) = claims.find(|cited| same_rule(cited, &claim.claim)) else {
+                    continue;
+                };
+                // The plan's own unit says what a part sent back changes.
+                let mut own = plan
+                    .until_then
+                    .iter()
+                    .filter(|own| own.unit.id == held.unit.id);
+                let is_said = is_back(held)
+                    && own.any(|own| {
+                        let mut claims = own.unit.claims.iter();
+                        claims.any(|cited| same_rule(cited, &claim.claim))
+                    });
+                if is_said || (is_back(held) && !is_named(held)) || !seen.insert(&held.unit.id) {
+                    continue;
+                }
+                let bolt = held.unit.bolt.as_ref();
+                on.push(On {
+                    unit: held.unit.name.clone(),
+                    bolt: bolt.map(|bolt| plan.bolt_name(bolt)),
+                    names: names.clone(),
+                    started: begun(&held.unit.id),
+                });
+            }
             due.push(Due {
                 repository: repository.repository.clone(),
                 rule: claim.claim.clone(),
@@ -308,16 +343,20 @@ pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
             if asked(&due.repository, &on.unit) {
                 continue;
             }
-            let stays = if on.started {
-                "has started"
+            let (stays, until) = if on.started {
+                ("has started", Until::AStartedUnitHasEnded)
             } else {
-                "is in a repository whose proposal waits for a yes"
+                (
+                    "is in a repository whose proposal waits for a yes",
+                    Until::AWaitingProposalHasEnded,
+                )
             };
             held.push(Held {
                 repository: due.repository.clone(),
                 rule: due.rule.clone(),
                 unit: on.unit.clone(),
                 why: format!("the unit {} {stays}, so it stays on {}", on.unit, on.names),
+                until: Some(until),
             });
         }
     }

@@ -20,8 +20,15 @@ pub struct Given {
     /// The drive's repositories, each as `<owner>/<name>`.
     pub repositories: Vec<String>,
     /// The rules that the units of the plan and of each waiting proposal
-    /// name, by repository, or by unit where their state is given.
+    /// name, by repository, or by unit where their state is given: then each
+    /// unit of the plan as the plan holds it, and beside it each unit that a
+    /// proposal adds or changes, as the proposal leaves it.
     pub units: Vec<Named>,
+    /// Each repository of which a proposal waits. One of which a part was
+    /// sent back waits still, until it is approved, dropped or sent back
+    /// whole. A caller that gives none has no rule that is later for it.
+    #[serde(default)]
+    pub proposal_waits_in: Vec<String>,
     /// Each planning run of the drive, in the order in which they started,
     /// whoever started them.
     pub runs: Vec<Run>,
@@ -93,7 +100,7 @@ pub struct Named {
 }
 
 /// Where a unit stands, in the words of Rollway's plan. A unit that a
-/// waiting proposal adds is queued.
+/// waiting proposal adds or changes is queued, as the proposal leaves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UnitIs {
@@ -101,7 +108,11 @@ pub enum UnitIs {
     Started,
     CameBack,
     Merged,
+    /// Also one that a proposal added and that never came into the plan.
     Dropped,
+    /// A waiting proposal adds or changes it in a part whose send back
+    /// stands: the send back starts the run that plans it again.
+    SentBack,
 }
 
 /// A planning run of one repository. A run of several is given once for
@@ -109,7 +120,8 @@ pub enum UnitIs {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub repository: String,
-    /// The rules that it was given to plan, each `<name>@<version>`.
+    /// The rules that it was given to plan, each `<name>@<version>`, but
+    /// those that it is known to have left for later.
     pub rules: Vec<String>,
     pub came_to: CameTo,
 }
@@ -164,10 +176,11 @@ pub enum Is {
     Waits,
     /// A run that goes on has it.
     Planning,
-    /// A unit names it, a run that wrote a plan had it, or a run that planned
-    /// every due rule of the repository read Boom at or after its accept.
+    /// A unit names it, or a run that planned every due rule of the repository
+    /// read Boom at or after its accept.
     Planned,
-    /// A run found that it needs no work.
+    /// A run found that it needs no work, or wrote a plan in which no unit
+    /// names it.
     NoWork,
     /// A run that had it failed or was dropped, and none took it. Only a
     /// member starts the next.
@@ -186,6 +199,10 @@ pub enum Until {
     /// A unit that has started names another version of it, and no plan
     /// changes such a unit.
     AStartedUnitHasEnded,
+    /// A proposal waits in the repository, and either a queued unit of the
+    /// plan or of the proposal names another version of it, or a part that
+    /// was sent back names it.
+    AWaitingProposalHasEnded,
 }
 
 /// Where each accepted rule of `given` stands, and what a run is started for
@@ -200,7 +217,9 @@ pub enum Until {
 /// is [`Is::Later`] in it: the rule would never wait again.
 ///
 /// A rule that nothing took is later while no intent of it is in progress, or
-/// while a unit that has started names another version of it.
+/// while a unit that has started names another version of it, or a queued one
+/// while a proposal waits in the repository. So is one that a part sent back
+/// names, which keeps no run of that send back from starting.
 pub fn waiting(given: &Given) -> Waiting {
     let mut rules: Vec<Stands> = Vec::new();
     for accepted in &given.rules {
@@ -241,10 +260,13 @@ pub fn waiting(given: &Given) -> Waiting {
 /// says how.
 fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     let names = |rules: &[String]| rules.contains(&accepted.rule);
-    let mut units = given.units.iter();
-    if units.any(|unit| {
-        unit.repository == repository && unit.state != Some(UnitIs::Dropped) && names(&unit.rules)
-    }) {
+    let units = given.units.iter();
+    let named: Vec<Option<UnitIs>> = units
+        .filter(|unit| unit.repository == repository && names(&unit.rules))
+        .map(|unit| unit.state)
+        .collect();
+    let mut states = named.iter();
+    if states.any(|state| !matches!(state, Some(UnitIs::Dropped | UnitIs::SentBack))) {
         return Is::Planned;
     }
     let mut is = Is::Waits;
@@ -254,11 +276,18 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
         }
         is = match (run.came_to, is) {
             (CameTo::GoesOn, _) => return Is::Planning,
+            // No unit has it: the plan changed while the run went on, or the
+            // run ended the unit that had it.
+            (CameTo::WrotePlan, _) if named.is_empty() => Is::NoWork,
             (CameTo::WrotePlan, _) => Is::Planned,
             (CameTo::FoundNothing, _) => Is::NoWork,
             (CameTo::Failed | CameTo::Dropped, Is::Waits) => Is::Failed,
             (CameTo::Failed | CameTo::Dropped, taken) => taken,
         };
+    }
+    if named.contains(&Some(UnitIs::SentBack)) {
+        let until = Until::AWaitingProposalHasEnded;
+        return Is::Later { until };
     }
     let is_planned = accepted.accepted_in.is_some_and(|entry| {
         let mut planned = given.planned.iter();
@@ -282,16 +311,20 @@ fn later(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> 
         return Some(Until::AnIntentIsInProgress);
     }
     let is_other = |named: &String| *named != accepted.rule && name(named) == name(&accepted.rule);
-    let mut units = given.units.iter();
-    units
-        .any(|unit| {
-            unit.repository == repository
-                // A unit that came back waits for a member's answer, and no
-                // plan changes it until then.
-                && matches!(unit.state, Some(UnitIs::Started | UnitIs::CameBack))
-                && unit.rules.iter().any(is_other)
-        })
-        .then_some(Until::AStartedUnitHasEnded)
+    let units = given.units.iter();
+    let states: Vec<UnitIs> = units
+        .filter(|unit| unit.repository == repository && unit.rules.iter().any(is_other))
+        .filter_map(|unit| unit.state)
+        .collect();
+    // A unit that came back waits for a member's answer, and no plan changes
+    // it until then.
+    if states.contains(&UnitIs::Started) || states.contains(&UnitIs::CameBack) {
+        return Some(Until::AStartedUnitHasEnded);
+    }
+    let mut waits_in = given.proposal_waits_in.iter();
+    let a_proposal_waits = waits_in.any(|held| held == repository);
+    (a_proposal_waits && states.contains(&UnitIs::Queued))
+        .then_some(Until::AWaitingProposalHasEnded)
 }
 
 /// The name of `rule`, `<name>@<version>`.

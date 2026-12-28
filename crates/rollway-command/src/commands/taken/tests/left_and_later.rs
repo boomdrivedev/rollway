@@ -1,0 +1,284 @@
+//! What a run's find leaves and what `waiting` calls later are one list: for
+//! each state of a unit and of a proposal, and for each state of a rule's
+//! intents, the two give one outcome. Each state is matched whole, so a new
+//! one does not compile until it has its outcome here.
+
+use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Repository};
+use rollway_rules::act::Answer as Answers;
+use rollway_rules::waiting::{IntentIs, Until};
+use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Unit};
+
+use super::*;
+use crate::planning::find::{self, Is as Sorted, Read};
+use crate::planning::open::OpenPlan;
+use crate::planning::walk;
+
+const NEWER: &str = "a-greeting-names-its-reader@111111111111";
+const OLDER: &str = "a-greeting-names-its-reader@000000000000";
+const OTHER: &str = "a-mail-goes-once@222222222222";
+
+/// What becomes of a due rule: something names it already, a run can answer
+/// it, or a run would leave it until something else is so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Taken,
+    Answered,
+    Left(Until),
+}
+
+/// Where the repository's proposal stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Proposes {
+    None,
+    Waits,
+    PartSentBack,
+}
+
+const STATES: [UnitState; 5] = [
+    UnitState::Queued,
+    UnitState::Started,
+    UnitState::CameBack,
+    UnitState::Merged,
+    UnitState::Dropped,
+];
+const PROPOSES: [Proposes; 3] = [Proposes::None, Proposes::Waits, Proposes::PartSentBack];
+
+fn unit(n: u8, name: &str, rule: &str, state: UnitState) -> Unit {
+    Unit {
+        id: id(n),
+        repository: ROLLWAY.to_owned(),
+        bolt: None,
+        name: name.to_owned(),
+        kind: "chore".to_owned(),
+        words: format!("The words of {name}."),
+        points: 1,
+        claims: vec![rule.to_owned()],
+        waits: Vec::new(),
+        state,
+    }
+}
+
+fn proposed(does: Does, unit: Unit) -> ProposedUnit {
+    ProposedUnit {
+        does,
+        id: unit.id,
+        repository: unit.repository,
+        bolt: unit.bolt,
+        name: unit.name,
+        kind: unit.kind,
+        words: unit.words,
+        points: unit.points,
+        claims: unit.claims,
+        waits: unit.waits,
+    }
+}
+
+/// A plan of `units`, with a proposal that touches `touched` where one waits.
+fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Standing {
+    let mut standing = Standing {
+        plan: Plan {
+            units,
+            ..Plan::default()
+        },
+        ..Standing::default()
+    };
+    if proposes == Proposes::None {
+        return standing;
+    }
+    let proposal = id(0xa1);
+    standing.proposals.push(Proposal {
+        proposal: proposal.clone(),
+        repositories: vec![ROLLWAY.to_owned()],
+        bolts: Vec::new(),
+        parts: vec![PartsSet {
+            change: 0,
+            parts: vec![Part {
+                owner: None,
+                intents: Vec::new(),
+                bolts: Vec::new(),
+                units: vec![touched.id.clone()],
+            }],
+        }],
+        units: vec![touched],
+        changes: Vec::new(),
+        state: rollway_rules::ProposalState::Waiting,
+        answers: Vec::new(),
+        must_read: 0,
+        found: None,
+    });
+    if proposes == Proposes::PartSentBack {
+        let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, None).unwrap();
+        standing.proposals[0].answers.push(PartAnswer {
+            owner: None,
+            answer: Answers::SentBack,
+            changes: 0,
+            part_hash,
+        });
+    }
+    standing
+}
+
+/// What `waiting` says of [`NEWER`] over `standing`.
+fn by_waiting(standing: &Standing) -> Outcome {
+    let (units, a_proposal_waits) = units(standing, ROLLWAY);
+    let given = Given {
+        rules: vec![Accepted {
+            rule: NEWER.to_owned(),
+            binds: Binds::WholeSystem,
+            accepted_in: None,
+            intents: Vec::new(),
+            held_in: Vec::new(),
+        }],
+        repositories: vec![ROLLWAY.to_owned()],
+        units,
+        proposal_waits_in: a_proposal_waits
+            .then(|| ROLLWAY.to_owned())
+            .into_iter()
+            .collect(),
+        ..Given::default()
+    };
+    match waiting(&given).rules[0].is {
+        Is::Waits => Outcome::Answered,
+        Is::Later { until } => Outcome::Left(until),
+        Is::Planned => Outcome::Taken,
+        is @ (Is::Planning | Is::NoWork | Is::Failed) => panic!("{is:?} with no run"),
+    }
+}
+
+/// What a run's find makes of [`NEWER`] over `standing`.
+fn by_find(standing: &Standing) -> Outcome {
+    let brief = Brief {
+        drive: "local".to_owned(),
+        place: None,
+        kinds: vec!["chore".to_owned()],
+        repositories: vec![Repository {
+            repository: ROLLWAY.to_owned(),
+            owner: None,
+            reasons: Vec::new(),
+            claims: vec![claim(false, &[])],
+            boom_point: None,
+        }],
+        intents: Vec::new(),
+    };
+    let plans = [OpenPlan::of(standing, ROLLWAY, &[])];
+    let (due, unplanned) = find::due(&brief, &plans);
+    assert_eq!(unplanned, []);
+    let packets = find::packets(&brief, standing, 0, &[], &due, &Read::new());
+    let Some(one) = due.first() else {
+        return Outcome::Taken;
+    };
+    let held = find::held(&due, &packets);
+    match (one.is, held.first()) {
+        (Sorted::New, None) => Outcome::Answered,
+        (Sorted::Changed, None) if !packets.questions.is_empty() => Outcome::Answered,
+        (Sorted::Changed, Some(held)) => Outcome::Left(held.until.unwrap()),
+        left => panic!("a rule left with no kind of later: {left:?}"),
+    }
+}
+
+fn claim(held: bool, intents: &[IntentState]) -> Claim {
+    let intents = intents.iter().map(|state| ClaimIntent {
+        intent: "a-reader-is-greeted@5e6f7a8b9c0d".to_owned(),
+        state: *state,
+        owner: None,
+    });
+    Claim {
+        claim: NEWER.to_owned(),
+        statement: "A greeting names its reader.".to_owned(),
+        held,
+        intents: intents.collect(),
+    }
+}
+
+/// A unit of the plan on an older version of the rule, in each state, with no
+/// proposal, beside one that waits, and beside one with a part sent back.
+#[test]
+fn a_unit_in_each_state() {
+    for state in STATES {
+        for proposes in PROPOSES {
+            let beside = proposed(Does::Add, unit(0xc9, "send", OTHER, UnitState::Queued));
+            let standing = standing(vec![unit(0xc1, "greet", OLDER, state)], proposes, beside);
+            let outcome = match (state, proposes) {
+                (UnitState::Queued, Proposes::None) => Outcome::Answered,
+                (UnitState::Queued, Proposes::Waits | Proposes::PartSentBack) => {
+                    Outcome::Left(Until::AWaitingProposalHasEnded)
+                }
+                (UnitState::Started | UnitState::CameBack, _) => {
+                    Outcome::Left(Until::AStartedUnitHasEnded)
+                }
+                (UnitState::Merged | UnitState::Dropped, _) => Outcome::Answered,
+            };
+            let at = format!("{state:?}, {proposes:?}");
+            assert_eq!(by_waiting(&standing), outcome, "waiting: {at}");
+            assert_eq!(by_find(&standing), outcome, "find: {at}");
+        }
+    }
+}
+
+/// A unit that the proposal itself touches: one that it adds on an older
+/// version, and a queued one of the plan that it changes to the rule's version
+/// or drops.
+#[test]
+fn a_unit_that_the_proposal_touches() {
+    const LATER: Outcome = Outcome::Left(Until::AWaitingProposalHasEnded);
+    let queued = |rule| unit(0xc1, "greet", rule, UnitState::Queued);
+    for (does, rule, waits, sent_back) in [
+        (Does::Add, OLDER, LATER, Outcome::Answered),
+        (Does::Change, NEWER, Outcome::Taken, LATER),
+        (Does::Move, OLDER, LATER, LATER),
+        (Does::Drop, OLDER, LATER, LATER),
+    ] {
+        for (proposes, outcome) in [
+            (Proposes::Waits, waits),
+            (Proposes::PartSentBack, sent_back),
+        ] {
+            let of_plan = if does == Does::Add {
+                Vec::new()
+            } else {
+                vec![queued(OLDER)]
+            };
+            let standing = standing(of_plan, proposes, proposed(does, queued(rule)));
+            let at = format!("{does:?}, {proposes:?}");
+            assert_eq!(by_waiting(&standing), outcome, "waiting: {at}");
+            assert_eq!(by_find(&standing), outcome, "find: {at}");
+        }
+    }
+}
+
+/// Each set of states of a rule's intents, for a rule that held before and one
+/// that did not: the walk leaves it unplanned exactly where it is later.
+#[test]
+fn intents_in_each_state() {
+    use IntentState::{Canceled, Done, InProgress, Proposed};
+    let every = [Proposed, InProgress, Done, Canceled];
+    for (held, set) in (0..32u8).map(|n| (n & 16 != 0, n)) {
+        let of = every.iter().enumerate();
+        let of = of.filter(|(at, _)| set & (1 << at) != 0);
+        let states: Vec<IntentState> = of.map(|(_, state)| *state).collect();
+        let intents = states.iter().map(|state| match state {
+            Proposed => IntentIs::Proposed,
+            InProgress => IntentIs::InProgress,
+            Done => IntentIs::Done,
+            Canceled => IntentIs::Canceled,
+        });
+        let given = Given {
+            rules: vec![Accepted {
+                rule: NEWER.to_owned(),
+                binds: Binds::WholeSystem,
+                accepted_in: None,
+                intents: intents.collect(),
+                held_in: held.then(|| ROLLWAY.to_owned()).into_iter().collect(),
+            }],
+            repositories: vec![ROLLWAY.to_owned()],
+            ..Given::default()
+        };
+        let is = if walk::unplanned(&claim(held, &states)).is_some() {
+            Is::Later {
+                until: Until::AnIntentIsInProgress,
+            }
+        } else {
+            Is::Waits
+        };
+        assert_eq!(waiting(&given).rules[0].is, is, "{held}, {states:?}");
+    }
+}

@@ -50,6 +50,8 @@ struct GivenVersion {
     words: Option<String>,
     #[serde(default)]
     units: Option<Vec<Part>>,
+    #[serde(default)]
+    why: Option<String>,
 }
 
 /// A part of a split unit, which goes in the unit's bolt.
@@ -69,8 +71,13 @@ enum Version {
     Keep,
     Amend(String),
     Split(Vec<Part>),
-    Cancel,
+    /// With why the new version leaves the unit nothing to do; none in an
+    /// answer of versions 1 and 2, whose prompts ask for none.
+    Cancel(Option<String>),
 }
+
+/// The most characters that the reason of a cancel has.
+const LONGEST_WHY: usize = 300;
 
 /// One answer, read in the form of its question's ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,7 +135,8 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
-    /// A unit's words that are longer than the run takes.
+    /// A unit's words, or the reason of a cancel, that are longer than the run
+    /// takes.
     WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
@@ -194,7 +202,7 @@ pub struct NewUnit {
     pub questions: Vec<u32>,
 }
 
-/// A queued unit that an answer amends, splits or cancels.
+/// A queued unit that an answer keeps, amends, splits or cancels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Touched {
     /// The unit, by its id.
@@ -222,10 +230,11 @@ pub struct Work {
     pub repository: String,
     pub bolts: Vec<NewBolt>,
     pub units: Vec<NewUnit>,
-    /// Each amended unit, with its new words.
+    /// Each amended unit, with its new words, and each kept one, with its own.
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
-    pub cancelled: Vec<Touched>,
+    /// Each cancelled unit, with why, or no words where the answer gives none.
+    pub cancelled: Vec<(Touched, String)>,
     /// Each unit that a session's plan names; the answers to questions give
     /// none.
     pub named: Vec<Named>,
@@ -254,7 +263,8 @@ impl Work {
     fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
         self.units.extend(packets.units);
         self.amended.extend(packets.amended);
-        for touched in packets.split.iter().chain(&packets.cancelled) {
+        let cancelled = packets.cancelled.iter().map(|(touched, _)| touched);
+        for touched in packets.split.iter().chain(cancelled) {
             for named in self.named.iter().filter(|named| named.unit == touched.unit) {
                 let says = if named.claims.is_empty() {
                     "lacks something".to_owned()
@@ -335,14 +345,15 @@ struct Drafted {
     units: Vec<Draft>,
     amended: Vec<(Touched, String)>,
     split: Vec<Touched>,
-    cancelled: Vec<Touched>,
+    cancelled: Vec<(Touched, String)>,
 }
 
 /// Reads `answers`, the text of the answers file or none where it is not
 /// there, and `settled`, the text of the settled answers or none, each
 /// settled answer in place of its question's answers, and checks them
 /// against `walked`, the questions, `brief` and `standing`.
-/// Words of a unit over `longest` characters clash, where it is given.
+/// Words of a unit over `longest` characters clash, where it is given, and so
+/// does a cancel with no reason.
 pub fn checked(
     brief: &Brief,
     walked: &Questions,
@@ -443,8 +454,11 @@ pub fn checked(
             Given::Place(place) => vec![&place.words],
             Given::Version(Version::Amend(words)) => vec![words],
             Given::Version(Version::Split(parts)) => parts.iter().map(|part| &part.words).collect(),
-            Given::Version(Version::Keep | Version::Cancel) => Vec::new(),
+            Given::Version(Version::Keep | Version::Cancel(_)) => Vec::new(),
         };
+        if let (Given::Version(Version::Cancel(why)), Some(_)) = (answer, longest) {
+            clashes.extend(why_clashes(*number, why.as_deref()));
+        }
         for words in words {
             let Some((longest, count)) =
                 longest.and_then(|longest| Some((longest, over(words, longest)?)))
@@ -489,6 +503,31 @@ pub fn checked(
     } else {
         Err(clashes)
     }
+}
+
+/// The clash of `why`, the reason of the cancel that answers `question`, or
+/// none: it is one line of at most [`LONGEST_WHY`] characters.
+fn why_clashes(question: u32, why: Option<&str>) -> Option<Clash> {
+    let why = why.unwrap_or_default().trim();
+    let count = why.chars().count();
+    if why.is_empty() || why.contains('\n') {
+        return Some(Clash::new(
+            Kind::Unreadable,
+            [question],
+            format!(
+                "the answer to question {question} cancels a unit with no reason: say in `why`, in one sentence, what in the rule's new version leaves the unit nothing to do"
+            ),
+        ));
+    }
+    (count > LONGEST_WHY).then(|| {
+        Clash::new(
+            Kind::WordsTooLong,
+            [question],
+            format!(
+                "the answer to question {question} gives a cancel a reason of {count} characters: it is at most {LONGEST_WHY}"
+            ),
+        )
+    })
 }
 
 /// Reads the answers file `file`, whose text is `text`, into `given` by
@@ -567,9 +606,12 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
         }
         Ask::Version => {
             let given: GivenVersion = serde_json::from_value(answer).map_err(|e| e.to_string())?;
+            if given.why.is_some() && given.answer != "cancel" {
+                return Err("only a cancel gives why".to_owned());
+            }
             let version = match (given.answer.as_str(), given.words, given.units) {
                 ("keep", None, None) => Version::Keep,
-                ("cancel", None, None) => Version::Cancel,
+                ("cancel", None, None) => Version::Cancel(given.why),
                 ("amend", Some(words), None) => Version::Amend(words),
                 ("split", None, Some(units)) if !units.is_empty() => Version::Split(units),
                 ("keep" | "cancel", _, _) => {
@@ -709,9 +751,16 @@ fn draft(
                 question: number,
             };
             match version {
-                Version::Keep => {}
+                // A yes too many: it goes through the proposal until Rollway has
+                // an act that amends a queued unit by itself (UnitAmended,
+                // version 6), which asks for no card
+                // (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+                Version::Keep => work.amended.push((touched, unit.words.clone())),
                 Version::Amend(words) => work.amended.push((touched, words.clone())),
-                Version::Cancel => work.cancelled.push(touched),
+                Version::Cancel(why) => {
+                    let why = why.as_deref().unwrap_or_default().trim();
+                    work.cancelled.push((touched, why.to_owned()));
+                }
                 Version::Split(parts) => {
                     let placement = match &unit.bolt {
                         None => Placement::NoBolt,

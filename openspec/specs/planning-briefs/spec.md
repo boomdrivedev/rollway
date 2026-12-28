@@ -184,6 +184,15 @@ A rule SHALL be taken where a unit of the plan or of a waiting proposal names it
 - **WHEN** the one run that had a rule failed
 - **THEN** the rule is given as failed, and nothing is started for it
 
+### Requirement: A run that wrote a plan takes only a rule that a unit names
+
+A rule that a run had which wrote a plan, and that no unit of the plan or of a proposal names, SHALL be given as `no-work`, and never as planned. A caller SHALL give a run without the rules that it is known to have left for later.
+
+#### Scenario: A rule in no unit of its run's plan
+
+- **WHEN** a run that wrote a plan had a rule, and no unit names the rule
+- **THEN** the rule is given as `no-work`, and where a unit that was dropped names it, as planned
+
 ### Requirement: A rule that no run can plan now is later
 
 A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
@@ -214,7 +223,7 @@ A rule that came from intents of which none is in progress, and that did not hol
 
 ### Requirement: A rule is later until a started unit on another version has ended
 
-A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit has started, or came back and waits for a member's answer. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting.
+A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit has started, or came back and waits for a member's answer. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting where no proposal waits in the repository.
 
 #### Scenario: A started unit on another version
 
@@ -223,8 +232,40 @@ A rule of which a unit of the repository names another version SHALL be later un
 
 #### Scenario: A queued unit on another version
 
-- **WHEN** a queued unit names an older version of a rule
+- **WHEN** a queued unit names an older version of a rule, and no proposal waits in the repository
 - **THEN** a run is started for the rule
+
+### Requirement: A rule is later until the proposal in its way has ended
+
+Where a proposal waits in the repository, a rule SHALL be later until `a-waiting-proposal-has-ended` where a queued unit of the plan, or a unit that the proposal adds or changes, names another version of it. The proposal waits until it is approved, dropped or sent back whole. A rule that no such unit names SHALL wait. A caller that gives no repository of which a proposal waits SHALL get no rule as later for this.
+
+#### Scenario: A queued unit on another version while a proposal waits
+
+- **WHEN** a queued unit names an older version of a rule, and a proposal waits in its repository
+- **THEN** the rule is later until that proposal has ended, and nothing is started for it
+
+#### Scenario: A new rule while a proposal waits
+
+- **WHEN** no unit names a rule at any version, and a proposal waits in its repository
+- **THEN** a run is started for the rule
+
+### Requirement: A rule that a part sent back names is later
+
+A rule that a unit names which a waiting proposal adds or changes in a part whose send back stands SHALL be later until `a-waiting-proposal-has-ended`, unless another unit names it too. That SHALL keep no run from starting that the send back itself starts.
+
+#### Scenario: A part sent back that changes a unit
+
+- **WHEN** a waiting proposal changes a queued unit to a rule's version, and that part is sent back
+- **THEN** the rule is later until that proposal has ended
+
+### Requirement: What a run leaves and what waits for later are one list
+
+For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. The same SHALL hold for each state of the rule's intents.
+
+#### Scenario: Each state of a unit and of a proposal
+
+- **WHEN** a unit on an older version is queued, started, came back, merged or dropped, with no proposal, one that waits, or one with a part sent back
+- **THEN** the find and the function give one outcome
 
 ### Requirement: A repository that a run planned whole takes each rule accepted before
 

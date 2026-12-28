@@ -8,7 +8,7 @@
 //! (an-intents-state-steers-what-planning-plans). A planned claim that a
 //! unit already makes hold at the brief's version asks nothing; a queued
 //! unit that names it at another version asks what becomes of the unit,
-//! and a started one is listed in flight
+//! and one that started or came back is listed in flight
 //! (a-changed-claim-reaches-work-in-flight-as-an-amendment); any other
 //! asks which unit makes it hold, and in which bolt. A unit that a waiting
 //! proposal adds in a part whose send back stands covers no claim, and the
@@ -40,7 +40,8 @@ pub struct Questions {
     pub elaborations: Vec<DueElaboration>,
     /// The claims that are not planned, with why.
     pub unplanned: Vec<Unplanned>,
-    /// The started units that name a claim of the brief at another version.
+    /// The units that have started, or that came back, and name a claim of the
+    /// brief at another version.
     pub in_flight: Vec<InFlight>,
 }
 
@@ -158,7 +159,8 @@ pub struct Unplanned {
     pub why: String,
 }
 
-/// A started unit that names a claim of the brief at another version.
+/// A unit that has started, or that came back, and names a claim of the brief
+/// at another version.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InFlight {
@@ -177,11 +179,13 @@ pub fn record_name(cited: &str) -> &str {
 }
 
 /// A part of a waiting proposal whose send back stands: its owner, the
-/// units of it that the proposal adds, and the send back's notes.
+/// units of it that the proposal adds, the ids of those of the plan that it
+/// changes or moves, and the send back's notes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentBack {
     pub owner: Option<String>,
     pub units: Vec<ProposedUnit>,
+    pub changes: Vec<String>,
     pub notes: String,
 }
 
@@ -207,6 +211,11 @@ pub fn sent_back(
                 .rfind(|row| row.proposal == proposal && row.owner == part.part.owner)
                 .and_then(|row| row.notes.clone())
                 .unwrap_or_default();
+            let changes = part.part.units.iter();
+            let changes = changes
+                .filter(|unit| matches!(unit.does, Does::Change | Does::Move))
+                .map(|unit| unit.id.clone())
+                .collect();
             let units = part
                 .part
                 .units
@@ -216,6 +225,7 @@ pub fn sent_back(
             SentBack {
                 owner: part.part.owner,
                 units,
+                changes,
                 notes,
             }
         })
@@ -283,14 +293,17 @@ pub fn walk(
                 claims: unit.claims.clone(),
             })
             .collect();
-        // The units that a waiting proposal adds in a part whose send back
-        // stands, which cover no claim.
+        // The units that a waiting proposal adds or changes in a part whose
+        // send back stands, which cover no claim.
         let backs = waits.map_or_else(Vec::new, |proposal| {
             sent_back(standing, &proposal.proposal, answers)
         });
         let back_ids: BTreeSet<&str> = backs
             .iter()
-            .flat_map(|part| part.units.iter().map(|unit| unit.id.as_str()))
+            .flat_map(|part| {
+                let added = part.units.iter().map(|unit| unit.id.as_str());
+                added.chain(part.changes.iter().map(String::as_str))
+            })
             .collect();
         // The claims that a waiting proposal's other units add or change, as
         // its changes leave it.
@@ -337,7 +350,7 @@ pub fn walk(
                     continue;
                 };
                 elsewhere = true;
-                if unit.state == UnitState::Started {
+                if unit.state != UnitState::Queued {
                     walked.in_flight.push(InFlight {
                         repository: name.to_owned(),
                         unit: unit.name.clone(),
@@ -689,15 +702,16 @@ mod tests {
         );
     }
 
-    /// A queued unit and a started unit that each name an older version of
-    /// a planned claim, in a repository that no proposal waits on: one
-    /// question of the queued unit, which gives it whole with the version
-    /// that it names, and the started unit in flight.
+    /// A queued unit, a started unit and one that came back that each name an
+    /// older version of a planned claim, in a repository that no proposal
+    /// waits on: one question of the queued unit, which gives it whole with
+    /// the version that it names, and the other two in flight.
     #[test]
     fn a_queued_unit_and_a_started_unit_on_an_older_version() {
         let standing = plan(vec![
             unit(0xc1, "approve-signs", &[SIGNS_BEFORE], UnitState::Queued),
             unit(0xc2, "answer-signs", &[SIGNS_BEFORE], UnitState::Started),
+            unit(0xc3, "drop-signs", &[SIGNS_BEFORE], UnitState::CameBack),
         ]);
         let walked = walk(
             &brief(vec![claim(SIGNS, false, &[])], Vec::new()),
@@ -720,15 +734,13 @@ mod tests {
                 waits: Vec::new(),
             })
         );
-        assert_eq!(
-            walked.in_flight,
-            [InFlight {
-                repository: ROLLWAY.to_owned(),
-                unit: "answer-signs".to_owned(),
-                names: SIGNS_BEFORE.to_owned(),
-                claim: SIGNS.to_owned(),
-            }]
-        );
+        let in_flight = ["answer-signs", "drop-signs"].map(|unit| InFlight {
+            repository: ROLLWAY.to_owned(),
+            unit: unit.to_owned(),
+            names: SIGNS_BEFORE.to_owned(),
+            claim: SIGNS.to_owned(),
+        });
+        assert_eq!(walked.in_flight, in_flight);
     }
 
     /// A waiting proposal whose member A part, whose one unit adds a unit

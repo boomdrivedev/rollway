@@ -48,12 +48,12 @@ For a planned claim that no unit of its repository names, the walk SHALL ask whi
 
 ### Requirement: A queued unit on another version of a claim asks what becomes of it
 
-For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, split or cancel the unit. A started unit that does so SHALL be listed in flight, with no question.
+For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, split or cancel the unit. A unit that has started or came back and does so SHALL be listed in flight, with no question.
 
 #### Scenario: A queued unit and a started unit on an older version
 
-- **WHEN** a queued unit and a started unit of a repository that no proposal waits on each name an older version of a planned claim
-- **THEN** the walk asks one question of the queued unit, giving the unit, the claim's version and the version that the unit names, and lists the started unit in flight
+- **WHEN** a queued unit, a started unit and one that came back, of a repository that no proposal waits on, each name an older version of a planned claim
+- **THEN** the walk asks one question of the queued unit, giving the unit, the claim's version and the version that the unit names, and lists the other two in flight
 
 ### Requirement: The walk commits its questions in the place
 
@@ -107,12 +107,21 @@ Where no answer clashes, the run SHALL write one `v1.ProposalMade` that covers e
 
 ### Requirement: Keep, amend, split and cancel change a queued unit through the proposal
 
-The proposal SHALL leave a kept unit as it is, change an amended unit's words and the claim's version, drop a split unit and add each of its parts in its bolt naming the claim's version, and drop a cancelled unit.
+The proposal SHALL change a kept unit to the claim's version with its words as they are, change an amended unit's words and the claim's version, drop a split unit and add each of its parts in its bolt naming the claim's version, and drop a cancelled unit.
 
 #### Scenario: Each answer about a queued unit
 
 - **WHEN** four queued units on an older version are answered keep, amend, split into two, and cancel
-- **THEN** the proposal does not touch the first, changes the second with its new words and the claim's version, drops the third and adds its two parts in its bolt, and drops the fourth
+- **THEN** the proposal changes the first to the claim's version alone, changes the second with its new words and the claim's version, drops the third and adds its two parts in its bolt, and drops the fourth
+
+### Requirement: A cancel gives its reason
+
+`rollway planning change` SHALL take a cancel only with `why`, one line of at most 300 characters. A cancel with none SHALL clash as `unreadable`, and one with a longer reason as `words-too-long`. The reason SHALL be kept and said as that of a rule that needs no work, for each due rule that the cancelled unit named and that no other unit of the run names. `rollway planning propose` SHALL take a cancel with no reason.
+
+#### Scenario: A cancel with and without its reason
+
+- **WHEN** the small model cancels the one unit on a changed rule with no `why`, and the larger model settles it with one
+- **THEN** the command exits 3, and then proposes the drop and says `Nothing to build:` with that reason under the rule
 
 ### Requirement: New work for a repository that waits joins its waiting proposal
 
@@ -430,12 +439,21 @@ The find SHALL mark each open bolt of a due repository with a unit that names a 
 
 ### Requirement: The find sorts each due rule
 
-A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, and left out where one names it at the brief's version. `found.json` SHALL give each unit that stays on another version of a due rule with why no question asks of it: it has started, or a proposal waits in its repository.
+A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, and left out where one names it at the brief's version. `found.json` SHALL give each unit that stays on another version of a due rule with why no question asks of it: it has started or came back, or a proposal waits in its repository.
 
 #### Scenario: A started unit
 
 - **WHEN** the find reads a changed rule that one queued unit and one started unit name
 - **THEN** the rule is changed, and `found.json` gives the started unit as one that stays
+
+### Requirement: The find counts a unit that a proposal touches both ways
+
+A unit that a waiting proposal touches SHALL count both as the proposal leaves it and as the plan holds it. One that a part sent back adds SHALL NOT count, and one that such a part changes SHALL make no rule hold as the proposal leaves it.
+
+#### Scenario: A sent-back change to the due version
+
+- **WHEN** a waiting proposal changes a queued unit to the version of a due rule, and that part is sent back
+- **THEN** the rule is changed, and `found.json` gives the unit as one that stays
 
 ### Requirement: Changed work is asked in packets
 

@@ -17,7 +17,13 @@
       }
     ],
     "repositories": ["trial/greeter"],
-    "units": [],
+    "units": [
+      {
+        "repository": "trial/greeter",
+        "rules": ["the-greeting-is-stored-once@7be204c91d35"],
+        "state": "queued"
+      }
+    ],
     "runs": [
       {
         "repository": "trial/greeter",

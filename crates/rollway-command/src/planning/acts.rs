@@ -387,7 +387,7 @@ fn questions_of(work: &Work) -> Vec<u32> {
         )
         .chain(work.amended.iter().map(|(touched, _)| touched.question))
         .chain(work.split.iter().map(|touched| touched.question))
-        .chain(work.cancelled.iter().map(|touched| touched.question))
+        .chain(work.cancelled.iter().map(|(touched, _)| touched.question))
         .collect();
     questions.sort_unstable();
     questions.dedup();
@@ -485,7 +485,11 @@ pub fn composed(
                 .iter()
                 .map(|(touched, words)| (touched, "change", Some(words)))
                 .chain(work.split.iter().map(|touched| (touched, "drop", None)))
-                .chain(work.cancelled.iter().map(|touched| (touched, "drop", None)));
+                .chain(
+                    work.cancelled
+                        .iter()
+                        .map(|(touched, _)| (touched, "drop", None)),
+                );
             for (touched, does, words) in touched {
                 let Some(unit) = standing.plan.unit(&touched.unit) else {
                     continue;
@@ -558,7 +562,7 @@ pub fn composed(
     // answers again, then each new bolt with its owner, then each unit,
     // numbered from one past its last change, and then the proposal's parts
     // set. A walk asks nothing of a queued unit of such a repository, so its
-    // answers hold no amend, split or cancel.
+    // answers hold no keep, amend, split or cancel.
     let mut joined: Vec<(&Proposal, Vec<&Work>)> = Vec::new();
     for work in &checked.work {
         let Some(proposal) = waiting(standing, &work.repository) else {
