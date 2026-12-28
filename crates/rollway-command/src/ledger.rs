@@ -9,13 +9,18 @@
 //! copy of it, `ledger_<account>`, in its own state folder through
 //! weir-ledger, takes the newest head that the cloud signed and reads the
 //! copy up to it. With no answer from the cloud it reads up to the last
-//! head that it took.
+//! head that it took. A head that the copy's events do not give, or whose
+//! signature does not verify, leaves the ledger unread. A drive keeps the
+//! domain of its ledger, that of its first entry, in Rollway's data folder,
+//! and a ledger of another domain is not read.
 //!
 //! A drive that no account names has the ledger of its own host. No tool
 //! gives a host a copy of one that weir-ledger reads, so the ledger of such
 //! a drive holds no key, and says so, and no act of a member counts there.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write as _};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,12 +33,13 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
 use weir_ledger::{At, Principal, Words};
+use weir_resident::ledger_head::HeadError;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
 use weir_resident::sync::Attached;
 use weir_tree::TreeHash;
 
 use crate::sign::PublicKey;
-use crate::store::open::{call_labels, Accounts};
+use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 
 /// Why the ledger of a drive that no account names holds no key.
@@ -44,6 +50,10 @@ const HEADS_DOMAIN: &str = "boomdrive.dev";
 
 /// The word of the address of the key that signs the cloud's heads.
 const HEADS_WORD: &str = "boomdrive";
+
+/// The folder of Rollway's data folder that holds the domain of each drive's
+/// ledger, in a file of the drive's store's name.
+const DOMAINS: &str = "ledgers";
 
 /// How long a take of a head waits for the copy to hold it.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -340,7 +350,12 @@ async fn of_account(
             // A lock still held at the end goes with the process, and what
             // was read stands.
             let _ = copy.shut().await;
-            read.map_err(unread)
+            let domain = folders.data.join(DOMAINS).join(store_id(store.drive));
+            read.and_then(|read| {
+                hold_domain(&domain, read.ledger.domain())?;
+                Ok(read)
+            })
+            .map_err(unread)
         }
         Err(why) => Err(why),
     };
@@ -348,6 +363,46 @@ async fn of_account(
     tasks.close();
     tasks.wait().await;
     read
+}
+
+/// Holds the drive's ledger to the domain that `file` keeps, `domain` being
+/// that of the ledger as it reads: the first one read is kept, and any other
+/// is refused, since its keys are of other members.
+fn hold_domain(file: &Path, domain: Option<&str>) -> Result<(), String> {
+    let named = file.display();
+    let kept = match std::fs::read_to_string(file) {
+        Ok(kept) => kept,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let Some(domain) = domain else { return Ok(()) };
+            let keep = || {
+                let folder = file.parent().unwrap_or(Path::new("."));
+                std::fs::create_dir_all(folder)?;
+                let mut beside = tempfile::NamedTempFile::new_in(folder)?;
+                writeln!(beside, "{domain}")?;
+                match beside.persist_noclobber(file) {
+                    // Another process kept one first, which is held to next.
+                    Err(error) if error.error.kind() != io::ErrorKind::AlreadyExists => {
+                        Err(error.error)
+                    }
+                    _ => std::fs::read_to_string(file),
+                }
+            };
+            keep().map_err(|error| format!("{named} does not keep its domain: {error}"))?
+        }
+        Err(error) => {
+            return Err(format!(
+                "{named}, which keeps its domain, does not read: {error}"
+            ))
+        }
+    };
+    let kept = kept.trim();
+    if domain == Some(kept) {
+        return Ok(());
+    }
+    Err(format!(
+        "it is of the domain {}, and the drive's ledger is of {kept}, as {named} keeps it; remove that file only where the drive moved to another account",
+        domain.unwrap_or("none")
+    ))
 }
 
 /// The ledger that `copy` holds up to the newest head that it can take, for
@@ -358,9 +413,14 @@ async fn read_copy(
     host: &str,
     words: &Words,
 ) -> Result<OfAccount, String> {
-    // The last head stays where no newer one is taken, and weir's read says
-    // where the copy never took one.
+    // The last head stays where the cloud gives no newer one, and weir's read
+    // says where the copy never took one. A head that was given and is not
+    // the copy's says that the two do not agree, and then nothing says which
+    // of them holds the members' keys.
     let taken = copy.take_ledger_head(words.head(), WITHIN).await;
+    if let Err(error @ (HeadError::Refused(_) | HeadError::NotChecked { .. })) = &taken {
+        return Err(error.to_string());
+    }
     let ledger = weir_ledger::Ledger::read(copy, words).map_err(|unread| match &taken {
         Err(error) => format!("{unread}: {error}"),
         Ok(_) => unread.to_string(),
@@ -559,6 +619,25 @@ mod tests {
     use weir_resident::kit::cloud::DOMAIN;
     use weir_resident::kit::{self, Cloud, Setup};
 
+    /// The first domain that a drive's ledger gives is kept, and then no
+    /// other, nor none.
+    #[test]
+    fn a_drive_keeps_the_domain_of_its_ledger() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("ledgers/rollway_d1");
+        assert_eq!(hold_domain(&file, None), Ok(()));
+        assert!(!file.exists());
+        for (domain, holds) in [
+            (Some("sha256:a"), true),
+            (Some("sha256:a"), true),
+            (Some("sha256:b"), false),
+            (None, false),
+        ] {
+            assert_eq!(hold_domain(&file, domain).is_ok(), holds, "{domain:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "sha256:a\n");
+        }
+    }
+
     /// The heads of a store whose tree has the roots `roots`, at the entries 2
     /// and 4 of a ledger that registers a key at 1, revokes it at 5, and
     /// registers another at 3: the acts by the first that count are those of
@@ -598,7 +677,9 @@ mod tests {
     /// The host's copy of an account's ledger, from a stand-in for the cloud:
     /// it holds a member's key, and no other, and of a synced store the heads
     /// that its object wrote and none that a host did. It holds the key still
-    /// where the cloud then gives no head. The two meet on a socket, so the test runs on
+    /// where the cloud then gives no head. It does not read where the drive
+    /// keeps another domain, nor where the cloud's head is signed by another
+    /// key than the cloud serves. The two meet on a socket, so the test runs on
     /// the real clock.
     #[test]
     fn the_copy_of_an_accounts_ledger() {
@@ -636,18 +717,23 @@ mod tests {
             let host = kit.state().join("host");
             std::fs::create_dir_all(&host).unwrap();
             let other = SoftKey::new(Made::EcdsaSk, 2).public_key();
+            let store = Store {
+                drive: &drive,
+                is_synced: true,
+            };
+            let (folders, build) = (folders(&kit), build());
+            let read = || {
+                let attached = cloud.attached(&host, "acct-1");
+                of_account(&folders, store, &build, attached, &words, Duration::ZERO)
+            };
             for gives_a_head in [true, false] {
                 if !gives_a_head {
+                    cloud.serve_key_of([9; 32]);
+                    let refused = read().await.err().unwrap();
+                    assert!(refused.contains("does not read"), "{refused}");
                     cloud.keep_no_snapshot();
                 }
-                let attached = cloud.attached(&host, "acct-1");
-                let (folders, build) = (folders(&kit), build());
-                let store = Store {
-                    drive: &drive,
-                    is_synced: true,
-                };
-                let read = of_account(&folders, store, &build, attached, &words, Duration::ZERO);
-                let ledger = read.await.unwrap_or_else(|why| panic!("{why}"));
+                let ledger = read().await.unwrap_or_else(|why| panic!("{why}"));
                 let holder = Holder {
                     member: ada.clone(),
                     after: 0,
@@ -664,6 +750,15 @@ mod tests {
                     .collect();
                 assert_eq!(sizes, [2]);
             }
+
+            let file = folders.data.join(DOMAINS).join(store_id(&drive));
+            let kept = std::fs::read_to_string(&file).unwrap();
+            std::fs::write(&file, "sha256:another\n").unwrap();
+            let refused = read().await.err().unwrap();
+            assert!(refused.contains("sha256:another"), "{refused}");
+            assert!(refused.contains(kept.trim()), "{refused}");
+            std::fs::write(&file, kept).unwrap();
+            assert!(read().await.is_ok());
         });
     }
 

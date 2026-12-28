@@ -165,6 +165,24 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 - **WHEN** the host's copy of an account's ledger took a head that holds a member's key, and the cloud then gives no head
 - **THEN** the key is the member's still, and a key that the ledger does not hold is no member's
 
+### Requirement: A ledger whose head is refused is not read
+
+Where the cloud gives a head of the ledger that the copy's events do not give, or whose signature or origin does not verify, the ledger SHALL not read, and the refusal SHALL say why. The last head that the copy took SHALL not stand in for it.
+
+#### Scenario: A head that another key signed
+
+- **WHEN** the copy of an account's ledger took a head, and the cloud then gives one that is signed by another key than the one it serves
+- **THEN** the ledger does not read, and no act of a member counts
+
+### Requirement: A drive keeps the domain of its ledger
+
+Rollway SHALL keep the domain of each drive's ledger, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read.
+
+#### Scenario: An account of the same name with another ledger
+
+- **WHEN** a drive's ledger was read once, and the drive's account then gives a ledger with another first entry
+- **THEN** the ledger does not read, naming the file that keeps the drive's domain
+
 ### Requirement: Only a head of the store's own tree proves an act
 
 Of a store that syncs, Rollway SHALL take from the ledger only the heads that the store's own object in the cloud wrote, and none that names a host. Of any other store it SHALL take only the heads that its own host wrote. A head SHALL make an act count only where its root is the root of the store's own tree at its size. An act that a head says the store held before a key was registered SHALL not count by that key, whether or not the head is the tree's.
