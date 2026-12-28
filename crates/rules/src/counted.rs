@@ -10,7 +10,12 @@
 //! An act that does not count is refused under
 //! [`Rule::ActNotCounted`](crate::Rule::ActNotCounted), with why, and
 //! changes nothing, so the store goes on and a later act of the member
-//! still counts.
+//! still counts. An act that the ledger does not let anybody judge, as it
+//! does not read or is not known up to the act, is neither a yes nor none
+//! ([`Uncounted::NotJudged`]): it is refused under
+//! [`Rule::ActNotJudged`](crate::Rule::ActNotJudged), and a caller that
+//! meets one writes nothing and acts on nothing of the store
+//! (a-gate-check-fails-what-it-cannot-read).
 //!
 //! The signer is the member for whom the ledger holds the key that
 //! verified, and never a name that the act gives
@@ -18,6 +23,7 @@
 //! store: its caller gives what they hold.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -65,6 +71,39 @@ fn no_touch(key: &PublicKey) -> String {
         "a key of type {} signs without showing its person present; a person's act takes sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com",
         key.algorithm().as_str()
     )
+}
+
+/// Why an act does not count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Uncounted {
+    /// The act is wrong, by itself or by a ledger that was read, for these
+    /// words: it counts for nothing.
+    Wrong(String),
+    /// Nothing says whether the act counts, though all of it that needs no
+    /// ledger holds: it is neither a yes nor none.
+    NotJudged {
+        /// The fingerprint of the key that signed it.
+        key: String,
+        /// Why the ledger does not say, in the ledger's own words.
+        why: String,
+    },
+}
+
+impl From<String> for Uncounted {
+    fn from(why: String) -> Uncounted {
+        Uncounted::Wrong(why)
+    }
+}
+
+impl fmt::Display for Uncounted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Uncounted::Wrong(why) => f.write_str(why),
+            Uncounted::NotJudged { key, why } => {
+                write!(f, "nothing says whether the key {key} counts for it: {why}")
+            }
+        }
+    }
 }
 
 /// Whose a key is, and which acts of one store it counts for: those
@@ -132,21 +171,18 @@ impl Holder {
         }
     }
 
-    /// That the key counts for the act numbered `number`.
-    fn counts(&self, number: u64) -> Result<(), String> {
+    /// That the key does not count for the act numbered `number`, with why;
+    /// else why nothing says whether it does, or none where it does.
+    fn counts(&self, number: u64) -> Result<Option<String>, String> {
         if number <= self.after {
             return Err("the drive's ledger held the act before it held the key".to_owned());
         }
         if self.until.is_some_and(|until| number > until) {
             return Err("the drive's ledger revoked the key before it held the act".to_owned());
         }
-        if let Some(unsure) = self.unsure.as_ref().filter(|unsure| number > unsure.past) {
-            return Err(format!(
-                "nothing says whether the key stood for the act, as {}",
-                unsure.why
-            ));
-        }
-        Ok(())
+        let unsure = self.unsure.as_ref();
+        let unsure = unsure.filter(|unsure| number > unsure.past);
+        Ok(unsure.map(|unsure| unsure.why.clone()))
     }
 }
 
@@ -251,7 +287,7 @@ pub struct Checked {
     /// an act that later ones already name.
     pub last_act: Option<String>,
     /// That it counts, or why not.
-    pub counts: Result<(), String>,
+    pub counts: Result<(), Uncounted>,
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
@@ -293,12 +329,15 @@ pub fn checked(
         counts: Ok(()),
     };
     checked.counts = match signature {
-        None => Err("it carries no signature".to_owned()),
+        None => Err("it carries no signature".to_owned().into()),
         Some(signature) => match signing_key(signature) {
-            None => Err("its signature is not an SSH signature that names a key".to_owned()),
+            None => Err("its signature is not an SSH signature that names a key"
+                .to_owned()
+                .into()),
             Some(key) => {
                 checked.key = Some(fingerprint(&key));
-                verify(&key, &signed::signed_bytes(args), signature).and_then(|()| {
+                let verified = verify(&key, &signed::signed_bytes(args), signature);
+                verified.map_err(Uncounted::Wrong).and_then(|()| {
                     signed_by(
                         &mut checked,
                         standing,
@@ -342,7 +381,7 @@ pub fn follows(
             key,
             holders,
         ),
-        Err(unreadable) => Err(unreadable.to_string()),
+        Err(unreadable) => Err(unreadable.to_string().into()),
     };
     checked
 }
@@ -357,28 +396,63 @@ fn signed_by(
     place: &Place,
     key: &PublicKey,
     holders: Holders<'_>,
-) -> Result<(), String> {
+) -> Result<(), Uncounted> {
     let by = fingerprint(key);
-    let holder = holders(key).map_err(|why| format!("nothing says whose key {by} is: {why}"))?;
-    let holder =
-        holder.ok_or_else(|| format!("the drive's ledger holds the key {by} for no member"))?;
+    let holder = match holders(key) {
+        Ok(Some(holder)) => holder,
+        Ok(None) => {
+            return Err(format!("the drive's ledger holds the key {by} for no member").into())
+        }
+        Err(why) => {
+            // Nobody knows whose act it is, so it is held to all but its
+            // member's act before it.
+            let last = args["signers_last_act"].as_str();
+            formed(standing, (name, args), act, place, last)?;
+            return Err(Uncounted::NotJudged { key: by, why });
+        }
+    };
     checked.member = Some(holder.member.clone());
-    let is_of_the_form = args["format"] == signed::FORMAT;
-    let last = place.last_acts.get(&holder.member);
-    let follows = args["drive"] == place.drive.as_str()
-        && args["signers_last_act"].as_str() == last.map(String::as_str);
-    if is_of_the_form && follows {
+    let last = place.last_acts.get(&holder.member).map(String::as_str);
+    let follows =
+        args["drive"] == place.drive.as_str() && args["signers_last_act"].as_str() == last;
+    if args["format"] == signed::FORMAT && follows {
         checked.last_act = Some(signed::act_hash(args));
     }
-    holder
+    let unsure = holder
         .counts(place.number)
         .map_err(|why| format!("{why}: {by}, a key of {}", holder.member))?;
-    if is_of_the_form {
+    formed(standing, (name, args), act, place, last)?;
+    if let Act::Approve(approve) = act {
+        if approve.approver != holder.member {
+            return Err(format!(
+                "it names {} as its approver, and {} signed it",
+                approve.approver, holder.member
+            )
+            .into());
+        }
+    }
+    match unsure {
+        Some(why) => Err(Uncounted::NotJudged { key: by, why }),
+        None => Ok(()),
+    }
+}
+
+/// That the act `act`, the event `name` with `args`, holds at `place` in all
+/// that needs no ledger, where `last` is its member's act before it: the form
+/// `rollway-act/1` and what it names, or an act that needs no such form.
+fn formed(
+    standing: &Standing,
+    (name, args): (&str, &Value),
+    act: &Act,
+    place: &Place,
+    last: Option<&str>,
+) -> Result<(), String> {
+    if args["format"] == signed::FORMAT {
         let log = Log {
             drive: place.drive.clone(),
             before: place.number.saturating_sub(1),
             head: place.head.clone(),
-            signers_last_act: last.cloned(),
+            signers_last_act: last.map(str::to_owned),
         };
         return signed::check(standing, name, args, &log);
     }
@@ -390,10 +464,6 @@ fn signed_by(
         Act::Remove(_) => Err(format!(
             "it is no act of the form {}: it names neither its drive nor how far its member had read",
             signed::FORMAT
-        )),
-        Act::Approve(approve) if approve.approver != holder.member => Err(format!(
-            "it names {} as its approver, and {} signed it",
-            approve.approver, holder.member
         )),
         _ => Ok(()),
     }
@@ -409,20 +479,43 @@ pub struct Judged {
 }
 
 /// Judges the act `act` that was `checked` against `standing`: one that
-/// does not count is refused before any other rule, and leaves `standing` as
-/// it was.
+/// does not count, or that nothing can judge, is refused before any other
+/// rule, and leaves `standing` as it was.
 pub fn judge_checked(
     standing: &mut Standing,
     act: &Act,
     checked: Option<&Checked>,
 ) -> Result<(), Refusal> {
-    if let Some(Err(why)) = checked.map(|checked| &checked.counts) {
-        return Err(Refusal::new(
+    match checked.map(|checked| &checked.counts) {
+        Some(Err(why @ Uncounted::Wrong(_))) => Err(Refusal::new(
             Rule::ActNotCounted,
             format!("the act does not count: {why}"),
-        ));
+        )),
+        Some(Err(why @ Uncounted::NotJudged { .. })) => Err(Refusal::new(
+            Rule::ActNotJudged,
+            format!("the act cannot be judged, so it is neither a yes nor none: {why}"),
+        )),
+        Some(Ok(())) | None => judge(standing, act),
     }
-    judge(standing, act)
+}
+
+/// Judges as [`judge_checked`] does, for a caller that shows the plan: an act
+/// that nothing can judge is taken as its maker gave it, so that nothing that
+/// a member approved vanishes or opens again, and the answer is why nothing
+/// can judge it. Such a standing is shown and never acted on: its caller
+/// writes nothing, and starts nothing, while the store holds such an act. One
+/// that the rules refuse either way changes nothing, so it is refused.
+pub fn judge_shown(
+    standing: &mut Standing,
+    act: &Act,
+    checked: Option<&Checked>,
+) -> Result<Option<String>, Refusal> {
+    match checked.map(|checked| &checked.counts) {
+        Some(Err(Uncounted::NotJudged { why, .. })) => {
+            judge(standing, act).map(|()| Some(why.clone()))
+        }
+        _ => judge_checked(standing, act, checked).map(|()| None),
+    }
 }
 
 /// Judges the event `name` with `args` at `place` of its store against

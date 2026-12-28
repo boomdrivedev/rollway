@@ -112,7 +112,7 @@ pub fn act_json(act: &PassedOver, client: &str) -> Value {
 /// What `act` is on: each of its proposal, its bolt and its unit, joined
 /// by `, `, each bolt and unit by its name in `plan` where it holds it,
 /// else by its id; `nothing named` where it names none.
-fn on(act: &PassedOver, plan: Option<&Plan>) -> String {
+pub(crate) fn on(act: &PassedOver, plan: Option<&Plan>) -> String {
     let bolt_name = |id: &str| {
         plan.and_then(|plan| plan.bolt(id))
             .map_or_else(|| id.to_owned(), |bolt| bolt.name.clone())
@@ -142,7 +142,7 @@ fn on(act: &PassedOver, plan: Option<&Plan>) -> String {
 
 /// The fingerprint of the key that `act`'s signature carries, or none
 /// where it carries no signature or its signature names no key.
-fn key(act: &PassedOver) -> Option<String> {
+pub(crate) fn key(act: &PassedOver) -> Option<String> {
     act.signature
         .as_deref()
         .and_then(sign::signing_key)

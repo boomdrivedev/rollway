@@ -8,7 +8,9 @@
 //! its drive from the brief alone, reads the drive's store once, and
 //! commits its one file in the folder that it runs in. The run's place is
 //! the brief's, else the one that flume names for the run
-//! (a-command-stage-is-given-its-places-id).
+//! (a-command-stage-is-given-its-places-id). A run ends short where the
+//! store holds an act that nothing can judge, and says why: it neither joins
+//! work to what may be approved nor says that nothing is to build.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -101,6 +103,7 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let (standing, count, answers) = store
         .reading(|reading| {
+            reading.judged()?;
             Ok((
                 reading.standing()?,
                 reading.count()?,
@@ -332,7 +335,10 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
     let answers = read(ANSWERS)?;
     let settled = read(SETTLED)?;
     let (standing, acts) = store
-        .reading(|reading| Ok((reading.standing()?, reading.acts()?)))
+        .reading(|reading| {
+            reading.judged()?;
+            Ok((reading.standing()?, reading.acts()?))
+        })
         .await
         .map_err(Refused::Words)?;
     let composed = match answers::checked(
@@ -633,6 +639,7 @@ struct Held {
 impl Held {
     async fn read(store: &DriveStore) -> Result<Held, Refused> {
         let read = |reading: &Reading<'_>| {
+            reading.judged()?;
             let standing = reading.standing()?;
             let mut members = Vec::new();
             for proposal in standing.proposals.iter().filter(|each| each.waits()) {

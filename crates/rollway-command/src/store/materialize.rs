@@ -15,7 +15,11 @@
 //! `passed_over` and the standing's tables stay as they were. So is an act of
 //! a member that does not count, as its signature does not verify with a key
 //! that the drive's ledger holds for them
-//! (a-carried-act-counts-only-by-its-makers-own-signature). The row
+//! (a-carried-act-counts-only-by-its-makers-own-signature). An act that
+//! nothing can judge, as the ledger does not read or is not known up to it,
+//! is no such refusal: the tables hold it as its member gave it, so that
+//! nothing approved vanishes or opens again, and a row of `not_judged` says
+//! so, by which no command writes. The row
 //! keeps the client id of the copy that committed the event, and what the
 //! event's arguments name, so that each read shows who took the act and on
 //! which host
@@ -32,8 +36,8 @@ use livestore_schema::{
     SqlValue, Table,
 };
 use rollway_rules::act::{AnswerPart, Work, WorkType};
-use rollway_rules::counted::{judge_checked, Checked, Place};
-use rollway_rules::{Act, Standing, UnitState, Unreadable};
+use rollway_rules::counted::{judge_shown, Checked, Place};
+use rollway_rules::{Act, Rule, Standing, UnitState, Unreadable};
 use serde_json::Value;
 use weir_resident::store::DriveId;
 use weir_tree::RightEdge;
@@ -202,7 +206,8 @@ fn checked(
 /// arguments as the log holds them, checks whether it counts, and judges it. Where the rules take
 /// it, the statements raise the position by a unit run's number, bring the
 /// standing's rows to what it leaves, then
-/// set the event's columns; where they refuse it or cannot read it, one
+/// set the event's columns, with a row of `not_judged` where nothing can
+/// judge it; where they refuse it or cannot read it, one
 /// row of `passed_over` alone. It fails only where the tables cannot be
 /// read, as where the context gives no query.
 fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
@@ -216,7 +221,7 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
                 Unreadable::NoAct(name) => format!("{name} is no act on the plan"),
                 Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
             };
-            return Ok(vec![passed(context, "unreadable", &words)]);
+            return Ok(vec![passed(context, Rule::Unreadable, &words)]);
         }
     };
     let checked = checked(by, context, &before)?;
@@ -224,15 +229,9 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
     let last = signed.and_then(|checked| checked.member.as_ref().zip(checked.last_act.as_ref()));
     let last = last.map(|(member, act)| tables::last_act(member, act));
     let mut after = before.clone();
-    let mut statements = match judge_checked(&mut after, &act, signed) {
-        Err(refusal) => {
-            let rule = match serde_json::to_value(refusal.rule) {
-                Ok(Value::String(rule)) => rule,
-                other => format!("{other:?}"),
-            };
-            vec![passed(context, &rule, &refusal.words)]
-        }
-        Ok(()) => {
+    let mut statements = match judge_shown(&mut after, &act, signed) {
+        Err(refusal) => vec![passed(context, refusal.rule, &refusal.words)],
+        Ok(not_judged) => {
             let seq = event.args["seq"].as_i64();
             // The end of a bolt's launch changes nothing, so the rules take any.
             let is_of_bolt = matches!(&act, Act::FinishTry(end) if end.work.kind == WorkType::Bolt);
@@ -246,6 +245,9 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
                 &before,
                 &after,
             ));
+            let why = not_judged.as_deref();
+            statements
+                .extend(why.map(|why| kept(context, tables::NOT_JUDGED, Rule::ActNotJudged, why)));
             statements
         }
     };
@@ -254,22 +256,34 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
 }
 
 /// The row of `passed_over` of the context's event, by its number in the
-/// store's order, under `rule` with `words`, with the client id of the copy
-/// that committed it and what its arguments name.
-fn passed(context: &MaterializeContext<'_>, rule: &str, words: &str) -> SqlStatement {
+/// store's order, under `rule` with `words`.
+fn passed(context: &MaterializeContext<'_>, rule: Rule, words: &str) -> SqlStatement {
+    kept(context, tables::PASSED_OVER, rule, words)
+}
+
+/// The row of `table`, one of acts, of the context's event, under `rule` with
+/// `words`, with the client id of the copy that committed it and what its
+/// arguments name.
+fn kept(context: &MaterializeContext<'_>, table: &str, rule: Rule, words: &str) -> SqlStatement {
+    let rule = match serde_json::to_value(rule) {
+        Ok(Value::String(rule)) => rule,
+        other => format!("{other:?}"),
+    };
     let event = context.event;
     let mut values = vec![
         SqlValue::Integer(event.seq_num.global),
         SqlValue::Text(event.name.clone()),
-        SqlValue::Text(rule.to_string()),
+        SqlValue::Text(rule),
         SqlValue::Text(words.to_string()),
         SqlValue::Text(event.client_id.clone()),
     ];
     values.extend(named(&event.name, &event.args));
     SqlStatement::new(
-        "INSERT OR REPLACE INTO passed_over \
-         (number, event, rule, words, client, proposal, bolt, unit, place, member, signature) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        format!(
+            "INSERT OR REPLACE INTO {table} \
+             (number, event, rule, words, client, proposal, bolt, unit, place, member, signature) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ),
         values,
     )
 }

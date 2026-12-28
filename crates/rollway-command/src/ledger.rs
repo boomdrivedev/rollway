@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use rollway_rules::counted::{self, Checked, Holder, Place, StoreHead};
+use rollway_rules::counted::{self, Checked, Holder, Place, StoreHead, Unsure};
 use rollway_rules::Standing;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -181,8 +181,11 @@ impl Told {
 pub struct Unread(pub String);
 
 impl Ledger for Unread {
+    /// It names why, since the tables keep that with each act that nothing
+    /// can judge.
     fn named(&self) -> String {
-        "none".to_owned()
+        let why = self.0.replace(['\'', '\n', '\r'], " ");
+        format!("none: {why}")
     }
 
     fn holder(&self, _: &PublicKey) -> Result<Option<Holder>, String> {
@@ -208,7 +211,14 @@ struct Heads {
     turns_at: Option<u64>,
     /// The entries of the heads that are no head of the store's own tree.
     unproved: BTreeSet<u64>,
+    /// Those of `unproved` that hold more events than the host's copy of the
+    /// store, so that nothing says yet whether they are its own.
+    ahead: BTreeSet<u64>,
 }
+
+/// Why nothing judges an act by a key that the ledger revoked after a head
+/// that the host's copy of the store does not reach.
+const AHEAD: &str = "the ledger holds a head of more of the store than this computer's copy of it does, so nothing says yet whether the act came before its key was revoked";
 
 impl Heads {
     /// The heads that can change an answer.
@@ -225,7 +235,10 @@ impl Heads {
             own.is_some_and(|own| STANDARD.encode(own.0) == *root)
         };
         let unproved = self.turned_on().filter(|head| !is_proved(head));
+        let ahead = self.turned_on();
+        let ahead = ahead.filter(|(head, _)| !roots.contains_key(&head.size));
         Heads {
+            ahead: ahead.map(|(head, _)| head.entry).collect(),
             unproved: unproved.map(|(head, _)| head.entry).collect(),
             ..self.clone()
         }
@@ -234,7 +247,10 @@ impl Heads {
     /// The holder of a key of `member`, which the ledger registered at the
     /// entry `registered` and revoked at `revoked`. A head that is not proved
     /// makes no act count. An act that it says the store held before the key
-    /// was registered does not count by the key either.
+    /// was registered does not count by the key either. Where the ledger
+    /// revoked the key after a head that the host's copy does not reach, no
+    /// act past the proved heads can be judged, and none is taken as past the
+    /// revocation.
     fn holder(
         &self,
         member: String,
@@ -250,9 +266,19 @@ impl Heads {
         let before = held(&|head| head.entry < registered);
         let before = before.iter().map(|head| head.size).max();
         let holder = Holder::of(member, registered, revoked, &proved, incomplete);
-        Holder {
-            after: before.unwrap_or_default(),
-            ..holder
+        let after = before.unwrap_or_default();
+        let is_ahead = |revoked: u64| self.ahead.iter().any(|entry| *entry < revoked);
+        match holder.until.filter(|_| revoked.is_some_and(is_ahead)) {
+            Some(past) => Holder {
+                after,
+                until: None,
+                unsure: Some(Unsure {
+                    past,
+                    why: AHEAD.to_owned(),
+                }),
+                ..holder
+            },
+            None => Holder { after, ..holder },
         }
     }
 
@@ -567,6 +593,7 @@ async fn read_copy(
                 None => Some(last_key.unwrap_or_default()),
             },
             unproved: BTreeSet::new(),
+            ahead: BTreeSet::new(),
         },
         named: format!(
             "{} at entry {}{}",
@@ -734,7 +761,6 @@ mod tests {
     use super::*;
     use crate::sign::soft::{Made, SoftKey};
     use crate::store::open::tests::{build, folders};
-    use rollway_rules::counted::Unsure;
     use weir_resident::kit::cloud::DOMAIN;
     use weir_resident::kit::{self, Cloud, Setup};
 
@@ -761,7 +787,8 @@ mod tests {
     /// and 4 of a ledger that registers a key at 1, revokes it at 5, and
     /// registers another at 3: the acts by the first that count are those of
     /// the largest head that is the tree's own, and none by the second that
-    /// either head before it holds.
+    /// either head before it holds. Where the tree does not reach a head yet,
+    /// nothing judges an act by the first past the head that it does.
     #[test]
     fn a_head_that_is_not_the_stores() {
         let root = |fill: u8| TreeHash([fill; 32]);
@@ -773,6 +800,7 @@ mod tests {
             held: vec![head(2, 3, 3), head(4, 9, 9)],
             turns_at: Some(5),
             unproved: BTreeSet::new(),
+            ahead: BTreeSet::new(),
         };
         let cases = [
             // Each is the tree's own.
@@ -783,11 +811,16 @@ mod tests {
             (vec![(3, root(2)), (9, root(8))], 0, 3, "store at 2 4"),
         ];
         for (roots, until, after, named) in cases {
+            let sizes = roots.len();
             let held = heads.held_to(&roots.into_iter().collect());
             assert!(held.named().ends_with(named), "{}", held.named());
             assert_eq!(held.named().is_empty(), named.is_empty());
             let first = held.holder("mbr-ada".to_owned(), 1, Some(5), None);
-            assert_eq!((first.after, first.until), (0, Some(until)));
+            assert_eq!(first.after, 0);
+            let past = first.unsure.map(|unsure| unsure.past);
+            let is_ahead = sizes == 1;
+            assert_eq!(first.until, (!is_ahead).then_some(until));
+            assert_eq!(past, is_ahead.then_some(until));
             let second = held.holder("mbr-sam".to_owned(), 3, None, None);
             assert_eq!((second.after, second.until), (after, None));
         }

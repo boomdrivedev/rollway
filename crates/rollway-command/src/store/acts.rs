@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use livestore_schema::Event as _;
-use rollway_rules::counted::{follows, judge_checked, Checked, Place};
+use rollway_rules::counted::{follows, judge_shown, Checked, Place};
 use rollway_rules::signed::{Maker, ReadUpTo};
 use rollway_rules::{Act, Standing};
 use serde_json::Value;
@@ -34,6 +34,8 @@ pub struct Signed {
     pub args: Value,
     /// The fingerprint of the key that signed it.
     pub key: Option<String>,
+    /// Why nothing says whether it counts, or none where it does.
+    pub not_judged: Option<String>,
 }
 
 /// The acts of a store's log, with what the next one names.
@@ -89,7 +91,8 @@ impl Acts {
     fn take(&mut self, event: weir_tree::Event) {
         let checked = self.check(&event.name, &event.args);
         let taken = self.judge(&event.name, &event.args, checked.as_ref());
-        let is_taken = taken.is_ok();
+        let answered = taken.clone().ok();
+        let taken = taken.and_then(|not_judged| not_judged.map_or(Ok(()), Err));
         if event.args["signature"].is_string() {
             let (name, args) = (event.name.clone(), event.args.clone());
             self.outcomes.push((name, args, taken));
@@ -103,8 +106,9 @@ impl Acts {
         }
         let is_answer =
             WHOLE_ANSWERS.contains(&&*event.name) || PART_ANSWERS.contains(&&*event.name);
-        if is_taken && is_answer {
+        if let Some(not_judged) = answered.filter(|_| is_answer) {
             self.answers.push(Signed {
+                not_judged,
                 name: event.name,
                 args: event.args,
                 key: checked.and_then(|checked| checked.key),
@@ -113,15 +117,17 @@ impl Acts {
     }
 
     /// Takes the act of the event `name` with `args`, as it was `checked`,
-    /// into the plan, or gives why the rules pass it over.
+    /// into the plan, or gives why the rules pass it over. One that nothing
+    /// can judge is taken as its member gave it, as the store's tables take
+    /// it, and the answer is then why nothing can.
     pub fn judge(
         &mut self,
         name: &str,
         args: &Value,
         checked: Option<&Checked>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let act = Act::from_event(name, args.clone()).map_err(|why| why.to_string())?;
-        let taken = judge_checked(&mut self.standing, &act, checked);
+        let taken = judge_shown(&mut self.standing, &act, checked);
         taken.map_err(|refusal| refusal.words)
     }
 
@@ -239,6 +245,7 @@ impl Signed {
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::counted::Uncounted;
     use rollway_rules::signed::{act_hash, made};
     use serde_json::json;
 
@@ -287,7 +294,7 @@ mod tests {
         )
     }
 
-    fn counts(acts: &mut Acts, yes: &Value) -> Result<(), String> {
+    fn counts(acts: &mut Acts, yes: &Value) -> Result<(), Uncounted> {
         acts.check("v5.ProposalAnswered", yes).unwrap().counts
     }
 

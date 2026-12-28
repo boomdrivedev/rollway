@@ -439,7 +439,7 @@ fn run(
             let mut host = host(build, ledger, offset, drive, json);
             return runtime()?.block_on(async {
                 let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
-                commands::as_last_read(&host.store, outcome)
+                commands::as_read(&host.store, outcome)
             });
         }
         command => command,
@@ -652,7 +652,7 @@ fn variable(name: &str) -> Option<String> {
 /// plan as last read.
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
     let outcome = dispatched(host, json, command).await;
-    commands::as_last_read(&host.store, outcome)
+    commands::as_read(&host.store, outcome)
 }
 
 /// Runs `command` with `host`.
