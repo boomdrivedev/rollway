@@ -29,6 +29,16 @@ pub fn judge(standing: &mut Standing, act: &Act) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Judges `act`, the event numbered `number` in the store's order, as
+/// [`judge`] does. The caller that folds a store's events gives each its
+/// number, by which the rules refuse a yes that a parts set, a send back or a
+/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part).
+pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), Refusal> {
+    judge(standing, act)?;
+    parts::numbered(standing, act, number);
+    Ok(())
+}
+
 /// The verdict on `act` against `standing`.
 pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
     let mut next = standing.clone();

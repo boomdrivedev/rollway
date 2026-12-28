@@ -30,7 +30,7 @@ use serde_json::Value;
 use weir_sign::{fingerprint, signing_key, PublicKey, Touch};
 
 use crate::act::Act;
-use crate::judge::judge;
+use crate::judge::judge_at;
 use crate::plan::Standing;
 use crate::signed::{self, Log};
 use crate::verdict::{Refusal, Rule};
@@ -478,12 +478,14 @@ pub struct Judged {
     pub taken: Result<(), Refusal>,
 }
 
-/// Judges the act `act` that was `checked` against `standing`: one that
+/// Judges the act `act`, the event numbered `number` in the store's order,
+/// that was `checked` against `standing`: one that
 /// does not count, or that nothing can judge, is refused before any other
 /// rule, and leaves `standing` as it was.
 pub fn judge_checked(
     standing: &mut Standing,
     act: &Act,
+    number: u64,
     checked: Option<&Checked>,
 ) -> Result<(), Refusal> {
     match checked.map(|checked| &checked.counts) {
@@ -495,7 +497,7 @@ pub fn judge_checked(
             Rule::ActNotJudged,
             format!("the act cannot be judged, so it is neither a yes nor none: {why}"),
         )),
-        Some(Ok(())) | None => judge(standing, act),
+        Some(Ok(())) | None => judge_at(standing, act, number),
     }
 }
 
@@ -508,13 +510,14 @@ pub fn judge_checked(
 pub fn judge_shown(
     standing: &mut Standing,
     act: &Act,
+    number: u64,
     checked: Option<&Checked>,
 ) -> Result<Option<String>, Refusal> {
     match checked.map(|checked| &checked.counts) {
         Some(Err(Uncounted::NotJudged { why, .. })) => {
-            judge(standing, act).map(|()| Some(why.clone()))
+            judge_at(standing, act, number).map(|()| Some(why.clone()))
         }
-        _ => judge_checked(standing, act, checked).map(|()| None),
+        _ => judge_checked(standing, act, number, checked).map(|()| None),
     }
 }
 
@@ -540,6 +543,6 @@ pub fn judge_event(
         }
     };
     let checked = checked(standing, name, args, place, holders);
-    let taken = judge_checked(standing, &act, checked.as_ref());
+    let taken = judge_checked(standing, &act, place.number, checked.as_ref());
     Judged { checked, taken }
 }

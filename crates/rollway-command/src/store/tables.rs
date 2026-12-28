@@ -90,10 +90,14 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
             .column(Column::text("waits_for")),
+        // Each proposal, with the number of the event that a yes and a drop
+        // of a part must have read, as the rules leave it, 0 where none
+        // (a-proposal-takes-a-yes-for-each-owners-part).
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
             .column(Column::text("state"))
+            .column(Column::integer("must_read"))
             .column(Column::text("place").nullable())
             .column(Column::integer("point").nullable())
             .column(Column::integer("changes").nullable())
@@ -155,9 +159,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable()),
         // Each answer of a part of a proposal, by its number in the store's
         // order, with the owner that names the part, what it answered, the
-        // change that it was taken at, the hash of the part that it read, the
-        // units of that part, whether the standing keeps it, its notes,
-        // signature and time
+        // change that it was taken at, the hash of the part that it read,
+        // whether the standing keeps it, its notes, signature and time
         // (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
         // The rules alone say which answers a later one takes away, so the
         // materializer of a taken answer writes its row whole and marks each
@@ -170,7 +173,6 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("answer"))
             .column(Column::integer("changes"))
             .column(Column::text("part_hash"))
-            .column(Column::json("units"))
             .column(Column::boolean("kept"))
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
@@ -420,7 +422,7 @@ const SHAPES: [Shape; 14] = [
     Shape {
         table: "proposals",
         keys: &["proposal"],
-        columns: &["repositories", "state"],
+        columns: &["repositories", "state", "must_read"],
     },
     Shape {
         table: "proposal_bolts",
@@ -594,7 +596,11 @@ fn rows(standing: &Standing) -> [Rows; 14] {
         let id = &proposal.proposal;
         tables[4].insert(
             vec![key(id)],
-            vec![json(&proposal.repositories), word(&proposal.state)],
+            vec![
+                json(&proposal.repositories),
+                word(&proposal.state),
+                SqlValue::Integer(number(proposal.must_read)),
+            ],
         );
         for bolt in &proposal.bolts {
             tables[5].insert(
@@ -1089,7 +1095,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, number, owner, answer, changes, part_hash, units FROM part_answers WHERE kept = 1 ORDER BY proposal, number",
+        "SELECT proposal, number, owner, answer, changes, part_hash FROM part_answers WHERE kept = 1 ORDER BY proposal, number",
     )? {
         let answer = PartAnswer {
             owner: optional_of(table, &row, "owner")?,
@@ -1097,7 +1103,6 @@ pub fn standing<E: Display>(
             changes: u64::try_from(number_of(table, &row, "changes")?)
                 .map_err(|error| unread(table, format!("changes: {error}")))?,
             part_hash: text_of(table, &row, "part_hash")?,
-            units: json_of(table, &row, "units")?,
         };
         let kept = answers.entry(text_of(table, &row, "proposal")?).or_default();
         kept.push(answer);
@@ -1107,7 +1112,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
@@ -1118,6 +1123,8 @@ pub fn standing<E: Display>(
             state: word_of::<ProposalState>(table, &row, "state")?,
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
+            must_read: u64::try_from(number_of(table, &row, "must_read")?)
+                .map_err(|error| unread(table, format!("must_read: {error}")))?,
             proposal: id,
         });
     }
@@ -1656,9 +1663,9 @@ pub(crate) mod tests {
     /// turn, passing over each that they refuse.
     fn judged(events: &[(&str, Value)]) -> Standing {
         let mut standing = Standing::default();
-        for (name, args) in events {
+        for (number, (name, args)) in (1..).zip(events) {
             if let Ok(act) = rollway_rules::Act::from_event(name, args.clone()) {
-                let _ = rollway_rules::judge(&mut standing, &act);
+                let _ = rollway_rules::judge_at(&mut standing, &act, number);
             }
         }
         standing
@@ -2053,9 +2060,9 @@ pub(crate) mod tests {
             assert_eq!(
                 rows(&store, "part_answers"),
                 [
-                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "units": format!("[\"{one}\"]"), "kept": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
-                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "units": format!("[\"{one}\"]"), "kept": 1, "notes": "", "signature": SIGNATURE, "at": yes}),
-                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "units": format!("[\"{two}\"]"), "kept": 1, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
+                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "kept": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
+                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "kept": 1, "notes": "", "signature": SIGNATURE, "at": yes}),
+                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "kept": 1, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
                 ]
             );
             let units = rows(&store, "units");
@@ -2118,6 +2125,206 @@ pub(crate) mod tests {
             assert_eq!(standing.proposals[0].answer_of(Some(ada)), None);
             assert_eq!(standing.plan.units, []);
         });
+    }
+
+    /// The proposal that [`held_as_told`] makes, its bolt and its two units.
+    const PARTED: (u8, u8, u8, u8) = (0xa1, 0xb1, 0xc1, 0xc2);
+
+    /// The parts set that gives the first unit of [`PARTED`] to
+    /// `first` and the second to `mbr-sam`.
+    fn set_for(first: &str) -> (&'static str, Value) {
+        let (proposal, bolt, one, two) = PARTED;
+        let parts = json!([
+            {"owner": first, "intents": [], "bolts": [id(bolt)], "units": [id(one)]},
+            {"owner": "mbr-sam", "intents": [], "bolts": [id(bolt)], "units": [id(two)]},
+        ]);
+        (
+            "v5.ProposalPartsSet",
+            parts_set(&id(proposal), 0, parts, AT),
+        )
+    }
+
+    /// The change `number` of [`PARTED`], which nobody signed.
+    fn changed(number: u64, change: Value) -> (&'static str, Value) {
+        let args = json!({
+            "proposal": id(PARTED.0), "number": number, "change": change,
+            "place": PLACE, "signature": null, "at": AT,
+        });
+        ("v1.ProposalChanged", args)
+    }
+
+    /// The answer `answer` to the part of `owner` of [`PARTED`], of the form
+    /// `rollway-act/1`, by a member who read the events of `log`.
+    fn answer_after(
+        log: &[(&'static str, Value)],
+        owner: Option<&str>,
+        answer: &str,
+    ) -> (&'static str, Value) {
+        use rollway_rules::signed::{made, Maker, ReadUpTo};
+        let standing = judged(log);
+        let proposal = id(PARTED.0);
+        let changes = standing.proposal(&proposal).unwrap().last_change();
+        let units = standing.part_yes_units(&proposal, owner, changes);
+        let units = units.filter(|_| answer == "approved").unwrap_or_default();
+        let own = json!({
+            "proposal": proposal, "owner": owner, "answer": answer, "changes": changes,
+            "units": units, "notes": "", "at": AT,
+        });
+        let maker = Maker {
+            drive: "local".to_owned(),
+            read_up_to: ReadUpTo {
+                number: u64::try_from(log.len()).unwrap(),
+                head: "0".repeat(64),
+            },
+            signers_last_act: None,
+        };
+        let mut args = made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
+        args["signature"] = json!(SIGNATURE);
+        ("v5.ProposalPartAnswered", args)
+    }
+
+    /// Commits each event that `tell` gives to a new store, and holds that the
+    /// tables give what the rules give, with `passed_by` as the numbers of the
+    /// events passed over, each as a proposal that changed since. It gives the
+    /// standing to `then`.
+    fn held_as_told(
+        tell: impl FnOnce(&mut Vec<(&'static str, Value)>) + 'static,
+        passed_by: &'static [i64],
+        then: impl FnOnce(&Standing) + 'static,
+    ) {
+        kit::run(Setup::default(), move |kit| async move {
+            let store = opened(&kit).await;
+            let (proposal, bolt, one, two) = PARTED;
+            let bolt = id(bolt);
+            let units = [
+                unit(&id(one), &bolt, "one", &[]),
+                unit(&id(two), &bolt, "two", &[]),
+            ];
+            let mut log = vec![
+                (
+                    "v1.ProposalMade",
+                    proposal_made(&id(proposal), &bolt, &units),
+                ),
+                set_for("mbr-ada"),
+            ];
+            tell(&mut log);
+            for (name, args) in &log {
+                committed(&store, name, args.clone()).await;
+            }
+            let standing = held(&store);
+            assert_eq!(standing, judged(&log));
+            let over = passed(&store);
+            let numbers: Vec<i64> = over.iter().map(|act| act.number).collect();
+            assert_eq!(numbers, passed_by, "{over:?}");
+            assert!(over.iter().all(|act| act.rule == "proposal-changed-since"));
+            then(&standing);
+        });
+    }
+
+    /// A yes taken back under another unit's id stands no more in the tables:
+    /// changes that nobody signed take the approved unit out and put the same
+    /// work in under another id, that is sent back or dropped, two more put
+    /// the unit back, and the other part is approved.
+    #[test]
+    fn a_yes_taken_back_under_another_units_id() {
+        for no in ["sent-back", "dropped"] {
+            held_as_told(
+                move |log| {
+                    let (_, bolt, one, _) = PARTED;
+                    let swap = |log: &mut Vec<_>, number, out: u8, put: u8| {
+                        let work = unit(&id(put), &id(bolt), "one", &[]);
+                        log.push(changed(number, json!({"act": "drop", "unit": id(out)})));
+                        log.push(changed(number + 1, json!({"act": "add", "unit": work})));
+                    };
+                    log.push(answer_after(log, Some("mbr-ada"), "approved"));
+                    swap(log, 1, one, 0xc9);
+                    log.push(answer_after(log, None, no));
+                    swap(log, 3, 0xc9, one);
+                    log.push(answer_after(log, Some("mbr-sam"), "approved"));
+                },
+                &[],
+                |standing| {
+                    assert!(standing.proposals[0].waits());
+                    assert_eq!(standing.proposals[0].answer_of(Some("mbr-ada")), None);
+                    assert_eq!(standing.plan.units, []);
+                },
+            );
+        }
+    }
+
+    /// A send back of a part that a parts set renamed while its member read it
+    /// takes the yes away in the tables, and the first set brings none back.
+    #[test]
+    fn a_send_back_of_a_part_that_changed() {
+        held_as_told(
+            |log| {
+                log.push(answer_after(log, Some("mbr-ada"), "approved"));
+                let back = answer_after(log, Some("mbr-ada"), "sent-back");
+                log.push(set_for("mbr-eve"));
+                log.push(back);
+                log.push(set_for("mbr-ada"));
+                log.push(answer_after(log, Some("mbr-sam"), "approved"));
+            },
+            &[],
+            |standing| {
+                let sent_back = standing.proposals[0].answer_of(Some("mbr-ada"));
+                assert_eq!(sent_back.unwrap().answer, Answer::SentBack);
+                assert_eq!(standing.plan.units, []);
+            },
+        );
+    }
+
+    /// The tables pass over a last drop that a change of the proposal overtook,
+    /// though the change touches no part, and nothing of the proposal is
+    /// applied.
+    #[test]
+    fn a_drop_that_a_change_to_no_part_overtook() {
+        held_as_told(
+            |log| {
+                log.push(answer_after(log, Some("mbr-ada"), "approved"));
+                let drop = answer_after(log, Some("mbr-sam"), "dropped");
+                let bolt = json!({
+                    "act": "new-bolt", "bolt": id(0xb9), "repository": ROLLWAY,
+                    "name": "another", "goal": "Nobody read it.",
+                });
+                log.push(changed(1, bolt));
+                log.push(drop);
+            },
+            &[6],
+            |standing| {
+                assert!(standing.proposals[0].waits());
+                assert_eq!(standing.plan.bolts, []);
+            },
+        );
+    }
+
+    /// The tables pass over a yes that another part's send back or drop, or
+    /// the same parts set again, overtook, and take one that another's yes
+    /// came before.
+    #[test]
+    fn a_yes_that_a_no_overtook() {
+        for (came, over) in [
+            ("sent-back", &[4][..]),
+            ("dropped", &[4]),
+            ("set", &[4]),
+            ("approved", &[]),
+        ] {
+            held_as_told(
+                move |log| {
+                    let yes = answer_after(log, Some("mbr-ada"), "approved");
+                    log.push(if came == "set" {
+                        set_for("mbr-ada")
+                    } else {
+                        answer_after(log, Some("mbr-sam"), came)
+                    });
+                    log.push(yes);
+                },
+                over,
+                move |standing| {
+                    assert_eq!(standing.proposals[0].waits(), came != "approved");
+                },
+            );
+        }
     }
 
     /// An open bolt owned by A from `intent`, left with no owner by a

@@ -32,7 +32,7 @@ use crate::events::{v1, v2, v4, v5};
 use crate::proposing::View;
 use crate::signed::{part_hash, proposal_hash, FORMAT};
 use crate::{
-    judge, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
+    judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
     Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
 
@@ -113,7 +113,7 @@ pub fn sequence(seeds: &[Seed]) -> Vec<Event> {
         .map(|seed| {
             let made = event(&standing, seed, &mut fresh);
             if let Ok(act) = Act::from_event(&made.name, made.args.clone()) {
-                let _ = judge(&mut standing, &act);
+                let _ = judge_at(&mut standing, &act, fresh.events.into());
             }
             made
         })
@@ -487,6 +487,7 @@ fn answer_part(standing: &Standing, seed: &Seed) -> Act {
             answer: Answer::Approved,
             changes: 0,
             units: Vec::new(),
+            read_up_to: None,
         });
     };
     let last = proposal.last_change();
@@ -521,6 +522,7 @@ fn answer_part(standing: &Standing, seed: &Seed) -> Act {
         answer,
         changes,
         units,
+        read_up_to: None,
     })
 }
 
@@ -962,7 +964,8 @@ fn read_args(act: &impl Serialize) -> Value {
 
 /// The fields that the form `rollway-act/1` adds to `act`, an act on a
 /// proposal or a removal, and none for any other: now and then with the hash of another
-/// proposal, as where it changed since its maker read it.
+/// proposal, as where it changed since its maker read it, and now and then of
+/// a maker who had read nothing of the store.
 fn form(
     standing: &Standing,
     act: &Act,
@@ -984,6 +987,7 @@ fn form(
     let another = "0".repeat(64);
     let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
     let signed = by_member || !matches!(act, Act::Change(_));
+    let read = if seed.c % 16 == 15 { 0 } else { fresh.events };
     let mut fields = Map::new();
     let mut add = |name: &str, value: Value| fields.insert(name.to_owned(), value);
     add("format", json!(FORMAT));
@@ -996,10 +1000,7 @@ fn form(
         let hash = part_hash(standing, proposal, owner);
         add("part_hash", json!(hash.as_ref().unwrap_or(&another)));
     }
-    add(
-        "read_up_to",
-        json!({"number": fresh.events, "head": another}),
-    );
+    add("read_up_to", json!({"number": read, "head": another}));
     let last = (signed && fresh.events > 0).then_some(&another);
     add("signers_last_act", json!(last));
     fields

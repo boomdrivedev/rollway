@@ -178,12 +178,29 @@ pub(crate) fn unchanged(
     ))
 }
 
-/// Whether `answer` is held to its part by the part's hash alone, and not to
-/// the whole proposal: a send back and a drop that name that hash. A yes
-/// stands by its part's hash, so a change to another part, which can need no
-/// signature, must not stop the member who takes the yes back.
-pub(crate) fn is_held_to_its_part(answer: &AnswerPart) -> bool {
-    answer.answer != Answer::Approved && answer.part_hash.is_some()
+/// Whether `answer` counts whatever changed since its maker read the
+/// proposal: a send back that names its part by its hash, which is held to
+/// neither of its hashes. A change to a proposal and a parts set can need no
+/// signature, so neither must stop the member who takes a yes back.
+pub(crate) fn counts_always(answer: &AnswerPart) -> bool {
+    answer.answer == Answer::SentBack && answer.part_hash.is_some()
+}
+
+/// That the maker of `answer`, a yes or a drop of a part of `proposal`, had
+/// read its newest parts set, send back and drop. An act of an old store does
+/// not say how far its maker had read, and is held to none.
+pub(crate) fn has_read_each_no(proposal: &Proposal, answer: &AnswerPart) -> Result<(), Refusal> {
+    let must = proposal.must_read;
+    match answer.read_up_to {
+        Some(read) if read.number < must && !counts_always(answer) => Err(Refusal::new(
+            Rule::ProposalChangedSince,
+            format!(
+                "proposal {} is not as the maker of this answer read it: they had read the store up to event {}, and event {must} then set its parts, sent a part back or dropped one; read it again",
+                proposal.proposal, read.number
+            ),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// That an answer to the part of `owner` of `proposal`, which names the part
@@ -252,9 +269,9 @@ fn formed(mut args: Value, act: &str, maker: &Maker) -> Value {
 
 /// Checks the act of the event `name` with the arguments `args` against
 /// `standing`, which the events before it leave, and `log`: its form and its
-/// name, its drive, the proposal and the part by their hashes, or the part
-/// alone for a send back and a drop, or the work by its hash, how far its
-/// maker had read, and the member's act before it. It says the first that
+/// name, its drive, the proposal and the part by their hashes, but for a
+/// part's send back, which is held to neither, or the work by its hash, how
+/// far its maker had read, and the member's act before it. It says the first that
 /// does not hold. The signature over [`signed_bytes`] is checked by
 /// [`crate::counted`].
 pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result<(), String> {
@@ -281,10 +298,14 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
             as_read(standing, &answer.proposal, whole, None)
         }
         Ok(Act::AnswerPart(answer)) => {
-            let is_whole = !is_held_to_its_part(&answer);
-            let whole = is_whole.then_some((answer.proposal_hash, Some(answer.changes)));
-            let part = Some((answer.owner, answer.part_hash));
+            let since = standing
+                .proposal(&answer.proposal)
+                .map_or(Ok(()), |on| has_read_each_no(on, &answer));
+            let is_held = !counts_always(&answer);
+            let whole = is_held.then_some((answer.proposal_hash, Some(answer.changes)));
+            let part = is_held.then_some((answer.owner, answer.part_hash));
             as_read(standing, &answer.proposal, whole, part)
+                .and_then(|()| since.map_err(|refusal| refusal.words))
         }
         Ok(Act::Remove(remove)) => {
             tries::unchanged(standing, &remove).map_err(|refusal| refusal.words)

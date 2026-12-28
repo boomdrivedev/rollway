@@ -16,7 +16,7 @@ A run SHALL take the plan, and where each unit stands, from the store's log, eac
 
 ### Requirement: One command starts a unit from words
 
-`rollway start <kind> <repository> "<words>"` SHALL bring one unit of that kind and those words into the plan of the command's drive, in the open bolt that `--bolt` names by its name or its id, else in no bolt. The store SHALL hold it as a proposal of one unit with its parts and its signed yes. Rollway SHALL name the unit from its words, with a part of a fresh id, so that the same words start a second unit.
+`rollway start <kind> <repository> "<words>"` SHALL bring one unit of that kind and those words into the plan of the command's drive, in the open bolt that `--bolt` names by its name or its id, else in no bolt. The store SHALL hold it as a proposal of one unit with its signed yes. It SHALL write no parts set, which its yes could not have read, so the unit is in the part of no owner. Rollway SHALL name the unit from its words, with a part of a fresh id, so that the same words start a second unit.
 
 #### Scenario: A unit with no bolt
 
@@ -49,12 +49,12 @@ Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL h
 
 ### Requirement: One touch of the key is the whole yes
 
-A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
+A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. It SHALL write the proposal and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
 
 #### Scenario: One touch
 
 - **WHEN** a person starts a unit
-- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the unit goes to main by itself, and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the unit's start
+- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the unit goes to main by itself, and no sheet, and the store gains `v1.ProposalMade` and `v5.ProposalPartAnswered` before the unit's start
 
 #### Scenario: No touch
 
@@ -72,7 +72,7 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its three events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
 
 #### Scenario: Each start that cannot stand
 

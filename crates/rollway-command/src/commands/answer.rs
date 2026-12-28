@@ -256,6 +256,8 @@ impl<'a> Judged<'a> {
             answer: answering.given(),
             changes,
             units: units.clone(),
+            // The rules judge it here on the standing that it reads.
+            read_up_to: None,
         });
         let mut after = standing.clone();
         judge(&mut after, &act)?;
@@ -1121,47 +1123,77 @@ mod tests {
         });
     }
 
-    /// A send back whose push meets a change to its part that reached the cloud
-    /// first: the store passes the answer over, and the command says so with
-    /// what to do, and nowhere that it is signed.
+    /// An answer whose push meets another event that reached the cloud first,
+    /// a change of the proposal or its same parts set anew. The answer names
+    /// the store as its sheet read it, so the store passes a yes and a drop
+    /// over, and the command says so with what to do, and nowhere that it is
+    /// signed. A send back counts.
     #[test]
     fn an_answer_that_another_event_came_before() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, _, path) = host_with_key(&kit);
-            let (store, cloud) = support::synced(&kit).await;
-            host.store = store;
-            let proposal = waiting(&host).await;
-            let pushes = cloud.pushes_of(TOKEN).len();
-            cloud.hold_pushes_of(TOKEN);
-            let first = async {
-                while cloud.pushes_of(TOKEN).len() == pushes {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                cloud.write(
-                    "v1.ProposalChanged",
-                    json!({
-                        "proposal": proposal,
-                        "number": 1,
-                        "change": {"act": "points", "unit": id(0xc1), "points": 5},
-                        "place": PLACE,
-                        "signature": null,
-                        "at": AT,
-                    }),
-                );
-                cloud.let_pushes_go(TOKEN);
-            };
-            let given = Some(&*proposal);
-            let back = Answering::SendBack;
-            let notes = Some("Split it.");
-            let answered = answer(&mut host, back, given, None, notes, Some(&path), false);
-            let (answered, ()) = tokio::join!(answered, first);
-            let words = format!("{:?}", answered.expect_err("the answer does not count"));
-            assert!(words.contains("the store passed over"), "{words}");
-            assert!(words.contains("rollway show"), "{words}");
-            assert!(!words.to_lowercase().contains("signed"), "{words}");
-            let (standing, _) = host.store.read().await.unwrap();
-            assert_eq!(standing.proposal(&proposal).unwrap().answers, []);
-        });
+        for (answering, is_change) in [
+            (Answering::Approve, true),
+            (Answering::Approve, false),
+            (Answering::Drop, true),
+            (Answering::Drop, false),
+            (Answering::SendBack, true),
+            (Answering::SendBack, false),
+        ] {
+            kit::run(Setup::default(), move |kit| {
+                overtaken(kit, answering, is_change)
+            });
+        }
+    }
+
+    /// The answer `answering` whose push a change of the proposal, or its
+    /// parts set anew, overtakes.
+    async fn overtaken(kit: Kit, answering: Answering, is_change: bool) {
+        let (mut host, _, path) = host_with_key(&kit);
+        let (store, cloud) = support::synced(&kit).await;
+        host.store = store;
+        let proposal = waiting(&host).await;
+        let pushes = cloud.pushes_of(TOKEN).len();
+        cloud.hold_pushes_of(TOKEN);
+        let first = async {
+            while cloud.pushes_of(TOKEN).len() == pushes {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if is_change {
+                let points = json!({
+                    "proposal": proposal,
+                    "number": 1,
+                    "change": {"act": "points", "unit": id(0xc1), "points": 5},
+                    "place": PLACE,
+                    "signature": null,
+                    "at": AT,
+                });
+                cloud.write("v1.ProposalChanged", points);
+            } else {
+                let part = json!({
+                    "owner": null, "intents": [], "bolts": [id(0xb1)],
+                    "units": [id(0xc1), id(0xc2)],
+                });
+                let set = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
+                cloud.write("v5.ProposalPartsSet", set);
+            }
+            cloud.let_pushes_go(TOKEN);
+        };
+        let given = Some(&*proposal);
+        let notes = Some("Split it.");
+        let answered = answer(&mut host, answering, given, None, notes, Some(&path), false);
+        let (answered, ()) = tokio::join!(answered, first);
+        let (standing, _) = host.store.read().await.unwrap();
+        let held = standing.proposal(&proposal).unwrap();
+        assert!(held.waits());
+        if answering == Answering::SendBack {
+            answered.expect("a send back counts whatever changed");
+            assert_eq!(held.answers.len(), 1);
+            return;
+        }
+        let words = format!("{:?}", answered.expect_err("the answer does not count"));
+        assert!(words.contains("the store passed over"), "{words}");
+        assert!(words.contains("rollway show"), "{words}");
+        assert!(!words.to_lowercase().contains("signed"), "{words}");
+        assert_eq!(held.answers, []);
     }
 
     /// A proposal whose second unit names the first twice among its waits:

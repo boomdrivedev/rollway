@@ -94,8 +94,7 @@
             "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "answer": "approved",
             "changes": 0,
-            "part_hash": "c9eacaaba9bf0b2a36c670063b99b16665378d39df96c1bd54af4a1b778ddf23",
-            "units": ["a0000000000000000000000000000001"]
+            "part_hash": "c9eacaaba9bf0b2a36c670063b99b16665378d39df96c1bd54af4a1b778ddf23"
           }
         ]
       }

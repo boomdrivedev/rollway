@@ -62,7 +62,7 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 
 #### Scenario: A proposal of two parts
 
-- **WHEN** a waiting proposal has member A's part, approved, and member B's part, sent back, and `rollway proposals` is run, then `rollway --json proposals`
+- **WHEN** a waiting proposal has member B's part, sent back, and member A's part, approved after it, and `rollway proposals` is run, then `rollway --json proposals`
 - **THEN** the text gives the proposal's parts as A approved and B sent back, and the JSON gives its `parts` as A with the state `approved` and B with the state `sent-back`
 
 ### Requirement: A command names a proposal by its id or a prefix of it

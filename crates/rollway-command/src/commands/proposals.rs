@@ -306,8 +306,8 @@ mod tests {
         });
     }
 
-    /// A waiting proposal of member A's part, approved, and member B's
-    /// part, sent back: the list gives its parts as A approved and B sent
+    /// A waiting proposal of member B's part, sent back, and member A's
+    /// part, approved after it: the list gives its parts as A approved and B sent
     /// back, and its JSON gives `parts` as A `approved` and B `sent-back`.
     #[test]
     fn a_proposal_of_two_parts() {
@@ -343,12 +343,12 @@ mod tests {
             )
             .await;
             for (owner, answer, units) in [
+                (sam, "sent-back", json!([])),
                 (
                     ada,
                     "approved",
                     json!([{"unit": id(0xc1), "claims": [support::CLAIM]}]),
                 ),
-                (sam, "sent-back", json!([])),
             ] {
                 support::write(
                     &host,

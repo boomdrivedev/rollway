@@ -632,6 +632,7 @@ mod tests {
             state: ProposalState::Waiting,
             parts: Vec::new(),
             answers: Vec::new(),
+            must_read: 0,
         });
         assert_eq!(
             walk(&brief(claims, Vec::new()), &waiting, 1, &[]).questions,
@@ -777,8 +778,8 @@ mod tests {
                 answer: Answer::SentBack,
                 changes: 0,
                 part_hash: String::new(),
-                units: vec![id(0xc9)],
             }],
+            must_read: 3,
         });
         let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));
         standing.proposals[0].answers[0].part_hash = part_hash.unwrap();

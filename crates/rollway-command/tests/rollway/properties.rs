@@ -30,7 +30,7 @@ use rollway_command::store::query;
 use rollway_command::store::tables::{self, PassedOver};
 use rollway_rules::counted::{Checked, Holder, Place};
 use rollway_rules::generate::{self, Seed};
-use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
+use rollway_rules::{judge_at, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
 use weir_resident::store::OpenStore;
@@ -204,7 +204,8 @@ impl Judged {
     fn take(&mut self, number: i64, name: &str, args: &Value) {
         let act = Act::from_event(name, args.clone())
             .unwrap_or_else(|unreadable| panic!("{name} does not read: {unreadable:?}"));
-        if let Err(refusal) = judge(&mut self.standing, &act) {
+        let place = u64::try_from(number).unwrap();
+        if let Err(refusal) = judge_at(&mut self.standing, &act, place) {
             let Ok(Value::String(rule)) = serde_json::to_value(refusal.rule) else {
                 panic!("{:?} writes no word", refusal.rule);
             };

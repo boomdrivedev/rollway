@@ -94,7 +94,7 @@ fn each_answer_leaves_the_state_that_the_proposed_reading_gives() {
             "one-part-sent-back.json",
             &["approved", "waiting"],
             "waiting",
-            &["approved", "sent-back"],
+            &["waiting", "sent-back"],
         ),
         (
             "each-part-dropped.json",

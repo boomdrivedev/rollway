@@ -7,7 +7,7 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
 
 #### Scenario: A yes
 
@@ -201,7 +201,7 @@ An act SHALL become its member's last act only where it names this drive and nam
 
 ### Requirement: An answer counts only by its member's own signature
 
-An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash as it stands, or for a part's send back or drop the part's alone, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
+An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash and the part's as they stand, or for a part's send back neither, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
 
 #### Scenario: A yes that is not the member's own
 
@@ -234,6 +234,11 @@ After the push of a signed act, the command SHALL read from the store's log whet
 #### Scenario: A send back that another event reached the store before
 
 - **WHEN** a member sends a part back, and a change to that part reaches the cloud before the send back does
+- **THEN** the send back counts, and the command says that the part is sent back
+
+#### Scenario: A yes or a drop that another event reached the store before
+
+- **WHEN** a member approves or drops a part, and a change of the proposal, or its same parts set anew, reaches the cloud before the answer does
 - **THEN** the command is refused saying that the store passed the answer over and that `rollway show` shows how things stand, and says nowhere that it is signed
 
 ### Requirement: A signed act that has not reached the cloud is told as waiting

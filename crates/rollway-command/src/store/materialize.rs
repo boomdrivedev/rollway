@@ -229,7 +229,8 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
     let last = signed.and_then(|checked| checked.member.as_ref().zip(checked.last_act.as_ref()));
     let last = last.map(|(member, act)| tables::last_act(member, act));
     let mut after = before.clone();
-    let mut statements = match judge_shown(&mut after, &act, signed) {
+    let number = unsigned(event.seq_num.global);
+    let mut statements = match judge_shown(&mut after, &act, number, signed) {
         Err(refusal) => vec![passed(context, refusal.rule, &refusal.words)],
         Ok(not_judged) => {
             let seq = event.args["seq"].as_i64();
@@ -479,7 +480,7 @@ fn taken_away(
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, the change that it
-/// was taken at, the hash and the units of the part read, notes, signature and time, and the proposal on each bolt and unit
+/// was taken at, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// The end of a unit's launch sets where that try ran, or the revision at
 /// which it merged, and a retry sets when it was asked for. A bolt moved,
@@ -553,11 +554,10 @@ fn event_columns(
             let taken = after.proposal(&answer.proposal);
             let taken = taken.and_then(|made| made.answer_of(answer.owner.as_deref()));
             let part_hash = taken.map_or("", |taken| &taken.part_hash);
-            let units = taken.map_or(&[][..], |taken| &taken.units);
             let changes = taken.map_or(answer.changes, |taken| taken.changes);
             let mut statements = taken_away(number, answer, before, after);
             statements.push(SqlStatement::new(
-                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, units, kept, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, kept, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
                 [
                     argument(args, "proposal"),
                     SqlValue::Integer(number),
@@ -565,7 +565,6 @@ fn event_columns(
                     argument(args, "answer"),
                     SqlValue::Integer(i64::try_from(changes).unwrap_or(i64::MAX)),
                     SqlValue::Text(part_hash.to_owned()),
-                    tables::json(&units),
                     argument(args, "notes"),
                     argument(args, "signature"),
                     argument(args, "at"),
