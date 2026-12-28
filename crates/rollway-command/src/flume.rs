@@ -100,6 +100,9 @@ pub struct Launch {
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
     pub recipient: Option<String>,
+    /// How early flume gives the place an agent, the higher number first,
+    /// or none for flume's own.
+    pub priority: Option<i64>,
 }
 
 /// The recipient that Rollway names where flume finds nobody to answer a
@@ -110,6 +113,16 @@ pub const RECIPIENT: &str = "rollway";
 /// answer it. It then made nothing.
 pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
+}
+
+/// flume's own line where it refused a launch in `words` because of the
+/// launch's priority: a number that it does not take, or a flume that takes
+/// none. It then made nothing. The quote tells the option from a place's
+/// name that holds the word.
+pub fn refuses_priority(words: &str) -> Option<String> {
+    let line = words.lines().find(|line| line.contains("'--priority"))?;
+    let (_, line) = line.split_once("error: ").unwrap_or(("", line));
+    Some(line.trim().to_owned())
 }
 
 /// The reads of flume, each of which has a limit, as their calls name them.
@@ -178,6 +191,10 @@ pub struct Made {
     /// Its id in flume's store, or none from a flume that names none.
     #[serde(default)]
     pub store_id: Option<String>,
+    /// Why flume refused the launch's priority, where it made the place
+    /// without one.
+    #[serde(skip)]
+    pub no_priority: Option<String>,
 }
 
 /// A place as `flume status` gives it, of which Rollway reads what a person
@@ -703,18 +720,31 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
-/// Where flume took the launch and its answer does not read, the words say
+/// Where flume refuses the launch's priority, it asks without one, and the
+/// answer says why. Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
-    match launched(run, launch) {
-        Err(words) if launch.recipient.is_none() && finds_no_recipient(&words) => launched(
-            run,
-            &Launch {
-                recipient: Some(RECIPIENT.to_owned()),
-                ..launch.clone()
-            },
-        ),
-        answer => answer,
+    let mut launch = launch.clone();
+    let mut no_priority = None;
+    loop {
+        let words = match launched(run, &launch) {
+            Ok(made) => {
+                return Ok(Made {
+                    no_priority,
+                    ..made
+                })
+            }
+            Err(words) => words,
+        };
+        if launch.recipient.is_none() && finds_no_recipient(&words) {
+            launch.recipient = Some(RECIPIENT.to_owned());
+            continue;
+        }
+        no_priority = launch.priority.and_then(|_| refuses_priority(&words));
+        if no_priority.is_none() {
+            return Err(words);
+        }
+        launch.priority = None;
     }
 }
 
@@ -736,6 +766,9 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     }
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
+    }
+    if let Some(priority) = launch.priority {
+        command.args(["--priority", &priority.to_string()]);
     }
     let answer = asked(run, Call::new("flume launch", command, LAUNCH_FOR))?;
     serde_json::from_value(answer["launched"]["place"].clone())
@@ -830,11 +863,13 @@ mod tests {
             base: Some("bolt/the-bolt".into()),
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
+            priority: Some(-3),
         }
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base and no recipient.
+    /// launch with every field, and one with no base, no recipient and no
+    /// priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -845,6 +880,7 @@ mod tests {
         let plain = Launch {
             base: None,
             recipient: None,
+            priority: None,
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
@@ -873,6 +909,8 @@ mod tests {
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
+            "--priority",
+            "-3",
         ];
         assert_eq!(
             arguments,
@@ -902,7 +940,7 @@ mod tests {
                     "base": "bolt/the-bolt",
                     "launched_at": "2026-12-12T10:00:00Z",
                     "stream": null,
-                    "priority": null,
+                    "priority": 5,
                 }},
                 {"number": 31, "place": PLACE, "end": {
                     "outcome": "landed",
@@ -927,6 +965,7 @@ mod tests {
                             repository: Some("boomdrivedev/rollway".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
+                            priority: Some(5),
                         }),
                     },
                     Record {
@@ -979,11 +1018,29 @@ mod tests {
         let made = Made {
             place: PLACE.to_owned(),
             store_id: Some("flume_d1".to_owned()),
+            no_priority: None,
         };
         assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(why.starts_with("flume launched the place"), "{why}");
+    }
+
+    /// The words of a refusal of the priority, by a flume that does not take
+    /// the number and by one that takes none; a refusal that names a place
+    /// whose name holds the word is none.
+    #[test]
+    fn a_refusal_of_the_priority() {
+        let refused = [
+            "invalid value '-3' for '--priority <PRIORITY>': it is too low",
+            "unexpected argument '--priority' found",
+        ];
+        for line in refused {
+            let words = format!("error: {line}\n\nFor more information, try '--help'.");
+            assert_eq!(refuses_priority(&words).as_deref(), Some(line));
+        }
+        let place = "the place change--priority-in-the-line is live";
+        assert_eq!(refuses_priority(place), None);
     }
 
     /// A refusal is flume's reason alone, in the one form and in today's; in

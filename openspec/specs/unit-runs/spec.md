@@ -252,6 +252,29 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 - **WHEN** `rollway run` or `rollway ask` launches with no `--recipient`, and flume finds nobody to answer the launch
 - **THEN** the launch that flume takes names `rollway`, and nothing is refused
 
+### Requirement: A launch carries the priority that the person names
+
+Each launch that `rollway run --priority <number>` asks for, of a unit and of a bolt's place alike, SHALL carry that number as flume's `--priority`, the higher number first. `rollway ask --priority <number>` SHALL do the same for its planning run. Without the option a launch SHALL carry none, and Rollway SHALL choose no number itself.
+
+#### Scenario: A bolt and its unit with a number
+
+- **WHEN** `rollway run --priority 5` starts a bolt's place and its first unit
+- **THEN** both launches name `--priority 5`
+
+#### Scenario: A run with no number
+
+- **WHEN** `rollway run` starts a bolt's place and its first unit
+- **THEN** neither launch names a priority
+
+### Requirement: A priority that is not given is said
+
+Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a follow, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
+
+#### Scenario: A flume that refuses the number
+
+- **WHEN** a follow with `--priority 5` launches three places, and flume refuses the number each time
+- **THEN** each place is launched without it, and the follow says so once, in one line with flume's words
+
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
 `rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 naming each unit that is left and why.

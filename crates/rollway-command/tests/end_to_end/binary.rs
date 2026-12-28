@@ -584,7 +584,14 @@ fn a_pass_with_a_stand_in_flume() {
     let path = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
 
     let passed = Command::new(program())
-        .args(["--json", "run", "--recipient", "boomdrive/planner"])
+        .args([
+            "--json",
+            "run",
+            "--recipient",
+            "boomdrive/planner",
+            "--priority",
+            "5",
+        ])
         .env("PATH", std::env::join_paths(path).unwrap())
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
@@ -607,7 +614,7 @@ fn a_pass_with_a_stand_in_flume() {
         [
             "launches --json --drive local --after 0",
             "clone --json boomdrivedev/rollway",
-            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner",
+            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --priority 5",
             "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
             "launches --json --drive local --after 20",
         ]

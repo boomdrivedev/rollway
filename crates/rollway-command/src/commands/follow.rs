@@ -292,6 +292,8 @@ pub enum What {
     NotRead,
     /// Its place is still to be ended.
     NotEnded,
+    /// The launches go without what the person named for them.
+    NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
 }
@@ -396,6 +398,7 @@ impl Change {
             What::NotRecorded => "not recorded",
             What::NotRead => "not read",
             What::NotEnded => "not ended",
+            What::NotGiven => "not given",
             What::Slow => "slow",
         };
         let mut text = columns(word, &self.unit);
@@ -424,6 +427,12 @@ impl Change {
             json: json!(self),
         }
     }
+}
+
+/// The record that launches go without the priority `priority` that the
+/// person named, because of `words`.
+pub(super) fn not_given(priority: i64, words: &str) -> Change {
+    Change::of("", &format!("priority {priority}"), What::NotGiven).with_words(words)
 }
 
 /// The first two columns of a line: `word`, and the name of its unit.
@@ -1963,6 +1972,8 @@ pub(super) mod world {
         pub(in crate::commands) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
         pub(in crate::commands) nobody: bool,
+        /// Whether flume takes no priority.
+        pub(in crate::commands) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
         /// A kind that flume does not know.
@@ -2141,6 +2152,13 @@ pub(super) mod world {
                             "the launch finds no one to answer it: it names no --recipient".into(),
                         );
                     }
+                    let priority = after("--priority");
+                    if self.no_priority && priority.is_some() {
+                        return Err(
+                            "error: unexpected argument '--priority' found\n\nUsage: flume".into(),
+                        );
+                    }
+                    let priority = priority.map(|each| each.parse::<i64>().unwrap());
                     let launch = json!({
                         "name": after("--name").unwrap(),
                         "kind": match after("--kind").unwrap() {
@@ -2150,6 +2168,7 @@ pub(super) mod world {
                         "repository": (!self.no_repository).then_some(ROLLWAY),
                         "base": after("--base").unwrap_or_else(|| "main".into()),
                         "launched_at": "2026-12-12T10:00:00Z",
+                        "priority": priority,
                     });
                     let place = place_of(&launch);
                     let launch_kind = launch["kind"].clone();
@@ -3207,6 +3226,87 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["--recipient", "rollway"]);
             assert!(named, "{launch:?}");
+        });
+    }
+
+    /// The launches of a bolt's place and of its unit carry the run's
+    /// priority, and none where the run has none.
+    #[test]
+    fn the_priority_of_a_bolt_and_of_its_unit() {
+        for priority in [None, Some(5), Some(-3)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                host.priority = priority;
+                one_unit(&host).await;
+                let answer = super::super::run::run(&mut host, None).await.unwrap();
+                assert!(!answer.text.contains("priority"), "{}", answer.text);
+                assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+                for launch in world.calls("launch") {
+                    let at = launch.iter().position(|each| each == "--priority");
+                    let given = at.map(|at| launch[at + 1].parse::<i64>().unwrap());
+                    assert_eq!(given, priority, "{launch:?}");
+                }
+            });
+        }
+    }
+
+    /// Where flume refuses the priority, a follow says so in one line, once,
+    /// and the bolt and its units run without it.
+    #[test]
+    fn a_priority_that_flume_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            host.priority = Some(5);
+            world.0.lock().unwrap().no_priority = true;
+            two_units(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("change--second", &[Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            let (said, outcome) = followed(&mut host).await;
+            let line = "not given priority 5  flume refuses it, so each launch goes without \
+                        one: unexpected argument '--priority' found\n";
+            assert_eq!(said.matches(line).count(), 1, "{said}");
+            assert_eq!(said.matches("priority 5").count(), 1, "{said}");
+            done(outcome);
+            assert_eq!(
+                world.launched(),
+                ["bolt--the-bolt", "change--first", "change--second"]
+            );
+        });
+    }
+
+    /// The command that starts a bolt's dropped place again carries the
+    /// run's priority.
+    #[test]
+    fn a_dropped_bolt_keeps_its_priority() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            host.priority = Some(5);
+            one_unit(&host).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let dropped = "bolt--the-bolt";
+            world.0.lock().unwrap().end(dropped, "dropped", None);
+            let answer = super::super::run::run(&mut host, None).await.unwrap();
+            let command = answer.json["bolts"][0]["command"].as_str().unwrap();
+            assert!(
+                command.ends_with("--recipient rollway --priority 5"),
+                "{command}"
+            );
+        });
+    }
+
+    /// Beside a run at work, a priority changes nothing, and `rollway run`
+    /// says so.
+    #[test]
+    fn a_priority_beside_a_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = host(&kit);
+            let _held = host.store.run().unwrap().take().await.unwrap().unwrap();
+            host.priority = Some(5);
+            let answer = super::super::run::run(&mut host, None).await.unwrap();
+            let line = format!("not given priority 5  {}\n", run::AT_WORK);
+            assert!(answer.text.ends_with(&line), "{}", answer.text);
+            assert_eq!(answer.json["bolts"][0]["change"], "not_given");
         });
     }
 

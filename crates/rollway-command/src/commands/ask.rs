@@ -31,7 +31,8 @@ use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use super::follow::{
-    changed, next_look, say, silence, Change, Followed, Given, Screen, Silence, Told, Waited,
+    changed, next_look, not_given, say, silence, Change, Followed, Given, Screen, Silence, Told,
+    Waited,
 };
 use super::planned::proposal_of;
 use super::show::show;
@@ -76,6 +77,8 @@ pub struct Asked {
     /// The recipient of the run's ends, else the one that flume finds,
     /// else Rollway itself.
     pub recipient: Option<String>,
+    /// The priority of the run's launch, or none for flume's own.
+    pub priority: Option<i64>,
 }
 
 /// What `boom query` gives, of which an ask reads each claim that stands
@@ -121,6 +124,10 @@ struct Place {
     place: String,
     store_id: String,
     identity: String,
+    /// Why flume refused the launch's priority, where it made the place
+    /// without one.
+    #[serde(skip)]
+    no_priority: Option<String>,
 }
 
 /// Asks for the work that `asked` names: composes the brief, finds the
@@ -147,7 +154,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
         "launched {} at {}, place {}\n",
         place.identity, place.place, place.store_id
     ));
-    let answer = Answer {
+    let mut answer = Answer {
         text: words,
         json: json!({
             "repository": asked.repository,
@@ -158,6 +165,13 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
             "brief": brief,
         }),
     };
+    if let Some((priority, why)) = asked.priority.zip(place.no_priority) {
+        let words = format!("flume refuses it, so the launch went without one: {why}");
+        answer
+            .text
+            .push_str(&not_given(priority, &words).answer().text);
+        answer.json["priority_refused"] = json!(why);
+    }
     let run = Followed {
         repository: asked.repository.clone(),
         place: flume::place_name(KIND, &name),
@@ -617,7 +631,8 @@ fn cloned(asking: &Asking, repository: &str) -> Result<PathBuf, Refused> {
 
 /// Launches a planning run of `asked` in `folder`, whose parameters are
 /// `text`, and gives its name and its place. Where the ask names no
-/// recipient and flume finds none, the launch names Rollway itself. flume
+/// recipient and flume finds none, the launch names Rollway itself. Where
+/// flume refuses the ask's priority, the launch goes without one. flume
 /// reads the parameters' file once, whole, so the file goes once flume has
 /// answered. The launch may take an hour, [`flume::LAUNCH_FOR`]: flume
 /// readies the place before it answers and ends that setup at 55 minutes, so
@@ -666,10 +681,13 @@ fn launched(
         "--brief".as_ref(),
         words.as_ref(),
     ];
-    let launch = |recipient: Option<&str>| {
+    let launch = |recipient: Option<&str>, priority: Option<&str>| {
         let mut arguments = arguments.to_vec();
         if let Some(recipient) = recipient {
             arguments.extend(["--recipient".as_ref(), OsStr::new(recipient)]);
+        }
+        if let Some(priority) = priority {
+            arguments.extend(["--priority".as_ref(), OsStr::new(priority)]);
         }
         ran(
             asking,
@@ -679,13 +697,22 @@ fn launched(
             flume::LAUNCH_FOR,
         )
     };
-    let printed = match launch(asked.recipient.as_deref()) {
-        Err(Refused::Words(words))
-            if asked.recipient.is_none() && flume::finds_no_recipient(&words) =>
-        {
-            launch(Some(flume::RECIPIENT))
+    let mut recipient = asked.recipient.as_deref();
+    let mut priority = asked.priority.map(|priority| priority.to_string());
+    let mut no_priority = None;
+    let printed = loop {
+        let printed = launch(recipient, priority.as_deref());
+        let Err(Refused::Words(words)) = &printed else {
+            break printed;
+        };
+        if recipient.is_none() && flume::finds_no_recipient(words) {
+            recipient = Some(flume::RECIPIENT);
+            continue;
         }
-        printed => printed,
+        no_priority = priority.take().and_then(|_| flume::refuses_priority(words));
+        if no_priority.is_none() {
+            break printed;
+        }
     };
     let printed = printed.map_err(|refused| match refused {
         Refused::Words(words) => match flume::unlocked(&words) {
@@ -705,7 +732,11 @@ fn launched(
             shown(&printed)
         ))
     })?;
-    Ok((name, launched.launched.place))
+    let place = Place {
+        no_priority,
+        ..launched.launched.place
+    };
+    Ok((name, place))
 }
 
 /// What `boom` answers to `subcommand` for the ask's drive.
@@ -1611,6 +1642,34 @@ mod tests {
             assert_eq!(name, "ask-eeeeeeee");
             let launch = world.calls("launch").pop().unwrap();
             assert_eq!(launch[launch.len() - 2..], ["--recipient", "rollway"]);
+        }
+
+        /// The launch of a planning run carries the ask's priority, and none
+        /// where the ask names none. Where flume refuses it, the launch goes
+        /// without, and the answer says so in one line.
+        #[test]
+        fn the_priority_of_a_run() {
+            for (priority, is_refused) in [(None, false), (Some(5), false), (Some(5), true)] {
+                let world = World::default();
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.no_priority = is_refused;
+                    state.nobody = true;
+                }
+                let work = Asked {
+                    priority,
+                    ..asked(&[GREETS])
+                };
+                let asking = &mut asking(world.clone());
+                let (_, place) = launched(asking, &work, &[], Path::new(FOLDER), "{}")
+                    .map_err(|refused| panic!("{refused:?}"))
+                    .unwrap();
+                let launch = world.calls("launch").pop().unwrap();
+                let named = launch.windows(2).any(|pair| pair == ["--priority", "5"]);
+                assert_eq!(named, priority.is_some() && !is_refused, "{launch:?}");
+                let why = is_refused.then_some("unexpected argument '--priority' found");
+                assert_eq!(place.no_priority.as_deref(), why);
+            }
         }
 
         /// A planning kind that no lock records: one launch is asked, which

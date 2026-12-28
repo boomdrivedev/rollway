@@ -102,6 +102,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
+        priority: None,
         warn: Box::new(|_| ()),
         width: WIDTH,
     }

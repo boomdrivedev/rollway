@@ -41,7 +41,7 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
-use super::follow::{Change, What, SLOW_WORK};
+use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
@@ -70,10 +70,14 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
         let mut json = Pass::default().answer().json;
         json["at_work"] = json!(true);
         json["next"] = json!([next]);
-        return Ok(Answer {
-            text: format!("a run is at work on the plan, so this made no pass\nSee it: {next}\n"),
-            json,
-        });
+        let mut text =
+            format!("a run is at work on the plan, so this made no pass\nSee it: {next}\n");
+        if let Some(priority) = host.priority {
+            let change = not_given(priority, AT_WORK).answer();
+            text.push_str(&change.text);
+            json["bolts"] = json!([change.json]);
+        }
+        return Ok(Answer { text, json });
     };
     let made = pass(
         host,
@@ -85,6 +89,10 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
     .map_err(Unmade::refused)?;
     Ok(made.pass.answer())
 }
+
+/// Why a priority changes nothing beside a run that is at work.
+pub(super) const AT_WORK: &str =
+    "a run is at work already, and goes on with the priority that it was started with, or none";
 
 /// A pass that was made: what it did, the plan as it leaves it, and the
 /// number of the last record of flume's that it read.
@@ -222,7 +230,7 @@ pub(super) async fn pass(
         &*host.run,
         &plan.standing,
         &plan.runs,
-        (&drive, recipient),
+        (&drive, recipient, host.priority),
         clones,
     );
     let mut any = false;
@@ -231,7 +239,8 @@ pub(super) async fn pass(
         let Some(bolt) = plan.standing.plan.bolt(&id) else {
             continue;
         };
-        if let Some(change) = bolts.start(&*host.run, bolt, &drive, recipient, clones) {
+        let started = bolts.start(&*host.run, bolt, &drive, recipient, host.priority, clones);
+        if let Some(change) = started {
             pass.of_bolt(&id, change);
             places.push(BoltPlace {
                 bolt: id,
@@ -259,6 +268,11 @@ pub(super) async fn pass(
     }
     let mut asked = plan.launch(host, &drive, recipient, clones, &next, &mut pass);
     asked.any |= any;
+    let refused = bolts.no_priority.take().or(asked.no_priority.take());
+    if let Some((priority, why)) = host.priority.zip(refused) {
+        let words = format!("flume refuses it, so each launch goes without one: {why}");
+        pass.of_bolt("priority", not_given(priority, &words));
+    }
     for next in next {
         let Due::RequestMerge(id) = next else {
             continue;
@@ -430,6 +444,8 @@ struct Asked {
     any: bool,
     /// Each unit whose launch flume took.
     launched: Vec<Named>,
+    /// Why flume refused the priority of a launch that it took without one.
+    no_priority: Option<String>,
 }
 
 /// What the records of one read give.
@@ -716,18 +732,22 @@ impl Plan {
                 intents.ask(&*host.run, &unit.claims, drive);
                 let serves = intents.of_unit(&self.standing, &unit.id, &unit.claims);
                 let serves = serves.for_a_brief();
-                let launch = launch_of(
-                    &self.standing,
-                    unit,
-                    serves.as_deref(),
-                    drive,
-                    folder,
-                    recipient,
-                );
+                let launch = Launch {
+                    priority: host.priority,
+                    ..launch_of(
+                        &self.standing,
+                        unit,
+                        serves.as_deref(),
+                        drive,
+                        folder,
+                        recipient,
+                    )
+                };
                 flume::launch(&*host.run, &launch)
             });
             match taken {
-                Ok(_) => {
+                Ok(place) => {
+                    asked.no_priority = asked.no_priority.take().or(place.no_priority);
                     pass.launched.push(unit.id.clone());
                     asked.launched.push(Named::of(unit));
                 }
@@ -777,6 +797,7 @@ fn launch_of(
         base: base(standing, unit),
         brief: unit_brief(standing, unit, drive, serves),
         recipient: recipient.map(str::to_owned),
+        priority: None,
     }
 }
 
@@ -1047,6 +1068,7 @@ pub(super) mod tests {
                 repository: Some(ROLLWAY.into()),
                 base: base.into(),
                 launched_at: LATER.into(),
+                priority: None,
             }),
         }
     }

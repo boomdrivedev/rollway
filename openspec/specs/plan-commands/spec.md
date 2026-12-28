@@ -106,6 +106,15 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 - **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
 - **THEN** the plan says once that flume is slow, and gives that the unit waits on an answer with the `flume status` that shows it
 
+### Requirement: The plan gives the priority that a unit was launched with
+
+The JSON of `rollway plan` SHALL give each unit as `priority` the number that its launch gave flume, as flume's record of the launch holds it. It SHALL be null for a unit whose launch gave none, for one that is not launched, and on a drive with the cloud. Where flume's store does not read, a launched unit SHALL give why as `priority_unread`.
+
+#### Scenario: A unit launched with a number
+
+- **WHEN** a pass with `--priority 5` launched a unit, and `rollway plan --json` is run
+- **THEN** the unit's `priority` is 5, and that of a unit that waits for it is null
+
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
 `rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give that Rollway records no owner for it.
