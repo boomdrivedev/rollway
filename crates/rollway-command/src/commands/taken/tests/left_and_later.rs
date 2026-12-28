@@ -5,7 +5,7 @@
 
 use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Repository};
 use rollway_rules::act::Answer as Answers;
-use rollway_rules::waiting::{IntentIs, Until};
+use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Unit};
 
 use super::*;
@@ -128,6 +128,7 @@ fn by_waiting(standing: &Standing) -> Outcome {
             accepted_in: None,
             intents: Vec::new(),
             held_in: Vec::new(),
+            judged: Vec::new(),
         }],
         repositories: vec![ROLLWAY.to_owned()],
         units,
@@ -265,6 +266,7 @@ fn the_other_rule_of_a_cancelled_unit() {
             accepted_in: None,
             intents: Vec::new(),
             held_in: Vec::new(),
+            judged: Vec::new(),
         }],
         repositories: vec![ROLLWAY.to_owned()],
         units,
@@ -280,7 +282,10 @@ fn the_other_rule_of_a_cancelled_unit() {
 }
 
 /// Each set of states of a rule's intents, for a rule that held before and one
-/// that did not: the walk leaves it unplanned exactly where it is later.
+/// that did not, as the terminal gives it: the walk leaves it unplanned exactly
+/// where it is later until an intent is in progress. One from no intent, which
+/// Boom's store does not say was judged, is later until a member asks, and the
+/// run of that ask plans it.
 #[test]
 fn intents_in_each_state() {
     use IntentState::{Canceled, Done, InProgress, Proposed};
@@ -289,30 +294,53 @@ fn intents_in_each_state() {
         let of = every.iter().enumerate();
         let of = of.filter(|(at, _)| set & (1 << at) != 0);
         let states: Vec<IntentState> = of.map(|(_, state)| *state).collect();
-        let intents = states.iter().map(|state| match state {
-            Proposed => IntentIs::Proposed,
-            InProgress => IntentIs::InProgress,
-            Done => IntentIs::Done,
-            Canceled => IntentIs::Canceled,
-        });
+        let claim = claim(held, &states);
         let given = Given {
-            rules: vec![Accepted {
-                rule: NEWER.to_owned(),
-                binds: Binds::WholeSystem,
-                accepted_in: None,
-                intents: intents.collect(),
-                held_in: held.then(|| ROLLWAY.to_owned()).into_iter().collect(),
-            }],
+            rules: vec![accepted(NEWER, ROLLWAY, Some(&claim), None)],
             repositories: vec![ROLLWAY.to_owned()],
             ..Given::default()
         };
-        let is = if walk::unplanned(&claim(held, &states)).is_some() {
+        let is = if walk::unplanned(&claim).is_some() {
             Is::Later {
                 until: Until::AnIntentIsInProgress,
+            }
+        } else if states.is_empty() && !held {
+            Is::Later {
+                until: Until::AMemberAsks,
             }
         } else {
             Is::Waits
         };
         assert_eq!(waiting(&given).rules[0].is, is, "{held}, {states:?}");
+    }
+}
+
+/// The terminal gives a rule as the shared cases give it, which the browser's
+/// module is held to, and so gets their answer.
+#[test]
+fn the_terminal_gives_a_rule_as_the_shared_cases_do() {
+    use IntentState::{Done, InProgress};
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rules/tests/waiting");
+    for (case, intents) in [
+        ("a-rule-from-no-intent-that-was-not-judged", vec![]),
+        (
+            "a-rule-of-an-intent-in-progress-that-was-not-judged",
+            vec![InProgress],
+        ),
+        (
+            "a-rule-of-an-intent-that-is-done-and-that-was-not-judged",
+            vec![Done],
+        ),
+    ] {
+        let text = std::fs::read_to_string(cases.join(format!("{case}.json"))).unwrap();
+        let case: Value = serde_json::from_str(&text).unwrap();
+        let mut given: Given = serde_json::from_value(case["given"].clone()).unwrap();
+        let rule = given.rules[0].rule.clone();
+        let repository = given.repositories[0].clone();
+        let of_terminal = accepted(&rule, &repository, Some(&claim(false, &intents)), None);
+        assert_eq!(of_terminal, given.rules[0], "{intents:?}");
+        given.rules = vec![of_terminal];
+        let answer = serde_json::to_value(waiting(&given)).unwrap();
+        assert_eq!(answer, case["answer"], "{intents:?}");
     }
 }

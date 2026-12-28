@@ -57,13 +57,36 @@ pub struct Accepted {
     #[serde(default)]
     pub accepted_in: Option<u64>,
     /// The state of each intent that the rule came from, none for a rule from
-    /// no intent, or where the caller does not know them.
+    /// no intent, or where the caller does not know them: it then gives no
+    /// `judged` either.
     #[serde(default)]
     pub intents: Vec<IntentIs>,
     /// The repositories in which the rule held before and no longer holds.
     /// There it is planned whatever the state of its intents.
     #[serde(default)]
     pub held_in: Vec<String>,
+    /// How Boom judged the rule at this version, by repository. In one that it
+    /// does not name, the rule is taken as one that does not hold.
+    #[serde(default)]
+    pub judged: Vec<JudgedIn>,
+}
+
+/// How a rule was judged in one repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JudgedIn {
+    pub repository: String,
+    pub is: Judged,
+}
+
+/// Whether a rule was judged in a repository, and what the judgment says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Judged {
+    DoesNotHold,
+    Holds,
+    /// Nobody read the repository for it, which does not say that it does not
+    /// hold there.
+    NotJudged,
 }
 
 /// Where an intent stands in Boom.
@@ -183,8 +206,8 @@ pub enum Is {
     /// A unit names it, or a run that planned every due rule of the repository
     /// read Boom at or after its accept.
     Planned,
-    /// A run found that it needs no work, or wrote a plan in which no unit
-    /// names it.
+    /// It was judged to hold, or a run found that it needs no work, or wrote a
+    /// plan in which no unit names it.
     NoWork,
     /// A run that had it failed or was dropped, and none took it. Only a
     /// member starts the next.
@@ -207,6 +230,9 @@ pub enum Until {
     /// plan or of the proposal names another version of it, or a part that
     /// was sent back names it.
     AWaitingProposalHasEnded,
+    /// It came from no intent and was not judged in the repository, so nothing
+    /// says that it needs work there. A member's ask plans it.
+    AMemberAsks,
 }
 
 /// Where each accepted rule of `given` stands, and what a run is started for
@@ -224,6 +250,11 @@ pub enum Until {
 /// while a unit that has started names another version of it, or a queued one
 /// while a proposal waits in the repository. So is one that a part sent back
 /// names, which keeps no run of that send back from starting.
+///
+/// A rule from no intent is planned where it does not hold. Where it was not
+/// judged, nothing says so, and it is later until a member asks. A rule with an
+/// intent in progress waits whether it was judged or not, and one that was
+/// judged to hold needs no work.
 ///
 /// A rule whose every unit is gone, one of them by an approved plan, lost its
 /// work with that unit, so neither the run that planned it nor an entry of
@@ -311,11 +342,34 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     });
     match is {
         Is::Waits | Is::Failed if is_planned && !lost_its_unit => Is::Planned,
-        Is::Waits | Is::Failed => {
-            later(given, accepted, repository).map_or(is, |until| Is::Later { until })
-        }
+        Is::Waits | Is::Failed if judged(accepted, repository) == Some(Judged::Holds) => Is::NoWork,
+        Is::Waits | Is::Failed => match later(given, accepted, repository) {
+            Some(until) => Is::Later { until },
+            // A run that failed had the ask already, and says more.
+            None if is == Is::Waits && needs_an_ask(accepted, repository) => Is::Later {
+                until: Until::AMemberAsks,
+            },
+            None => is,
+        },
         is => is,
     }
+}
+
+/// How `accepted` was judged in `repository`, or none where the caller does not
+/// say.
+fn judged(accepted: &Accepted, repository: &str) -> Option<Judged> {
+    let mut judged = accepted.judged.iter();
+    let found = judged.find(|judged| judged.repository == repository);
+    found.map(|judged| judged.is)
+}
+
+/// Whether nothing but a member's ask says that `accepted` needs work in
+/// `repository`: it came from no intent, was not judged there and is not known
+/// to have held there before.
+fn needs_an_ask(accepted: &Accepted, repository: &str) -> bool {
+    accepted.intents.is_empty()
+        && !accepted.held_in.iter().any(|held| held == repository)
+        && judged(accepted, repository) == Some(Judged::NotJudged)
 }
 
 /// What `accepted`, which nothing took in `repository`, waits for before a

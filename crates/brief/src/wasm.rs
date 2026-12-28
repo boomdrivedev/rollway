@@ -37,7 +37,12 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// A rule can give `accepted_in`, the number of the entry of Boom's store
 /// that accepted it, `intents`, the state of each intent that it came from as
 /// `proposed`, `in-progress`, `done` or `canceled`, and `held_in`, the
-/// repositories in which it held before. An entry of `units` can give the
+/// repositories in which it held before. It can give `judged` as
+/// `[{ "repository", "is" }]`, with `is` as `does-not-hold`, `holds` or
+/// `not-judged`: a rule that gives no `intents` and was not judged in a
+/// repository starts nothing there. A host that gives `judged` gives each
+/// rule's `intents` too. A repository that `judged` does not name is read as
+/// one in which the rule does not hold. An entry of `units` can give the
 /// `state` of its one unit, as `queued`, `started`, `came-back`, `merged`,
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
@@ -50,8 +55,8 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// planning run is started for now, empty while one goes on, and `is` is
 /// `waits`, `planning`, `planned`, `no-work`, `failed`, after which only a
 /// member starts the next, or `later`, with `until` beside it as
-/// `an-intent-is-in-progress`, `a-started-unit-has-ended` or
-/// `a-waiting-proposal-has-ended`. A send back starts its run also while its
+/// `an-intent-is-in-progress`, `a-started-unit-has-ended`,
+/// `a-waiting-proposal-has-ended` or `a-member-asks`. A send back starts its run also while its
 /// rules are `later`. The host gives a
 /// brief the `boom_point` of a repository only where no rule is `later`
 /// there. Throws an `Error` whose words say why where the

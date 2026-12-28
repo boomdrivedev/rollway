@@ -133,7 +133,7 @@ An ask that launches SHALL give the repository, each claim at its version, the k
 
 ### Requirement: An ask says which claims are planned already
 
-Once its run is launched, an ask SHALL say of each of its claims, at its version, whether it is planned already in the repository, whether an earlier planning run found that it needs no work there, or whether another planning run plans it now, by the function that says which rules wait for a plan. With `--json` it SHALL give them as `already`.
+Once its run is launched, an ask SHALL say of each of its claims, at its version, whether it is planned already in the repository, whether an earlier planning run found that it needs no work there, or whether another planning run plans it now, by the function that says which rules wait for a plan. It SHALL give that function the states of the claim's intents, and each claim as not judged, since Boom's store on the computer holds no judgment. With `--json` it SHALL give them as `already`.
 
 #### Scenario: A claim that a unit names
 
