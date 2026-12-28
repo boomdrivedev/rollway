@@ -861,7 +861,14 @@ impl DriveStore {
     /// synced through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`,
     /// else `~/.config/flume/accounts`, and opened with the build `build`.
     pub fn of_host(drive: DriveId, build: Build) -> DriveStore {
-        let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        DriveStore::of_vars(drive, build, |name| {
+            std::env::var_os(name).map(PathBuf::from)
+        })
+    }
+
+    /// The store of `drive` on the host whose variables `var` gives, as
+    /// [`DriveStore::of_host`] says.
+    fn of_vars(drive: DriveId, build: Build, var: impl Fn(&str) -> Option<PathBuf>) -> DriveStore {
         let home = var("HOME");
         let (data, state, config) = (
             var("XDG_DATA_HOME"),
@@ -1505,6 +1512,27 @@ mod tests {
             assert!(kit.data().join("stores/rollway_local").is_dir());
             assert!(!kit.state().join("stores/rollway_local").exists());
             assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
+        });
+    }
+
+    /// Where no variable says which folder holds the computer's accounts,
+    /// nothing says whether one names the drive, so the store of the host does
+    /// not count by the computer's own ledger. The drive keeps the domain of an
+    /// account's ledger here, so a read of the computer's own would be refused
+    /// for that, before it asks the timber of the computer that runs the test.
+    #[test]
+    fn a_host_whose_accounts_folder_is_unknown() {
+        kit::run(Setup::default(), |kit| async move {
+            let ledgers = kit.data().join("rollway/ledgers");
+            std::fs::create_dir_all(&ledgers).unwrap();
+            std::fs::write(ledgers.join("rollway_local"), "sha256:an-accounts\n").unwrap();
+            let store = DriveStore::of_vars(local(), build(), |name| match name {
+                "XDG_DATA_HOME" => Some(kit.data().to_path_buf()),
+                "XDG_STATE_HOME" => Some(kit.state().to_path_buf()),
+                _ => None,
+            });
+            let why = store.ledger().await.unread().unwrap();
+            assert!(why.contains("XDG_CONFIG_HOME"), "{why}");
         });
     }
 

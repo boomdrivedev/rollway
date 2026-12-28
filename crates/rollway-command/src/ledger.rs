@@ -1404,6 +1404,31 @@ mod tests {
         assert!(read_own(data.path(), log.given()).is_ok());
     }
 
+    /// Where the file that keeps how far the ledger was taken is gone too, an
+    /// empty domain says nothing of another ledger, for the drive whose file it
+    /// is and for one that never read the ledger. Nothing is kept anew.
+    #[test]
+    fn an_empty_domain_with_no_file_of_how_far() {
+        let data = tempfile::tempdir().unwrap();
+        let log = Log::made(&plain(1));
+        assert!(read_own(data.path(), log.given()).is_ok());
+        let own = data.path().join("ledgers/own");
+        let (file, last) = (own.join(store_id(&local())), own.join(LAST));
+        std::fs::remove_file(&last).unwrap();
+        std::fs::write(&file, "").unwrap();
+        for drive in ["local", "7c9e6679-7425-40de-944b-e07fc1f90ae7"] {
+            let timber = Script::default();
+            timber.ledger(log.given());
+            let drive = DriveId::new(drive).unwrap();
+            let refused = of_computer(data.path(), &drive, &timber, &words());
+            let refused = refused.err().unwrap();
+            let says = format!("{} is empty", file.display());
+            assert!(refused.contains(&says), "{refused}");
+            assert!(!refused.contains("another ledger stands"), "{refused}");
+            assert!(!last.exists());
+        }
+    }
+
     /// The heads of a store whose tree has the roots `roots`, at the entries 2
     /// and 4 of a ledger that registers a key at 1, revokes it at 5, and
     /// registers another at 3: the acts by the first that count are those of
@@ -1745,6 +1770,60 @@ mod tests {
         assert_eq!(ledger.ledger.head().size, 2);
         let refused = read_own(data.path(), forked.given()).err().unwrap();
         assert!(refused.contains("was changed"), "{refused}");
+    }
+
+    /// timber, whose ledger another process takes with one more entry during
+    /// each read of it.
+    struct Growing<'a> {
+        data: &'a Path,
+        log: Mutex<Log>,
+        asked: Mutex<u8>,
+    }
+
+    impl Ask for Growing<'_> {
+        fn ask(&self, _: Question) -> Answer {
+            let mut asked = self.asked.lock().unwrap();
+            *asked += 1;
+            let mut log = self.log.lock().unwrap();
+            let given = log.given();
+            *log = log.clone().with_key(&plain(*asked + 1), &plain(1));
+            assert!(read_own(self.data, log.given()).is_ok());
+            given
+        }
+    }
+
+    /// Where another process takes more of the ledger during every read, the
+    /// reads end with a refusal, and what the other kept stays.
+    #[test]
+    fn a_ledger_that_grows_during_each_read() {
+        let data = tempfile::tempdir().unwrap();
+        let timber = Growing {
+            data: data.path(),
+            log: Mutex::new(Log::made(&plain(1))),
+            asked: Mutex::new(0),
+        };
+        let refused = of_computer(data.path(), &local(), &timber, &words());
+        let refused = refused.err().unwrap();
+        assert!(refused.contains("during each of 5 reads"), "{refused}");
+        assert_eq!(*timber.asked.lock().unwrap(), 5);
+        let taken = last_taken(&data.path().join("ledgers/own/last.json"));
+        assert_eq!(taken.unwrap().unwrap().size, 6);
+    }
+
+    /// Where Rollway can't look whether the drive's ledger was an account's,
+    /// the drive does not count by the computer's own, and timber is asked for
+    /// nothing.
+    #[test]
+    fn a_folder_of_ledgers_that_does_not_read() {
+        let data = tempfile::tempdir().unwrap();
+        std::fs::write(data.path().join(DOMAINS), "no folder").unwrap();
+        let timber = Script::default();
+        timber.ledger(Log::made(&plain(1)).given());
+        let refused = of_computer(data.path(), &local(), &timber, &words());
+        let refused = refused.err().unwrap();
+        let says = "nothing says whether the drive's ledger was an account's";
+        assert!(refused.contains(says), "{refused}");
+        assert_eq!(timber.asked(), 0);
     }
 
     /// A read that ends between the two files that it keeps leaves how far it
