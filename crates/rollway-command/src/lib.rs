@@ -5,6 +5,10 @@
 //! commit compiles this library no more
 //! (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 
+// A future past clippy's 16 KB lies on the heap: each function that awaits it
+// holds it too, and a debug build copies it on the stack at each await.
+#![cfg_attr(not(test), warn(clippy::large_futures))]
+
 // The store's events, which the rules hold as weir's generator writes them
 // (each-stores-events-have-one-schema-and-one-generator), so each path
 // `crate::events::…` names the rules' module.

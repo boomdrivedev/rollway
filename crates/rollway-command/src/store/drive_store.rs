@@ -34,6 +34,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -419,6 +420,9 @@ pub struct DriveStore {
     /// What was told, which each clone of the store shares: each once.
     told: Arc<Mutex<BTreeSet<&'static str>>>,
 }
+
+/// An opening of a store, on the heap.
+type Opened<'a> = Pin<Box<dyn Future<Output = Result<Holding, String>> + Send + 'a>>;
 
 /// An open store, with the tasks that its opening runs on and their stop.
 struct Holding {
@@ -893,7 +897,7 @@ impl DriveStore {
                 let source = &self.ledger;
                 let wait = self.wait().await;
                 let read = source.read(folders, &self.drive, &self.build, self.held_for, wait);
-                self.telling_of(ASKS, read).await
+                self.telling_of(ASKS, Box::pin(read)).await
             }
             Err(why) => Arc::new(Unread(why.clone())),
         }
@@ -947,12 +951,17 @@ impl DriveStore {
     }
 
     /// Awaits `wait`, an answer of the cloud, and tells `words` once it takes
-    /// longer than the cloud's usual time, and no words twice.
-    async fn telling_of<T>(&self, words: &'static str, wait: impl Future<Output = T>) -> T {
+    /// longer than the cloud's usual time, and no words twice. It takes
+    /// `wait` on the heap: held in its own future, the wait would count there
+    /// twice, as what it was given and as what it polls.
+    async fn telling_of<T>(
+        &self,
+        words: &'static str,
+        mut wait: Pin<Box<impl Future<Output = T>>>,
+    ) -> T {
         let Some(tells) = &self.tells else {
             return wait.await;
         };
-        let mut wait = std::pin::pin!(wait);
         if let Ok(done) = tokio::time::timeout(USUALLY_IN, &mut wait).await {
             return done;
         }
@@ -1072,7 +1081,15 @@ impl DriveStore {
     /// ledger's heads are checked against the store's own tree, which only the
     /// open store gives: where one is not a head of it, the store is opened
     /// again by the ledger without that head.
-    async fn opened(&self) -> Result<Holding, String> {
+    ///
+    /// The opening is the largest future of a command, and each read and
+    /// write of the store awaits one, so it lies on the heap, and no caller's
+    /// future or stack frame holds it.
+    fn opened(&self) -> Opened<'_> {
+        Box::pin(self.opened_by_its_ledger())
+    }
+
+    async fn opened_by_its_ledger(&self) -> Result<Holding, String> {
         let read = self.ledger().await;
         let sizes = read.turns_on();
         let mut ledger = read.clone();
@@ -1194,7 +1211,10 @@ impl DriveStore {
         };
         let since = self.last_read();
         let within = wait.bound(self.pull_for, since.is_some());
-        match self.telling_of(ASKS, store.caught_up(within)).await {
+        match self
+            .telling_of(ASKS, Box::pin(store.caught_up(within)))
+            .await
+        {
             Ok(CaughtUp::NoBackend) => {}
             // A moment that is not kept leaves the one before it, so a later
             // read says less than it could and nothing untrue.
@@ -1349,7 +1369,7 @@ impl DriveStore {
             }
             Reached::Store
         };
-        self.telling_of(SENDS, pushed).await
+        self.telling_of(SENDS, Box::pin(pushed)).await
     }
 }
 
