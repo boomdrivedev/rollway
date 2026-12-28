@@ -13,7 +13,10 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 
-use super::follow::{last_line, outcome_of, slow_words, Change, Doing, Screen, What};
+use super::follow::{
+    last_line, not_given, outcome_of, say, slow_words, Change, Doing, Screen, What,
+};
+use super::run::AT_WORK;
 use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
 use crate::store::drive_store::Reading;
@@ -64,6 +67,9 @@ pub(super) async fn beside(
 ) -> Result<Beside, Refused> {
     loop {
         if folder.is_amid_a_run() {
+            if let Some(priority) = host.priority {
+                say(screen, &[not_given(priority, AT_WORK)]);
+            }
             return watch(host, Since::LastYes, screen)
                 .await
                 .map(Beside::Watched);

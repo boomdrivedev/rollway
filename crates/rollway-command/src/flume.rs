@@ -1,6 +1,7 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
-//! clone, the launch of a place and the end of one, and a place's status:
+//! clone, the kinds that can run there, the launch of a place and the end of
+//! one, and a place's status:
 //! its stages, the head of its branch, its tasks, and what its agent does.
 //! Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
@@ -92,6 +93,9 @@ pub struct Launch {
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
     pub recipient: Option<String>,
+    /// How early flume gives the place an agent, the higher number first,
+    /// or none for flume's own.
+    pub priority: Option<i64>,
 }
 
 /// The recipient that Rollway names where flume finds nobody to answer a
@@ -102,6 +106,16 @@ pub const RECIPIENT: &str = "rollway";
 /// answer it. It then made nothing.
 pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
+}
+
+/// flume's own line where it refused a launch in `words` because of the
+/// launch's priority: a number that it does not take, or a flume that takes
+/// none. It then made nothing. The quote tells the option from a place's
+/// name that holds the word.
+pub fn refuses_priority(words: &str) -> Option<String> {
+    let line = words.lines().find(|line| line.contains("'--priority"))?;
+    let (_, line) = line.split_once("error: ").unwrap_or(("", line));
+    Some(line.trim().to_owned())
 }
 
 /// The reads of flume, each of which has a limit, as their calls name them.
@@ -124,7 +138,7 @@ pub fn is_slow(words: &str) -> bool {
 }
 
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@2", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@3", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with
@@ -155,6 +169,10 @@ pub struct Made {
     /// Its id in flume's store, or none from a flume that names none.
     #[serde(default)]
     pub store_id: Option<String>,
+    /// Why flume refused the launch's priority, where it made the place
+    /// without one.
+    #[serde(skip)]
+    pub no_priority: Option<String>,
 }
 
 /// A place as `flume status` gives it, of which Rollway reads what a person
@@ -163,6 +181,9 @@ pub struct Made {
 #[serde(default)]
 pub struct Place {
     pub store_id: Option<String>,
+    /// Its location, the folder of its tree.
+    #[serde(deserialize_with = "or_none")]
+    pub place: Option<PathBuf>,
     /// The head of its branch.
     #[serde(deserialize_with = "or_none")]
     pub head: Option<String>,
@@ -322,6 +343,10 @@ pub struct OwnTask {
 pub struct Submission {
     /// `none`, or what the merge queue holds, under `found`.
     read: Value,
+    /// How many times flume submitted the place.
+    pub submits: i64,
+    /// The last outcome that flume's own store holds of it, or null.
+    verdict: Value,
 }
 
 /// Where a submission stands in the merge queue.
@@ -334,6 +359,18 @@ pub enum Queued {
 }
 
 impl Submission {
+    /// Whether flume's store shows that the last submission was withdrawn.
+    /// flume takes a launch on the place's branch from then on.
+    pub fn is_withdrawn(&self) -> bool {
+        self.verdict == "withdrawn"
+    }
+
+    /// The branch that the submission lands on, or none where the merge
+    /// queue holds none.
+    pub fn target(&self) -> Option<&str> {
+        self.read.pointer("/found/submission/target")?.as_str()
+    }
+
     /// The submission's id in the merge queue and where it stands, or none
     /// where the merge queue holds none.
     pub fn queued(&self) -> Option<(&str, Queued)> {
@@ -454,6 +491,78 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
     read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
 }
 
+/// The newest version of a kind that flume holds for a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    /// Its source and its name, `<source>/<name>`.
+    pub name: String,
+    pub version: u32,
+    /// Why flume would not run it there and land its branch, in flume's
+    /// words, or none where it would.
+    pub refused: Option<String>,
+}
+
+/// The kinds that flume holds for the repository in `folder`, each at its
+/// newest version, in the order that flume gives them.
+pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        status: Status,
+    }
+    #[derive(Deserialize)]
+    struct Status {
+        repositories: Vec<Bound>,
+    }
+    #[derive(Deserialize)]
+    struct Bound {
+        kinds: Vec<Lands>,
+    }
+    #[derive(Deserialize)]
+    struct Lands {
+        kind: String,
+        #[serde(default)]
+        lands: Option<bool>,
+        #[serde(default)]
+        refused: Option<String>,
+    }
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", "--binding", "--json", "--repository"])
+        .arg(folder);
+    let answer = asked(run, Call::new(STATUS, command, TRY_FOR))?;
+    let answer = read::<Answer>(STATUS, answer)?;
+    let mut newest: Vec<Kind> = Vec::new();
+    for held in answer
+        .status
+        .repositories
+        .into_iter()
+        .flat_map(|one| one.kinds)
+    {
+        let Some((name, version)) = held.kind.split_once('@') else {
+            continue;
+        };
+        let Ok(version) = version.parse::<u32>() else {
+            continue;
+        };
+        let refused = held.refused.or_else(|| match held.lands {
+            Some(true) => None,
+            Some(false) => Some("it does not land".to_owned()),
+            None => Some("flume did not read whether it lands".to_owned()),
+        });
+        let kind = Kind {
+            name: name.to_owned(),
+            version,
+            refused,
+        };
+        match newest.iter_mut().find(|one| one.name == kind.name) {
+            Some(one) if one.version < version => *one = kind,
+            Some(_) => {}
+            None => newest.push(kind),
+        }
+    }
+    Ok(newest)
+}
+
 /// A place that `flume list` gives: every place on the host but those that
 /// landed or were dropped, whichever folder it was launched from.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -504,18 +613,31 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
-/// Where flume took the launch and its answer does not read, the words say
+/// Where flume refuses the launch's priority, it asks without one, and the
+/// answer says why. Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
-    match launched(run, launch) {
-        Err(words) if launch.recipient.is_none() && finds_no_recipient(&words) => launched(
-            run,
-            &Launch {
-                recipient: Some(RECIPIENT.to_owned()),
-                ..launch.clone()
-            },
-        ),
-        answer => answer,
+    let mut launch = launch.clone();
+    let mut no_priority = None;
+    loop {
+        let words = match launched(run, &launch) {
+            Ok(made) => {
+                return Ok(Made {
+                    no_priority,
+                    ..made
+                })
+            }
+            Err(words) => words,
+        };
+        if launch.recipient.is_none() && finds_no_recipient(&words) {
+            launch.recipient = Some(RECIPIENT.to_owned());
+            continue;
+        }
+        no_priority = launch.priority.and_then(|_| refuses_priority(&words));
+        if no_priority.is_none() {
+            return Err(words);
+        }
+        launch.priority = None;
     }
 }
 
@@ -538,15 +660,18 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
+    if let Some(priority) = launch.priority {
+        command.args(["--priority", &priority.to_string()]);
+    }
     let answer = asked(run, Call::new("flume launch", command, LAUNCH_FOR))?;
     serde_json::from_value(answer["launched"]["place"].clone())
         .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
 }
 
-/// The JSON that flume answers `call` with, or why there is none: flume did
-/// not run or did not end within the call's limit, or it refused, in its own
+/// The JSON that the program of `call`, flume or the merge queue, answers it
+/// with, or why there is none: it did not run or did not end within the call's limit, or it refused, in its own
 /// words.
-fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
+pub(crate) fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
         .output(call, &Halt::default())
@@ -626,11 +751,13 @@ mod tests {
             base: Some("bolt/the-bolt".into()),
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
+            priority: Some(-3),
         }
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base and no recipient.
+    /// launch with every field, and one with no base, no recipient and no
+    /// priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -641,6 +768,7 @@ mod tests {
         let plain = Launch {
             base: None,
             recipient: None,
+            priority: None,
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
@@ -669,6 +797,8 @@ mod tests {
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
+            "--priority",
+            "-3",
         ];
         assert_eq!(
             arguments,
@@ -698,7 +828,7 @@ mod tests {
                     "base": "bolt/the-bolt",
                     "launched_at": "2026-12-12T10:00:00Z",
                     "stream": null,
-                    "priority": null,
+                    "priority": 5,
                 }},
                 {"number": 31, "place": PLACE, "end": {
                     "outcome": "landed",
@@ -723,6 +853,7 @@ mod tests {
                             repository: Some("boomdrivedev/rollway".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
+                            priority: Some(5),
                         }),
                     },
                     Record {
@@ -775,11 +906,29 @@ mod tests {
         let made = Made {
             place: PLACE.to_owned(),
             store_id: Some("flume_d1".to_owned()),
+            no_priority: None,
         };
         assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(why.starts_with("flume launched the place"), "{why}");
+    }
+
+    /// The words of a refusal of the priority, by a flume that does not take
+    /// the number and by one that takes none; a refusal that names a place
+    /// whose name holds the word is none.
+    #[test]
+    fn a_refusal_of_the_priority() {
+        let refused = [
+            "invalid value '-3' for '--priority <PRIORITY>': it is too low",
+            "unexpected argument '--priority' found",
+        ];
+        for line in refused {
+            let words = format!("error: {line}\n\nFor more information, try '--help'.");
+            assert_eq!(refuses_priority(&words).as_deref(), Some(line));
+        }
+        let place = "the place change--priority-in-the-line is live";
+        assert_eq!(refuses_priority(place), None);
     }
 
     /// A refusal is flume's reason alone, in the one form and in today's; in

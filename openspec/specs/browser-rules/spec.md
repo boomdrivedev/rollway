@@ -200,7 +200,7 @@ The module's `part_standings` SHALL take a standing as JSON text and SHALL give 
 
 ### Requirement: The module gives what is due of a plan
 
-The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or `{ "request_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
+The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge": <id> }` or `{ "cancel_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.
 
 #### Scenario: A bolt whose units have ended
 
@@ -214,7 +214,7 @@ The module's `due` SHALL take a standing and a list of what is known of its bolt
 
 ### Requirement: The module gives the brief of a unit's launch
 
-The module's `unit_brief` SHALL take a standing as JSON text and the id of a unit, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. Where the plan holds no such unit it SHALL throw an `Error` that names the id.
+The module's `unit_brief` SHALL take a standing as JSON text, the id of a unit and the id of the launch's drive, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. It SHALL also take, where a host gives it, the JSON text of the intents of the unit's claims as Boom holds them, a list of `{ "intent", "words" }`. Where the plan holds no such unit it SHALL throw an `Error` that names the id.
 
 #### Scenario: A unit that the plan does not hold
 

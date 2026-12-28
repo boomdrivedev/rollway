@@ -7,6 +7,8 @@
 //! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
+//! Given the name of a unit, it gives what that unit is part of
+//! ([`super::unit`]).
 
 use std::collections::BTreeSet;
 
@@ -14,7 +16,7 @@ use rollway_rules::Standing;
 use serde_json::json;
 
 use super::proposals::own;
-use super::{next_command, one_waiting, Host, Outcome, Refused, PROPOSALS};
+use super::{next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
 use crate::passed;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::PassedOver;
@@ -22,7 +24,8 @@ use crate::store::tables::PassedOver;
 /// The sheet of the proposal that `given` names, among the proposals of the
 /// standing and those that the store never took, or with none given, of the
 /// one that waits, with every word where `full`. It gives the command that
-/// approves one that waits.
+/// approves one that waits. Where `given` names no proposal and names a
+/// unit of the plan, it gives what that unit is part of.
 pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
     let read = host
         .store
@@ -31,7 +34,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let over = reading.passed_over()?;
             let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
                 Ok(id) => id,
-                Err(refused) => return Ok(Err(refused)),
+                Err(refused) => {
+                    let found = unit::or_unit(reading, &standing, given, refused)?;
+                    return Ok(Err((standing, found)));
+                }
             };
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
@@ -41,7 +47,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client) = read?;
+    let (standing, id, columns, acts, over, client) = match read {
+        Ok(proposal) => proposal,
+        Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
+    };
     if standing.proposal(&id).is_none() {
         return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
     }
@@ -196,12 +205,7 @@ mod tests {
             for (width, full) in [(100, false), (100, true), (60, false)] {
                 host.width = width;
                 let text = show(&mut host, None, full).await.unwrap().text;
-                let command = |line: &str| line.starts_with("  rollway show");
-                assert!(
-                    text.lines()
-                        .all(|line| line.len() <= width || command(line)),
-                    "{text}"
-                );
+                assert!(text.lines().all(|line| line.len() <= width), "{text}");
                 sheets.push_str(&format!("== {width} columns, full: {full}\n{text}\n"));
             }
             insta::assert_snapshot!("a-sheet-of-long-words", sheets);
@@ -308,6 +312,54 @@ mod tests {
             insta::assert_snapshot!("a-sheet-of-changed-words", sheets);
             let first = show(&mut host, Some(&id(0xa1)), false).await.unwrap();
             assert!(!first.text.contains("was:"), "{}", first.text);
+        });
+    }
+
+    /// A unit that lacks two things, with words of more than two lines, and a
+    /// change of what another lacks alone: each missing thing stands whole
+    /// above its unit, however long, and no line of it counts among the two.
+    /// The full sheet gives what was missing before too.
+    #[test]
+    fn a_sheet_that_cuts_no_missing_thing() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let unit = |n: u8, name: &str, words: &str| {
+                let mut unit = no_bolt(&id(n), name);
+                unit["words"] = json!(words);
+                unit["claims"] = json!([]);
+                unit
+            };
+            let held = unit(0xc1, "held", "Missing: Which tax.\nThe price.");
+            support::approved(&host, id(0xa1), &[], &[held]).await;
+            let mut changed = unit(0xc1, "held", "The price.");
+            changed["does"] = json!("change");
+            let long = "Which of the many taxes a price shows. ".repeat(6);
+            let words = format!("Missing: {long}\nMissing: Who pays.\nOne.\nTwo.\nThree.");
+            let added = unit(0xc2, "added", &words);
+            support::made(&host, &id(0xa2), &[], &[changed, added]).await;
+
+            let short = show(&mut host, None, false).await.unwrap();
+            let lines: Vec<&str> = short.text.lines().map(str::trim).collect();
+            assert!(lines.join(" ").contains(long.trim()), "{}", short.text);
+            for says in [
+                "  ! missing: Who pays.\n  + added ",
+                "      One.\n      Two...\n",
+                "      The price.\n      changed: less is missing\n",
+                " --full\n",
+            ] {
+                assert!(short.text.contains(says), "{says}: {}", short.text);
+            }
+            for says in ["Three.", "was:", "further on"] {
+                assert!(!short.text.contains(says), "{says}: {}", short.text);
+            }
+            let full = show(&mut host, None, true).await.unwrap().text;
+            for says in [
+                "      was: Missing: Which tax.\n",
+                "      now: held\n",
+                "Three.",
+            ] {
+                assert!(full.contains(says), "{says}: {full}");
+            }
         });
     }
 

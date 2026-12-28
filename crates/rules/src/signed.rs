@@ -61,7 +61,7 @@ fn canonical(value: &Value) -> Vec<u8> {
 }
 
 /// The SHA-256 of `bytes`, in 64 lowercase hexadecimal digits.
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }

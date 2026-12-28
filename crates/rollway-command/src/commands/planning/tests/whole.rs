@@ -1,0 +1,931 @@
+//! Version 3's runs over a plan with a bolt that waits, `greetings`, and one
+//! in progress, `mails`, whose branch changed a file, with a Boom that the
+//! kit scripts.
+
+use weir_resident::kit::Answer as Gives;
+
+use super::*;
+
+/// The rule that `name-the-reader`, a queued piece of `greetings`, names at
+/// `NAMES_OLD`.
+const NAMES: &str = "a-greeting-names-its-reader@111111111111";
+const NAMES_OLD: &str = "a-greeting-names-its-reader@000000000000";
+/// The rule that both pieces of `mails` make hold.
+const SENDS: &str = "a-mail-goes-once@222222222222";
+const LANGUAGE: &str = "a-greeting-is-in-the-readers-language@333333333333";
+const RETRIES: &str = "a-mail-that-fails-goes-again@444444444444";
+const PRICES: &str = "a-price-shows-its-tax@555555555555";
+const STORED: &str = "a-greeting-is-stored-once@666666666666";
+/// The context that `RETRIES` binds, which owns `src/mail/`.
+const MAIL: &str = "mail@777777777777";
+/// What the branch of `mails` changed.
+const MAIL_FILE: &str = "src/mail/send.rs";
+
+/// The clock's worktree, a run on `rules` due in `ROLLWAY`, and its store.
+struct Run3 {
+    folder: PathBuf,
+    host: Planning,
+    file: PathBuf,
+}
+
+fn gives(value: &Value) -> Gives {
+    Gives::code(0).stdout(value.to_string())
+}
+
+/// What Boom says of `claim`, which binds `contexts`.
+fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&str]) {
+    let whole = json!({
+        "statement": format!("The words of {claim}."),
+        "body": body,
+        "contexts": contexts,
+        "paths": paths,
+    });
+    boom.script("boom", &["show", claim, "--json"], gives(&whole));
+}
+
+/// A Boom in which the rule `NAMES` binds `contexts`, and which does not
+/// give the claim `gone`.
+fn boom(contexts: &[&str], gone: &str) -> Scripted {
+    let boom = Scripted::default();
+    let registers = json!({"repositories": [
+        {"name": "rollway", "remote": "github.com/boomdrivedev/rollway"},
+    ]});
+    boom.script("boom", &["repo", "show", "--json"], gives(&registers));
+    let stands = json!({"claims": [
+        {"name": "mail", "kind": "context", "version": "777777777777"},
+        {"name": "a-mail-goes-once", "kind": "invariant", "version": "222222222222"},
+    ]});
+    let query = ["query", "--repository", "rollway", "--json"];
+    boom.script("boom", &query, gives(&stands));
+    let refuses = Gives::code(1).stderr("boom: no such claim\n");
+    boom.script("boom", &["show", gone, "--json"], refuses);
+    says(&boom, NAMES, "By name.\nIn each mail.", contexts, &[]);
+    says(&boom, NAMES_OLD, "By name.", &[], &[]);
+    says(&boom, SENDS, "", &[], &[]);
+    says(&boom, LANGUAGE, "", &[], &[]);
+    says(&boom, RETRIES, "", &["mail"], &[]);
+    says(&boom, PRICES, "", &[], &[]);
+    says(&boom, STORED, "", &[], &[]);
+    says(&boom, MAIL, "", &[], &["rollway:src/mail/**"]);
+    boom
+}
+
+/// The plan's events: both bolts approved, and `send-a-mail` started.
+async fn planned(kit: &Kit) {
+    let (greetings, mails) = (support::id(0xb1), support::id(0xb2));
+    let mut units = vec![
+        support::unit(&support::id(0xc1), Some(&greetings), "name-the-reader", &[]),
+        support::unit(&support::id(0xc2), Some(&mails), "send-a-mail", &[]),
+        support::unit(&support::id(0xc3), Some(&mails), "log-a-mail", &[]),
+    ];
+    units[0]["claims"] = json!([NAMES_OLD]);
+    units[1]["claims"] = json!([SENDS]);
+    units[2]["claims"] = json!([SENDS]);
+    let bolts = [
+        support::made_bolt(&greetings, "greetings"),
+        support::made_bolt(&mails, "mails"),
+    ];
+    let host = support::host(kit, "");
+    support::approved(&host, support::id(0xa1), &bolts, &units).await;
+    let started = json!({
+        "unit": support::id(0xc2), "place": support::PLACE, "branch": "bolt/mails",
+        "at": support::AT,
+    });
+    support::write(&host, "v1.UnitStarted", started).await;
+}
+
+/// A run on `rules` over that plan, with the branch `bolt/mails` in its
+/// clone.
+async fn over_a_plan(kit: &Kit, rules: &[&str]) -> Run3 {
+    planned(kit).await;
+    let folder = worktree(kit);
+    git(&folder, &["checkout", "--quiet", "-b", "bolt/mails"]);
+    std::fs::create_dir_all(folder.join("src/mail")).unwrap();
+    std::fs::write(folder.join(MAIL_FILE), "send").unwrap();
+    git(&folder, &["add", "--", MAIL_FILE]);
+    git(&folder, &["commit", "--quiet", "-m", "feat: send"]);
+    git(&folder, &["checkout", "--quiet", "plan"]);
+    run_on(kit, folder, rules, boom(&[], "none@000000000000"))
+}
+
+fn run_on(kit: &Kit, folder: PathBuf, rules: &[&str], boom: Scripted) -> Run3 {
+    let mut host = planning(kit, &folder, Rc::new(Cell::new(0)));
+    host.run = Box::new(boom);
+    let file = params(kit, &brief_of(vec![due(ROLLWAY, rules)], vec![]));
+    Run3 { folder, host, file }
+}
+
+impl Run3 {
+    async fn finds(&mut self) -> crate::commands::Printed {
+        printed(&find(&mut self.host, &self.file).await, false)
+    }
+
+    /// `rollway planning change` on `plan` as the session's file.
+    async fn changes(&mut self, plan: Option<&Value>) -> crate::commands::Printed {
+        if let Some(plan) = plan {
+            wrote(&self.folder, "plan.json", plan);
+        }
+        printed(&change(&mut self.host, &self.file).await, false)
+    }
+
+    /// The refusals of `plan`, whose exit is 4 and which writes nothing.
+    /// The file that keeps them goes, so that the next is a first one.
+    async fn refuses(&mut self, kit: &Kit, plan: &Value) -> String {
+        let before = support::logged(kit).await;
+        let shown = self.changes(Some(plan)).await;
+        assert_eq!(shown.exit, 4, "{shown:?}");
+        assert_eq!(support::logged(kit).await, before);
+        let refused = run_file(&self.folder, "refused.json");
+        assert_eq!(refused["file"], ".rollway-planning/plan.json");
+        std::fs::remove_file(self.folder.join(".rollway-planning/refused.json")).unwrap();
+        let refusals = refused["refusals"].as_array().unwrap();
+        let refusals: Vec<&str> = refusals.iter().filter_map(Value::as_str).collect();
+        refusals.join("\n")
+    }
+}
+
+fn piece(name: &str, rules: &[&str], paths: &[&str], waits: &[&str]) -> Value {
+    json!({
+        "repository": ROLLWAY,
+        "piece": name,
+        "outcome": format!("Once {name} is done, a reader sees it."),
+        "kind": "change",
+        "points": 3,
+        "rules": rules,
+        "paths": paths,
+        "waits": waits,
+    })
+}
+
+fn place(piece: &str, bolt: Option<&str>) -> Value {
+    json!({"repository": ROLLWAY, "piece": piece, "bolt": bolt, "why": "It belongs there."})
+}
+
+fn answer(bolt: &str, answer: &str) -> Value {
+    json!({"repository": ROLLWAY, "bolt": bolt, "answer": answer, "why": "It fits."})
+}
+
+/// What the pieces `of` lack, which no rule asks for.
+fn missing(of: &[&str], says: &str) -> Value {
+    json!({"repository": ROLLWAY, "pieces": of, "missing": says})
+}
+
+/// The four new rules of [`FOUR`], each its own way: into the bolt that
+/// waits, into the one in progress behind a piece of it, into a new bolt,
+/// and named on a queued piece.
+const FOUR: [&str; 4] = [LANGUAGE, RETRIES, PRICES, STORED];
+fn four_ways() -> Value {
+    json!({
+        "work": {
+            "pieces": [
+                piece("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[]),
+                piece("send-again", &[RETRIES], &["src/mail/"], &["send-a-mail"]),
+                piece("show-the-tax", &[PRICES], &["src/price.rs"], &[]),
+            ],
+            "made": [{
+                "repository": ROLLWAY, "rule": STORED, "by": "name-the-reader",
+                "why": "It stores the greeting.",
+            }],
+            "none": [],
+            "missing": [
+                missing(&["show-the-tax", "name-the-reader"], "Which tax a price shows."),
+                missing(&["send-a-mail"], "Where a mail's address stands."),
+            ],
+        },
+        "plan": {
+            "new_bolts": [{
+                "repository": ROLLWAY, "bolt": "prices", "goal": "A buyer sees what they pay.",
+                "why": "No open bolt is of prices.",
+            }],
+            "places": [
+                place("greet-in-a-language", Some("greetings")),
+                place("send-again", Some("mails")),
+                place("show-the-tax", Some("prices")),
+            ],
+            "bolts": [answer("greetings", "amend"), answer("mails", "amend")],
+            "beside": [],
+        },
+    })
+}
+
+/// What the session is given over a plan with open bolts, and the marks: the
+/// bolt whose branch changed a path of a due rule's context.
+#[test]
+fn what_the_session_is_given() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &FOUR).await;
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let given = std::fs::read_to_string(run.folder.join(".rollway-planning/given.md")).unwrap();
+        for held in [
+            "greetings",
+            "The goal of mails.",
+            "The words of log-a-mail.",
+            MAIL_FILE,
+            &format!("The words of {LANGUAGE}."),
+            &format!("The words of {MAIL}."),
+        ] {
+            assert!(given.contains(held), "{held}: {given}");
+        }
+        let found = run_file(&run.folder, "found.json");
+        let marked = found["marked"].as_array().unwrap();
+        assert_eq!(marked.len(), 1, "{marked:?}");
+        assert_eq!(marked[0]["bolt"], "mails");
+        assert!(marked[0]["why"][0].as_str().unwrap().contains(MAIL_FILE));
+        assert_eq!(
+            run_file(&run.folder, "questions.json")["questions"],
+            json!([])
+        );
+    });
+}
+
+/// A due rule that Boom does not give: exit 1, the rule named, and nothing
+/// committed.
+#[test]
+fn a_rule_that_boom_does_not_give() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let mut run = run_on(&kit, folder, &[LANGUAGE], boom(&[], LANGUAGE));
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 1);
+        assert!(shown.stderr.contains(LANGUAGE), "{}", shown.stderr);
+        assert_eq!(commits(&run.folder), 1);
+    });
+}
+
+/// Which stage runs next, by the walk's exit, and what it asks: of a
+/// changed rule the queued piece alone, with the lines that differ.
+#[test]
+fn the_ways_of_the_find() {
+    for (rules, exit, asks) in [
+        (&[LANGUAGE][..], 0, 0),
+        (&[NAMES], 5, 1),
+        (&[LANGUAGE, NAMES], 6, 1),
+        (&[SENDS], 7, 0),
+    ] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut run = over_a_plan(&kit, rules).await;
+            assert_eq!(run.finds().await.exit, exit, "{rules:?}");
+            let asked = run_file(&run.folder, "questions.json");
+            let asked = asked["questions"].as_array().unwrap();
+            assert_eq!(asked.len(), asks);
+            for question in asked {
+                assert_eq!(question["unit"]["name"], "name-the-reader");
+                assert_eq!(question["names"], NAMES_OLD);
+                let differs = question["differs"].as_array().unwrap();
+                assert!(differs.contains(&json!("+ In each mail.")), "{differs:?}");
+                assert_eq!(question.get("crosses"), None);
+            }
+        });
+    }
+}
+
+/// Four rules, four ways, in one proposal, with the reason of each choice
+/// under its bolt's goal. What is missing opens the words of each new and
+/// each waiting piece that needs it, stands above it on the sheet and in its
+/// JSON, and is said apart for the piece that has started.
+#[test]
+fn four_rules_four_ways() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &FOUR).await;
+        run.finds().await;
+        let shown = run.changes(Some(&four_ways())).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        for says in [
+            "  A buyer sees what they pay.\n    new: No open bolt is of prices.\n    show the tax: It belongs there.\n",
+            "  The goal of mails.\n    send again: It belongs there.\n",
+            "    a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
+            "whose agent is not told:\n  send a mail: Where a mail's address stands.\n",
+        ] {
+            assert!(shown.stdout.contains(says), "{says}: {}", shown.stdout);
+        }
+        // The answer of a bolt that takes pieces says no more than they do.
+        assert!(!shown.stdout.contains("It fits."), "{}", shown.stdout);
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let waiting: Vec<_> = standing
+            .proposals
+            .iter()
+            .filter(|each| each.waits())
+            .collect();
+        assert_eq!(waiting.len(), 1);
+        let proposed = standing.proposed(&waiting[0].proposal, 0).unwrap();
+        let by = |name: &str| {
+            let mut units = proposed.units.iter();
+            units.find(|unit| unit.name == name).unwrap()
+        };
+        assert_eq!(proposed.units.len(), 4);
+        assert_eq!(by("greet-in-a-language").bolt, Some(support::id(0xb1)));
+        assert_eq!(by("send-again").bolt, Some(support::id(0xb2)));
+        assert_eq!(by("send-again").waits, [support::id(0xc2)]);
+        assert_eq!(by("name-the-reader").claims, [NAMES_OLD, STORED]);
+        let lacks = "Missing: Which tax a price shows.\n";
+        let words = "Once show-the-tax is done, a reader sees it.";
+        assert_eq!(by("show-the-tax").words, format!("{lacks}{words}"));
+        let words = "The words of name-the-reader.";
+        assert_eq!(by("name-the-reader").words, format!("{lacks}{words}"));
+        let planned = run_file(&run.folder, "planned.json");
+        assert_eq!(planned["new"]["plan"], four_ways()["plan"]);
+
+        // The kept proposal alone gives it: the run's files are gone.
+        std::fs::remove_dir_all(run.folder.join(".rollway-planning")).unwrap();
+        let mut host = support::host(&kit, "");
+        let full = crate::commands::show::show(&mut host, Some(&waiting[0].proposal), true);
+        let full = full.await.unwrap();
+        let sheet = crate::commands::show::show(&mut host, None, false);
+        let sheet = sheet.await.unwrap();
+        assert_eq!(full.json, sheet.json);
+        for says in [
+            "    ! missing: Which tax a price shows.\n    + show the tax ",
+            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
+            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
+        ] {
+            assert!(full.text.contains(says), "{says}: {}", full.text);
+        }
+        for says in [
+            "    ! missing: Which tax a price shows.\n    + show the tax ",
+            "    ! missing: Which tax a price shows.\n    ~ name the reader ",
+            "! missing for send a mail, which has begun: Where a mail's address stands.\n",
+            "        changed: one rule more is kept by it, a-greeting-is-stored-once; its agent asks",
+        ] {
+            assert!(sheet.text.contains(says), "{says}: {}", sheet.text);
+        }
+        let bolts = sheet.json["sections"][0]["bolts"].as_array().unwrap();
+        let mut units = bolts
+            .iter()
+            .flat_map(|bolt| bolt["units"].as_array().unwrap());
+        let tax = units.find(|unit| unit["name"] == "show-the-tax").unwrap();
+        assert_eq!(tax["missing"], json!(["Which tax a price shows."]));
+        let of_mail = "Missing for send a mail, which has begun: Where a mail's address stands.";
+        let reasons = sheet.json["reasons"].as_array().unwrap();
+        assert_eq!(
+            reasons.last().unwrap(),
+            &json!({"why": "signal", "link": of_mail})
+        );
+    });
+}
+
+/// Each refusal of the session's file, by the change of the good file that
+/// brings it about.
+#[test]
+fn each_refusal() {
+    type Breaks = fn(&mut Value);
+    let refusals: [(&str, Breaks); 25] = [
+        (
+            "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
+            |plan| {
+                plan["work"]["pieces"][2]["rules"] = json!([LANGUAGE]);
+            },
+        ),
+        ("a-greeting-is-stored-once@666666666666 has more than one answer", |plan| {
+            plan["work"]["pieces"][0]["rules"] = json!([LANGUAGE, STORED]);
+        }),
+        ("which is not due in boomdrivedev/rollway", |plan| {
+            plan["work"]["pieces"][0]["rules"] = json!([LANGUAGE, SENDS]);
+        }),
+        ("the outcome of show-the-tax is only its rules said again", |plan| {
+            let words = format!("the words of {};", PRICES.to_uppercase());
+            plan["work"]["pieces"][2]["outcome"] = json!(words);
+        }),
+        ("the outcome of show-the-tax has 401 characters", |plan| {
+            plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(401));
+        }),
+        ("the piece show-the-tax has no outcome", |plan| {
+            plan["work"]["pieces"][2]["outcome"] = json!(" ");
+        }),
+        ("the piece \"Show the tax\" is not named in kebab case", |plan| {
+            plan["work"]["pieces"][2]["piece"] = json!("Show the tax");
+        }),
+        ("the plan has a piece log-a-mail already", |plan| {
+            plan["work"]["pieces"][2]["piece"] = json!("log-a-mail");
+        }),
+        ("the kinds are change, chore", |plan| {
+            plan["work"]["pieces"][2]["kind"] = json!("spike");
+        }),
+        ("the piece show-the-tax has 4 points", |plan| {
+            plan["work"]["pieces"][2]["points"] = json!(4);
+        }),
+        ("the piece show-the-tax has no place", |plan| {
+            plan["plan"]["places"].as_array_mut().unwrap().pop();
+        }),
+        ("the place of show-the-tax has no reason", |plan| {
+            plan["plan"]["places"][2]["why"] = json!("");
+        }),
+        ("which is no open bolt of boomdrivedev/rollway and no new bolt", |plan| {
+            plan["plan"]["places"][2]["bolt"] = json!("taxes");
+        }),
+        ("the new bolt prices has no goal", |plan| {
+            plan["plan"]["new_bolts"][0]["goal"] = json!("");
+        }),
+        ("the bolt mails has no answer", |plan| {
+            plan["plan"]["bolts"].as_array_mut().unwrap().pop();
+        }),
+        ("the answer of the bolt mails is keep, and a new piece goes into it", |plan| {
+            plan["plan"]["bolts"][1]["answer"] = json!("keep");
+        }),
+        ("a member decides whether the bolt mails is split or cancelled", |plan| {
+            plan["plan"]["bolts"][1]["answer"] = json!("cancel");
+        }),
+        ("the piece show-the-tax waits for name-the-reader, which is of the bolt greetings and has not merged", |plan| {
+            plan["work"]["pieces"][2]["waits"] = json!(["name-the-reader"]);
+        }),
+        ("the piece show-the-tax waits for nothing-at-all, which is no new piece", |plan| {
+            plan["work"]["pieces"][2]["waits"] = json!(["nothing-at-all"]);
+        }),
+        ("the outcome of show-the-tax opens with `Missing:`", |plan| {
+            plan["work"]["pieces"][2]["outcome"] = json!("Missing: Which tax.\nIt shows.");
+        }),
+        ("an entry of `missing` does not say what is missing", |plan| {
+            plan["work"]["missing"][0]["missing"] = json!(" ");
+        }),
+        ("names no piece that needs it", |plan| {
+            plan["work"]["missing"][0]["pieces"] = json!([]);
+        }),
+        ("`missing` names nothing-at-all, which is no new piece and no open piece", |plan| {
+            plan["work"]["missing"][0]["pieces"] = json!(["nothing-at-all"]);
+        }),
+        ("which is not due in boomdrivedev/rollway: leave `rule` out", |plan| {
+            plan["work"]["missing"][0]["rule"] = json!(SENDS);
+        }),
+        ("mails and prices can run side by side, and both touch src/mail/", |plan| {
+            plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
+        }),
+    ];
+    kit::run(Setup::default(), move |kit| async move {
+        let mut run = over_a_plan(&kit, &FOUR).await;
+        run.finds().await;
+        for (says, breaks) in refusals {
+            let mut plan = four_ways();
+            breaks(&mut plan);
+            let refused = run.refuses(&kit, &plan).await;
+            assert!(refused.contains(says), "{says}: {refused}");
+        }
+        let refused = run.refuses(&kit, &json!({"pieces": []})).await;
+        assert!(refused.contains("the file does not read"), "{refused}");
+
+        // A reason takes the last one back, and 400 characters are not over.
+        let mut plan = four_ways();
+        plan["work"]["pieces"][2]["outcome"] = json!("é".repeat(400));
+        plan["work"]["pieces"][2]["paths"] = json!([MAIL_FILE]);
+        plan["plan"]["beside"] = json!([{
+            "repository": ROLLWAY, "bolts": ["mails", "prices"], "paths": ["src/mail/"],
+            "why": "Each adds a function of its own.",
+        }]);
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// A refusal goes back once: the second exits 1, with its words.
+#[test]
+fn a_second_refusal() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &FOUR).await;
+        run.finds().await;
+        let mut plan = four_ways();
+        plan["work"]["missing"] = json!([]);
+        plan["work"]["made"] = json!([]);
+        assert_eq!(run.changes(Some(&plan)).await.exit, 4);
+        assert_eq!(last_files(&run.folder), [".rollway-planning/refused.json"]);
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 1);
+        assert!(shown.stderr.contains(STORED), "{}", shown.stderr);
+        assert!(!run.folder.join(".rollway-planning/proposed.json").exists());
+    });
+}
+
+/// One new rule and one changed: the packet's answer and the session's work
+/// are in one proposal, and a rule that the session names on the piece that
+/// the packet amends is there too.
+#[test]
+fn new_and_changed_work_together() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[LANGUAGE, STORED, NAMES]).await;
+        assert_eq!(run.finds().await.exit, 6);
+        let amends =
+            json!({"question": 1, "answer": "amend", "words": "Name the reader in each mail."});
+        answered(&run.folder, vec![amends]);
+        let mut plan = four_ways();
+        plan["work"]["pieces"].as_array_mut().unwrap().truncate(1);
+        plan["work"]["missing"] = json!([missing(&["name-the-reader"], "Whose name.")]);
+        plan["plan"] = json!({
+            "places": [place("greet-in-a-language", Some("greetings"))],
+            "bolts": [answer("greetings", "amend")],
+        });
+        // The changed rule is the packet's.
+        let mut both = plan.clone();
+        both["work"]["pieces"][0]["rules"] = json!([LANGUAGE, NAMES]);
+        let refused = run.refuses(&kit, &both).await;
+        assert!(refused.contains("a packet asks"), "{refused}");
+
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let waiting: Vec<_> = standing
+            .proposals
+            .iter()
+            .filter(|each| each.waits())
+            .collect();
+        assert_eq!(waiting.len(), 1);
+        let proposed = standing.proposed(&waiting[0].proposal, 0).unwrap();
+        assert_eq!(proposed.units.len(), 2);
+        let mut units = proposed.units.iter();
+        let amended = units.find(|unit| unit.name == "name-the-reader").unwrap();
+        let words = "Missing: Whose name.\nName the reader in each mail.";
+        assert_eq!(amended.words, words);
+        assert_eq!(amended.claims, [NAMES, STORED]);
+    });
+}
+
+/// A changed rule of two contexts: the small model's answer clashes until
+/// the larger model has settled it. A second clash exits 1.
+#[test]
+fn a_change_across_a_contexts_edge() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        let both = boom(&["mail", "greeting"], "none@000000000000");
+        run.host.run = Box::new(both);
+        assert_eq!(run.finds().await.exit, 5);
+        let keeps = json!({"question": 1, "answer": "keep"});
+        answered(&run.folder, vec![keeps.clone()]);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 3, "{shown:?}");
+        let clashes = run_file(&run.folder, "clashes.json");
+        assert_eq!(clashes["clashes"][0]["clash"], "crosses-context");
+        assert_eq!(run.changes(None).await.exit, 1);
+        wrote(&run.folder, "settled.json", &json!({"answers": [keeps]}));
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// A packet's answer that gives a piece words over the bound clashes, with
+/// the count, and the larger model settles it.
+#[test]
+fn a_packets_words_over_the_bound() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let part = json!({
+            "unit": "name-each-reader", "kind": "change", "words": "a".repeat(402),
+            "points": 2, "waits": [],
+        });
+        for (count, answer) in [
+            (
+                401,
+                json!({"question": 1, "answer": "amend", "words": "a".repeat(401)}),
+            ),
+            (
+                402,
+                json!({"question": 1, "answer": "split", "units": [part]}),
+            ),
+        ] {
+            answered(&run.folder, vec![answer]);
+            let shown = run.changes(None).await;
+            assert_eq!(shown.exit, 3, "{shown:?}");
+            let clashes = run_file(&run.folder, "clashes.json");
+            assert_eq!(clashes["clashes"][0]["clash"], "words-too-long");
+            let words = clashes["clashes"][0]["words"].as_str().unwrap();
+            assert!(words.contains(&format!("{count} characters")), "{words}");
+            std::fs::remove_file(run.folder.join(".rollway-planning/clashes.json")).unwrap();
+        }
+        let amends = json!({"question": 1, "answer": "amend", "words": "a".repeat(400)});
+        wrote(&run.folder, "settled.json", &json!({"answers": [amends]}));
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// Nothing is due: no model runs, and the run proposes nothing.
+#[test]
+fn nothing_due() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[SENDS]).await;
+        let before = support::logged(&kit).await;
+        assert_eq!(run.finds().await.exit, 7);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        assert!(shown.stdout.contains("nothing is due"), "{}", shown.stdout);
+        assert_eq!(support::logged(&kit).await, before);
+    });
+}
+
+/// A rule named on a piece that a waiting proposal adds: the piece comes
+/// again with it, and the piece that waits for it still does. A name that a
+/// member dropped from the proposal does not come back.
+#[test]
+fn a_rule_on_a_piece_of_a_waiting_proposal() {
+    kit::run(Setup::default(), |kit| async move {
+        let host = support::host(&kit, "");
+        let (proposal, bolt) = (support::id(0xa1), support::id(0xb1));
+        let (first, second, third) = (support::id(0xc1), support::id(0xc2), support::id(0xc3));
+        let mut units = [
+            support::unit(&first, Some(&bolt), "name-the-reader", &[]),
+            support::unit(&second, Some(&bolt), "greet-aloud", &[&first]),
+            support::unit(&third, Some(&bolt), "greet-twice", &[]),
+        ];
+        for unit in &mut units {
+            unit["claims"] = json!([SENDS]);
+        }
+        support::made(
+            &host,
+            &proposal,
+            &[support::made_bolt(&bolt, "greetings")],
+            &units,
+        )
+        .await;
+        let dropped = json!({
+            "proposal": proposal, "number": 1, "change": {"act": "drop", "unit": third},
+            "place": null, "at": support::AT,
+        });
+        let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+        let (standing, acts) = host.store.reading(read).await.unwrap();
+        let key = support::a_key();
+        let maker = acts.maker(Some(&key.public_key()));
+        let dropped =
+            rollway_rules::signed::made(&standing, "ProposalChanged", dropped, &maker).unwrap();
+        let dropped = support::signed_by(&key, dropped);
+        support::write(&host, "v5.ProposalChanged", dropped).await;
+
+        let boom = boom(&[], "none@000000000000");
+        let mut run = run_on(&kit, worktree(&kit), &[STORED, LANGUAGE], boom);
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let mut plan = json!({
+            "work": {
+                "pieces": [piece("greet-twice", &[LANGUAGE], &[], &[])],
+                "made": [{"repository": ROLLWAY, "rule": STORED, "by": "name-the-reader", "why": "It does."}],
+            },
+            "plan": {
+                "places": [place("greet-twice", Some("greetings"))],
+                "bolts": [answer("greetings", "amend")],
+            },
+        });
+        let refused = run.refuses(&kit, &plan).await;
+        assert!(
+            refused.contains("a member dropped greet-twice"),
+            "{refused}"
+        );
+        plan["work"]["pieces"][0]["piece"] = json!("greet-in-a-language");
+        plan["plan"]["places"][0]["piece"] = json!("greet-in-a-language");
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        assert_eq!(standing.proposals.len(), 1);
+        let last = standing.proposals[0].last_change();
+        let left = standing.proposed(&proposal, last).unwrap();
+        let by = |name: &str| {
+            let mut units = left
+                .units
+                .iter()
+                .filter(|unit| unit.does != rollway_rules::Does::Drop);
+            units.find(|unit| unit.name == name).unwrap()
+        };
+        assert_eq!(by("name-the-reader").claims, [SENDS, STORED]);
+        assert_eq!(by("greet-aloud").waits, [by("name-the-reader").id.clone()]);
+        by("greet-in-a-language");
+    });
+}
+
+/// The rule of the thread's test, and the intent that it names.
+const WELL: &str = "a-greeting-wishes-its-reader-well@888888888888";
+const WELCOME: &str = "each-reader-feels-welcome@5e6f7a8b9c0d";
+
+/// A Boom that also gives `WELL`, under `WELCOME`, and that intent whole,
+/// with words that are newer than those that the rule names.
+fn boom_of_an_intent() -> Scripted {
+    let boom = boom(&[], "none@000000000000");
+    let well = json!({
+        "statement": "A greeting wishes its reader well.",
+        "intents": [{
+            "intent": "each-reader-feels-welcome", "version": "5e6f7a8b9c0d",
+            "subject": "Each reader feels welcome.", "state": "in_progress",
+        }],
+    });
+    boom.script("boom", &["show", WELL, "--json"], gives(&well));
+    let intent = json!({
+        "name": "each-reader-feels-welcome",
+        "state": "in_progress",
+        "words": {"version": "6e6f7a8b9c0d", "subject": "Each reader feels at home."},
+        "versions": [
+            {
+                "version": "5e6f7a8b9c0d", "subject": "Each reader feels welcome.",
+                "body": "Two readers wrote that the first mail reads like a bill.",
+            },
+            {"version": "6e6f7a8b9c0d", "subject": "Each reader feels at home.", "body": null},
+        ],
+        "claims": [
+            {"claim": "a-greeting-wishes-its-reader-well", "version": "888888888888", "status": "accepted"},
+            {"claim": "a-greeting-is-loud", "version": "999999999999", "status": "rejected"},
+        ],
+    });
+    let shows = ["intent", "show", "each-reader-feels-welcome", "--json"];
+    boom.script("boom", &shows, gives(&intent));
+    boom
+}
+
+/// A brief of `WELL`, due in `ROLLWAY`, under `WELCOME`, whose owner nobody
+/// gives, as an ask composes it.
+fn under_an_intent() -> Value {
+    let mut due = due(ROLLWAY, &[WELL]);
+    due["claims"][0]["intents"] =
+        json!([{"intent": WELCOME, "state": "in-progress", "owner": null}]);
+    brief_of(vec![due], vec![])
+}
+
+/// The thread from an intent to a unit's agent: the session is given the
+/// intent's words with the text under them, the kept proposal names it by
+/// its version in its parts and as its bolt's, and the sheet, the unit's
+/// page and its brief name it by its words and its version. Where Boom does
+/// not answer, each still names it by its version.
+#[test]
+fn the_thread_from_an_intent_to_a_units_agent() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let mut run = run_on(&kit, folder, &[WELL], boom_of_an_intent());
+        run.file = params(&kit, &under_an_intent());
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let given = std::fs::read_to_string(run.folder.join(".rollway-planning/given.md")).unwrap();
+        for held in [
+            "### each-reader-feels-welcome@5e6f7a8b9c0d\n\nEach reader feels welcome.\n",
+            "\nTwo readers wrote that the first mail reads like a bill.\n",
+            "at the version 6e6f7a8b9c0d, and new work is for these:\n\nEach reader feels at home.\n",
+            "- state: in progress\n",
+            "- accepted under it: a-greeting-wishes-its-reader-well@888888888888\n",
+            "- to read it again: `boom intent show each-reader-feels-welcome`\n",
+            "\nIt serves each-reader-feels-welcome@5e6f7a8b9c0d.\n",
+        ] {
+            assert!(given.contains(held), "{held}: {given}");
+        }
+
+        let plan = json!({
+            "work": {"pieces": [piece("wish-well", &[WELL], &["src/greet.rs"], &[])]},
+            "plan": {
+                "new_bolts": [{
+                    "repository": ROLLWAY, "bolt": "welcomes", "goal": "A mail welcomes its reader.",
+                    "why": "No bolt is of welcomes.",
+                }],
+                "places": [place("wish-well", Some("welcomes"))],
+            },
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        std::fs::remove_dir_all(run.folder.join(".rollway-planning")).unwrap();
+
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let kept = &standing.proposals[0];
+        assert_eq!(kept.parts[0].parts[0].intents, [WELCOME]);
+        assert_eq!(standing.owners[0].intent.as_deref(), Some(WELCOME));
+        assert_eq!(standing.owners[0].owner, None);
+
+        let mut host = support::host(&kit, "");
+        let by_version = format!("for: the intent {WELCOME}\n");
+        let sheet = crate::commands::show::show(&mut host, None, false)
+            .await
+            .unwrap();
+        assert!(sheet.text.contains(&by_version), "{}", sheet.text);
+        host.run = Box::new(boom_of_an_intent());
+        let sheet = crate::commands::show::show(&mut host, None, false)
+            .await
+            .unwrap();
+        let by_words = format!("for: Each reader feels welcome.\n     {WELCOME}\n");
+        assert_eq!(sheet.text.matches(&by_words).count(), 1, "{}", sheet.text);
+        assert_eq!(
+            sheet.json["intents"],
+            json!([{"intent": WELCOME, "words": "Each reader feels welcome.", "state": "in progress"}])
+        );
+        let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
+        assert_eq!(unit["intents"], json!([WELCOME]));
+        let full = crate::commands::show::show(&mut host, None, true)
+            .await
+            .unwrap();
+        let owner = format!("owner: none, as {WELCOME} names none");
+        assert!(full.text.contains(&owner), "{}", full.text);
+
+        let key = support::a_key();
+        let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+        let (standing, acts) = host.store.reading(read).await.unwrap();
+        let yes = json!({
+            "proposal": kept.proposal, "owner": null, "answer": "approved", "changes": 0,
+            "units": standing.yes_units(&kept.proposal, 0).unwrap(),
+            "notes": "", "at": support::AT,
+        });
+        let maker = acts.maker(Some(&key.public_key()));
+        let yes = rollway_rules::signed::made(&standing, "ProposalPartAnswered", yes, &maker);
+        let yes = support::signed_by(&key, yes.unwrap());
+        support::write(&host, "v5.ProposalPartAnswered", yes).await;
+        let page = crate::commands::show::show(&mut host, Some("wish-well"), false);
+        let page = page.await.unwrap();
+        let says = format!(
+            "\nfor\n  Each reader feels welcome.\n  {WELCOME}, in progress\n  read it whole: boom intent show each-reader-feels-welcome\n"
+        );
+        assert!(page.text.contains(&says), "{}", page.text);
+        assert_eq!(page.json["unit"]["intents"][0]["intent"], WELCOME);
+
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let unit = &standing.plan.units[0];
+        let brief = rollway_rules::unit_brief(&standing, unit, "local", None);
+        let names = format!("- The intent `{WELCOME}`. Read it whole: `boom intent show each-reader-feels-welcome`\n");
+        assert!(brief.contains(&names), "{brief}");
+    });
+}
+
+/// An intent that Boom does not give: the run stops, naming it, and commits
+/// nothing.
+#[test]
+fn an_intent_that_boom_does_not_give() {
+    kit::run(Setup::default(), |kit| async move {
+        let boom = boom(&[], "none@000000000000");
+        says(&boom, WELL, "", &[], &[]);
+        let mut run = run_on(&kit, worktree(&kit), &[WELL], boom);
+        run.file = params(&kit, &under_an_intent());
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 1);
+        assert!(shown.stderr.contains(WELCOME), "{}", shown.stderr);
+        assert_eq!(commits(&run.folder), 1);
+    });
+}
+
+/// Why main needs no work for `WELL`.
+const HOLDS: &str = "Each mail wishes its reader well already.";
+
+/// Rollway's files of the run in `folder`, and how the branch stands.
+fn left(folder: &Path) -> (Vec<Value>, String) {
+    let files = ["planned.json", "proposed.json"];
+    let files = files.map(|file| run_file(folder, file));
+    (files.into(), git(folder, &["status", "--porcelain"]))
+}
+
+/// The rule that main holds already: the run says so with its intent and
+/// why, in the text, in the JSON and in its file, and proposes nothing. Each
+/// of its steps ends well when it runs again.
+#[test]
+fn a_rule_that_main_holds_already() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let mut run = run_on(&kit, folder, &[WELL], boom_of_an_intent());
+        run.file = params(&kit, &under_an_intent());
+        for _ in 0..2 {
+            assert_eq!(run.finds().await.exit, 0);
+        }
+        let plan = json!({
+            "work": {"none": [{"repository": ROLLWAY, "rule": WELL, "why": HOLDS}]},
+            "plan": {},
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let says = format!("Nothing to build: {HOLDS}\n  the rule {WELL}\n  for {WELCOME}\n");
+        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        let none = json!([
+            {"repository": ROLLWAY, "rule": WELL, "intents": [WELCOME], "why": HOLDS},
+        ]);
+        let before = left(&run.folder);
+        assert_eq!(before.0[0]["nothing_to_build"], none);
+
+        let again = change(&mut run.host, &run.file).await;
+        assert_eq!(again.as_ref().unwrap().json["nothing_to_build"], none);
+        let again = printed(&again, false);
+        assert_eq!((again.exit, again.stdout), (0, shown.stdout));
+        assert_eq!(left(&run.folder), before);
+        assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+    });
+}
+
+/// One rule that needs a unit and one that needs none: one proposal holds the
+/// unit, and the run says why the other needs nothing. The step run again
+/// proposes nothing twice, also where the run's last commit was not made.
+#[test]
+fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[LANGUAGE, PRICES]).await;
+        for _ in 0..2 {
+            assert_eq!(run.finds().await.exit, 0);
+        }
+        let mut plan = four_ways();
+        plan["work"] = json!({
+            "pieces": [piece("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[])],
+            "none": [{"repository": ROLLWAY, "rule": PRICES, "why": "Each price shows it."}],
+        });
+        plan["plan"] = json!({
+            "places": [place("greet-in-a-language", Some("greetings"))],
+            "bolts": [answer("greetings", "amend"), answer("mails", "keep")],
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let says = format!("Nothing to build: Each price shows it.\n  the rule {PRICES}\n");
+        assert!(shown.stdout.starts_with(&says), "{}", shown.stdout);
+        let (before, logged) = (left(&run.folder), support::logged(&kit).await);
+
+        let again = run.changes(None).await;
+        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        git(&run.folder, &["reset", "--quiet", "--soft", "HEAD~2"]);
+        let again = run.changes(None).await;
+        assert_eq!((again.exit, &again.stdout), (0, &shown.stdout));
+        assert_eq!(left(&run.folder), before);
+        assert_eq!(support::logged(&kit).await, logged);
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let waiting = standing.proposals.iter().filter(|each| each.waits());
+        assert_eq!(waiting.count(), 1);
+    });
+}

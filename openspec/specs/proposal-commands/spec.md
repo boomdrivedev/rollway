@@ -161,6 +161,11 @@ Where a waiting proposal gives a unit of the plan another title, or other words 
 - **WHEN** a waiting proposal is shown that changes one piece in its title, one in its second sentence and one in its third
 - **THEN** the sheet gives the first's two titles, the second's first two sentences before and after, and of the third that the change is further on; and `--full` gives the whole of each before and after
 
+#### Scenario: A change of what is missing alone
+
+- **WHEN** a waiting proposal changes a unit only in a line of its words that begins `Missing: `
+- **THEN** the sheet gives two lines of the unit's words and says under them what changed of what is missing, and `--full` gives the words with each such line, before and after
+
 ### Requirement: A sheet gives each owner's part
 
 Where a proposal has several parts, a sheet SHALL give each with its owner, its state, its units, and its newest answer's notes, and SHALL say where that answer no longer stands. A sheet of one part SHALL give the notes of its answer, and an answer that no longer stands.
@@ -176,19 +181,60 @@ A sheet SHALL give two lines at most of the words of a unit in which it shows no
 
 #### Scenario: Words longer than two lines
 
-- **WHEN** a proposal is shown whose unit's words take three lines
-- **THEN** the sheet gives two, the second ending with `...`, and names `rollway show <id> --full`
+- **WHEN** a proposal is shown whose unit's words take three lines, then one whose unit's words take four
+- **THEN** each sheet gives two, the second ending with `...`, and names `rollway show <id> --full`, and the full sheet gives them all
 
 #### Scenario: Short words with a rule
 
 - **WHEN** a proposal is shown whose unit's words take one line and that names a claim
 - **THEN** the sheet names `rollway show <id> --full`
 
-### Requirement: The full sheet gives every word
+### Requirement: A sheet names the intents that the work serves
+
+A sheet SHALL give, above the repositories, each intent that the proposal's units serve, once, by its words and its version. A unit's intents SHALL be those that `boom show` gives for its claims, else those that the proposal's parts name for it, by their versions alone. Where the units do not all serve the same intents, each unit SHALL name its own. The sheet's JSON SHALL give each intent with its words and its state, and each unit's intents by version.
+
+#### Scenario: A plan for one intent
+
+- **WHEN** a proposal is shown whose units' claims name one intent in Boom
+- **THEN** the sheet gives the intent's words and its version once, above the repositories
+
+#### Scenario: A Boom that does not answer
+
+- **WHEN** a proposal whose parts name an intent is shown, and `boom` does not run
+- **THEN** the sheet names the intent by its version
+
+### Requirement: What is missing stands above its unit
+
+Where a unit's words open with lines that begin `Missing: `, a sheet SHALL give each above the unit as `! missing:` with its words, whole, and the unit's other words below. The two lines that a sheet gives of a unit's words SHALL count none of them. The sheet's JSON SHALL give them as the unit's `missing`.
+
+#### Scenario: A unit that lacks something
+
+- **WHEN** a proposal is shown that adds a unit whose words open with `Missing: Which tax a price shows.`
+- **THEN** the sheet gives `! missing: Which tax a price shows.` on the line above the unit's title, and the unit's `missing` in the JSON holds that sentence
+
+### Requirement: What a started unit lacks stands under the question
+
+Where a proposal's reason has a link that begins `Missing for `, a sheet SHALL give it on a line of its own above the repositories, as `! missing for` with the unit's title and the sentence, and not among the words of why the plan is asked for.
+
+#### Scenario: A kept proposal after its run is gone
+
+- **WHEN** a proposal whose reasons and whose units' words say what is missing is shown, with `--full` and without it, and the run that made it has no files left
+- **THEN** both sheets give each missing thing, and the JSON holds it
+
+### Requirement: A changed unit says what changes
+
+For a unit that a proposal changes, a sheet SHALL say what differs from the unit as the plan holds it: the rules that it keeps more, no more or at a new version, its words, what is missing, its kind, its points and what it comes after. The sheet's JSON SHALL give the same as the unit's `changed`.
+
+#### Scenario: One rule more
+
+- **WHEN** a proposal names one more rule on a queued unit and changes nothing else of it
+- **THEN** the sheet says under the unit that one rule more is kept by it, with the rule's name
+
+### Requirement: The full sheet gives every word, version and id
 
 Given `--full`, `rollway show`, `approve`, `send-back` and `drop` SHALL draw the same sheet with every word of each unit, each claim by its version, the name and id of each bolt and unit, each bolt's owner, the proposal's place, point, parts and answers, the numbers of the log, each key's fingerprint, and its changes in order. What the member signs SHALL not change by it.
 
-#### Scenario: A yes that reads every word
+#### Scenario: A yes that reads every word and version
 
 - **WHEN** a member approves a proposal with `--full`, and another member the same proposal in another store without it
 - **THEN** the first is told each claim by its version and the second by its name, and the arguments that the two sign differ in the store's head alone

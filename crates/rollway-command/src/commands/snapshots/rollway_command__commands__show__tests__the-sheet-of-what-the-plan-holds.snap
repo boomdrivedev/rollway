@@ -26,6 +26,7 @@ boomdrivedev/rollway
         now: A greeting says your name
              It reads the name.
              It says it.
+        changed: its words are new
         rules: rollway-keeps-the-plan
     - to drop                     change, 3 points   dropped
         The words of to-drop.

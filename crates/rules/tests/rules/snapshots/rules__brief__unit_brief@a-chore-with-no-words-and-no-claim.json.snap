@@ -3,4 +3,11 @@ source: crates/rules/tests/rules/brief.rs
 expression: given
 input_file: crates/rules/tests/briefs/a-chore-with-no-words-and-no-claim.json
 ---
+Your plan says no more about your work than this. Learn the rest before you write.
 
+1. `rollway show a0000000000000000000000000000004 --drive d1`: your outcome, your bolt and its goal, the units beside you, what merged before you, and the milestone.
+2. `boom show <name>@<version> --drive d1` for each claim above, whole: its reasons, the claims that it rests on, its intent and its narrative.
+3. `boom query --drive d1`: every claim that binds this repository. Read whole each one that your work touches.
+4. The code.
+
+Then say in a few lines what your work is for and what binds it, and begin. Where a claim doesn't say what you need to know, stop short and name what is missing.
