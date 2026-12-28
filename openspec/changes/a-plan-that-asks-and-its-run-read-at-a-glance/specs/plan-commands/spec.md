@@ -4,7 +4,7 @@
 
 ### Requirement: A hold is no question
 
-Where flume's status of a unit's place gives a hold on the move that the place waits for, or says that the place waits on a hold, Rollway SHALL say of the unit `on hold, by <who>, until <what>`, with the reason that the hold gives, in `rollway plan`, `rollway show` and a run. It SHALL NOT count it among what waits for the person, and SHALL give no command that answers it. What flume does not give of the hold, it SHALL leave out. The same SHALL hold for a bolt's merge and its fix.
+Where flume says that a hold covers the move that a unit's place waits for, Rollway SHALL say of the unit `on hold, by <who>, until <what>`, with the hold's reason, in `rollway plan`, `rollway show` and a run (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). It SHALL NOT count it among what waits for the person, and SHALL give no command that answers it. What flume does not give of the hold, it SHALL leave out. The same SHALL hold for a bolt's merge and its fix.
 
 #### Scenario: One on hold beside one that asks
 
@@ -30,6 +30,20 @@ Where flume's status of a unit's place gives a hold on the move that the place w
 
 - **WHEN** `rollway show` is given a unit whose hold has a reason of five lines
 - **THEN** the text gives the hold and the whole reason, and no command that answers it
+
+### Requirement: A question to an agent does not wait for the person
+
+Where flume says that an agent addressed its question to a role, Rollway SHALL say of the unit `asks <role>`, in `rollway plan`, `rollway show` and a run, with the mark of what comes next, and SHALL NOT count it among what waits for the person (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). `rollway show` SHALL still give the question and the command that answers it, as SHALL the JSON of each. A question that names nobody SHALL wait for the person.
+
+#### Scenario: One question to a role beside one to nobody
+
+- **WHEN** the agent of one started unit asks the role `design` a question, the agent of another asks one that names nobody, and the plan is printed
+- **THEN** one thing waits for the person, and not two; the first unit reads `asks design`, and the second `asks you`
+
+#### Scenario: The question whole
+
+- **WHEN** `rollway show` is given the first of these units
+- **THEN** the text says that its agent asks design, and gives the question and the `flume retry` that answers it
 
 ## MODIFIED Requirements
 
@@ -63,7 +77,7 @@ After its counts, the plan's text SHALL give how many things wait for the person
 
 ### Requirement: A unit's line says where it stands or what it waits for
 
-A started unit's line SHALL say `on hold`, by whom and until what, where it is on hold, `asks you` where its agent waits for the person, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `held` in a held bolt, `after` and the title of the first unit that it waits for and that has not merged, with how many more, `next` where its turn has come, and else `later`.
+A started unit's line SHALL say `on hold`, by whom and until what, where it is on hold, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `held` in a held bolt, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
 
 #### Scenario: Queued units
 

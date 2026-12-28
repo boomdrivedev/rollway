@@ -14,6 +14,9 @@ nobody asked.
   `on hold, by <who>, until <what>`, with the reason that the hold gives, in
   `rollway plan`, in `rollway show` and in a run. It does not count among what
   waits for the person.
+- **A question to a role is not the person's.** Where an agent asks the planner,
+  design or another role, the unit reads `asks <role>`, and does not count among
+  what waits for the person.
 - **A sheet that reads at a glance**, in `rollway show`, `rollway approve` and
   the answer of `rollway ask`: the question with the count of units and points;
   each unit with its number, title, kind, at most two lines of its words, its
@@ -38,8 +41,8 @@ None.
 
 ### Modified Capabilities
 
-- `plan-commands`: a unit on hold is no question and does not wait for the
-  person.
+- `plan-commands`: a unit on hold is no question, and neither it nor a question to
+  a role waits for the person.
 - `proposal-commands`: the sheet's question, its units, what it waits for by
   number, its shorter account of a change, and its end.
 - `unit-runs`: the run's heading, its units by title, the words for its agents,

@@ -4,7 +4,7 @@
 
 ### Requirement: The sheet's end says what the person can do
 
-The sheet of a waiting proposal SHALL end with what the person can do: for the answer that is about to be signed, that they touch their key to give it, and that Ctrl-C leaves and changes nothing; else the `rollway approve` that approves it. Below SHALL stand the command that gives every word, where the sheet left words out, and `rollway send-back` and `rollway drop`, but not the answer about to be signed. A command SHALL name the proposal, by the start of its id, only where several wait.
+The sheet of a waiting proposal SHALL end with its answers, each by its verb (`a-decision-reads-as-a-question@f71624c61f1f`): for the one about to be signed, that a touch of the key gives it and that Ctrl-C leaves and changes nothing (`a-wait-or-a-failure-shows-where-the-person-acted@7b25f335a677`); else `rollway approve`. Below SHALL stand the command for every word, where some are cut, and the other answers'. A command SHALL name the proposal, by the start of its id, only where several wait.
 
 #### Scenario: A yes about to be signed
 
@@ -26,6 +26,15 @@ The sheet of a waiting proposal SHALL end with what the person can do: for the a
 - **WHEN** one of two waiting proposals is shown
 - **THEN** each command of the sheet's end names it by the start of its id
 
+### Requirement: A unit on a sheet names what it waits for by number
+
+A sheet SHALL say under a unit which units it comes after (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`, `each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), each by its number on the sheet, and by its title where it is not on the sheet.
+
+#### Scenario: A wait for a unit that the plan holds
+
+- **WHEN** a proposal is shown whose second unit waits for its first and for a unit of the plan titled `Mend the gate`
+- **THEN** the second unit says `after 1 and Mend the gate`
+
 ### Requirement: A sheet names no id and no stage
 
 Without `--full`, the text of a sheet SHALL give no id of the proposal, of a bolt or of a unit, but the start of the proposal's id in a command that needs it, no version of a claim and no name of a stage. It SHALL call a unit `unit`, and head a repository by its name without its owner, but where two of the sheet share the name.
@@ -44,7 +53,7 @@ Without `--full`, the text of a sheet SHALL give no id of the proposal, of a bol
 
 ### Requirement: The sheet's first line asks the person
 
-The first line of a waiting proposal's sheet SHALL be a question that promises nothing: `Build these <n> units?`, or `Build this unit?`, of the units that it adds, with their points and why at the right edge; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of that part, and the second line SHALL say whose it is, with its units. An answered proposal's sheet SHALL first say how it was answered.
+The first line of a waiting proposal's sheet SHALL be a question (`a-decision-reads-as-a-question@f71624c61f1f`): `Build these <n> units?`, or `Build this unit?`, of the units that it adds, with their points and why at the right edge; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of it, and the second line SHALL say whose it is, with its units. An answered proposal's sheet SHALL first say how.
 
 #### Scenario: Three units wait
 
@@ -58,17 +67,12 @@ The first line of a waiting proposal's sheet SHALL be a question that promises n
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units. A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words, its claims' names, and what it comes after, by number, or by title where the sheet lacks it.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words and its claims' names.
 
 #### Scenario: The sheet of a proposal across two repositories
 
 - **WHEN** a proposal that makes a bolt with two units in one repository, one unit waiting for the other, and adds a unit with no bolt in another repository, is shown
 - **THEN** the sheet gives a section for each repository, both units under the bolt's goal, the waiting unit with `after 1`, and the last unit under its repository, the three numbered 1, 2 and 3
-
-#### Scenario: A wait for a unit that the plan holds
-
-- **WHEN** a proposal is shown whose second unit waits for its first and for a unit of the plan titled `Mend the gate`
-- **THEN** the second unit says `after 1 and Mend the gate`
 
 ### Requirement: The sheet gives two lines of a unit's words
 
@@ -91,12 +95,12 @@ A sheet SHALL give two lines at most of the words of a unit. Where a unit has mo
 
 ### Requirement: A sheet says what the plan holds already
 
-A sheet SHALL say at the right edge of a unit that the proposal changes, moves or drops `changed`, with its points now and before where they differ, `moved here from` the bolt that held it, or `dropped`, and SHALL say nothing there of a change for a unit that it adds. It SHALL say of each bolt that it is new or open already. The reason that the proposal gives SHALL stand in plain words beside the points of its question, or on a line of its own where it adds no unit.
+A sheet SHALL say at the right edge of a unit that the proposal changes, moves or drops `changed`, with its points now and before where they differ, `moved here from` its old bolt, or `dropped`, and nothing there of a unit that it adds. It SHALL say of each bolt its name, and that it is new or open already (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). Why the plan is due SHALL stand beside its question, or on its own line where it adds no unit.
 
 #### Scenario: A proposal on an open bolt
 
 - **WHEN** a proposal is shown that changes the points of a unit from 3 to 5, moves one and drops one, all in an open bolt whose policy is `auto`
-- **THEN** the units say `changed: 5 points, was 3`, `moved here from` with the other bolt's goal, and `dropped`, and the bolt is open already and goes to main by itself
+- **THEN** the units say `changed: 5 points, was 3`, `moved here from` with the other bolt's goal, and `dropped`, and the bolt is named, is open already and goes to main by itself
 
 ### Requirement: A sheet says what goes to main by itself
 

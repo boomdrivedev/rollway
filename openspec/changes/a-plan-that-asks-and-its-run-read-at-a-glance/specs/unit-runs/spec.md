@@ -27,7 +27,7 @@ In a terminal with color, the text of a follow SHALL open with `Rollway works on
 
 ### Requirement: A follow says each check that failed with its reason
 
-Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for the checks that failed, and SHALL say each by its name, with the reason that sluice gives: why it could not run, or which check it needs failed. Where sluice gives no reason of a check, it SHALL say that the check failed, and give the command that shows what it printed. It SHALL never take a reason from what a check printed. Where sluice does not answer in time or names no check, the merge queue's words SHALL stand.
+Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for the checks that failed, and SHALL say each by name, with the reason that sluice gives: why it could not run, or which check it needs failed. Where sluice gives none, it SHALL give the command that shows what the check printed (`a-wait-or-a-failure-shows-where-the-person-acted@7b25f335a677`), and SHALL take no reason from that. Where sluice gives no answer in time or names no check, the queue's words SHALL stand.
 
 #### Scenario: A check with a reason and one without
 
@@ -41,12 +41,21 @@ Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for
 
 ### Requirement: A follow says a hold as a hold
 
-Where a place that a follow looks at is on hold, the follow SHALL say once `on hold, by <who>, until <what>`, with the hold's reason, as `rollway plan` says it, and SHALL give no command that answers it. It SHALL say it again only where the hold changes. The record's first word SHALL stay `waits`, and its JSON SHALL have each field that it has, with `command` as null.
+Where a place that a follow looks at is on hold, the follow SHALL say once `on hold, by <who>, until <what>`, with the hold's reason, as `rollway plan` says it (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), and SHALL give no command that answers it. It SHALL say it again only where the hold changes. The record's first word SHALL stay `waits`, and its JSON SHALL have each field that it has, with `command` as null.
 
 #### Scenario: One on hold beside one that asks
 
 - **WHEN** a follow looks at one place that the role `planner` holds back and at one whose agent asks a question
 - **THEN** it says the hold with its reason and no command, and the question with the `flume retry` that answers it, and in a terminal the live line says `1 asks you, 1 on hold`
+
+### Requirement: A follow says whom a question is for
+
+Where flume says that an agent addressed its question to a role, the text of a follow SHALL say `asks <role>` with the question and no command, and its live line SHALL count it apart from what asks the person (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). Its first word SHALL stay `waits`, and its JSON SHALL be that of each question.
+
+#### Scenario: A question to a role
+
+- **WHEN** an agent asks the role `design` a question, and another agent one that names nobody
+- **THEN** the follow says `asks design` with the first question and no command, and `asks you` with the second and its `flume retry`, and in a terminal the live line says `1 asks you, 1 asks an agent`
 
 ### Requirement: A follow says which try mends a failure
 
@@ -146,7 +155,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask the person and how many are on hold, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Each record SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are on hold, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 

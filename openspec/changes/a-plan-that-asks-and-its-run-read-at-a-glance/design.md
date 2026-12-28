@@ -73,7 +73,20 @@ look at a thing that they can't answer
 That claim also says that work has no hold. Flume still records them, and a read
 says what the record holds.
 
-### 2. The sheet
+### 2. A question to a role
+
+Where an agent stops with a question, Flume gives at that stage's `end` the
+`addressee` that the agent named, `<stream>/<role>`, or none. Where
+`waiting_on.why` is `answer` and the stage that it names has one, the unit reads
+`asks <role>`, with the mark of what comes next, and counts as no wait of the
+person: `each-wait-names-whom-or-what-it-waits-on` calls a question to a role that
+is shown as the person's wait a breach. `Stands` holds the role beside the hold,
+and a hold goes before it. `rollway show` and each JSON keep the question and its
+command, since a person can still answer it. A question with no addressee waits
+for the person, as that claim says. The recipients of a place are no addressee:
+they are who hears of its end.
+
+### 3. The sheet
 
 `sheet.rs` stays the one drawing for `show`, `ask`, `propose` and the answers.
 
@@ -115,11 +128,11 @@ says what the record holds.
 `--full` draws the same page with every word, and with each id, version and
 statement that it gives today, the proposal's id among them.
 
-### 3. A record has facts, and two drawings of them
+### 4. A record has facts, and two drawings of them
 
 `Change` keeps its fields and its JSON. Beside it a record carries `Shown`: the
-title, the time as RFC 3339, the try that mends, the hold, and the failed checks
-with their reasons. `Change::plain()` gives one line and `Change::lines()` the
+title, the time as RFC 3339, the try that mends, the hold, the role that a
+question is for, and the failed checks with their reasons. `Change::plain()` gives one line and `Change::lines()` the
 parts for a terminal, from the same two values. `Answer` gets the page for its
 look, so `NO_COLOR` in a terminal gives the plain lines.
 
@@ -137,6 +150,7 @@ look, so `NO_COLOR` in a terminal gives the plain lines.
 | landed | `on the bolt, 5f1c0ae` | `✓ landed on the bolt, 5f1c0ae` |
 | dropped | none | `✗ dropped` |
 | waits, asked | `asks you: "<words>"` and the command | `?` the same, `answer:` and the command below |
+| waits, asked of a role | `asks design: "<words>"` | `·` the same |
 | waits, another move | the words and the command | `? waits for you: <words>`, and the command below |
 | waits, on hold | `on hold, by planner, until it is started: <reason>` | `·` the hold, the reason below |
 | not started, not recorded, not read, not ended, not given | the words | `✗ not started: <words>`, and so on |
@@ -159,11 +173,11 @@ to `tenth` and then a figure; and else `a Claude goes on`.
 terminal with color, from the units of the plan that have not ended.
 
 **The live line** counts places by what the last look gave of them: `3 at work
-for 13 min, 1 asks you, 1 on hold`. A count of none is left out. Where none works,
+for 13 min, 1 asks you, 1 asks an agent, 1 on hold`. A count of none is left out. Where none works,
 it reads `nothing at work for 4 min, 1 asks you`. The words for a slow Flume, for
 one agent's own task and for a window that watches a run with no agent stay.
 
-### 4. Why a check failed
+### 5. Why a check failed
 
 `sluice::failed(run, folder, id, branch)` asks for the submission's status and
 reads `failed`. It runs in the task that read the place, with its limit
@@ -182,14 +196,14 @@ Sluice gives a reason of its own in `failed`, the same function reads it. With n
 answer, no field or a conflict, the merge queue's words from Flume stand, as they
 do in the JSON.
 
-### 5. The run's file
+### 6. The run's file
 
 A run writes `Change` with `shown` beside its fields. `watch.rs` takes `shown`
 out before it prints a line as JSON, and draws the text from both. A line of an
 older run has none, and its unit is named by its name. The live line of a window
 is counted from the same lines.
 
-### 6. The proof
+### 7. The proof
 
 One made-up plan, of repositories that exist nowhere, in a module of the tests
 that the sheet and the run share: two repositories, a new bolt of three units and
@@ -198,15 +212,28 @@ units, and one unit each changed, moved and dropped. Its run has a commit, tasks
 a failed check with a reason and one without, a second try, a question, a hold
 and a landing. Eight snapshots: the sheet and the run, each in color and plain,
 at 80 and at 120 columns, written by hand from the drawing and these tables. The
-hold has a test beside a question, for the plan, the unit's text and the run.
+hold has a test beside a question, for the plan, the unit's text and the run, and
+so has a question to a role.
 
-### 7. The claims that bind this
+### 8. The claims that bind this
 
-`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources`:
-each unit opens to its sources through `--full`.
-`each-wait-names-whom-or-what-it-waits-on`,
-`a-figure-a-tool-cannot-measure-is-absent-with-its-reason`,
-`a-wait-or-a-failure-shows-where-the-person-acted` (the touch of the key),
+The first four are the rules of this unit, and each requirement that rests on one
+names it.
+
+| claim | what rests on it |
+|---|---|
+| `a-decision-reads-as-a-question@f71624c61f1f` | the first line asks one question with what is known of the plan, and the end gives each answer by its verb |
+| `a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d` | a section for each repository, its bolts by name, new or open, each unit with its points, its rules, what it waits for and the bolt that it came from; `--full` opens it to its sources |
+| `each-wait-names-whom-or-what-it-waits-on@0428f3710b9c` | a hold, a question to a role, and a unit that comes after others |
+| `a-wait-or-a-failure-shows-where-the-person-acted@7b25f335a677` | the touch of the key, and a failed check with what to do next |
+
+`a-decision-reads-as-a-question` wants beside each answer one line of what
+follows. The drawing gives it for the yes alone, as what goes to main by itself,
+and names `send-back` and `drop` on one line. The sheet follows the drawing, which
+the person said yes to; the claim binds the cloud's pages, and `--help` says what
+the two do.
+
+Three more bind the code: `a-figure-a-tool-cannot-measure-is-absent-with-its-reason`,
 `a-call-that-can-wait-never-holds-a-queue` and
 `each-process-a-tool-starts-goes-through-weir-residents-child-call`. No claim
 changes: each decision here is of Rollway's own text.
