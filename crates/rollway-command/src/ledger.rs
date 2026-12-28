@@ -1793,6 +1793,28 @@ mod tests {
         assert!(refused.err().unwrap().contains("is lost"));
     }
 
+    /// The domain that a drive keeps holds by itself: where what is kept of how
+    /// far the ledger was taken is another ledger's, whole and agreeing with
+    /// it, so that the other goes on from there, the drive refuses it still. The
+    /// drive's own ledger reads once what was kept of it is back.
+    #[test]
+    fn another_ledger_that_goes_on_from_what_is_kept() {
+        let (data, others) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (own, another) = (Log::made(&plain(1)), Log::made(&plain(2)));
+        assert!(read_own(data.path(), own.given()).is_ok());
+        assert!(read_own(others.path(), another.given()).is_ok());
+        let last = |data: &Path| data.join(DOMAINS).join(OWN).join(LAST);
+        let kept = std::fs::read(last(data.path())).unwrap();
+        std::fs::copy(last(others.path()), last(data.path())).unwrap();
+        let refused = read_own(data.path(), another.given()).err().unwrap();
+        for domain in [own.domain(), another.domain()] {
+            assert!(refused.contains(&domain), "{refused}");
+        }
+        assert!(refused.contains("the drive's ledger is of"), "{refused}");
+        std::fs::write(last(data.path()), kept).unwrap();
+        assert!(read_own(data.path(), own.given()).is_ok());
+    }
+
     /// Where the file that keeps how far the ledger was taken is gone, nothing
     /// shows that the ledger is whole. No drive counts by it then, one that
     /// never read it neither, and nothing is kept anew, until the person
