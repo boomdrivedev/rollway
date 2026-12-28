@@ -403,12 +403,16 @@ Any other refusal, an answer that does not read, no timber and one that is too o
 
 ### Requirement: An act that is not for good yet says so
 
-Where an act that a member signed counts by the computer's own ledger and no head in the ledger covers it, `rollway show` of its proposal or of a unit that it is about, and `rollway status`, SHALL say in their first lines that it counts and is not for good yet (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation@efe950d61624`), and their JSON SHALL hold `not_for_good` with `why`, the reason that timber gave last, or null. The lines SHALL hold that reason too. Where the ledger's last head is not of the store's own tree, they SHALL say that and what puts it right, and SHALL NOT say that Rollway gives the head by itself.
+Where an act that a member signed counts by the computer's own ledger and no head in the ledger covers it, `rollway show` of its proposal or of a unit that it is about, and `rollway status`, SHALL say in their first lines that it counts and is not for good yet (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation@efe950d61624`), and their JSON SHALL hold `not_for_good` with `why`, the reason that timber gave last, or null. The lines SHALL hold that reason too.
 
 #### Scenario: A yes before its head
 
 - **WHEN** a member approves a proposal of the drive `local`, and runs `rollway show` for it before timber took the head, and again after
 - **THEN** the first says that it is not for good yet, and the second does not
+
+### Requirement: An act in another store than the ledger's says what it waits for
+
+Where the ledger's last head is not of the store's own tree, the lines on an act that is not for good yet SHALL say so and what puts it right, and SHALL NOT say that Rollway gives the head by itself.
 
 #### Scenario: A yes in a store put back from an earlier backup
 
