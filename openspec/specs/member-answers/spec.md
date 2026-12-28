@@ -42,9 +42,27 @@ Before the key is asked to sign, the command SHALL print the proposal's sheet, w
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
 - **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
 
+### Requirement: The member reads which earlier pieces start with the yes
+
+Where a yes approves the proposal, starts the drive's run, and that run also starts pieces that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `Your yes also starts <n> pieces that you approved before:`, or `1 piece`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
+
+#### Scenario: Two pieces from before
+
+- **WHEN** nothing runs the plan, which holds two approved pieces that never started, and a member approves a proposal of three pieces
+- **THEN** the words told before the signature open with `Your yes also starts 2 pieces that you approved before: Mend the gate, sweep up.` and then the question, and the answer says `5 pieces start now, 2 of them from before.`
+
+### Requirement: An answer names no earlier piece that its yes does not start
+
+Where a run is at work, which starts the earlier pieces without the yes, or where the drive has the cloud, neither the words before the signature nor the answer SHALL speak of earlier pieces. They SHALL name no piece whose approval does not verify.
+
+#### Scenario: A run at work
+
+- **WHEN** a plan with two approved pieces that never started has a run at work, or its drive has the cloud, and a member approves a proposal of one piece
+- **THEN** the words told open with the question, and the answer counts the one piece alone
+
 ### Requirement: An answer says when it was signed and what starts now
 
-After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many pieces start now with a yes that approves the proposal, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
+After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many pieces start now with a yes that approves the proposal, and how many of them are from before, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
 
 #### Scenario: The line after the touch
 
@@ -58,7 +76,7 @@ After the signature, the command SHALL give the time of day of the answer, in th
 
 ### Requirement: An answer that approves names the command that follows the work
 
-Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next, after `See it:`, or after `Start it:` where the run did not start. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
 
 #### Scenario: A drop of the last part
 
@@ -82,6 +100,15 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 
 - **WHEN** a member approves a proposal that a member already dropped
 - **THEN** the command is refused under `proposal-not-waiting`, no key is asked to sign, and the store holds the events that it held before
+
+### Requirement: An answer that the store would refuse is refused before the key is asked
+
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or a path of the computer, or are too long, the command SHALL be refused.
+
+#### Scenario: Notes that the store refuses
+
+- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
+- **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
 
 ### Requirement: The member's security key signs the answer
 

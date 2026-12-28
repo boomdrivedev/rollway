@@ -83,6 +83,20 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 - **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
 - **THEN** each gives the unit under the merged bolt, with the words that its bolt has landed without it
 
+### Requirement: The plan gives what a piece's agent asks
+
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the pieces with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
+
+#### Scenario: A question of an agent
+
+- **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
+- **THEN** the plan gives the question with the `flume retry` that answers it, and the unit's `asks` holds the same
+
+#### Scenario: A slow flume
+
+- **WHEN** flume gives no answer in time for the first of two started units
+- **THEN** the plan says so of the first, and flume is not asked for the second
+
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
 `rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give that Rollway records no owner for it.
@@ -261,24 +275,34 @@ A command line that Rollway does not understand SHALL print why and its usage as
 - **WHEN** `rollway --json plan --no-such-option` is run
 - **THEN** it exits 2, standard error holds the usage as text, and standard output is empty
 
-### Requirement: The plan says where nothing runs its work
+### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where no run is at work, the first line of `rollway plan` SHALL say how many queued units have their turn and that nothing runs them, with `rollway run --follow`. Where none has its turn and a started unit or the merge of a bolt that needs no approval is still to end, it SHALL say that nothing takes the plan's work further, with the same command. The JSON SHALL give the same as `run`.
+On a drive with no cloud, where no run is at work and approved work waits for one, `rollway plan`, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, in one line. It SHALL give when a run was last at work, with the day where that is not today, how many pieces and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on with the work. With `--json` no command SHALL print the line, and the plan and the proposals SHALL give the same as `run`.
 
-#### Scenario: Three pieces and no run
+#### Scenario: Two pieces and a run that died
 
-- **WHEN** three queued units have their turn, no run is at work, and `rollway plan` is run
-- **THEN** its first line is `3 pieces have their turn, and nothing runs them: rollway run --follow`, and the JSON's `run` gives `at_work` false, `with_turn` 3 and the command in `next`
+- **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
+- **THEN** its first line is `Nothing runs on this drive since 3:51 PM, and 2 pieces wait for it. Start it: rollway run --follow`
 
-#### Scenario: A started unit and no run
+#### Scenario: Three pieces and no run ever
 
-- **WHEN** the plan's one unit is started, no run is at work, and `rollway plan` is run
-- **THEN** its first line is `Nothing takes the plan's work further: rollway run --follow`
+- **WHEN** three queued units have their turn, no run was ever at work, and `rollway --json plan` is run
+- **THEN** its `run` gives `at_work` false, `since_at` null, `with_turn` 3, `started` 0, `merges` 0 and the command in `next`
+
+#### Scenario: A yes beside work that nothing runs
+
+- **WHEN** a member approves a second proposal while nothing runs the first one's unit
+- **THEN** the line comes before the sheet that the key is to sign
+
+#### Scenario: A follow after a run that died
+
+- **WHEN** a run died while a unit's agent worked, and `rollway run --follow` is started
+- **THEN** its first line says since when nothing runs and ends with `This goes on with it.`, and the unit lands
 
 #### Scenario: A run at work, and a plan with nothing to do
 
 - **WHEN** `rollway plan` is run while a run is at work, and again once the plan holds no work and no run
-- **THEN** neither begins with such a line, and the JSON's `run` gives `at_work` true and then false, each with an empty `next`
+- **THEN** neither gives such a line, and the JSON's `run` gives `at_work` true and then false, each with an empty `next`
 
 #### Scenario: A drive with the cloud
 
@@ -289,3 +313,21 @@ On a drive with no cloud, where no run is at work, the first line of `rollway pl
 
 - **WHEN** no run is at work, and the plan's queued units are one whose approval does not verify and one in a held bolt
 - **THEN** the plan gives no such line, and `with_turn` is 0
+
+### Requirement: Work waits for a run where a run would take it further
+
+A queued unit whose turn has come and whose approval verifies SHALL count as a piece that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
+
+#### Scenario: A bolt whose units have landed
+
+- **WHEN** the one unit of a bolt with the policy `auto` has landed, no run is at work, and `rollway plan` is run
+- **THEN** its first line says that 1 bolt waits for a run
+
+### Requirement: The line that nothing runs is yellow in a terminal
+
+The line that says that nothing runs the drive's work SHALL be yellow in a terminal that shows colors, and plain where `NO_COLOR` is set or the output is no terminal.
+
+#### Scenario: A plan into a pipe
+
+- **WHEN** `rollway plan` prints to a pipe on a drive whose work nothing runs
+- **THEN** its first line holds no code of a color

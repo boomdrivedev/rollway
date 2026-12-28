@@ -8,20 +8,27 @@
 
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 
 use super::follow::{last_line, outcome_of, slow_words, Change, Doing, Screen, What};
 use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
-use crate::background::{Folder, Line, Lock, Reader};
+use crate::background::{Folder, Line, Lock, Reader, Yes};
+use crate::store::drive_store::Reading;
 
 /// How often a window reads the file.
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
 
 /// How long a window waits for a run to read its yes while none is at work.
 const BEGINS_WITHIN: Duration = Duration::from_secs(30);
+
+/// How often a command with no window looks whether a run read its yes.
+const PROVES_EVERY: Duration = Duration::from_millis(100);
+
+/// What an approval with no window says where no run read its yes in time.
+pub(super) const UNREAD: &str = "No run has read it yet, so it has started nothing.";
 
 /// How much of what an agent calls its own task a window's last line gives,
 /// so that a terminal cuts nothing after it.
@@ -31,10 +38,10 @@ const DESCRIBED: usize = 30;
 const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
 
 /// Where in the file a window begins.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Since {
-    /// Where a run first read the yes of this number, or a newer one.
-    Yes(i64),
+    /// Where a run first read this yes, or a newer one of its store.
+    Yes(Yes),
     /// Where a run first read the last yes that the file names.
     LastYes,
 }
@@ -114,11 +121,14 @@ pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
 #[derive(Debug)]
 pub struct Written {
     pub answer: Answer,
-    /// The number of the yes that a run was started for, or none.
-    pub run: Option<i64>,
+    /// The yes that a run was started for, or none.
+    pub run: Option<Yes>,
     /// The command that shows the work, where the plan has a run on this
     /// host.
     pub see: Option<String>,
+    /// The text in the place of the answer's, where the run that was started
+    /// has not read the yes yet.
+    pub unread: String,
 }
 
 impl Written {
@@ -132,11 +142,12 @@ impl Written {
             Ok(yes) => Some(yes),
             Err(why) => {
                 answer.text.push_str(&format!("Nothing started: {why}.\n"));
-                answer.json["not_begun"] = json!(why);
+                starts_nothing(&mut answer.json, &why);
                 None
             }
         };
         Written {
+            unread: format!("{}{UNREAD}\n", answer.text),
             answer,
             run,
             see: Some(see),
@@ -147,18 +158,24 @@ impl Written {
     pub fn returned(self) -> Answer {
         let mut answer = self.answer;
         if let Some(see) = self.see {
-            answer.text.push_str(&format!("See it: {see}\n"));
+            let is_begun = self.run.is_some() || answer.json["not_begun"].is_null();
+            let does = if is_begun { "See" } else { "Start" };
+            answer.text.push_str(&format!("{does} it: {see}\n"));
         }
         answer
     }
 
     /// Goes on with the lines of the run that it started, in `window`, the
     /// terminal of a person, and gives the run's last words, whatever they
-    /// are: the approval did what it was asked. With no window or no run it
-    /// returns.
+    /// are: the approval did what it was asked. With no window it returns
+    /// once the run has read the yes, or says that it has not yet. With no
+    /// run it returns.
     pub async fn goes_on(self, host: &Host, window: Option<&mut Screen>) -> Outcome {
-        let (Some(_), Some(screen)) = (self.run, window) else {
+        let Some(yes) = self.run.clone() else {
             return Ok(self.returned());
+        };
+        let Some(screen) = window else {
+            return Ok(self.proved(host, &yes).await?.returned());
         };
         let outcome = self.watched(host, screen).await;
         let json = last_value(&outcome, host.store.drive().as_str());
@@ -168,6 +185,29 @@ impl Written {
             text: outcome.map_or_else(|_| words.unwrap_or_default(), |answer| answer.text),
             json,
         })
+    }
+
+    /// This approval once a run has read its yes, `yes`, or,
+    /// where none has within [`BEGINS_WITHIN`], with the words that say so.
+    async fn proved(mut self, host: &Host, yes: &Yes) -> Result<Written, Refused> {
+        let folder = host.store.run().map_err(Refused::Words)?;
+        let mut reader = Reader::of(&folder);
+        let start = Instant::now();
+        loop {
+            let is_read = |line: &Line| matches!(line, Line::Read(read) if read.has(yes));
+            if reader.new_lines().iter().any(is_read) {
+                return Ok(self);
+            }
+            if start.elapsed() >= BEGINS_WITHIN {
+                break;
+            }
+            tokio::time::sleep(PROVES_EVERY).await;
+        }
+        self.answer.text = std::mem::take(&mut self.unread);
+        starts_nothing(&mut self.answer.json, "no run has read the yes yet");
+        // A run at work can still be seen, and reads the yes at a later look.
+        self.run = self.run.filter(|_| folder.is_held());
+        Ok(self)
     }
 
     /// Goes on with the lines of the run that it started, on `screen`, and
@@ -181,11 +221,26 @@ impl Written {
     }
 }
 
+/// Says in `json`, an approval's, that it started nothing, and `why`.
+pub(super) fn starts_nothing(json: &mut Value, why: &str) {
+    json["not_begun"] = json!(why);
+    json["from_before"] = json!([]);
+    if json.get("starts").is_some() {
+        json["starts"] = json!(0);
+    }
+}
+
 /// Starts the drive's run in the background for the newest yes, which this
-/// command wrote, and gives the yes's number, or why nothing started.
-pub(super) async fn begun(host: &Host) -> Result<i64, String> {
-    let yes = host.store.reading(|reading| reading.newest_yes()).await?;
-    (host.begin)(yes).map(|()| yes)
+/// command wrote, and gives the yes, or why nothing started.
+pub(super) async fn begun(host: &Host) -> Result<Yes, String> {
+    let read = |reading: &Reading<'_>| {
+        Ok(Yes {
+            number: reading.newest_yes()?,
+            store: reading.first()?,
+        })
+    };
+    let yes = host.store.reading(read).await?;
+    (host.begin)(yes.number).map(|()| yes)
 }
 
 /// What a window knows of the run.
@@ -231,16 +286,16 @@ impl Window {
 
     /// Where it begins among the lines so far.
     fn start(&self) -> Option<usize> {
-        let yes_of = |line: &Line| match line {
-            Line::Read(read) => Some(read.yes),
+        let read_of = |line: &Line| match line {
+            Line::Read(read) => Some(read.clone()),
             _ => None,
         };
-        let mut yeses = self.before.iter().map(yes_of);
-        match self.since {
-            Since::Yes(yes) => yeses.position(|each| each >= Some(yes)),
+        let mut reads = self.before.iter().map(read_of);
+        match &self.since {
+            Since::Yes(yes) => reads.position(|each| each.is_some_and(|read| read.has(yes))),
             Since::LastYes => {
-                let last = self.before.iter().rev().find_map(yes_of)?;
-                yeses.position(|each| each == Some(last))
+                let last = self.before.iter().rev().find_map(read_of)?.newest();
+                reads.position(|each| each.is_some_and(|read| read.newest() == last))
             }
         }
     }
@@ -309,14 +364,13 @@ mod tests {
     use std::future::pending;
     use std::sync::{Arc, Mutex};
 
-    use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
     use crate::background::{Lines, Read};
     use crate::commands::follow::follow;
     use crate::commands::follow::world::{
-        screen, support_now, terminal, ticks, works, Step, World,
+        begins_anew, screen, support_now, terminal, ticks, works, Step, World,
     };
     use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::commands::{moment, printed};
@@ -352,8 +406,13 @@ mod tests {
         }
 
         fn reads(&mut self, yes: i64) {
+            self.reads_yes(numbered(yes));
+        }
+
+        fn reads_yes(&mut self, yes: Yes) {
             self.lines.read(&Read {
-                yes,
+                yes: yes.number,
+                store: yes.store,
                 ..Read::default()
             });
         }
@@ -371,6 +430,12 @@ mod tests {
             self.lines
                 .write(&json!({"error": {"kind": "failed", "message": "left"}}));
         }
+    }
+
+    /// The yes `number` of the store that the lines of a [`Run`] name.
+    fn numbered(number: i64) -> Yes {
+        let store = Read::default().store;
+        Yes { number, store }
     }
 
     async fn seconds(seconds: u64) {
@@ -473,10 +538,10 @@ mod tests {
             assert_eq!(said, "started   second\n");
             assert_eq!(outcome.unwrap().text, DONE);
             for yes in [8, 9] {
-                let (said, _) = watched(&host, Since::Yes(yes)).await;
+                let (said, _) = watched(&host, Since::Yes(numbered(yes))).await;
                 assert_eq!(said, "landed    first\nstarted   second\n");
             }
-            let (said, _) = watched(&host, Since::Yes(10)).await;
+            let (said, _) = watched(&host, Since::Yes(numbered(10))).await;
             assert_eq!(said, "started   second\n");
         });
     }
@@ -567,7 +632,7 @@ mod tests {
                 world.goes("chore--tidy", &[works(1), end]);
                 approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let written = written(&host).await;
-                let yes = written.run.unwrap();
+                let yes = written.run.as_ref().unwrap().number;
                 let run = async {
                     let (mut quiet, _) = screen(pending());
                     crate::commands::follow::follow_for(&mut runs, None, yes, &mut quiet).await
@@ -592,6 +657,45 @@ mod tests {
         }
     }
 
+    /// An approval on a store begun anew, beside the file of the old store's
+    /// run, whose yes was newer and which ended: the window waits for its
+    /// own run and prints that one's lines, and so does a later window.
+    #[test]
+    fn an_approval_then_its_work_on_a_store_begun_anew() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let (mut runs, world) = self::host(&kit);
+            for (n, name) in [(1, "older"), (2, "old")] {
+                world.goes(&format!("chore--{name}"), &[works(1), Step::Lands(A)]);
+                approved(&host, id(0xa0 + n), &[], &[no_bolt(&id(0xc0 + n), name)]).await;
+            }
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let (mut quiet, _) = screen(pending());
+            follow(&mut runs, None, &mut quiet).await.unwrap();
+            begins_anew(&kit);
+            approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
+            let written = written(&host).await;
+            let yes = written.run.as_ref().unwrap().number;
+            let run = async {
+                seconds(3).await;
+                let (mut quiet, _) = screen(pending());
+                crate::commands::follow::follow_for(&mut runs, None, yes, &mut quiet).await
+            };
+            let (mut window, told) = screen(pending());
+            let (gone, run) = tokio::join!(written.goes_on(&host, Some(&mut window)), run);
+            assert_eq!(printed(&gone, false).stdout, DONE);
+            run.unwrap();
+            let said = text(&told);
+            assert!(said.starts_with("Yes.\nstarted   tidy"), "{said}");
+            assert!(
+                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                "{said}"
+            );
+            let (later, _) = watched(&host, Since::LastYes).await;
+            assert_eq!(format!("Yes.\n{later}"), said);
+        });
+    }
+
     /// An approval as its command wrote it, with its run started.
     async fn written(host: &Host) -> Written {
         Written {
@@ -601,6 +705,7 @@ mod tests {
             },
             run: Some(begun(host).await.unwrap()),
             see: Some(FOLLOW.into()),
+            unread: "Yes, unread.\n".into(),
         }
     }
 
@@ -611,7 +716,8 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (host, _) = host(&kit);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let _run = Run::of(&host, 2).await;
+            let mut run = Run::of(&host, 1).await;
+            run.reads_yes(begun(&host).await.unwrap());
             let (mut window, told) = screen(pending());
             for has_window in [false, true] {
                 let mut written = written(&host).await;
@@ -627,6 +733,43 @@ mod tests {
         });
     }
 
+    /// With no window the approval waits for a run that reads its yes. One
+    /// that no run reads in time says so, with the command that starts the
+    /// work, or that shows the run at work that has yet to read it.
+    #[test]
+    fn an_approval_that_no_run_has_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let unread = |does: &str| format!("Yes, unread.\n{does} it: rollway run --follow\n");
+            let start = Instant::now();
+            let answer = written(&host).await.goes_on(&host, None).await.unwrap();
+            assert!(start.elapsed() >= BEGINS_WITHIN);
+            assert_eq!(answer.text, unread("Start"));
+            assert_eq!(answer.json["starts"], 0);
+            assert_eq!(answer.json["not_begun"], "no run has read the yes yet");
+
+            // A read of another store is none of this yes, whatever its number.
+            let mut run = Run::of(&host, 9).await;
+            let answer = written(&host).await.goes_on(&host, None).await.unwrap();
+            assert_eq!(answer.text, unread("See"));
+
+            let start = Instant::now();
+            let written = written(&host).await;
+            let yes = written.run.clone().unwrap();
+            let reads = async {
+                seconds(5).await;
+                run.reads_yes(yes);
+            };
+            let (answer, ()) = tokio::join!(written.goes_on(&host, None), reads);
+            let answer = answer.unwrap();
+            assert!(start.elapsed() >= Duration::from_secs(5));
+            assert!(start.elapsed() < BEGINS_WITHIN);
+            assert_eq!(answer.text, "Yes.\nSee it: rollway run --follow\n");
+            assert_eq!(answer.json, json!({"starts": 1}));
+        });
+    }
+
     /// A run that dies while a window watches it, and one that never began
     /// after a yes.
     #[test]
@@ -635,7 +778,7 @@ mod tests {
             let (mut host, world) = host(&kit);
             let (gives, _) = self::host(&kit);
             let start = Instant::now();
-            let (said, outcome) = watched(&host, Since::Yes(9)).await;
+            let (said, outcome) = watched(&host, Since::Yes(numbered(9))).await;
             assert_eq!(said, "");
             is_dead(outcome);
             let took = start.elapsed();
@@ -672,7 +815,7 @@ mod tests {
                 drop(run);
             };
             let start = Instant::now();
-            let ((_, outcome), ()) = tokio::join!(watched(&host, Since::Yes(9)), ends);
+            let ((_, outcome), ()) = tokio::join!(watched(&host, Since::Yes(numbered(9))), ends);
             assert_eq!(outcome.unwrap().text, DONE);
             assert!(start.elapsed() >= Duration::from_secs(6));
         });

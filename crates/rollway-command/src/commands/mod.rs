@@ -33,6 +33,7 @@ pub mod approval;
 pub mod ask;
 mod bolts;
 pub mod follow;
+mod idle;
 pub mod plan;
 mod planned;
 pub mod planning;
@@ -43,6 +44,7 @@ pub mod run;
 pub mod show;
 pub mod signing;
 pub mod start;
+mod starts;
 #[cfg(test)]
 pub(crate) mod support;
 pub mod unit;
@@ -75,6 +77,9 @@ pub struct Host {
     /// or says why it does not start. The run outlives the command, so it is
     /// apart from `run`.
     pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
+    /// Tells a person one line at once, before the command's answer: that
+    /// something is wrong with the drive. It says nothing with `--json`.
+    pub warn: Box<dyn Fn(&str)>,
     /// How many columns wide a sheet's words are.
     pub width: usize,
 }
@@ -633,6 +638,12 @@ pub fn new_id() -> Result<String, String> {
         *last + 1 + (random >> 16)
     };
     Ok(format!("{:032x}", *last))
+}
+
+/// The last 8 digits of `id`, which tell a name from another of the same
+/// minute: an id's last digits are random, and its first are its moment.
+fn last_digits(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
 }
 
 #[cfg(test)]

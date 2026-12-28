@@ -71,11 +71,13 @@ The draft's fields:
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
-    the unit's name, and the words after it whole. Where the unit's
+    the unit's name, and the first two lines of the words after it. Of a
+    unit whose words the proposal changes it shows the title and the first
+    two sentences, before and after, where they changed. Where the unit's
     agent needs to know something that nobody has said, open the words
     with a line `Missing: <one sentence>` for each such thing. The sheet
-    shows it above the unit, and the unit's first stage asks for it
-    before it plans or writes.
+    shows it above the unit, always whole, and the unit's first stage asks
+    for it before it plans or writes.
   - `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
@@ -366,9 +368,11 @@ in the background after a yes. A run at work takes up a later yes by itself.
 
 In a terminal the approval stays open as a window: it prints each change of
 a piece on a line until the run ends. Ctrl-C ends the window alone, and the
-work goes on. With `--json`, or with no terminal, the approval returns at
-once: `starts` counts the pieces that start now, `not_begun` says why
-the run did not start, and `next` names the command that shows the work.
+work goes on. With `--json`, or with no terminal, the approval returns once
+a run has read the yes, or after 30 seconds: `starts` counts the pieces that
+start now, `from_before` names those of them that an earlier yes approved,
+`not_begun` says why nothing started or that no run has read the yes yet,
+and `next` names the command that shows the work or starts it.
 
 `rollway run --follow` shows the run again, with `--json` as one object on a
 line. It says what waits for a person with the command that answers it.
@@ -376,10 +380,17 @@ While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.
 
-`rollway plan` says on its first line where work is left and nothing runs
-it, with `rollway run --follow` as what to do. Its JSON gives `run`: whether
-a run is `at_work`, how many pieces are `with_turn`, and `next`. Run that
-command in the background then, or tell the member.
+`rollway plan`, `rollway proposals` and `rollway approve` say first where
+approved work is left and nothing runs it, and since when, with
+`rollway run --follow` as what to do. The JSON of the first two gives
+`run`: whether a run is `at_work`, since when none is (`since_at`), how
+many pieces are `with_turn` and `started`, how many bolts are to merge
+(`merges`), and `next`. Run that command in the background then, or tell
+the member.
+
+The run belongs to the drive, so a question of one of its agents goes to no
+window. `rollway plan` gives each, with the command that answers it, and its
+JSON gives them as a unit's `asks`.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks

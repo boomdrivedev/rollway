@@ -26,12 +26,12 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
 | `rollway start <kind> <owner/name> "<words>"` | One piece of work of any kind that flume knows, from a person's words: one touch of their security key signs it, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
-| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt; its first line says where nothing runs the plan's work |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's pieces with no bolt, with what a piece's agent asks and the command that answers it; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
-| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, then each repository's bolts by their goals and their units, each with its words, what is missing above it and what the proposal changes of it, and with several owners each part and its answer. `--full` gives each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
+| `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, the intents that the work serves, then each repository's bolts by their goals and their units, each with what is missing above it, two lines of its words, or what changed in them, and what else the proposal changes of it, what goes to main by itself, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it |
-| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` the full one. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
+| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place` |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start, merge and drop from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies |
@@ -126,12 +126,17 @@ terminal, the ask and the run's lines give the command that starts each
 agent. With `--json`, `rollway run --follow` prints one object on a line for
 each change.
 
+The run belongs to the drive, and to no window. A question of one of its
+agents goes to no pane: `rollway plan` gives it, with the command that
+answers it.
+
 A drive has one run at a time. A run at work takes up a later yes at its
 next look, within about 10 seconds. While it works, `rollway run --follow`
 only watches it, and `rollway run` says that a run is at work and makes no
 pass. A run that was ended, by a restart of the computer for example, loses
-nothing: `rollway plan` begins with a line such as
-`3 pieces have their turn, and nothing runs them: rollway run --follow`,
+nothing: `rollway plan`, `rollway proposals`, `rollway approve` and
+`rollway run --follow` each say so first, in yellow, with a line such as
+`Nothing runs on this drive since 3:51 PM, and 2 pieces wait for it. Start it: rollway run --follow`,
 and that command goes on from there. That run is the command's own, so
 Ctrl-C ends it. The run's lock and its lines are in `runs/rollway_<drive>/`
 in Rollway's state folder.
@@ -143,7 +148,8 @@ landing with one command, on a drive with no cloud:
 rollway start flume/chore <owner/name> "Fix the typo in the README"
 ```
 
-It says in one line what the key is to sign, and one touch of the
+It says in one line what the key is to sign, and of a piece with no bolt that it
+goes to main by itself once its checks pass, and one touch of the
 member's security key is the whole yes. The plan then holds the piece as it
 holds every other, as a proposal of one unit with its signed approval, and
 the yes starts the drive's run in the background, as `rollway approve` does.
@@ -296,7 +302,7 @@ sluice exec main -- moon run <project>:test           # one project's tests, by 
 
 While nobody uses Rollway, a merge checks format, lint, types and specs,
 and the tests run by hand. The gate requires `check-static`,
-`check-openspec` and the program's three archives.
+`check-openspec` and, for main alone, the program's three archives.
 `check-openspec` runs plugin-openspec's program of that name over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny

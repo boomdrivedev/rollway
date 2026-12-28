@@ -50,7 +50,7 @@ pub struct Check {
 }
 
 /// The signed acts of a store's log, with what the next one names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Acts {
     drive: String,
     /// The plan and its proposals as the events so far leave them.
@@ -155,26 +155,32 @@ impl Acts {
             None => Err("its signature is not an SSH signature that names a key".to_owned()),
             Some(key) => sign::verify(key, &signed::signed_bytes(args), signature),
         };
-        let verifies = signed.and_then(|()| {
-            if !signed::is_signed(args) {
-                return Ok(());
-            }
-            let signer = fingerprint.clone().unwrap_or_default();
-            let read = args["read_up_to"]["number"].as_u64();
-            let head = read.and_then(|read| self.heads.get(&read));
-            let log = Log {
-                drive: self.drive.clone(),
-                before: self.read_up_to().number,
-                head: head.cloned(),
-                signers_last_act: self.last.get(&signer).cloned(),
-            };
-            self.last.insert(signer, signed::act_hash(args));
-            signed::check(&self.standing, name, args, &log)
-        });
+        let signer = fingerprint.clone().unwrap_or_default();
+        let verifies = signed.and_then(|()| self.follows(name, args, signer));
         Check {
             key: fingerprint,
             verifies,
         }
+    }
+
+    /// Checks all of the signed act of the event `name` with `args` but its
+    /// signature, as the next of the log by the key of the fingerprint
+    /// `signer`, and keeps it as that key's last act. An act of an old
+    /// store's event has nothing else to check.
+    pub fn follows(&mut self, name: &str, args: &Value, signer: String) -> Result<(), String> {
+        if !signed::is_signed(args) {
+            return Ok(());
+        }
+        let read = args["read_up_to"]["number"].as_u64();
+        let head = read.and_then(|read| self.heads.get(&read));
+        let log = Log {
+            drive: self.drive.clone(),
+            before: self.read_up_to().number,
+            head: head.cloned(),
+            signers_last_act: self.last.get(&signer).cloned(),
+        };
+        self.last.insert(signer, signed::act_hash(args));
+        signed::check(&self.standing, name, args, &log)
     }
 
     /// How far the log goes: the number of its last event and the head of
