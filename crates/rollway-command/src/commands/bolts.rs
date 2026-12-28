@@ -172,7 +172,10 @@ pub(super) fn as_told(mut place: Place, ask: Option<&MergeAsk>) -> Place {
         let given = place.submission.as_ref();
         given.is_some_and(|given| given.is_withdrawn())
     };
-    if is_withdrawn(&place) && stage(&place, ask) == BoltStage::BranchCreated {
+    if place.hold().is_none()
+        && is_withdrawn(&place)
+        && stage(&place, ask) == BoltStage::BranchCreated
+    {
         place.waiting_on = None;
     }
     place
@@ -801,8 +804,8 @@ pub(super) fn merges(
         .collect()
 }
 
-/// What the place of `unit` waits for from a person, or why flume does not
-/// say it; none where it waits for nobody.
+/// What the place of `unit` waits for from a person, or the hold on its next
+/// move, or why flume does not say it; none where it waits for nothing.
 pub(super) fn asked(run: &dyn Run, unit: &Followed) -> Option<Change> {
     match flume::status(run, &unit.folder, &unit.place) {
         Ok(place) => waits(unit, &place?),

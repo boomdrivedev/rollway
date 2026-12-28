@@ -97,6 +97,34 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 - **WHEN** flume gives no answer in time for the first of two started units
 - **THEN** the plan says so of the first, and flume is not asked for the second
 
+### Requirement: A hold is no question
+
+Where flume gives a hold on the move that a unit's place waits for, Rollway SHALL say that the unit is held, by whom, since when and until what, with the hold's words, in `rollway plan`, `rollway show` and a run (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). It SHALL give no command as its answer, and SHALL count it nowhere among what waits for a person. What the place waited for before SHALL stand under it. The same SHALL hold for a bolt's merge and its fix.
+
+#### Scenario: One held beside one that asks
+
+- **WHEN** a role placed a hold on a started unit whose agent had asked a question, and the agent of another unit asks one
+- **THEN** the plan gives the first as held by that role, with the hold's words and the question under them, and no command; its `asks` is empty; and the second as a question with the `flume retry` that answers it
+
+#### Scenario: A hold with no name
+
+- **WHEN** flume gives a hold on a unit's submission and not who placed it
+- **THEN** the plan says that flume does not say by whom, and gives the hold's words
+
+#### Scenario: A hold on a later move
+
+- **WHEN** a unit's submission is held, and its agent asks a question that no hold is on
+- **THEN** the plan gives the question with the `flume retry` that answers it
+
+### Requirement: A unit's read gives what its place waits for
+
+On a drive with no cloud, `rollway show` given a started unit SHALL give what its place waits for from a person, with the command that answers it, as `asks` in the JSON, or its hold, as `hold`. Of a hold it SHALL name the command that lets it go, and say that this starts the work.
+
+#### Scenario: A held unit, read alone
+
+- **WHEN** `rollway show` is given a started unit that is held
+- **THEN** the answer gives the hold, and the command that lets it go, said to start the work
+
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
 `rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give that Rollway records no owner for it.

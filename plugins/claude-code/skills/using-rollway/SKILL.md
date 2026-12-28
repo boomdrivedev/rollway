@@ -400,7 +400,11 @@ the member.
 
 The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` gives each, with the command that answers it, and its
-JSON gives them as a unit's `asks`.
+JSON gives them as a unit's `asks`. A unit that somebody holds on purpose
+reads `held`, with who placed the hold, since when and why, and is a unit's
+`hold` in the JSON. It asks nothing of the member, so bring them no question
+of it. `rollway show <unit>` names the command that lets the hold go. That
+starts the work, so leave it to who placed the hold.
 
 A unit whose place landed, or had nothing left to do, is merged. One
 whose place was dropped or whose launch was refused came back: its bolt
