@@ -574,17 +574,17 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal, its last line SHALL say, while an agent works and nothing new comes, how long the agent has been at work, changed in place. Where flume's status says that the agent waits while something it started runs, the line SHALL say so instead, with since when and what where flume names them. Each record SHALL take the line's place, and the line SHALL be gone at the end. Into a file, a pipe or with `--json`, a follow SHALL print no such line.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line. While an agent works and nothing new comes, it SHALL say how long the agent has been at work, changed in place. Where flume's status says that the agent waits while something it started runs, it SHALL say so instead, with since when and what where flume names them. Each record SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, a follow SHALL print no such line.
 
 #### Scenario: An agent at work
 
 - **WHEN** 2 minutes and 10 seconds have passed since an agent began, in a terminal
-- **THEN** the last line is `code      greeting  at work for 2m 10s`
+- **THEN** the live line's words are `code greeting: at work for 2 min`
 
 #### Scenario: An agent that waits for its checks
 
 - **WHEN** flume's status gives an agent as waiting, with its own task `run the suite` running since 4 minutes and 35 seconds
-- **THEN** the last line is `code      greeting  waits for what it started 4m 35s ago: run the suite`
+- **THEN** the live line's words are `code greeting: waits for what it started 4 min ago: run the suite`
 
 #### Scenario: Several agents
 
@@ -598,7 +598,7 @@ Where a follow prints text to a terminal, its last line SHALL say, while an agen
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume gives no answer to a read within the read's limit, a follow SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again after that time, its first pass included. In a terminal that SHALL be the last line, changed in place, and elsewhere one record until flume answers. Of such a read it SHALL NOT say that a unit is not recorded or not started.
+Where flume gives no answer to a read within the read's limit, a follow SHALL say that flume is slow to answer and is asked again in 30 s, and ask again after that time, its first pass included. In a terminal with color that SHALL be the live line, with how long flume has been slow, and elsewhere one record, `Flume is slow to answer; asked again in 30 s`, until flume answers. Of such a read it SHALL NOT say that a unit is not recorded or not started.
 
 #### Scenario: One slow status
 
