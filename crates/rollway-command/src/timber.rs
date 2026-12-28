@@ -207,10 +207,31 @@ fn no_answer(what: &str, ended: &Ended) -> String {
     {
         return format!("this computer's timber is too old to answer `{what}`: update timber");
     }
-    match errors.trim() {
+    match plain(errors.trim()).as_str() {
         "" => format!("`{what}` gave no answer that Rollway reads"),
         said => format!("`{what}` gave no answer that Rollway reads: {said}"),
     }
+}
+
+/// `text` as one line that a terminal shows as it is: each end of a line and
+/// tab a space, and each other character that controls a terminal or turns
+/// the direction of the text as its escape. timber quotes what an entry of
+/// the ledger, a file or another program says, and nothing proves those words.
+pub fn plain(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => plain.push(' '),
+            '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => plain.extend(c.escape_default()),
+            c if c.is_control() => plain.extend(c.escape_default()),
+            c => plain.push(c),
+        }
+    }
+    plain
 }
 
 /// The answer that `document` holds, or none where it is no answer of
@@ -231,6 +252,7 @@ fn read(document: &Value) -> Option<Answer> {
             None => what.to_owned(),
         },
     );
+    let words = plain(&words);
     Some(match answer {
         "ok" => Answer::Given(document["value"].clone()),
         "absent" => Answer::Absent(words),
@@ -394,6 +416,25 @@ mod tests {
         for (says, expected) in cases {
             assert_eq!(by_command(&Says(says), Question::Ledger), expected);
         }
+    }
+
+    /// timber's words reach a terminal as one line that controls nothing,
+    /// whether they come in its document or as the command's errors.
+    #[test]
+    fn timbers_words_control_no_terminal() {
+        let told = |document: &str| read(&serde_json::from_str(document).unwrap()).unwrap();
+        let what = r#"{"what":"entry\u001b[2J 2","said":"a\nb\u202ec\u0007"}"#;
+        let words = r"entry\u{1b}[2J 2: a b\u{202e}c\u{7}".to_owned();
+        let absent = format!(r#"{{"version":1,"answer":"absent","absent":{what}}}"#);
+        assert_eq!(told(&absent), Answer::Absent(words.clone()));
+        let unread = format!(r#"{{"version":1,"answer":"unreadable","unreadable":{what}}}"#);
+        assert_eq!(told(&unread), Answer::Unread(words));
+
+        let errors = Says(Some((1, "", "it broke\u{1b}[31m\nat once\n")));
+        let Answer::Unread(why) = by_command(&errors, Question::Ledger) else {
+            panic!("a command that broke gave an answer");
+        };
+        assert!(why.ends_with(r"it broke\u{1b}[31m at once"), "{why}");
     }
 
     /// What answers on a socket that says `hello` and then answers the

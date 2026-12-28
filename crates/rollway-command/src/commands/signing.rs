@@ -45,7 +45,11 @@ pub(super) fn named<'a>(
     nobody: &str,
     or: &str,
 ) -> Result<Box<dyn Signer + 'a>, Refused> {
-    let refused = |why: String| Refused::Words(format!("{nobody}: {why}, or {or}"));
+    // It can quote what timber, a settings file or a key's file holds.
+    let refused = |why: String| {
+        let why = timber::plain(&why);
+        Refused::Words(format!("{nobody}: {why}, or {or}"))
+    };
     settings::none(&host.vars).map_err(refused)?;
     let key = timber::signing_key(&*host.timber).map_err(refused)?;
     let named = PublicKey::from_openssh(&key.key)
@@ -173,6 +177,31 @@ mod tests {
     use crate::ledger::given::Given;
     use crate::ledger::{AsLastRead, Unread};
     use crate::sign::soft::{Made, SoftKeys};
+
+    /// A key's file whose name controls a terminal, and that now holds another
+    /// key: refused with the name as it is written, before any key signs.
+    #[test]
+    fn a_file_of_another_key_with_a_name_that_controls_a_terminal() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let keys = SoftKeys::default();
+            let path = kit.state().join("key\u{1b}[2J");
+            keys.make(&path, Made::Ed25519Sk);
+            let other = keys.make(&kit.state().join("other"), Made::Ed25519Sk);
+            host.keys = Box::new(keys.clone());
+            let timber = crate::timber::script::Script::default();
+            timber.names(&path, &other);
+            host.timber = Box::new(timber);
+            let Err(Refused::Words(words)) = named(&host, "no key signs", "stop").map(|_| ())
+            else {
+                panic!("the file of another key is taken");
+            };
+            assert!(words.contains("is now of the key"), "{words}");
+            assert!(words.contains(r"key\u{1b}[2J"), "{words}");
+            assert!(!words.chars().any(char::is_control), "{words}");
+            assert_eq!(keys.signatures(), 0);
+        });
+    }
 
     /// The first step of every command that signs, by a ledger that holds the
     /// key for no member: refused with the drive's page. A key of a member, a

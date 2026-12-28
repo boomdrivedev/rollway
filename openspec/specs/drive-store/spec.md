@@ -195,12 +195,17 @@ A drive that no account names SHALL have its own computer's ledger, which `timbe
 
 ### Requirement: timber answers on its socket, else by its command
 
-Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks an older protocol, it SHALL ask timber's command, `timber ledger entries --json` for the ledger. An answer that does not come SHALL be told with why, and never as a ledger that is not there.
+Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks an older protocol, it SHALL ask timber's command, `timber ledger entries --json` for the ledger. An answer that does not come SHALL be told with why, and never as a ledger that is not there. Rollway SHALL give timber's words as one line, with each character that controls a terminal or turns the text's direction as its escape.
 
 #### Scenario: No timber, or one that is too old
 
 - **WHEN** no process answers on timber's socket, and timber is not on the computer's PATH, or does not know the command
 - **THEN** the ledger does not read, the refusal says to install timber or to update it, and it does not say that there is no ledger
+
+#### Scenario: Words that control a terminal
+
+- **WHEN** timber answers `unreadable`, and its words hold an escape character
+- **THEN** the refusal shows it as `\u{1b}`, and no terminal obeys it
 
 #### Scenario: A process of an older protocol
 
