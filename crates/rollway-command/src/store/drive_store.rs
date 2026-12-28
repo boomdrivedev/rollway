@@ -17,7 +17,9 @@
 //! copy holds what its object held when the sync connected
 //! (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up). Where
 //! it does not in that time, the store goes on from the host's copy as it was
-//! last read, and [`DriveStore::behind`] says so, with since when. A planning
+//! last read, and [`DriveStore::behind`] says so, with since when. The store
+//! of a command that only reads is [`DriveStore::at_once`], and waits no
+//! longer than the cloud's usual time ([`super::cloud`]). A planning
 //! run acts on what it reads, so its store is [`DriveStore::from_source`],
 //! and is refused there instead, as millpond's tick is.
 //!
@@ -29,7 +31,8 @@
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -41,6 +44,7 @@ use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use tokio::sync::OnceCell;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -49,6 +53,7 @@ use weir_resident::health::{CaughtUp, SyncHealth};
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
+use super::cloud::{self, Wait, USUALLY_IN};
 use super::open::{self, Accounts, Build, Folders};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use super::{fields, query, spoken};
@@ -67,6 +72,12 @@ pub const PUSH_FOR: Duration = Duration::from_secs(30);
 /// to hold what the cloud holds: long enough for a sync token, a connection
 /// and a pull, and short enough for a person whose cloud does not answer.
 pub const PULL_FOR: Duration = Duration::from_secs(10);
+
+/// What a command says while it waits for the cloud's events.
+pub(crate) const ASKS: &str = "Waiting for the cloud to say what the drive's plan holds now.";
+
+/// What a command says while it waits for its own events to reach the cloud.
+const SENDS: &str = "Waiting for the cloud to take what this computer wrote.";
 
 /// The folder of Rollway's state that holds when each store was last read
 /// from its source, as timber's holds its own, beside weir's `stores/` and
@@ -220,8 +231,9 @@ pub enum WriteError {
 /// in the time that an opening waited.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Behind {
-    /// How long the opening waited.
-    pub within: Duration,
+    /// How long the opening waited, or none where the cloud was out of
+    /// reach.
+    pub within: Option<Duration>,
     /// When the copy last held what the cloud held, in RFC 3339, or none
     /// where no opening on this host found that it did.
     pub since: Option<String>,
@@ -365,6 +377,9 @@ impl Head {
     }
 }
 
+/// Tells a person one line at once.
+pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// The store of one drive: in Rollway's data folder or its state folder,
 /// whichever holds it, synced through the account whose `host.toml` names
 /// the drive.
@@ -393,6 +408,16 @@ pub struct DriveStore {
     not_judged: Arc<Mutex<Vec<PassedOver>>>,
     /// Whether an opening whose copy did not catch up is refused.
     needs_source: bool,
+    /// Whether the command only reads, and so waits no longer than the
+    /// cloud's usual time.
+    is_at_once: bool,
+    /// Whether the cloud was in reach, or why not, which each clone of the
+    /// store shares: a command tries that once.
+    reached: Arc<OnceCell<Result<(), String>>>,
+    /// Tells a person what the command waits for, where there is one to tell.
+    tells: Option<Tells>,
+    /// What was told, which each clone of the store shares: each once.
+    told: Arc<Mutex<BTreeSet<&'static str>>>,
 }
 
 /// An open store, with the tasks that its opening runs on and their stop.
@@ -813,6 +838,10 @@ impl DriveStore {
             behind: Arc::default(),
             not_judged: Arc::default(),
             needs_source: false,
+            is_at_once: false,
+            reached: Arc::default(),
+            tells: None,
+            told: Arc::default(),
         }
     }
 
@@ -857,9 +886,9 @@ impl DriveStore {
         match &self.folders {
             Ok(folders) => {
                 let source = &self.ledger;
-                source
-                    .read(folders, &self.drive, &self.build, self.held_for)
-                    .await
+                let wait = self.wait().await;
+                let read = source.read(folders, &self.drive, &self.build, self.held_for, wait);
+                self.telling_of(ASKS, read).await
             }
             Err(why) => Arc::new(Unread(why.clone())),
         }
@@ -890,6 +919,64 @@ impl DriveStore {
         DriveStore {
             needs_source: true,
             ..self
+        }
+    }
+
+    /// The same store for a command that only reads: where the cloud is out
+    /// of reach or does not answer in its usual time, each read goes on at
+    /// once from the copy as it was last read.
+    pub fn at_once(self) -> DriveStore {
+        DriveStore {
+            is_at_once: true,
+            ..self
+        }
+    }
+
+    /// The same store, which tells a person by `tells` what a command waits
+    /// for once the wait is longer than the cloud's usual time.
+    pub fn telling(self, tells: Tells) -> DriveStore {
+        DriveStore {
+            tells: Some(tells),
+            ..self
+        }
+    }
+
+    /// Awaits `wait`, an answer of the cloud, and tells `words` once it takes
+    /// longer than the cloud's usual time, and no words twice.
+    async fn telling_of<T>(&self, words: &'static str, wait: impl Future<Output = T>) -> T {
+        let Some(tells) = &self.tells else {
+            return wait.await;
+        };
+        let mut wait = std::pin::pin!(wait);
+        if let Ok(done) = tokio::time::timeout(USUALLY_IN, &mut wait).await {
+            return done;
+        }
+        let is_new = {
+            let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+            told.insert(words)
+        };
+        if is_new {
+            tells(words);
+        }
+        wait.await
+    }
+
+    /// How this command waits for an answer of the cloud. One that only reads
+    /// first tries whether the cloud is in reach, once.
+    async fn wait(&self) -> Wait {
+        if !self.is_at_once {
+            return Wait::Whole;
+        }
+        let accounts = self.accounts.as_ref();
+        let Some(attached) = accounts.and_then(|accounts| accounts.ledger_of(&self.drive)) else {
+            return Wait::Usual;
+        };
+        let reached = self
+            .reached
+            .get_or_init(|| cloud::reach(&attached.host_toml));
+        match reached.await {
+            Ok(()) => Wait::Usual,
+            Err(_) => Wait::None,
         }
     }
 
@@ -1061,7 +1148,7 @@ impl DriveStore {
         };
         match opened {
             Ok(store) => {
-                self.catch_up(&store).await;
+                self.catch_up(&store, ledger.is_unanswered()).await;
                 let holding = Holding {
                     store,
                     ledger,
@@ -1086,14 +1173,23 @@ impl DriveStore {
     }
 
     /// Waits up to `pull_for` for the host's copy to hold what the cloud
-    /// holds, and keeps when it did. Where it does not in time, the store is
+    /// holds, and keeps when it did; a command that only reads waits as
+    /// [`DriveStore::at_once`] says, and not at all where the cloud `is_silent`,
+    /// having left the ask for the ledger's head unanswered. Where the copy
+    /// does not catch up in time, the store is
     /// [`DriveStore::behind`], and no later opening of it waits again. A
     /// store with no backend is its own source and waits for nothing.
-    async fn catch_up(&self, store: &OpenStore) {
+    async fn catch_up(&self, store: &OpenStore, is_silent: bool) {
         if self.behind().is_some() {
             return;
         }
-        match store.caught_up(self.pull_for).await {
+        let wait = match self.wait().await {
+            Wait::Usual if is_silent => Wait::None,
+            wait => wait,
+        };
+        let since = self.last_read();
+        let within = wait.bound(self.pull_for, since.is_some());
+        match self.telling_of(ASKS, store.caught_up(within)).await {
             Ok(CaughtUp::NoBackend) => {}
             // A moment that is not kept leaves the one before it, so a later
             // read says less than it could and nothing untrue.
@@ -1101,11 +1197,19 @@ impl DriveStore {
                 let _ = self.keep_read(now());
             }
             Err(not) => {
+                let unreached = self
+                    .reached
+                    .get()
+                    .and_then(|reached| reached.as_ref().err());
+                let why = match unreached {
+                    Some(unreached) => format!("{unreached}; {not}"),
+                    None => not.to_string(),
+                };
                 let mut behind = self.behind.lock().unwrap_or_else(PoisonError::into_inner);
                 *behind = Some(Behind {
-                    within: self.pull_for,
-                    since: self.last_read(),
-                    why: not.to_string(),
+                    within: (wait != Wait::None).then_some(within),
+                    since,
+                    why,
                 });
             }
         }
@@ -1230,14 +1334,17 @@ impl DriveStore {
     /// Waits up to `push_for` for none of the store's events to wait on the
     /// cloud, where the store has a backend, and says whether one still does.
     async fn wait_for_push(&self, store: &OpenStore) -> Reached {
-        let started = Instant::now();
-        while waiting(store) > 0 {
-            if started.elapsed() >= self.push_for {
-                return Reached::Waits;
+        let pushed = async {
+            let started = Instant::now();
+            while waiting(store) > 0 {
+                if started.elapsed() >= self.push_for {
+                    return Reached::Waits;
+                }
+                tokio::time::sleep(LOOKS_EVERY).await;
             }
-            tokio::time::sleep(LOOKS_EVERY).await;
-        }
-        Reached::Store
+            Reached::Store
+        };
+        self.telling_of(SENDS, pushed).await
     }
 }
 

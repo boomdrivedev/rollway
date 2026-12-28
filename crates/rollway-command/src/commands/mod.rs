@@ -201,8 +201,8 @@ fn with_not_judged(store: &DriveStore, outcome: Outcome) -> Outcome {
 }
 
 /// `outcome` as the command that used `store` gives it: where the host's copy
-/// did not catch up with the cloud, its first line says so, with since when,
-/// and its JSON has `as_last_read`; and a refusal says it after its words,
+/// did not catch up with the cloud, its first line says so, with since when
+/// and how old that is, and its JSON has `as_last_read`; and a refusal says it after its words,
 /// since what it did not find can be in the cloud
 /// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
 fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
@@ -211,12 +211,23 @@ fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
     };
     let last = behind.since.as_ref().map_or_else(
         || "This host has never read all that the cloud holds".to_owned(),
-        |since| format!("It last held all that the cloud holds at {since}"),
+        |since| {
+            let old = OffsetDateTime::parse(since, &Rfc3339)
+                .map(|since| format!(", {} ago", follow::length(since, now())))
+                .unwrap_or_default();
+            format!("It last held all that the cloud holds at {since}{old}")
+        },
     );
-    let line = format!(
-        "As last read: this host's copy of the plan did not catch up with the cloud within {} seconds. {last}.",
-        behind.within.as_secs()
+    let why = behind.within.map_or_else(
+        || "the cloud can't be reached now".to_owned(),
+        |within| {
+            format!(
+                "this host's copy of the plan did not catch up with the cloud within {} seconds",
+                within.as_secs()
+            )
+        },
     );
+    let line = format!("As last read: {why}. {last}.");
     let mut refused = match outcome {
         Ok(mut answer) => {
             answer.text.insert_str(0, &format!("{line}\n"));

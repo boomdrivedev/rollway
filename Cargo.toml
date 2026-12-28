@@ -93,7 +93,7 @@ weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "6d8c5e7f017cd
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
 # The runtime that each read and each write of the store runs on, one
 # current-thread runtime a call, at the version weir takes.
-tokio = { version = "1", features = ["rt", "signal", "time"] }
+tokio = { version = "1", features = ["net", "rt", "signal", "sync", "time"] }
 # The tasks that a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }

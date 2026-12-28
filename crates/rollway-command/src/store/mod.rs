@@ -10,6 +10,7 @@
 //! write, and `acts` the signed acts of its log, each checked.
 
 pub mod acts;
+pub mod cloud;
 pub mod drive_store;
 pub mod materialize;
 pub mod open;
