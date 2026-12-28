@@ -77,6 +77,10 @@ const OWN: &str = "own";
 /// taken: its domain, its size and its root.
 const LAST: &str = "last.json";
 
+/// How often timber is asked again for the computer's own ledger, where
+/// another process took more of it during the read.
+const ASKS: usize = 4;
+
 /// What the person does where the computer's own ledger is not the one that
 /// Rollway took before.
 const RESTORE: &str = "restore timber's data folder from its backup";
@@ -804,8 +808,45 @@ fn of_computer(
     }
     let own = ledgers.join(OWN);
     let (of_drive, last) = (own.join(store_id(drive)), own.join(LAST));
-    let known = known(&own, &of_drive, &last)?;
-    let value = match (timber.ask(Question::Ledger), &known) {
+    let mut asks = 0..ASKS;
+    let (ledger, last_key) = loop {
+        let before = known(&own, &of_drive, &last)?;
+        let read = given_by(timber, &before, (&own, &last), words)?;
+        if keep_last(&own, &of_drive, &last, &before, &read.0)? {
+            break read;
+        }
+        if asks.next().is_none() {
+            return Err(format!(
+                "this computer's own ledger does not read: another process took more of it during each of {} reads; try again",
+                ASKS + 1
+            ));
+        }
+    };
+    let domain = ledger.domain().unwrap_or_default().to_owned();
+    hold_domain(&of_drive, Some(&domain), RESTORE).map_err(|why| {
+        format!("another ledger stands in the place of this computer's own: {why}")
+    })?;
+    // weir's reader counts a head only by the key of a machine that this
+    // ledger holds, and the store's own tree proves it.
+    let is_ours =
+        |head: &&weir_ledger::StoreHead| head.store == STORE && head.drive == drive.as_str();
+    let id = format!("own ledger {domain}");
+    Ok(AsRead {
+        is_own: true,
+        ..as_read(ledger, &id, last_key, is_ours)
+    })
+}
+
+/// This computer's own ledger as `timber` gives it now, with the number of its
+/// last entry of a key, judged by `words` as going on from `known`, which the
+/// file `last` of the folder `own` keeps; or why it does not read.
+fn given_by(
+    timber: &dyn Ask,
+    known: &Known,
+    (own, last): (&Path, &Path),
+    words: &Words,
+) -> Result<(weir_ledger::Ledger, u64), String> {
+    let value = match (timber.ask(Question::Ledger), known) {
         (Answer::Given(value), _) => value,
         (Answer::Absent(_), Known::Nothing) => return Err(NO_LEDGER.to_owned()),
         // timber's own words say to make a ledger, which is wrong for a lost one.
@@ -824,7 +865,7 @@ fn of_computer(
         })?;
     let of_keys = entries.iter().filter(|entry| is_of_a_key(&entry.name));
     let of_keys: Vec<u64> = of_keys.map(|entry| entry.number).collect();
-    let ledger = weir_ledger::Ledger::read_entries(entries, &known, words).map_err(refused)?;
+    let ledger = weir_ledger::Ledger::read_entries(entries, known, words).map_err(refused)?;
     if let Known::Domain(_) = known {
         return Err(format!(
             "{} is gone, which kept how far Rollway took this computer's own ledger, so nothing shows whether an entry was cut from the ledger since, such as a key's revocation: put the file back from a backup, or, where `timber ledger entries` shows each key that you added and each that you revoked, remove the folder {}, and Rollway takes the ledger as it is",
@@ -832,23 +873,9 @@ fn of_computer(
             own.display()
         ));
     }
-    let head = ledger.head();
-    let domain = ledger.domain().unwrap_or_default().to_owned();
-    keep_last(&last, &domain, &head)?;
-    hold_domain(&of_drive, Some(&domain), RESTORE).map_err(|why| {
-        format!("another ledger stands in the place of this computer's own: {why}")
-    })?;
-    let last_key = of_keys.into_iter().filter(|number| *number <= head.size);
-    let last_key = last_key.max().unwrap_or_default();
-    // weir's reader counts a head only by the key of a machine that this
-    // ledger holds, and the store's own tree proves it.
-    let is_ours =
-        |head: &&weir_ledger::StoreHead| head.store == STORE && head.drive == drive.as_str();
-    let id = format!("own ledger {domain}");
-    Ok(AsRead {
-        is_own: true,
-        ..as_read(ledger, &id, last_key, is_ours)
-    })
+    let size = ledger.head().size;
+    let last_key = of_keys.into_iter().filter(|number| *number <= size).max();
+    Ok((ledger, last_key.unwrap_or_default()))
 }
 
 /// Why this computer's own ledger is refused, in words that say which of the
@@ -946,39 +973,34 @@ fn last_taken(last: &Path) -> Result<Option<LastTaken>, String> {
     }
 }
 
-/// Keeps in the file `last` that this computer's own ledger, of `domain`, was
-/// taken up to `head`. It never goes back: where another process took more of
-/// the same ledger meanwhile, that stands, and where one took another ledger,
-/// this one is refused.
-fn keep_last(last: &Path, domain: &str, head: &HeadAt) -> Result<(), String> {
+/// Keeps in the file `last` that this computer's own ledger was taken as
+/// `ledger`, which was judged by what was known `before`; or answers that it
+/// did not, where another process kept more meanwhile. The read then goes on
+/// from nothing that is kept now: the other can hold a revocation that this
+/// one lacks, so the caller reads again.
+fn keep_last(
+    own: &Path,
+    of_drive: &Path,
+    last: &Path,
+    before: &Known,
+    ledger: &weir_ledger::Ledger,
+) -> Result<bool, String> {
     let unkept = |error: io::Error| {
         format!(
             "{} does not keep how far this computer's own ledger was taken: {error}",
             last.display()
         )
     };
-    let folder = last.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder).map_err(unkept)?;
+    std::fs::create_dir_all(own).map_err(unkept)?;
     // The lock goes with the file's handle.
     let lock = File::create(last.with_extension("lock")).map_err(unkept)?;
     lock.lock().map_err(unkept)?;
-    if let Some(taken) = last_taken(last)? {
-        if taken.domain != domain {
-            return Err(refused(weir_ledger::Unread::AnotherDomain {
-                pinned: taken.domain,
-                found: Some(domain.to_owned()),
-            }));
-        }
-        if taken.size == head.size && taken.root != head.root.to_string() {
-            return Err(refused(weir_ledger::Unread::NotFromLast {
-                last: *head,
-                size: taken.size,
-                root: Some(head.root),
-            }));
-        }
-        if taken.size >= head.size {
-            return Ok(());
-        }
+    if known(own, of_drive, last)? != *before {
+        return Ok(false);
+    }
+    let (domain, head) = (ledger.domain().unwrap_or_default(), ledger.head());
+    if matches!(before, Known::Last { head: taken, .. } if *taken == head) {
+        return Ok(true);
     }
     let taken = LastTaken {
         domain: domain.to_owned(),
@@ -986,12 +1008,12 @@ fn keep_last(last: &Path, domain: &str, head: &HeadAt) -> Result<(), String> {
         root: head.root.to_string(),
     };
     let keep = || {
-        let mut beside = tempfile::NamedTempFile::new_in(folder)?;
+        let mut beside = tempfile::NamedTempFile::new_in(own)?;
         serde_json::to_writer(&mut beside, &taken)?;
         beside.as_file().sync_all()?;
         beside.persist(last).map_err(|error| error.error)
     };
-    keep().map(|_| ()).map_err(unkept)
+    keep().map(|_| true).map_err(unkept)
 }
 
 /// The member for whom `ledger` holds `key` now, or why none is read. Each
@@ -1589,6 +1611,74 @@ mod tests {
         }
         std::fs::remove_dir_all(&own).unwrap();
         assert!(read_own(data.path(), whole.given()).is_ok());
+    }
+
+    /// timber, which answers once with `first`, while another process reads
+    /// the ledger that it then gives, `then`, into the data folder `data`.
+    struct Meanwhile<'a> {
+        data: &'a Path,
+        first: Mutex<Option<Answer>>,
+        then: Answer,
+    }
+
+    impl Ask for Meanwhile<'_> {
+        fn ask(&self, _: Question) -> Answer {
+            let first = self.first.lock().unwrap().take();
+            if first.is_some() {
+                let read = read_own(self.data, self.then.clone());
+                assert!(read.is_ok());
+            }
+            first.unwrap_or_else(|| self.then.clone())
+        }
+    }
+
+    /// Where another process takes the ledger during a read, the read goes on
+    /// from what that one kept: it holds a revocation that its own first
+    /// answer lacked, and a longer first answer with a changed entry does not
+    /// take the other's place. So it is on the first read of all.
+    #[test]
+    fn two_reads_at_once() {
+        let (owner, second) = (plain(1), plain(2));
+        let made = Log::made(&owner);
+        let shorter = made.clone().with_key(&second, &owner);
+        let revoked = shorter.clone().without_key(&owner, &second);
+        for is_first in [true, false] {
+            let data = tempfile::tempdir().unwrap();
+            if !is_first {
+                assert!(read_own(data.path(), made.given()).is_ok());
+            }
+            let read = |first: &Log, then: &Log| {
+                let timber = Meanwhile {
+                    data: data.path(),
+                    first: Mutex::new(Some(first.given())),
+                    then: then.given(),
+                };
+                of_computer(data.path(), &local(), &timber, &words())
+            };
+            let ledger = read(&shorter, &revoked).unwrap_or_else(|why| panic!("{why}"));
+            let held = ledger.holder(&owner.public_key()).unwrap().unwrap();
+            assert_eq!(held.until, Some(0));
+
+            let kept = std::fs::read(data.path().join("ledgers/own/last.json")).unwrap();
+            let taken: LastTaken = serde_json::from_slice(&kept).unwrap();
+            assert_eq!(taken.size, 3);
+        }
+
+        let data = tempfile::tempdir().unwrap();
+        let forked = made
+            .clone()
+            .with_machine(&plain(3), &owner)
+            .with_key(&second, &owner);
+        let timber = Meanwhile {
+            data: data.path(),
+            first: Mutex::new(Some(forked.given())),
+            then: shorter.given(),
+        };
+        let ledger = of_computer(data.path(), &local(), &timber, &words());
+        let ledger = ledger.unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(ledger.ledger.head().size, 2);
+        let refused = read_own(data.path(), forked.given()).err().unwrap();
+        assert!(refused.contains("was changed"), "{refused}");
     }
 
     /// A read that ends between the two files that it keeps leaves how far it

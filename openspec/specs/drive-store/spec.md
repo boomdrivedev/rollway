@@ -218,12 +218,17 @@ A computer's own ledger holds one person, its owner. By it, an act of a person S
 
 ### Requirement: A computer's own ledger goes on from the one last taken
 
-Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read, and SHALL keep `last.json` before the drive's digest.
+Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read, and SHALL keep `last.json` before the drive's digest. Where another process kept more of the ledger during a read, Rollway SHALL ask timber again and judge the answer by what is kept then.
 
 #### Scenario: A ledger that grew
 
 - **WHEN** Rollway took 2 entries of the ledger, and timber then gives those 2 and a third
 - **THEN** the ledger reads, and Rollway keeps the size and the root of the 3
+
+#### Scenario: Two reads at once
+
+- **WHEN** timber gives Rollway 2 entries of the ledger, and before Rollway keeps them another process takes a third, which revokes a key
+- **THEN** Rollway asks timber again, and the key is revoked in what it reads
 
 ### Requirement: A computer's own ledger that does not go on is refused
 
