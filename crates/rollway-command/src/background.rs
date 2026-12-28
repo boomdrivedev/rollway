@@ -17,6 +17,7 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
@@ -476,12 +477,15 @@ fn apart(
 pub const GIVE_HEAD: &str = "give-head";
 
 /// Starts `program`, a `rollway`, in `folder` to give timber the head of the
-/// store of `drive` ([`crate::heads`]), and does not wait for it.
+/// store of `drive` ([`crate::heads`]), and does not wait for it. It leads a
+/// process group of its own from its first moment: the command that starts it
+/// ends at once, and a terminal that closes then, or a caller that ends the
+/// command's group, would else end it before it gave the head.
 pub fn give_head(program: &Path, drive: &DriveId, folder: &Path) -> io::Result<()> {
     let variables = std::env::vars_os().map(|(name, _)| name);
     let mut gives = apart(program, drive, folder, variables);
     std::fs::create_dir_all(folder)?;
-    let mut child = gives.arg(GIVE_HEAD).spawn()?;
+    let mut child = gives.arg(GIVE_HEAD).process_group(0).spawn()?;
     // A run that follows a plan lives for hours and writes often, and each
     // child that ended stays in the system's table until it is waited for.
     std::thread::Builder::new().spawn(move || child.wait())?;
@@ -499,10 +503,10 @@ pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Resu
         .map_err(|error| format!("{} does not run: {error}", program.display()))
 }
 
-/// Takes this process, which [`begin`] or [`give_head`] started, into a
-/// session of its own, so that neither a hangup nor a Ctrl-C of the terminal
-/// reaches it.
-/// One that leads its process group already, as in a shell, stays.
+/// Takes this process, which [`begin`] started, into a session of its own, so
+/// that neither a hangup nor a Ctrl-C of the terminal reaches it. One that
+/// leads its process group already, as in a shell or from [`give_head`], stays
+/// in its session, whose terminal signals its group for neither.
 pub fn leaves_the_terminal() {
     let _ = rustix::process::setsid();
 }
@@ -638,6 +642,31 @@ mod tests {
         let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
         removed.sort_unstable();
         assert_eq!(variables, removed);
+    }
+
+    /// The process that gives a head gets the command of the drive, and leads
+    /// its own process group from its start, before it runs a line of its own.
+    #[test]
+    fn the_process_of_a_head_leads_its_own_group() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("rollway");
+        let script = "#!/bin/sh\necho $$ $(ps -o pgid= -p $$) \"$@\" > new\nmv new said\n";
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let heads = folder.path().join("heads");
+        give_head(&program, &local(), &heads).unwrap();
+        let ends = std::time::Instant::now() + Duration::from_secs(30);
+        let said = loop {
+            if let Ok(said) = std::fs::read_to_string(heads.join("said")) {
+                break said;
+            }
+            assert!(std::time::Instant::now() < ends, "it says nothing");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let said: Vec<&str> = said.split_whitespace().collect();
+        assert_eq!(said[0], said[1]);
+        assert_eq!(said[2..], ["--drive", "local", "give-head"]);
     }
 
     fn read(yes: i64) -> Read {
