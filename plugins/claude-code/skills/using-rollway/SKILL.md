@@ -238,6 +238,9 @@ rollway bolt policy <bolt> manual --place <place id>
   digits. Always give it. Without it, Rollway reads a member from the
   key of Rollway's settings, and you are not that member.
 - `manual` only adds a wait for a member's approval. No key signs it.
+  Where the bolt's merge is asked for on a drive with no cloud, it also
+  takes the ask back. The answer says whether that came in time, and its
+  JSON gives `merge` with `taken_back`.
 - A manual bolt keeps its policy. Rollway refuses any policy for it
   under the rule `bolt-manual`. Rollway refuses `auto` for an auto
   bolt under `policy-unchanged`, and a policy for a closed bolt under

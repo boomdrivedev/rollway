@@ -375,7 +375,7 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 

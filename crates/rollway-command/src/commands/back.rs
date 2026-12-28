@@ -7,7 +7,9 @@
 //! member asks for it, or an agent with its place. A drop is a member's act
 //! alone, signed on the host by their security key. It takes each queued
 //! unit that waits for the dropped one with it, and names each before the
-//! key signs. On a drive with no cloud each then starts the drive's run in
+//! key signs. A dropped bolt whose merge is asked for has the ask taken back
+//! first, and stays in the plan where the merge came before that
+//! ([`super::bolts::take_ask_back`]). On a drive with no cloud each then starts the drive's run in
 //! the background, as an approval does ([`super::watch`]).
 
 use std::path::Path;
@@ -18,12 +20,13 @@ use rollway_rules::signed::made;
 use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Standing, Unit};
 use serde_json::{json, Value};
 
+use super::bolts::TakenBack;
 use super::follow::{Change, What};
 use super::start::Session;
 use super::watch::Written;
 use super::{
     bolt_named, bolts, moment, next_command, policy, signing, time_of_day, waits_for_cloud, Answer,
-    Host, Refused, STATUS,
+    Host, Refused, FOLLOW, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v5, Event};
@@ -236,7 +239,15 @@ pub async fn drop(
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.\n");
     let removal = (v5::WorkRemoved::NAME, args);
     let event = signing::signed(signer.as_ref(), &head, &[], removal, &words, "the drop")?;
+    let whole = bolt.as_ref().filter(|_| work.kind == WorkType::Bolt);
+    let mut taken = match whole {
+        Some(bolt) => asked_back(host, bolt).await?,
+        None => None,
+    };
     let reached = host.store.write(&event).await?;
+    if let Some(bolt) = whole {
+        taken = bolts::take_later_ask_back(host, bolt, taken).await;
+    }
 
     let mut args = event.args();
     args["key"] = json!(sign::fingerprint(signer.public_key()));
@@ -247,6 +258,10 @@ pub async fn drop(
         return Ok(Written::alone(waits_for_cloud(&act, next, args)));
     }
     let mut text = format!("Dropped, signed at {time}: {named}; {with}.{last}\n");
+    if let Some(taken) = taken {
+        text.push_str(&format!("Of its merge: {}.\n", taken.words()));
+        args["merge"] = taken.json();
+    }
     let is_over = |bolt: &&Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
         held.is_some_and(|held| held.state == BoltState::Dropped)
@@ -259,6 +274,29 @@ pub async fn drop(
         }
     }
     Ok(goes_on(host, Answer { text, json: args }).await)
+}
+
+/// Takes back the ask for the merge of `bolt` before its drop is written, and
+/// gives what became of it, or none where none stood. The drop is refused
+/// where the bolt landed first, and where flume does not say whether it did.
+async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refused> {
+    let taken = bolts::take_ask_back(host, bolt).await;
+    let next = |what: &str| next_command(host, what);
+    let (words, next) = match taken.map_err(Refused::Words)? {
+        Some(taken @ TakenBack::TooLate) => (taken.words(), next(FOLLOW)),
+        Some(taken @ TakenBack::Unsure) => {
+            let again = format!(
+                "rollway drop --bolt {} --repository {}",
+                bolt.name, bolt.repository
+            );
+            (taken.words(), next(&again))
+        }
+        taken => return Ok(taken),
+    };
+    Err(Refused::Words(format!(
+        "nothing is dropped, for bolt {}: {words}; go on with: {next}",
+        bolt.name
+    )))
 }
 
 /// The launch whose end a drop of `bolt`, in the plan since `since`, answers:
@@ -312,7 +350,10 @@ mod tests {
 
     use super::*;
     use crate::commands::follow::follow;
-    use crate::commands::follow::world::{queued, screen, works, Step, World};
+    use crate::commands::follow::world::{
+        queued, screen, under_test, withdrawn, works, Step, World,
+    };
+    use crate::commands::run;
     use crate::commands::status::status;
     use crate::commands::support::{self, approved, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
@@ -478,6 +519,95 @@ mod tests {
             let answer = asked.unwrap().returned();
             assert_eq!(answer.json["member"], member_of(1));
             assert_eq!(logged(&kit).await.pop().unwrap(), "v5.WorkRetryRequested");
+        });
+    }
+
+    /// A member drops `the-bolt`, whose merge is under test, with a key made
+    /// in software.
+    async fn dropped(kit: &Kit, host: &mut Host) -> Result<Answer, Refused> {
+        let keys = SoftKeys::default();
+        let key = kit.state().join("id_ed25519_sk");
+        keys.make(&key, Made::Ed25519Sk);
+        host.keys = Box::new(keys);
+        let dropped = drop(host, Dropping::Bolt("the-bolt"), None, Some(&key)).await;
+        dropped.map(Written::returned)
+    }
+
+    /// The state of the plan's one bolt.
+    async fn state(host: &Host) -> BoltState {
+        host.store.read().await.unwrap().0.plan.bolts[0].state
+    }
+
+    /// A drop of a bolt whose merge is asked for takes the ask back by its
+    /// number, also where flume says only later that it is out, and nothing
+    /// asks for the merge again.
+    #[test]
+    fn a_bolt_dropped_while_its_merge_is_asked_for() {
+        for pending in [0, 2] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = under_test(&kit, true).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.withdrawn = vec![withdrawn()];
+                    state.pending = pending;
+                }
+                let answer = dropped(&kit, &mut host).await.unwrap();
+                assert!(
+                    answer.text.contains("taken back in time"),
+                    "{}",
+                    answer.text
+                );
+                assert_eq!(answer.json["merge"]["taken_back"], true);
+                assert_eq!(state(&host).await, BoltState::Dropped);
+                let logged = logged(&kit).await;
+                assert!(logged.contains(&"v5.BoltMergeCancelRequested".to_owned()));
+                run::run(&mut host, None).await.unwrap();
+                assert_eq!(world.calls("merge").len(), 2 + pending);
+            });
+        }
+    }
+
+    /// Where the merge came first, or flume does not say whether it did, the
+    /// drop is refused with that and the bolt stays in the plan.
+    #[test]
+    fn a_bolt_that_lands_before_its_drop() {
+        for (landed, words) in [(Some(B), "it has landed"), (None, "does not say yet")] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = under_test(&kit, true).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.landed = landed;
+                    state.pending = if landed.is_some() { 0 } else { usize::MAX };
+                }
+                let refused = dropped(&kit, &mut host).await;
+                let Err(Refused::Words(why)) = refused else {
+                    panic!("{refused:?}");
+                };
+                assert!(
+                    why.contains("nothing is dropped") && why.contains(words),
+                    "{why}"
+                );
+                assert_eq!(state(&host).await, BoltState::Open);
+                if landed.is_some() {
+                    run::run(&mut host, None).await.unwrap();
+                    assert_eq!(state(&host).await, BoltState::Closed);
+                }
+            });
+        }
+    }
+
+    /// With a flume that knows no `flume merge`, the drop says that the ask
+    /// stands.
+    #[test]
+    fn a_bolt_dropped_whose_ask_has_no_number() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, false).await;
+            assert_eq!(world.calls("retry").len(), 1);
+            let answer = dropped(&kit, &mut host).await.unwrap();
+            assert!(answer.text.contains("it can still land"), "{}", answer.text);
+            assert_eq!(answer.json["merge"]["taken_back"], false);
+            assert_eq!(world.calls("merge").len(), 0);
+            assert_eq!(state(&host).await, BoltState::Dropped);
         });
     }
 

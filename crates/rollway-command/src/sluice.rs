@@ -1,8 +1,10 @@
 //! What Rollway asks of sluice, the merge queue: that it takes a bolt's
 //! submission out of the queue, once a unit joined the bolt after the ask
-//! for its merge. flume submits a bolt and gives its submission's number,
-//! and has no command that takes the ask back, so Rollway asks the queue
-//! itself, and reads from flume's store that the submission is out.
+//! for its merge. flume takes back an ask that it holds by a number
+//! ([`crate::flume::merge`]). Rollway asks the queue itself only for one that
+//! flume holds by none: of a flume that knows no `flume merge`, of a place
+//! launched with no id, or by a person's own `flume retry`. It then reads
+//! from flume's store that the submission is out.
 
 use std::path::Path;
 use std::process::Command;

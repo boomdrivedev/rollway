@@ -395,7 +395,7 @@ While the merge of a bolt that is not held is asked for and one of its units is 
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
 
-A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge by `flume retry <place> --submission`, only where flume says that nobody asked and names no live fix of the bolt. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
+A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge only where flume says that nobody asked and names no live fix of the bolt. A place that stands, of any source's kind `bolt`, SHALL serve. Where flume refuses the place, no unit of the bolt SHALL start, and the answer SHALL give flume's words.
 
 #### Scenario: A bolt of two units
 
@@ -437,18 +437,83 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 - **WHEN** flume's store ends the bolt's place dropped
 - **THEN** no pass starts it again, and the answer gives the `flume launch` that does, with its repository's folder, the drive and the recipient
 
+### Requirement: A bolt's merge is asked for by a number
+
+The launch of a bolt's place SHALL give flume an id. A pass SHALL ask for the bolt's merge by `flume merge <id> --number <n> --head <commit>`, at the bolt's head, which an approval names where the bolt is manual. The number SHALL be one past the newest that flume's store holds for that launch or that Rollway's store wrote for the bolt. Where flume does not take the ask, the answer SHALL give flume's words.
+
+#### Scenario: A first ask
+
+- **WHEN** each unit of a bolt has ended, and flume's store holds no request of the bolt's launch
+- **THEN** flume is asked for the merge by the number 1 at the commit where the bolt's newest unit landed
+
+#### Scenario: An ask that flume rejected
+
+- **WHEN** flume rejects the request 1, and later passes run, each by a new process
+- **THEN** the merge is asked for once more, by the number 2
+
+### Requirement: No number of an ask is used for a second ask
+
+An ask at the same head that flume does not hold yet, or still works for, SHALL keep its number. A request that flume rejected, failed, canceled or found at another head SHALL be asked for again only by the next number, also by a run that starts anew.
+
+#### Scenario: A run that stopped before it asked flume
+
+- **WHEN** Rollway's store holds the ask 1 for a head, flume's store holds none, and a new run makes a pass
+- **THEN** flume is asked by the number 1
+
+#### Scenario: A number that a person used
+
+- **WHEN** flume's store holds a failed request 4 of the bolt's launch, and Rollway's store holds the ask 1
+- **THEN** the next ask is by the number 5
+
+### Requirement: An ask that flume holds by no number says so
+
+Where flume knows no `flume merge`, or holds no id of the launch of a bolt's place, a pass SHALL ask for the bolt's merge by `flume retry <place> --submission`, and SHALL say that no command of Rollway's takes the ask back. A launch whose id flume does not take SHALL be asked for again with none.
+
+#### Scenario: A flume with no requests to merge
+
+- **WHEN** each unit of a bolt has ended, and flume's store gives no requests to merge
+- **THEN** the merge is asked for by `flume retry`, and the record of the ask says that no command takes it back
+
+### Requirement: A command takes the ask for a bolt's merge back
+
+On a drive with no cloud, `rollway drop --bolt`, and `rollway bolt policy` with `manual`, SHALL take back the ask for the bolt's merge that stands: by `v5.BoltMergeCancelRequested`, and then by `flume merge <id> --number <n> --cancel`. The answer SHALL say whether that came in time, and with `--json` SHALL give it as `merge`, with `taken_back` and `words`.
+
+#### Scenario: A bolt set to manual while its merge is asked for
+
+- **WHEN** a bolt whose merge is under test is set to `manual`, and flume cancels the request
+- **THEN** the answer says that the ask was taken back in time, and the bolt waits for an approval of its head
+
+### Requirement: A bolt is dropped only where its merge did not come first
+
+Where flume holds the ask for a bolt's merge by a number, the bolt's drop SHALL be written only once flume says that the request is canceled. It SHALL be refused where the merge came first or where flume does not say which came first. Where flume holds the ask by no number, the drop SHALL say that the ask stands and that the bolt can still land.
+
+#### Scenario: A drop in time
+
+- **WHEN** a member drops a bolt whose merge is under test, and flume cancels the request
+- **THEN** the bolt is dropped, the answer says that the ask was taken back in time, and no pass asks for the merge again
+
+#### Scenario: A drop that came too late
+
+- **WHEN** a member drops a bolt whose merge is asked for, and flume says that the merge came before the cancel
+- **THEN** nothing is dropped, the refusal says that the bolt has landed, and the next pass closes the bolt
+
+#### Scenario: An ask with no number
+
+- **WHEN** a member drops a bolt whose merge was asked for by `flume retry`
+- **THEN** the bolt is dropped, and the answer says that the ask stands and that the bolt can still land
+
 ### Requirement: A pass takes the ask for a merge back for a new unit
 
-Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then ask sluice to withdraw the bolt's submission, as flume has no command that does. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
+Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
 
 #### Scenario: A unit added while the merge is under test
 
 - **WHEN** a yes adds a unit to a bolt whose merge is under test, and a follow runs
-- **THEN** sluice is asked once to withdraw the submission, the unit starts from the bolt's branch once flume shows the withdrawal, and the merge is asked for a second time after the unit has landed
+- **THEN** the ask is taken back once, by its number where flume holds one and else by sluice's withdrawal, the unit starts from the bolt's branch once flume shows the withdrawal, and the merge is asked for a second time after the unit has landed
 
 #### Scenario: A bolt that lands before its merge is taken back
 
-- **WHEN** a yes adds a unit to a bolt whose merge is asked for, and sluice refuses the withdrawal because the submission has landed
+- **WHEN** a yes adds a unit to a bolt whose merge is asked for, and the submission has landed before it is withdrawn
 - **THEN** the bolt closes at that landing, the unit starts nowhere, and a follow ends with exit 1 naming the unit and that its bolt has landed without it
 
 #### Scenario: A unit added to a bolt that has landed
@@ -682,7 +747,7 @@ With `--json`, each record of an agent SHALL give its facts as fields beside tho
 
 ### Requirement: Each call to flume ends at its limit
 
-Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, each launch at one hour, and each ask for a bolt's merge at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
+Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, each launch at one hour, and each ask for a bolt's merge, and each cancel of one by its number, at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
 
 #### Scenario: The limit of each call
 

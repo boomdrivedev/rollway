@@ -1894,6 +1894,7 @@ pub(super) mod world {
 
     use weir_bounded::{Halt, Stopped};
     use weir_resident::children::{Call, Ended};
+    use weir_resident::kit;
 
     use super::*;
     use crate::commands::support::{self, ROLLWAY};
@@ -1933,10 +1934,10 @@ pub(super) mod world {
         asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
-        /// The steps of the bolt `the-bolt` once sluice withdrew it.
+        /// The steps of the bolt `the-bolt` once it was withdrawn.
         pub(in crate::commands) withdrawn: Vec<Step>,
-        /// The commit at which the bolt `the-bolt` lands before sluice is
-        /// asked to withdraw it, or none.
+        /// The commit at which the bolt `the-bolt` lands before its
+        /// submission is withdrawn, or none.
         pub(in crate::commands) landed: Option<&'static str>,
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
@@ -1957,6 +1958,18 @@ pub(super) mod world {
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
         pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        /// Whether flume knows `flume merge`, and so keeps the id of each
+        /// launch and the requests to merge the bolt `the-bolt`.
+        pub(in crate::commands) merges: bool,
+        /// The id of the launch of each bolt's place, by the place's name.
+        ids: BTreeMap<String, String>,
+        /// The requests to merge, as flume's store gives them.
+        pub(in crate::commands) requests: Vec<Value>,
+        /// Why flume rejects the next request to merge, or none.
+        pub(in crate::commands) rejects: Option<&'static str>,
+        /// How many asks to cancel a request flume answers with no new
+        /// status, as the merge queue is not done with it.
+        pub(in crate::commands) pending: usize,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
         pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
@@ -2084,6 +2097,68 @@ pub(super) mod world {
             Ok(json!({"id": 1, "state": "withdrawn"}).to_string())
         }
 
+        /// The merge of the bolt's place `place` is asked for, and it goes
+        /// by its steps from then on.
+        fn submits(&mut self, place: &str) {
+            self.asked.push(place.to_owned());
+            let again = std::mem::take(&mut self.again);
+            if self.asked.len() > 1 && !again.is_empty() {
+                self.steps.insert(place.to_owned(), again);
+            } else {
+                self.again = again;
+            }
+        }
+
+        /// What `flume merge` does of the request `number` of `launch`: its
+        /// place is submitted at `head`, or, where that is none, withdrawn.
+        fn merge(&mut self, launch: &str, number: i64, head: Option<String>) -> Value {
+            let ids = self.ids.iter();
+            let place = ids.clone().find(|(_, id)| *id == launch);
+            let place = place.expect("a launch that flume holds").0.clone();
+            let is_it = |each: &Value| each["request_number"] == number;
+            let held = self.requests.iter().position(is_it);
+            let (at, is_new) = match held {
+                Some(at) => (at, false),
+                None => {
+                    self.requests.push(json!({
+                        "launch": launch, "request_number": number, "head": head,
+                        "canceled": head.is_none(), "statuses": [],
+                    }));
+                    (self.requests.len() - 1, true)
+                }
+            };
+            let says =
+                |status: &str, reason: Option<&str>| json!({"status": status, "reason": reason});
+            let status = match head {
+                Some(_) if !is_new => None,
+                Some(_) => Some(match self.rejects.take() {
+                    Some(why) => says("rejected", Some(why)),
+                    None => {
+                        self.submits(&place);
+                        says("queued", None)
+                    }
+                }),
+                None => {
+                    self.requests[at]["canceled"] = json!(true);
+                    if self.pending > 0 {
+                        self.pending -= 1;
+                        None
+                    } else if let Some(commit) = self.landed.take() {
+                        self.end(&place, "landed", Some(commit));
+                        self.steps.insert(place, vec![Step::Gone]);
+                        Some(says("merged", Some("The merge came before the cancel.")))
+                    } else {
+                        let steps = std::mem::take(&mut self.withdrawn);
+                        self.steps.insert(place, steps);
+                        Some(says("canceled", None))
+                    }
+                }
+            };
+            let statuses = self.requests[at]["statuses"].as_array_mut().unwrap();
+            statuses.extend(status);
+            self.requests[at].clone()
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
@@ -2138,6 +2213,9 @@ pub(super) mod world {
                     self.records.push(record);
                     let id = self.id_now(&place);
                     self.records[number - 1]["place"] = json!(id);
+                    if let Some(given) = after("--id").filter(|_| self.merges) {
+                        self.ids.insert(place.clone(), given);
+                    }
                     Ok(
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
@@ -2191,14 +2269,21 @@ pub(super) mod world {
                     }
                 }
                 "retry" => {
-                    self.asked.push(arguments[1].clone());
-                    let again = std::mem::take(&mut self.again);
-                    if self.asked.len() > 1 && !again.is_empty() {
-                        self.steps.insert(arguments[1].clone(), again);
-                    } else {
-                        self.again = again;
-                    }
+                    self.submits(&arguments[1]);
                     Ok(json!({"acted": {}}))
+                }
+                "store" => {
+                    let mut store = json!({"store": "flume_local", "drive": "local"});
+                    if self.merges {
+                        store["merge_requests"] = json!(self.requests);
+                    }
+                    Ok(json!({"stores": [store], "closed": []}))
+                }
+                "merge" => {
+                    assert!(self.merges, "this flume knows no merge");
+                    let number = after("--number").unwrap().parse().unwrap();
+                    let request = self.merge(&arguments[1], number, after("--head"));
+                    Ok(json!({"merge": {"drive": "local", "request": request}}))
                 }
                 other => panic!("flume {other} was asked"),
             }
@@ -2227,7 +2312,13 @@ pub(super) mod world {
                 )
             };
             let answer = match command.get_program().to_str().unwrap() {
-                "flume" => state.answers(&arguments).map(|answer| answer.to_string()),
+                "flume" => state.answers(&arguments).map(|mut answer| {
+                    let id = arguments.get(1).and_then(|place| state.ids.get(place));
+                    if let Some(place) = answer.pointer_mut("/status/places/0") {
+                        place["launch_id"] = json!(id);
+                    }
+                    answer.to_string()
+                }),
                 "git" => {
                     assert_eq!(arguments[0], "-C");
                     assert!(arguments[1].starts_with("/clones/"), "{arguments:?}");
@@ -2285,6 +2376,38 @@ pub(super) mod world {
             "stages": [{"name": "code", "state": "begun", "starts": starts}],
             "agent": {"program": "claude", "started": "yes"},
             "submission": {"read": "none"},
+        }))
+    }
+
+    /// The host of a test over a flume that `merges`, whose plan has the bolt
+    /// `the-bolt` with `first` landed and its merge under test.
+    pub(in crate::commands) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        world.0.lock().unwrap().merges = merges;
+        host.run = Box::new(world.clone());
+        let bolt = support::id(0xb1);
+        let first = support::unit(&support::id(0xc1), Some(&bolt), "first", &[]);
+        let made = [support::made_bolt(&bolt, "the-bolt")];
+        support::approved(&host, support::id(0xa1), &made, &[first]).await;
+        let landed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        world.goes("change--first", &[Step::Lands(landed)]);
+        world.goes("bolt--the-bolt", &[queued("1", json!("under_test"))]);
+        super::super::run::run(&mut host, None).await.unwrap();
+        let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--first");
+        super::super::run::run(&mut host, None).await.unwrap();
+        (host, world)
+    }
+
+    /// The status of the bolt `the-bolt` once its first submission was
+    /// withdrawn.
+    pub(in crate::commands) fn withdrawn() -> Step {
+        Step::Is(json!({
+            "submission": {
+                "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
+                "submits": 1, "verdict": "withdrawn",
+            },
+            "waiting_on": {"act": "retry", "why": "submission", "words": "it was withdrawn"},
         }))
     }
 
@@ -2356,8 +2479,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        at, begins_anew, between, queued, screen, support_now, terminal, ticks, works, Step, World,
-        FIX,
+        at, begins_anew, between, queued, screen, support_now, terminal, ticks, under_test,
+        withdrawn, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -2440,7 +2563,7 @@ mod tests {
                  started   second  from bolt/the-bolt\n\
                  code      second  a Claude begins, with the unit's words and the rule rollway-keeps-the-plan\n\
                  landed    second  bbbbbbb on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
+                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it; flume holds the ask by no number, so no command of Rollway's takes it back\n\
                  checks    bolt/the-bolt  Sluice tests it\n\
                  landed    bolt/the-bolt  ccccccc on main\n"
             );
@@ -2659,18 +2782,6 @@ mod tests {
         approved(host, id(0xa2), &[], &[second]).await;
     }
 
-    /// The status of the bolt `the-bolt` once sluice withdrew its first
-    /// submission.
-    fn withdrawn() -> Step {
-        Step::Is(json!({
-            "submission": {
-                "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
-                "submits": 1, "verdict": "withdrawn",
-            },
-            "waiting_on": {"act": "retry", "why": "submission", "words": "it was withdrawn"},
-        }))
-    }
-
     /// The number of each ask for a merge in the log, and of each cancel, in
     /// its order, by the event's name.
     async fn asks(kit: &Kit) -> Vec<String> {
@@ -2704,7 +2815,7 @@ mod tests {
                         "taken back bolt/the-bolt  a new unit joined it, so the ask for its merge is taken back",
                         "started   second  from bolt/the-bolt",
                         "landed    second  bbbbbbb on bolt/the-bolt",
-                        "merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it",
+                        "merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it; flume holds the ask by no number, so no command of Rollway's takes it back",
                         "landed    bolt/the-bolt  ccccccc on main",
                     ]
                 );
@@ -2723,6 +2834,97 @@ mod tests {
                 );
             });
         }
+    }
+
+    /// The arguments of `flume merge` past its launch: the request `number`,
+    /// at `head` or its cancel.
+    fn merge_of(number: &str, head: Option<&str>) -> Vec<String> {
+        let mut words = vec!["--number", number];
+        match head {
+            Some(head) => words.extend(["--head", head]),
+            None => words.push("--cancel"),
+        }
+        words.extend(["--drive", "local", "--json"]);
+        words.into_iter().map(str::to_owned).collect()
+    }
+
+    /// Each call of `flume merge`, past its launch, which is the one id that
+    /// the bolt's place was launched with.
+    fn merges(world: &World) -> Vec<Vec<String>> {
+        let launches = world.calls("launch");
+        let id = launches[0].iter().position(|each| each == "--id").unwrap();
+        let id = &launches[0][id + 1];
+        let calls = world.calls("merge").into_iter();
+        calls
+            .map(|call| {
+                assert_eq!(call[1], *id);
+                call[2..].to_vec()
+            })
+            .collect()
+    }
+
+    /// Of a flume that takes requests by number, a merge is asked for at the
+    /// bolt's head by the first number, taken back by that number for a new
+    /// unit, and asked for at the new head by the next.
+    #[test]
+    fn a_merge_asked_for_and_taken_back_by_its_number() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            assert_eq!(merges(&world), [merge_of("1", Some(A))]);
+            let second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+            approved(&host, id(0xa2), &[], &[second]).await;
+            world.goes("change--second", &[Step::Lands(B)]);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.withdrawn = vec![withdrawn()];
+                state.again = vec![queued("2", json!("under_test")), Step::Lands(C)];
+            }
+            let (said, outcome) = followed(&mut host).await;
+            assert!(said.contains("so Sluice is asked to merge it\n"), "{said}");
+            done(outcome);
+            assert_eq!(
+                merges(&world),
+                [
+                    merge_of("1", Some(A)),
+                    merge_of("1", None),
+                    merge_of("2", Some(B)),
+                ]
+            );
+            assert_eq!(world.calls("retry").len(), 0);
+            assert_eq!(world.calls("withdraw").len(), 0);
+        });
+    }
+
+    /// An ask that flume rejected is made again by the next number, by a run
+    /// that starts anew, and one that stands is never made twice.
+    #[test]
+    fn a_merge_that_flume_rejected() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.merges = true;
+                state.rejects = Some("the merge queue takes no work now");
+            }
+            one_unit(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("bolt--the-bolt", &[queued("1", json!("under_test"))]);
+            super::super::run::run(&mut host, None).await.unwrap();
+            let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--first");
+            let made = super::super::run::run(&mut host, None).await.unwrap();
+            assert!(
+                made.text.contains("the merge queue takes no work now"),
+                "{}",
+                made.text
+            );
+            for _ in 0..3 {
+                super::super::run::run(&mut host, None).await.unwrap();
+            }
+            assert_eq!(
+                merges(&world),
+                [merge_of("1", Some(A)), merge_of("2", Some(A))]
+            );
+        });
     }
 
     /// Where the bolt lands before its merge is taken back, it closes, and
@@ -2878,13 +3080,13 @@ mod tests {
                 "started   bolt/the-bolt  from main\n\
                  started   first  from bolt/the-bolt\n\
                  landed    first  aaaaaaa on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
+                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it; flume holds the ask by no number, so no command of Rollway's takes it back\n\
                  sent back bolt/the-bolt  #3 failed on main.\n\
                  waits     fix/the-bolt-1  at fix  Which one holds?: \
                  flume retry /places/fix--the-bolt-1 --stage fix --words \"<your answer>\" --repository /clones/rollway\n\
                  code      fix/the-bolt-1  a Claude works again\n\
                  landed    fix/the-bolt-1  bbbbbbb on bolt/the-bolt\n\
-                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it\n\
+                 merging   bolt/the-bolt  each unit has ended, so Sluice is asked to merge it; flume holds the ask by no number, so no command of Rollway's takes it back\n\
                  checks    bolt/the-bolt  Sluice tests it\n\
                  landed    bolt/the-bolt  ccccccc on main\n"
             );
