@@ -367,7 +367,7 @@ Where the store has a backend, a write SHALL wait for its events to reach the cl
 
 ### Requirement: A command begins from what the cloud holds
 
-Where the store has a backend, each read and each write of a command SHALL first wait, up to 10 seconds, until the host's copy holds every event that the store's object held when the sync connected. A planning run's commands SHALL do the same. A store with no backend SHALL wait for no pull (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+Where the store has a backend, each read and each write of a command SHALL first wait, up to 10 seconds, until the host's copy holds every event that the store's object held when the sync connected. A planning run's commands SHALL do the same. A command that only reads SHALL wait less, as the requirements of such a command say. A store with no backend SHALL wait for no pull (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
 
 #### Scenario: A unit that the cloud started
 
@@ -384,13 +384,40 @@ Where the store has a backend, each read and each write of a command SHALL first
 - **WHEN** `rollway plan` runs on a drive that no account's `host.toml` attaches
 - **THEN** it answers with no wait for a pull
 
+### Requirement: A command that only reads answers at once without the cloud
+
+`rollway plan`, `rollway show`, `rollway proposals` and `rollway status` only read. On a drive with the cloud, each SHALL first try one connection to the cloud, for up to 1,000 milliseconds. Where there is none, it SHALL answer from the copy as last read with no other wait. The sync SHALL ask the cloud for the newest events while the command reads.
+
+#### Scenario: A read with no network
+
+- **WHEN** no connection to the cloud can be made, and `rollway plan` runs on a drive whose copy caught up before
+- **THEN** it answers from the host's copy with no wait for a pull, and its first line says that the cloud can't be reached and how old the copy is
+
+### Requirement: A command that only reads waits the cloud's usual time
+
+Where a command that only reads has a connection to the cloud, it SHALL wait up to 2,000 milliseconds for the ledger's head, and up to 2,000 milliseconds for the copy to catch up. Where the first gets no answer, it SHALL NOT wait for the second. Where the host never read the one that it waits for, that wait SHALL be up to 10 seconds.
+
+#### Scenario: A read that the cloud answers in its usual time
+
+- **WHEN** the cloud answers the pull of `rollway plan` within 2,000 milliseconds
+- **THEN** the answer holds what the cloud held, and says nothing of a last reading
+
+### Requirement: A command that waits for the cloud says so
+
+Where a wait for the cloud's events, for its ledger's head or for a push lasts longer than 2,000 milliseconds, a command SHALL say on standard error what it waits for, each such thing once. With `--json`, and in a planning run, it SHALL say nothing of it.
+
+#### Scenario: A command that writes says that it waits
+
+- **WHEN** the cloud does not answer, and `rollway propose` runs
+- **THEN** it says after 2,000 milliseconds that it waits for the cloud, and waits on to the end of its bound
+
 ### Requirement: A copy that has not caught up answers as last read
 
-Where the host's copy does not catch up in that time, a command other than a planning run's SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
+Where the host's copy does not catch up in that time, a command other than a planning run's SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held and how long ago that is, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
 
 #### Scenario: A read while the cloud does not answer
 
-- **WHEN** the cloud answers no pull, and `rollway plan` runs on a drive whose copy caught up before
+- **WHEN** the cloud takes the connection and answers no pull, and `rollway plan` runs on a drive whose copy caught up before
 - **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
 
 ### Requirement: A planning run plans only from a copy that caught up

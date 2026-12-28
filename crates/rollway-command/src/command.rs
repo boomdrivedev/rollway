@@ -446,11 +446,13 @@ fn run(
         }
         command => command,
     };
-    runtime()?.block_on(dispatch(
-        &mut host(build, ledger, offset, drive, json),
-        json,
-        command,
-    ))
+    let runtime = runtime()?;
+    let mut host = host(build, ledger, offset, drive, json);
+    let outcome = runtime.block_on(dispatch(&mut host, json, command));
+    // A look for the cloud's address can go on in a thread of its own long
+    // after the store is shut, and the answer waits for none.
+    runtime.shutdown_background();
+    outcome
 }
 
 /// Prints `answer` to `out` at once, as text or as one line of JSON.
@@ -550,6 +552,16 @@ fn warn(words: &str) {
     let _ = out.flush();
 }
 
+/// Prints `words`, what a command waits for, to standard error at once, in the
+/// place of the last line where a terminal shows one.
+fn tell_wait(words: &str) {
+    let mut out = std::io::stderr();
+    let term = std::env::var_os("TERM");
+    let has_last = has_last_line(false, out.is_terminal(), term.as_deref());
+    let clears = if has_last { "\r\u{1b}[2K" } else { "" };
+    let _ = writeln!(out, "{clears}{words}");
+}
+
 /// The line of `words`, in yellow where `has_color` holds.
 fn warning(words: &str, has_color: bool) -> String {
     let words = crate::sheet::shown(words);
@@ -575,6 +587,11 @@ fn host(
     let store = match ledger {
         Some(ledger) => store.by_ledger(ledger),
         None => store,
+    };
+    let store = if json {
+        store
+    } else {
+        store.telling(Arc::new(tell_wait))
     };
     let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
@@ -651,10 +668,23 @@ fn variable(name: &str) -> Option<String> {
 }
 
 /// Runs `command` with `host`, and says where it read the host's copy of the
-/// plan as last read.
+/// plan as last read, which a command that only reads does at once where the
+/// cloud does not answer.
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
+    if only_reads(&command) {
+        host.store = host.store.clone().at_once();
+    }
     let outcome = dispatched(host, json, command).await;
     commands::as_read(&host.store, outcome)
+}
+
+/// Whether `command` only reads the drive's plan: it writes no act, asks for no
+/// signature and starts no work.
+fn only_reads(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Proposals { .. } | Command::Show { .. } | Command::Plan | Command::Status
+    )
 }
 
 /// Runs `command` with `host`.
@@ -815,7 +845,9 @@ mod tests {
 
     use super::*;
     use crate::commands::support::{self, id, no_bolt, AT, PLACE};
-    use crate::store::drive_store::PULL_FOR;
+    use crate::store::cloud::REACHED_IN;
+    use crate::store::drive_store::{ASKS, PULL_FOR};
+    use crate::store::open::tests::{attach, ROLLWAYS};
 
     /// The `v2.UnitStarted` of the unit `unit`, as the cloud's broker writes
     /// it.
@@ -887,10 +919,12 @@ mod tests {
             assert!(took >= bound && took < bound * 5, "{took:?}");
             let line = format!(
                 "As last read: this host's copy of the plan did not catch up with the cloud \
-                 within 1 seconds. It last held all that the cloud holds at {}.",
+                 within 1 seconds. It last held all that the cloud holds at {}, ",
                 since.trim()
             );
-            assert_eq!(plan.text.lines().next(), Some(line.as_str()));
+            let first = plan.text.lines().next().unwrap_or_default();
+            assert!(first.starts_with(&line), "{first}");
+            assert!(first.ends_with("s ago."), "{first}");
             assert!(plan.text.contains("tidy"), "{}", plan.text);
             let read = &plan.json["as_last_read"];
             assert_eq!(read["since"], since.trim());
@@ -902,7 +936,7 @@ mod tests {
             let command = Command::Show { named, full: false };
             match dispatch(&mut host, false, command).await {
                 Err(Refused::NotFound { words, .. }) => {
-                    assert!(words.ends_with(&line), "{words}");
+                    assert!(words.contains(&line), "{words}");
                 }
                 other => panic!("the show answered {other:?}"),
             }
@@ -918,10 +952,79 @@ mod tests {
             support::with_a_silent_cloud(&kit, &mut host);
             let plan = looked(&mut host, None).await;
             let line = plan.text.lines().next().unwrap_or_default();
-            assert!(line.contains("within 10 seconds"), "{line}");
+            assert!(line.contains("the cloud can't be reached now"), "{line}");
             assert!(line.ends_with("never read all that the cloud holds."));
             assert_eq!(plan.json["as_last_read"]["since"], Value::Null);
         });
+    }
+
+    /// With no way to the cloud, a command that only reads answers at once
+    /// from the copy, and its first line gives how old it is (drive-store, "A
+    /// read with no network").
+    #[test]
+    fn a_read_with_no_network() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (store, _cloud) = support::synced(&kit).await;
+            host.store = store;
+            let units = [no_bolt(&id(0xc1), "tidy")];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let accounts = kit.state().join("accounts");
+            attach(&accounts, "a", &[("local", ROLLWAYS)]);
+
+            let begun = Instant::now();
+            let plan = looked(&mut host, None).await;
+            assert!(begun.elapsed() < REACHED_IN, "{:?}", begun.elapsed());
+            let first = plan.text.lines().next().unwrap_or_default();
+            let line = "As last read: the cloud can't be reached now. It last held all";
+            assert!(first.starts_with(line), "{first}");
+            assert!(first.ends_with("s ago."), "{first}");
+            assert!(plan.text.contains("tidy"), "{}", plan.text);
+            let why = plan.json["as_last_read"]["why"].as_str().unwrap();
+            assert!(why.starts_with("no connection to 127.0.0.1:9"), "{why}");
+        });
+    }
+
+    /// A command that writes waits its whole bound for the cloud, and says so
+    /// once while it waits (drive-store, "A command that writes says that it
+    /// waits").
+    #[test]
+    fn a_command_that_writes_says_that_it_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::with_a_silent_cloud(&kit, &mut host);
+            let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let kept = Arc::clone(&told);
+            let store = host.store.clone();
+            let store = store.telling(Arc::new(move |words: &str| {
+                kept.lock().unwrap().push(words.to_owned());
+            }));
+            let begun = tokio::time::Instant::now();
+            for _ in 0..2 {
+                store.reading(|reading| reading.count()).await.unwrap();
+            }
+            assert!(begun.elapsed() >= PULL_FOR, "{:?}", begun.elapsed());
+            assert_eq!(*told.lock().unwrap(), [ASKS]);
+        });
+    }
+
+    /// The commands that only read, and some that do not.
+    #[test]
+    fn the_commands_that_only_read() {
+        for (args, reads) in [
+            (&["plan"][..], true),
+            (&["show"], true),
+            (&["proposals"], true),
+            (&["status"], true),
+            (&["approve"], false),
+            (&["drop"], false),
+            (&["run"], false),
+            (&["propose"], false),
+        ] {
+            let cli = Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied()));
+            let cli = cli.unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(only_reads(&cli.command), reads, "{args:?}");
+        }
     }
 
     /// A drive with no cloud waits for no pull, says nothing of one and keeps

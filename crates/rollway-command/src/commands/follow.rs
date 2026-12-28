@@ -219,7 +219,7 @@ pub(super) fn silence() -> String {
 }
 
 /// The time from `began` to `now` as a person reads it.
-fn length(began: OffsetDateTime, now: OffsetDateTime) -> String {
+pub(super) fn length(began: OffsetDateTime, now: OffsetDateTime) -> String {
     let seconds = (now - began).whole_seconds().max(0);
     let (minutes, hours) = (seconds / 60, seconds / 3600);
     if hours > 0 {

@@ -42,6 +42,7 @@ use weir_tree::TreeHash;
 
 use crate::commands::now;
 use crate::sign::PublicKey;
+use crate::store::cloud::Wait;
 use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
@@ -90,6 +91,12 @@ pub trait Ledger: Send + Sync {
     /// now; none where it did, and where nothing is read.
     fn as_last_read(&self) -> Option<AsLastRead> {
         None
+    }
+
+    /// Whether the cloud left the ask for a head without an answer for as long
+    /// as the read waited.
+    fn is_unanswered(&self) -> bool {
+        false
     }
 
     /// The sizes of the store's heads on which this read's answers turn, each
@@ -299,6 +306,7 @@ struct OfAccount {
     named: String,
     heads: Heads,
     as_last_read: Option<AsLastRead>,
+    is_unanswered: bool,
 }
 
 impl Ledger for OfAccount {
@@ -315,6 +323,10 @@ impl Ledger for OfAccount {
 
     fn as_last_read(&self) -> Option<AsLastRead> {
         self.as_last_read.clone()
+    }
+
+    fn is_unanswered(&self) -> bool {
+        self.is_unanswered
     }
 
     fn turns_on(&self) -> Vec<u64> {
@@ -380,13 +392,14 @@ impl Source {
 
     /// The ledger of `drive`, whose copy lies in Rollway's `folders` and
     /// opens with `build`, trying again for up to `held_for` while another
-    /// process holds it.
+    /// process holds it, and waits for the cloud's newest head as `wait` says.
     pub async fn read(
         &self,
         folders: &Folders,
         drive: &DriveId,
         build: &Build,
         held_for: Duration,
+        wait: Wait,
     ) -> Arc<dyn Ledger> {
         let (accounts, kept) = match self {
             Source::Given(ledger) => return ledger.clone(),
@@ -402,6 +415,7 @@ impl Source {
                 let store = Store {
                     drive,
                     is_synced: accounts.naming(drive).is_some(),
+                    wait,
                 };
                 match of_account(folders, store, build, attached, &words(), held_for).await {
                     Ok(ledger) => Arc::new(ledger),
@@ -429,6 +443,8 @@ struct Store<'a> {
     /// Whether the store has an object in the cloud, which alone then writes
     /// its heads. Any host of the account can write a head that names itself.
     is_synced: bool,
+    /// How the read waits for the cloud's newest head.
+    wait: Wait,
 }
 
 /// The ledger of the account that `attached` names, read by `words` for
@@ -543,7 +559,22 @@ async fn read_copy(
     // says where the copy never took one. A head that was given and is not
     // the copy's says that the two do not agree, and then nothing says which
     // of them holds the members' keys.
-    let taken = copy.take_ledger_head(words.head(), WITHIN).await;
+    let since = last_read(state, copy.id());
+    let within = store.wait.bound(WITHIN, since.is_some());
+    let take = copy.take_ledger_head(words.head(), within);
+    // weir bounds the wait for the copy by `within`, and its calls by a limit
+    // of its own, so a shorter wait ends both here.
+    let taken = if within < WITHIN {
+        let taken = tokio::time::timeout(within, take).await;
+        taken.unwrap_or_else(|_| {
+            Err(HeadError::AtLimit {
+                store: copy.id().to_owned(),
+                limit: within,
+            })
+        })
+    } else {
+        take.await
+    };
     if let Err(error @ (HeadError::Refused(_) | HeadError::NotChecked { .. })) = &taken {
         return Err(error.to_string());
     }
@@ -554,10 +585,9 @@ async fn read_copy(
             let _ = keep_read(state, copy.id(), now());
             None
         }
-        Ok(HeadTake::NoSnapshot) | Err(_) => Some(AsLastRead {
-            since: last_read(state, copy.id()),
-        }),
+        Ok(HeadTake::NoSnapshot) | Err(_) => Some(AsLastRead { since }),
     };
+    let is_unanswered = matches!(taken, Err(HeadError::AtLimit { .. }));
     let ledger = weir_ledger::Ledger::read(copy, words).map_err(|unread| match &taken {
         Err(error) => format!("{unread}: {error}"),
         Ok(_) => unread.to_string(),
@@ -603,6 +633,7 @@ async fn read_copy(
         ),
         ledger: Arc::new(ledger),
         as_last_read,
+        is_unanswered,
     })
 }
 
@@ -872,6 +903,7 @@ mod tests {
             let store = Store {
                 drive: &drive,
                 is_synced: true,
+                wait: Wait::Whole,
             };
             let (folders, build) = (folders(&kit), build());
             let read = || {
