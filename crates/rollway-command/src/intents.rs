@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use rollway_rules::owners::ClaimIntents;
 use rollway_rules::{Proposal, Serves, Standing};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -106,23 +107,32 @@ impl Intents {
         }
     }
 
+    /// The intents of each claim that Boom gave them for.
+    pub fn of_claims(&self) -> Vec<ClaimIntents> {
+        let of = self.of.iter().map(|(claim, served)| ClaimIntents {
+            claim: claim.clone(),
+            intents: served.iter().map(|each| each.intent.clone()).collect(),
+        });
+        of.collect()
+    }
+
     /// The intents of the unit `unit` of the plan, which names `claims`: those
     /// of its claims, where Boom gave them for each, else those of its part of
     /// an approved proposal of `standing`.
     pub fn of_unit(&self, standing: &Standing, unit: &str, claims: &[String]) -> Purpose {
-        self.of_claims(claims, || standing.intents_beside(unit))
+        self.purpose_of(claims, || standing.intents_beside(unit))
     }
 
     /// The intents of the unit `unit` of `proposal`, as its sheet shows them:
     /// those of its claims `claims`, where Boom gave them for each, else those
     /// that the proposal's own parts name for it.
     pub fn of_proposed(&self, proposal: &Proposal, unit: &str, claims: &[String]) -> Purpose {
-        self.of_claims(claims, || proposal.intents_named(unit))
+        self.purpose_of(claims, || proposal.intents_named(unit))
     }
 
     /// The intents of `claims`, where Boom gave them for each, else those that
     /// `parts` names.
-    fn of_claims<'a>(&self, claims: &[String], parts: impl FnOnce() -> Vec<&'a str>) -> Purpose {
+    fn purpose_of<'a>(&self, claims: &[String], parts: impl FnOnce() -> Vec<&'a str>) -> Purpose {
         let given: Option<Vec<&Vec<Served>>> =
             claims.iter().map(|claim| self.of.get(claim)).collect();
         if let Some(given) = given {

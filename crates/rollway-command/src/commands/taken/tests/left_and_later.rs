@@ -216,8 +216,9 @@ fn a_unit_in_each_state() {
 }
 
 /// A unit that the proposal itself touches: one that it adds on an older
-/// version, and a queued one of the plan that it changes to the rule's version
-/// or drops.
+/// version, and a queued one of the plan that it changes to the rule's
+/// version, moves or drops. A part sent back starts its own run, which asks
+/// what becomes of each unit of the part, so the rule is later for every other.
 #[test]
 fn a_unit_that_the_proposal_touches() {
     const LATER: Outcome = Outcome::Left(Until::AWaitingProposalHasEnded);
@@ -228,9 +229,9 @@ fn a_unit_that_the_proposal_touches() {
         (Does::Move, OLDER, LATER, LATER),
         (Does::Drop, OLDER, LATER, LATER),
     ] {
-        for (proposes, outcome) in [
-            (Proposes::Waits, waits),
-            (Proposes::PartSentBack, sent_back),
+        for (proposes, outcome, found) in [
+            (Proposes::Waits, waits, waits),
+            (Proposes::PartSentBack, sent_back, Outcome::Answered),
         ] {
             let of_plan = if does == Does::Add {
                 Vec::new()
@@ -240,9 +241,42 @@ fn a_unit_that_the_proposal_touches() {
             let standing = standing(of_plan, proposes, proposed(does, queued(rule)));
             let at = format!("{does:?}, {proposes:?}");
             assert_eq!(by_waiting(&standing), outcome, "waiting: {at}");
-            assert_eq!(by_find(&standing), outcome, "find: {at}");
+            assert_eq!(by_find(&standing), found, "find: {at}");
         }
     }
+}
+
+/// A unit that names the rule and that a cancel for another rule ended: once
+/// its proposal is approved, the rule waits again and the next find has it as
+/// new work, though a run planned it before.
+#[test]
+fn the_other_rule_of_a_cancelled_unit() {
+    let of_plan = unit(0xc1, "greet", NEWER, UnitState::Dropped);
+    let cancelled = proposed(Does::Drop, of_plan.clone());
+    let mut standing = standing(vec![of_plan], Proposes::Waits, cancelled);
+    standing.proposals[0].state = ProposalState::Approved;
+    let (units, a_proposal_waits) = units(&standing, ROLLWAY);
+    assert_eq!(units[0].state, Some(UnitIs::DroppedByPlan));
+    assert!(!a_proposal_waits);
+    let given = Given {
+        rules: vec![Accepted {
+            rule: NEWER.to_owned(),
+            binds: Binds::WholeSystem,
+            accepted_in: None,
+            intents: Vec::new(),
+            held_in: Vec::new(),
+        }],
+        repositories: vec![ROLLWAY.to_owned()],
+        units,
+        runs: vec![Run {
+            repository: ROLLWAY.to_owned(),
+            rules: vec![NEWER.to_owned()],
+            came_to: CameTo::WrotePlan,
+        }],
+        ..Given::default()
+    };
+    assert_eq!(waiting(&given).rules[0].is, Is::Waits);
+    assert_eq!(by_find(&standing), Outcome::Answered);
 }
 
 /// Each set of states of a rule's intents, for a rule that held before and one

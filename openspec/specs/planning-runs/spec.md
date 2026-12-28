@@ -318,9 +318,18 @@ The run SHALL write one `v5.ProposalPartsSet` for each proposal that it makes, a
 - **WHEN** a waiting proposal's parts set puts its one unit in member A's part, and the answers join a unit of member B's intent to it
 - **THEN** the new parts set gives A's part with the earlier unit and B's part with the new unit
 
+### Requirement: A cancelled unit's other rules wait again
+
+A rule that a cancelled unit named and that was not due SHALL get no reason from the run. Once the cancel is approved it SHALL wait for a plan again, unless another unit names it.
+
+#### Scenario: A unit of two rules
+
+- **WHEN** a unit names a rule with a new version and a rule that did not change, and a run cancels it
+- **THEN** the reason of the cancel is said for the first rule alone, and the second waits again once the proposal is approved
+
 ### Requirement: A sent-back part's new units are placed again
 
-The walk SHALL take no claim as covered by a unit that a waiting proposal adds and that is in a part whose send back stands. Each claim that only such units covered SHALL ask where its unit goes, with each such part's owner, its units' names and the send back's notes. For each such claim that the answers place, the run SHALL drop each such unit that names it before it joins the new work.
+The walk SHALL take no claim as covered by a unit that a waiting proposal adds and that is in a part whose send back stands. Each claim that only such units covered SHALL ask where its unit goes, with each such part's owner, its units' names and the send back's notes. For each such claim that an answer gives a unit, new or of the plan, or says to need no work, the run SHALL drop each such unit that names it before it joins the new work.
 
 #### Scenario: The walk asks again with the notes
 
@@ -331,6 +340,52 @@ The walk SHALL take no claim as covered by a unit that a waiting proposal adds a
 
 - **WHEN** the answers place that claim in an open bolt of the plan, and `rollway planning propose` runs
 - **THEN** one commit of the store holds the drop of the sent-back unit, the new unit added in the open bolt, and the proposal's parts set, and A's part then waits on a member
+
+### Requirement: A unit that a sent-back part changed, moved or dropped is asked of again
+
+A queued unit of the plan that a waiting proposal changes, moves or drops in a part whose send back stands SHALL stand for the run as the plan holds it. Where it names a claim of the brief, at whatever version, the walk SHALL ask once what becomes of it, also where another unit covers the claim, with the part's owner, who sent it back and the notes. It SHALL ask at the first claim that the unit names at another version, else at the first that it names.
+
+#### Scenario: A sent-back move
+
+- **WHEN** a waiting proposal moves a queued unit to another bolt, that part is sent back, and the find reads a brief with the claim that the unit names at the brief's version
+- **THEN** `questions.json` asks what becomes of the unit, and gives it in the bolt that the plan holds it in
+
+### Requirement: The answer about a unit of a sent-back part replaces what the part did
+
+What an answer makes of such a unit SHALL take the place of what the part made of it, starting from the unit as the plan holds it. Where the part neither drops the unit nor gives it other claims or words than the answer, the run SHALL give the proposal the changes of its bolt, name, kind, points and waits that differ. Else it SHALL drop the unit where the part has not, and add it again under a new id, in the same parts, with each wait on it moved to the new one.
+
+#### Scenario: A sent-back change
+
+- **WHEN** a part that changes a queued unit's words is sent back, and the unit is amended
+- **THEN** the proposal drops the unit and adds one of its name, in its bolt and its part, with the words of the answer and the claim's version, and the part waits on a member
+
+#### Scenario: A sent-back drop
+
+- **WHEN** a part that drops a queued unit is sent back, and the unit is kept
+- **THEN** the proposal adds one of its name, with its words, its points and its bolt as the plan holds them
+
+#### Scenario: A sent-back move that is kept
+
+- **WHEN** a part that moves a queued unit is sent back, and the unit is kept
+- **THEN** the proposal moves the same unit back to its bolt, and changes nothing else
+
+### Requirement: A unit of a sent-back part that ends stays dropped
+
+A split and a cancel of a unit that a sent-back part changed, moved or dropped SHALL leave it dropped. An answer that leaves a unit waiting for one that the proposal drops SHALL clash as `refused`.
+
+#### Scenario: A kept unit that waits for a cancelled one
+
+- **WHEN** a sent-back part holds two units, the first waits for the second, and the answers keep the first and cancel the second
+- **THEN** the run clashes as `refused` with both questions, and changes nothing
+
+### Requirement: A run is given a sent-back part whole, with its note once
+
+`given.md`, and `questions.json` where a question is of a unit that such a part changed, moved or dropped, SHALL each hold the part once and whole: its owner, the member who sent it back where the ledger says who, their note word for word, and each unit that it adds, changes, moves or drops, as the plan holds it and as the part had it. A proposal of several due repositories SHALL give its parts under the first of them alone.
+
+#### Scenario: One part with an add, a change, a move and a drop
+
+- **WHEN** a part that adds one unit, changes one, moves one and drops one is sent back with a note, and the find runs
+- **THEN** each of the two files holds the note once with the member who wrote it and all four units, and the answers and the session's plan replace what the part did to each
 
 ### Requirement: A run whose brief names no place takes its place from flume
 
@@ -389,7 +444,7 @@ Where flume runs none of the brief's kinds in a due repository whose rules a mod
 
 ### Requirement: The session is given each open bolt whole
 
-`given.md` SHALL give each open bolt of a due repository with its goal, its state, its owner and the paths that its branch has changed, each of its units with its words, its state, its rules and its waits, and each waiting proposal with the notes of a send back. A bolt that a waiting proposal makes SHALL be there as an open one.
+`given.md` SHALL give each open bolt of a due repository with its goal, its state, its owner and the paths that its branch has changed, each of its units with its words, its state, its rules and its waits, and each waiting proposal with each part that was sent back. A bolt that a waiting proposal makes SHALL be there as an open one.
 
 #### Scenario: A plan with open bolts
 
@@ -439,7 +494,7 @@ The find SHALL mark each open bolt of a due repository with a unit that names a 
 
 ### Requirement: The find sorts each due rule
 
-A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, and left out where one names it at the brief's version. `found.json` SHALL give each unit that stays on another version of a due rule with why no question asks of it: it has started or came back, or a proposal waits in its repository.
+A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, and left out where one names it at the brief's version. `found.json` SHALL give each unit that stays on another version of a due rule with why no question asks of it: it has started or came back, or a proposal waits in its repository. A rule that a unit names which a sent-back part changes, moves or drops SHALL be changed where the unit is asked of at it, at whatever version.
 
 #### Scenario: A started unit
 
@@ -448,16 +503,16 @@ A rule SHALL be new where no unit in work or waiting for a yes names it, changed
 
 ### Requirement: The find counts a unit that a proposal touches both ways
 
-A unit that a waiting proposal touches SHALL count both as the proposal leaves it and as the plan holds it. One that a part sent back adds SHALL NOT count, and one that such a part changes SHALL make no rule hold as the proposal leaves it.
+A unit that a waiting proposal touches SHALL count both as the proposal leaves it and as the plan holds it. One that a part sent back adds SHALL NOT count, and one that such a part changes, moves or drops SHALL count as the plan holds it alone.
 
 #### Scenario: A sent-back change to the due version
 
 - **WHEN** a waiting proposal changes a queued unit to the version of a due rule, and that part is sent back
-- **THEN** the rule is changed, and `found.json` gives the unit as one that stays
+- **THEN** the rule is changed, and a packet asks what becomes of the unit
 
 ### Requirement: Changed work is asked in packets
 
-`questions.json` SHALL ask of each queued unit on another version of a due rule, that no proposal waits on, what becomes of it, and nothing else. The questions of one bolt SHALL follow each other. Each SHALL give the lines that differ between the two versions, and why the change crosses a context's edge, where the rule binds two contexts or more or changed under units of two repositories.
+`questions.json` SHALL ask what becomes of each queued unit on another version of a due rule where no proposal waits in its repository, and of each that a sent-back part changes, moves or drops, and nothing else. The questions of one bolt SHALL follow each other. Each SHALL give the lines that differ between the two versions, and why the change crosses a context's edge, where the rule binds two contexts or more or changed under units of two repositories.
 
 #### Scenario: What a packet asks
 

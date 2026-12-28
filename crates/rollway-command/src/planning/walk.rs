@@ -10,11 +10,14 @@
 //! unit that names it at another version asks what becomes of the unit,
 //! and one that started or came back is listed in flight
 //! (a-changed-claim-reaches-work-in-flight-as-an-amendment); any other
-//! asks which unit makes it hold, and in which bolt. A unit that a waiting
-//! proposal adds in a part whose send back stands covers no claim, and the
-//! question of a claim that only such units covered gives each such part's
-//! owner, the units and the send back's notes
-//! (a-planning-run-places-a-sent-back-parts-new-units-again).
+//! asks which unit makes it hold, and in which bolt.
+//!
+//! A part of a waiting proposal whose send back stands is planned again whole.
+//! A unit that it adds covers no claim, so its claim asks for a unit again. A
+//! queued unit that it changes, moves or drops stands as the plan holds it,
+//! and asks what becomes of it. Each such question gives the part's owner, its
+//! units that the question is about and the send back's note
+//! (a-proposal-takes-a-yes-for-each-owners-part).
 
 use std::collections::BTreeSet;
 
@@ -43,6 +46,34 @@ pub struct Questions {
     /// The units that have started, or that came back, and name a claim of the
     /// brief at another version.
     pub in_flight: Vec<InFlight>,
+    /// For the packets of version 3, each part that was sent back and whose
+    /// units they ask of, whole and once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent_back: Vec<BackPart>,
+}
+
+/// A part of a waiting proposal that was sent back, whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackPart {
+    /// The member whose part it is, or none for the part of no owner.
+    pub owner: Option<String>,
+    /// The member who sent it back, or none where nothing says who.
+    pub by: Option<String>,
+    /// What they wrote, word for word.
+    pub note: String,
+    pub units: Vec<BackUnit>,
+}
+
+/// A unit of a part that was sent back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackUnit {
+    pub does: Does,
+    /// The unit as it stands in the plan, or none for one that the part adds.
+    pub was: Option<WholeUnit>,
+    /// The unit as the part had it, or none for one that it drops.
+    pub now: Option<WholeUnit>,
 }
 
 /// One short question for a small model.
@@ -72,9 +103,10 @@ pub struct Question {
     /// the repository, with why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
-    /// For a `place` question of a claim that only units of sent-back
-    /// parts named, each such part with those units and its notes; absent
-    /// where none.
+    /// Each sent-back part that the question is about, with its notes and its
+    /// units: for `place`, those that alone named the claim, and for
+    /// `version`, the question's own unit. Absent where none, and in a packet
+    /// of version 3, whose parts are in `sent_back`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub back: Vec<Back>,
     /// For a packet of version 3, the lines that differ between the version
@@ -87,13 +119,15 @@ pub struct Question {
     pub crosses: Option<String>,
 }
 
-/// A part of a waiting proposal whose send back stands: its owner, the
-/// names of its units that the proposal adds and that name the question's
-/// claim, and the send back's notes.
+/// A part of a waiting proposal whose send back stands: its owner, the member
+/// who sent it back where that is known, the names of its units that the
+/// question is about, and the send back's notes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Back {
     pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     pub units: Vec<String>,
     pub notes: String,
 }
@@ -178,15 +212,55 @@ pub fn record_name(cited: &str) -> &str {
     cited.rsplit_once('@').map_or(cited, |(name, _)| name)
 }
 
-/// A part of a waiting proposal whose send back stands: its owner, the
-/// units of it that the proposal adds, the ids of those of the plan that it
-/// changes or moves, and the send back's notes.
+/// A part of a waiting proposal whose send back stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentBack {
-    pub owner: Option<String>,
+    /// The units that it adds.
     pub units: Vec<ProposedUnit>,
-    pub changes: Vec<String>,
-    pub notes: String,
+    /// The units of the plan that it changes, moves or drops, as it has them.
+    pub touched: Vec<ProposedUnit>,
+    /// The part whole, as a model is given it.
+    pub whole: BackPart,
+}
+
+impl SentBack {
+    /// The part with its units named `units`, as a question gives it.
+    fn about(&self, units: Vec<String>) -> Back {
+        Back {
+            owner: self.whole.owner.clone(),
+            by: self.whole.by.clone(),
+            units,
+            notes: self.whole.note.clone(),
+        }
+    }
+}
+
+/// The ids of the queued units of `standing` that a part of `back` changes,
+/// moves or drops. Each stands as the plan holds it, and its run says what
+/// becomes of it.
+pub fn stands_again(standing: &Standing, back: &[SentBack]) -> BTreeSet<String> {
+    let touched = back.iter().flat_map(|part| &part.touched);
+    let is_queued = |unit: &&ProposedUnit| {
+        let held = standing.plan.unit(&unit.id);
+        held.is_some_and(|held| held.state == UnitState::Queued)
+    };
+    let queued = touched.filter(is_queued);
+    queued.map(|unit| unit.id.clone()).collect()
+}
+
+/// The claim of `claims`, those of one repository of the brief, at which the
+/// one question about `unit`, which a sent-back part touches, is asked: the
+/// first planned one that the unit names at another version, else the first
+/// that it names.
+pub fn asked_at<'a>(claims: &'a [Claim], unit: &Unit) -> Option<&'a str> {
+    let planned = || claims.iter().filter(|claim| unplanned(claim).is_none());
+    let names = |claim: &&Claim| {
+        let mut cited = unit.claims.iter();
+        cited.any(|cited| record_name(cited) == record_name(&claim.claim))
+    };
+    let another = |claim: &&Claim| names(claim) && !unit.claims.contains(&claim.claim);
+    let first = planned().find(another).or_else(|| planned().find(names));
+    first.map(|claim| claim.claim.as_str())
 }
 
 /// Each part of the proposal `proposal` of `standing`, as its last change
@@ -200,36 +274,82 @@ pub fn sent_back(
     let Some(held) = standing.proposal(proposal) else {
         return Vec::new();
     };
+    let left = standing.proposed(proposal, held.last_change());
+    let bolt_name = |id: &String| {
+        let mut bolts = left.iter().flat_map(|left| &left.bolts);
+        let named = bolts.find(|bolt| bolt.bolt == *id);
+        let named = named.map(|bolt| bolt.name.clone());
+        let open = || standing.plan.bolt(id).map(|bolt| bolt.name.clone());
+        named.or_else(open).unwrap_or_else(|| id.clone())
+    };
+    let unit_name = |id: &String| {
+        let mut units = left.iter().flat_map(|left| &left.units);
+        let added = units.find(|unit| unit.id == *id);
+        let in_plan = standing.plan.unit(id).map(|unit| unit.name.clone());
+        in_plan
+            .or_else(|| added.map(|unit| unit.name.clone()))
+            .unwrap_or_else(|| id.clone())
+    };
+    let whole = |unit: &ProposedUnit| WholeUnit {
+        name: unit.name.clone(),
+        bolt: unit.bolt.as_ref().map(bolt_name),
+        kind: unit.kind.clone(),
+        words: unit.words.clone(),
+        points: unit.points,
+        claims: unit.claims.clone(),
+        waits: unit.waits.iter().map(unit_name).collect(),
+    };
     standing
         .part_standings(proposal, held.last_change())
         .unwrap_or_default()
         .into_iter()
         .filter(|part| part.state == PartState::SentBack)
         .map(|part| {
-            let notes = answers
+            let answer = answers
                 .iter()
-                .rfind(|row| row.proposal == proposal && row.owner == part.part.owner)
-                .and_then(|row| row.notes.clone())
-                .unwrap_or_default();
-            let changes = part.part.units.iter();
-            let changes = changes
-                .filter(|unit| matches!(unit.does, Does::Change | Does::Move))
-                .map(|unit| unit.id.clone())
-                .collect();
-            let units = part
-                .part
-                .units
-                .into_iter()
-                .filter(|unit| unit.does == Does::Add)
-                .collect();
-            SentBack {
+                .rfind(|row| row.proposal == proposal && row.owner == part.part.owner);
+            let of_part = part.part.units.iter().map(|unit| BackUnit {
+                does: unit.does,
+                was: match unit.does {
+                    Does::Add => None,
+                    _ => standing
+                        .plan
+                        .unit(&unit.id)
+                        .map(|held| whole(&of_plan(held))),
+                },
+                now: (unit.does != Does::Drop).then(|| whole(unit)),
+            });
+            let whole = BackPart {
+                units: of_part.collect(),
+                by: answer.and_then(|row| row.by.clone()),
+                note: answer.and_then(|row| row.notes.clone()).unwrap_or_default(),
                 owner: part.part.owner,
+            };
+            let units = part.part.units.into_iter();
+            let (units, touched) = units.partition(|unit| unit.does == Does::Add);
+            SentBack {
                 units,
-                changes,
-                notes,
+                touched,
+                whole,
             }
         })
         .collect()
+}
+
+/// `unit` of the plan, as a proposal that changes nothing of it gives it.
+pub fn of_plan(unit: &Unit) -> ProposedUnit {
+    ProposedUnit {
+        does: Does::Change,
+        id: unit.id.clone(),
+        repository: unit.repository.clone(),
+        bolt: unit.bolt.clone(),
+        name: unit.name.clone(),
+        kind: unit.kind.clone(),
+        words: unit.words.clone(),
+        points: unit.points,
+        claims: unit.claims.clone(),
+        waits: unit.waits.clone(),
+    }
 }
 
 /// Walks `brief` over `standing`, the plan that the store held after
@@ -247,6 +367,7 @@ pub fn walk(
         elaborations: Vec::new(),
         unplanned: Vec::new(),
         in_flight: Vec::new(),
+        sent_back: Vec::new(),
     };
     for repository in &brief.repositories {
         let name = repository.repository.as_str();
@@ -293,18 +414,17 @@ pub fn walk(
                 claims: unit.claims.clone(),
             })
             .collect();
-        // The units that a waiting proposal adds or changes in a part whose
-        // send back stands, which cover no claim.
+        // The units that a waiting proposal touches in a part whose send back
+        // stands: as the proposal has them, they cover no claim.
         let backs = waits.map_or_else(Vec::new, |proposal| {
             sent_back(standing, &proposal.proposal, answers)
         });
         let back_ids: BTreeSet<&str> = backs
             .iter()
-            .flat_map(|part| {
-                let added = part.units.iter().map(|unit| unit.id.as_str());
-                added.chain(part.changes.iter().map(String::as_str))
-            })
+            .flat_map(|part| part.units.iter().chain(&part.touched))
+            .map(|unit| unit.id.as_str())
             .collect();
+        let again = stands_again(standing, &backs);
         // The claims that a waiting proposal's other units add or change, as
         // its changes leave it.
         let proposed: BTreeSet<String> = waits
@@ -330,13 +450,14 @@ pub fn walk(
                 });
                 continue;
             }
+            let is_asked_here = |unit: &Unit| {
+                again.contains(&unit.id)
+                    && asked_at(&repository.claims, unit) == Some(claim.claim.as_str())
+            };
             let covered = proposed.contains(&claim.claim)
                 || in_work
                     .iter()
-                    .any(|unit| unit.claims.contains(&claim.claim));
-            if covered {
-                continue;
-            }
+                    .any(|unit| unit.claims.contains(&claim.claim) && !is_asked_here(unit));
             let claim_name = record_name(&claim.claim);
             let other_version = |unit: &Unit| {
                 unit.claims
@@ -346,7 +467,12 @@ pub fn walk(
             };
             let mut elsewhere = false;
             for unit in &in_work {
-                let Some(names) = other_version(unit) else {
+                let is_back = is_asked_here(unit);
+                if covered && !is_back {
+                    continue;
+                }
+                let same = is_back.then(|| claim.claim.clone());
+                let Some(names) = other_version(unit).or(same) else {
                     continue;
                 };
                 elsewhere = true;
@@ -357,7 +483,13 @@ pub fn walk(
                         names,
                         claim: claim.claim.clone(),
                     });
-                } else if waits.is_none() && asked_of.insert(unit.id.as_str()) {
+                } else if (waits.is_none() || is_back) && asked_of.insert(unit.id.as_str()) {
+                    let touches = |part: &&SentBack| {
+                        let mut touched = part.touched.iter();
+                        touched.any(|touched| touched.id == unit.id)
+                    };
+                    let back = backs.iter().filter(touches);
+                    let back = back.map(|part| part.about(vec![unit.name.clone()]));
                     let number = next(&walked);
                     walked.questions.push(Question {
                         question: number,
@@ -388,29 +520,24 @@ pub fn walk(
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
                         left_out: Vec::new(),
-                        back: Vec::new(),
+                        back: back.collect(),
                         differs: Vec::new(),
                         crosses: None,
                     });
                 }
             }
-            if elsewhere {
+            if covered || elsewhere {
                 continue;
             }
             let back = backs
                 .iter()
                 .filter_map(|part| {
-                    let named: Vec<String> = part
-                        .units
-                        .iter()
+                    let units = part.units.iter().chain(&part.touched);
+                    let named: Vec<String> = units
                         .filter(|unit| unit.claims.contains(&claim.claim))
                         .map(|unit| unit.name.clone())
                         .collect();
-                    (!named.is_empty()).then(|| Back {
-                        owner: part.owner.clone(),
-                        units: named,
-                        notes: part.notes.clone(),
-                    })
+                    (!named.is_empty()).then(|| part.about(named))
                 })
                 .collect();
             let number = next(&walked);
@@ -807,6 +934,7 @@ mod tests {
             notes: Some(notes.to_owned()),
             signature: None,
             at: None,
+            by: None,
         }];
         let claims = vec![claim(SIGNS, false, &[])];
         let walked = walk(&brief(claims.clone(), Vec::new()), &standing, 5, &answers);
@@ -815,6 +943,7 @@ mod tests {
             walked.questions[0].back,
             [Back {
                 owner: Some(ada.to_owned()),
+                by: None,
                 units: vec!["sign-each-act".to_owned()],
                 notes: notes.to_owned(),
             }]

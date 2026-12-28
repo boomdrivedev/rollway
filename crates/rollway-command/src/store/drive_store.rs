@@ -498,6 +498,11 @@ impl Reading<'_> {
         Told::of(&**self.ledger)
     }
 
+    /// The drive's ledger, as this read has it.
+    pub fn ledger(&self) -> Arc<dyn Ledger> {
+        self.ledger.clone()
+    }
+
     /// Each proposal's own columns, in the order of their ids.
     pub fn proposals(&self) -> Result<Vec<ProposalColumns>, String> {
         tables::proposal_columns(|sql, binds| query(self.store, sql, binds))

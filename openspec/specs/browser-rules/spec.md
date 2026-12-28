@@ -298,6 +298,38 @@ The module's `part_standings` SHALL take a standing as JSON text and SHALL give 
 - **WHEN** a JavaScript host gives the module's `part_standings` a standing whose waiting proposal has a part with a yes, followed by a change to that part's unit
 - **THEN** `part_standings` gives JSON text whose entry holds that part waiting, with its yes as its newest answer and the answer not standing
 
+### Requirement: The module reads whom each proposal counts for
+
+The module's `owners` SHALL take a standing, the entries of Boom's log on intents, the intents that claims name in Boom, and the drive's ledger, each as JSON text. It SHALL give the JSON text of a list with one entry for each proposal, `{ "proposal", "changes", "owner", "parts" }`, each part `{ "part", "owner", "intents" }` with each intent's own owner, as the machine's build reads them.
+
+#### Scenario: Boom's log that does not read
+
+- **WHEN** a JavaScript host gives `owners` a log whose entry lacks its `signed`
+- **THEN** it throws an `Error` whose words name Boom's log
+
+### Requirement: An intent's owner is the member who signed the yes that put it in progress
+
+An intent's owner SHALL be the member for whom the ledger holds the key whose signature verifies, in Boom's namespace, on the first counted entry that put the intent in progress: a person's accept of a version of it, or a person's own version. Where that member is not known, the intent SHALL have no owner, whoever signed a later act on it.
+
+#### Scenario: An agent's intent that a member accepted
+
+- **WHEN** a proposal's one part, of no member, names an intent that an agent proposed and member A accepted, and member B signed a later version of it
+- **THEN** `owners` gives A as the owner of the proposal, of its part and of the intent
+
+#### Scenario: A key of no known member
+
+- **WHEN** the ledger holds the key that signed the yes for no member, or the signature does not verify
+- **THEN** `owners` gives no owner
+
+### Requirement: A proposal and its parts take the owner of their intents
+
+A part's intents SHALL be those that it names, else those of its units' claims. A part's owner SHALL be the one owner of its intents, or the member whose part it is where one of its intents is theirs. A proposal's owner SHALL be the one owner of its parts. Where an owner is not known or several differ, `owner` SHALL be null, and the work counts for each member.
+
+#### Scenario: A part for each of two intents
+
+- **WHEN** a proposal has a part for the intent of A and a part for the intent of B
+- **THEN** `owners` gives A and B each as the owner of their part, and no owner of the proposal
+
 ### Requirement: The module gives what is due of a plan
 
 The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge": <id> }` or `{ "cancel_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.

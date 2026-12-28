@@ -12,8 +12,11 @@
 //! they are now, and it says what else it changes of the unit. A bolt says
 //! whether it is new. A bolt, and a unit with no bolt, says that it goes to
 //! main by itself, and a bolt whose policy is `manual` that it waits for the
-//! person. With several owners
-//! each part gives its owner, its state, and its answer's notes.
+//! person. Under the question stands the member who wanted the plan, whose
+//! key signed the yes that put its intent in progress, where that is one
+//! known member. With several owners
+//! each part gives its owner, who wanted it, its state, and its answer's
+//! notes.
 //!
 //! The full sheet gives what that leaves out: every word, each claim's
 //! version and statement, the ids and names, who made the proposal and why
@@ -33,6 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::act::Answer as Given;
+use rollway_rules::owners::{intent_owners, PartOwner};
 use rollway_rules::{
     missing, BoltChange, BoltIs, CameFrom, Does, PartStanding, PartState, Plan, Policy, Proposal,
     ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
@@ -43,7 +47,7 @@ use crate::boom;
 use crate::commands::plan::{owner_json, owner_words};
 use crate::commands::{next_command, Answer, Host};
 use crate::intents::{Intents, Purpose, Served};
-use crate::ledger::Told;
+use crate::ledger::{Ledger, Told};
 use crate::passed;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
@@ -58,13 +62,22 @@ pub struct Statements {
     pub replaced: Vec<Replaced>,
     /// Why Boom gave none for a claim, the first time.
     pub unsaid: Option<String>,
+    /// The owner of each intent that the proposal serves, by the intent's
+    /// name, where the key of its yes has a known member.
+    pub owners: BTreeMap<String, String>,
+    /// Why Boom gave no yes of the intents, where it was asked.
+    pub unowned: Option<String>,
 }
 
 impl Statements {
     /// The statements that the host's `boom` gives for the claims of the
     /// proposal `id` of `standing`. It is asked no more once it does not
-    /// run, so a Boom that hangs costs one try.
-    pub fn of(host: &Host, standing: &Standing, id: &str) -> Statements {
+    /// run, so a Boom that hangs costs one try. The owner of each intent that
+    /// the proposal serves is the member for whom `ledger` holds the key of
+    /// its yes, and Boom's log is read only where it serves one
+    /// (work-takes-the-owner-of-the-intent-it-comes-from;
+    /// who-signed-is-read-from-the-key).
+    pub fn of(host: &Host, standing: &Standing, id: &str, ledger: &dyn Ledger) -> Statements {
         let last = standing.proposal(id).map(|proposal| proposal.last_change());
         let proposed = last.and_then(|last| standing.proposed(id, last));
         let units = proposed.iter().flat_map(|proposed| &proposed.units);
@@ -86,8 +99,18 @@ impl Statements {
                 }
                 Err(boom::Unsaid::NoAnswer(why)) => {
                     statements.unsaid.get_or_insert(why);
-                    break;
+                    return statements;
                 }
+            }
+        }
+        let served = standing.intents_served(id, &statements.intents.of_claims());
+        if !served.is_empty() {
+            match boom::intent_entries(&*host.run, host.store.drive().as_str()) {
+                Ok(log) => {
+                    let served = served.iter().map(String::as_str);
+                    statements.owners = intent_owners(&log, served, &|key| ledger.holder(key));
+                }
+                Err(why) => statements.unowned = Some(why),
             }
         }
         statements
@@ -382,6 +405,10 @@ pub fn drawn(
         })
         .collect();
     let serves = served(&proposed, &purposes);
+    let owners = standing.owners_of(id, &statements.intents.of_claims(), &statements.owners)?;
+    if let Some(owner) = &owners.owner {
+        text.push_str(&under("wanted by: ", owner, look.width));
+    }
     for intent in &serves {
         text.push_str(&purpose_line("", intent, look));
     }
@@ -493,11 +520,18 @@ pub fn drawn(
     if let (Some(why), true) = (&statements.unsaid, look.full) {
         text.push_str(&format!("\nboom gave no statement of some claims: {why}\n"));
     }
+    if let (Some(why), true) = (&statements.unowned, look.full) {
+        text.push_str(&format!("\nboom did not say who wanted this: {why}\n"));
+    }
 
     let parts = shown_parts.map(|parts| {
         let (words, json): (Vec<String>, Vec<Value>) = parts
             .iter()
-            .map(|part| part_of(part, answers, look, parts.len() > 1))
+            .map(|part| {
+                let mut of = owners.parts.iter();
+                let of = of.find(|of| of.part == part.part.owner);
+                part_of(part, of, answers, look, parts.len() > 1)
+            })
             .unzip();
         // One part of no owner with no answer says what the head says.
         let says = |part: &PartStanding| part.part.owner.is_some() || part.answer.is_some();
@@ -562,6 +596,8 @@ pub fn drawn(
         "place": columns.place,
         "point": columns.point,
         "reasons": reasons_json(&columns.reasons),
+        "owner": owners.owner,
+        "unowned": statements.unowned,
         "intents": serves.iter().map(Served::json).collect::<Vec<_>>(),
         "sections": sections,
         "bolt_changes": proposed.bolt_changes,
@@ -606,7 +642,7 @@ pub(crate) fn shown(text: &str) -> String {
 }
 
 /// One part of the sheet's section of parts, in words and as JSON: its
-/// owner, its state, its intents, its bolts and units by name, and its
+/// owner, its state, by `of` the member who wanted its work, its intents, its bolts and units by name, and its
 /// newest answer, with whether it stands and, from `logged`, the log's
 /// arguments of each part's newest answer, its notes and its key's
 /// fingerprint. The short sheet, by
@@ -615,6 +651,7 @@ pub(crate) fn shown(text: &str) -> String {
 /// notes.
 fn part_of(
     part: &PartStanding,
+    of: Option<&PartOwner>,
     logged: &[&Signed],
     look: &Look<'_>,
     several: bool,
@@ -644,6 +681,10 @@ fn part_of(
         "  {}   {state}\n",
         crate::commands::answer::part_words(owner)
     );
+    let wanted_by = of.and_then(|of| of.owner.as_deref());
+    if let (Some(member), true) = (wanted_by, several) {
+        text.push_str(&under("    wanted by: ", member, width));
+    }
     for (label, items) in [
         ("intents", &part.part.intents),
         ("bolts", &bolts),
@@ -693,6 +734,8 @@ fn part_of(
     });
     let json = json!({
         "owner": owner,
+        "wanted_by": wanted_by,
+        "wanted": of.map(|of| &of.intents),
         "intents": part.part.intents,
         "bolts": part.part.bolts.iter().map(|bolt| json!({"bolt": bolt.bolt, "name": bolt.name})).collect::<Vec<_>>(),
         "units": part.part.units.iter().map(|unit| json!({"id": unit.id, "name": unit.name, "does": unit.does})).collect::<Vec<_>>(),

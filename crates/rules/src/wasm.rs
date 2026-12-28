@@ -116,6 +116,31 @@ pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
 }
 
+/// Reads whom each proposal of the standing whose JSON text is `standing`
+/// counts for at its last change: the member whose key signed the yes that
+/// put its intent in progress
+/// (work-takes-the-owner-of-the-intent-it-comes-from).
+///
+/// - `log` is the JSON text of a list of the entries of Boom's log, in its
+///   order, each `{ "counted", "signed", "signature" }`. A host can leave out
+///   each entry whose act is on no intent;
+/// - `claims` is that of a list of `{ "claim", "intents" }`, the intents that
+///   each claim names in Boom, each `<name>@<version>`, which is read for a
+///   part that names no intent;
+/// - `ledger` is that of the drive's ledger, as `judge_event` takes it.
+///
+/// It gives the JSON text of a list of one entry for each proposal,
+/// `{ "proposal", "changes", "owner", "parts" }`, each part `{ "part",
+/// "owner", "intents" }`: `part` names the part as an answer does, and each of
+/// `intents` is `{ "intent", "owner" }`. An `owner` that is null counts for
+/// each member, and none says who can answer
+/// (an-item-has-one-owner-or-none). Throws an `Error` whose words say why
+/// where a text cannot be read.
+#[wasm_bindgen]
+pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<String, JsError> {
+    crate::owners_json(standing, log, claims, ledger).map_err(|words| JsError::new(&words))
+}
+
 /// Gives what is due of the plan of the standing whose JSON text is
 /// `standing`, where `places` is the JSON text of a list of what is known of
 /// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is

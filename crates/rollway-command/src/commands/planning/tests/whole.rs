@@ -10,6 +10,9 @@ use super::*;
 use crate::commands::follow::{Followed, Given};
 use crate::commands::taken;
 
+/// The parts that a member sent back.
+mod back;
+
 /// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
 const NAMES: &str = "a-greeting-names-its-reader@111111111111";

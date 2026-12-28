@@ -110,6 +110,9 @@ pub enum UnitIs {
     Merged,
     /// Also one that a proposal added and that never came into the plan.
     Dropped,
+    /// An approved proposal dropped it from the plan, as a cancel does. A rule
+    /// that it named and that nothing took since waits again.
+    DroppedByPlan,
     /// A waiting proposal adds or changes it in a part whose send back
     /// stands: the send back starts the run that plans it again.
     SentBack,
@@ -121,7 +124,8 @@ pub enum UnitIs {
 pub struct Run {
     pub repository: String,
     /// The rules that it was given to plan, each `<name>@<version>`, but
-    /// those that it is known to have left for later.
+    /// those that it is known to have left for later. One that wrote a plan
+    /// and found that a rule of them needs no work is given once for each.
     pub rules: Vec<String>,
     pub came_to: CameTo,
 }
@@ -220,6 +224,13 @@ pub enum Until {
 /// while a unit that has started names another version of it, or a queued one
 /// while a proposal waits in the repository. So is one that a part sent back
 /// names, which keeps no run of that send back from starting.
+///
+/// A rule whose every unit is gone, one of them by an approved plan, lost its
+/// work with that unit, so neither the run that planned it nor an entry of
+/// Boom takes it any more. It waits again, until a unit names it or a run
+/// finds that it needs no work
+/// (a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none;
+/// a-member-shapes-a-waiting-proposal-before-answering-it).
 pub fn waiting(given: &Given) -> Waiting {
     let mut rules: Vec<Stands> = Vec::new();
     for accepted in &given.rules {
@@ -265,10 +276,14 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
         .filter(|unit| unit.repository == repository && names(&unit.rules))
         .map(|unit| unit.state)
         .collect();
-    let mut states = named.iter();
-    if states.any(|state| !matches!(state, Some(UnitIs::Dropped | UnitIs::SentBack))) {
+    let is_gone = |state: &Option<UnitIs>| {
+        let gone = [UnitIs::Dropped, UnitIs::DroppedByPlan, UnitIs::SentBack];
+        state.is_some_and(|state| gone.contains(&state))
+    };
+    if !named.iter().all(is_gone) {
         return Is::Planned;
     }
+    let lost_its_unit = named.contains(&Some(UnitIs::DroppedByPlan));
     let mut is = Is::Waits;
     for run in &given.runs {
         if run.repository != repository || !names(&run.rules) {
@@ -279,6 +294,7 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
             // No unit has it: the plan changed while the run went on, or the
             // run ended the unit that had it.
             (CameTo::WrotePlan, _) if named.is_empty() => Is::NoWork,
+            (CameTo::WrotePlan, _) if lost_its_unit => Is::Waits,
             (CameTo::WrotePlan, _) => Is::Planned,
             (CameTo::FoundNothing, _) => Is::NoWork,
             (CameTo::Failed | CameTo::Dropped, Is::Waits) => Is::Failed,
@@ -294,7 +310,7 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
         planned.any(|to| to.repository == repository && entry <= to.boom_point)
     });
     match is {
-        Is::Waits | Is::Failed if is_planned => Is::Planned,
+        Is::Waits | Is::Failed if is_planned && !lost_its_unit => Is::Planned,
         Is::Waits | Is::Failed => {
             later(given, accepted, repository).map_or(is, |until| Is::Later { until })
         }

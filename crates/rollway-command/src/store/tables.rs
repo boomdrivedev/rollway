@@ -1416,6 +1416,9 @@ pub struct PartAnswerColumns {
     pub signature: Option<String>,
     /// When it was answered.
     pub at: Option<String>,
+    /// The member whose key signed it, which no column holds: none until
+    /// [`Acts::signed`](super::acts::Acts::signed) gives it.
+    pub by: Option<String>,
 }
 
 /// Each answer of each part, by proposal and in the store's order, read
@@ -1440,6 +1443,7 @@ pub fn part_answers<E: Display>(
             notes: optional_of(table, &row, "notes")?,
             signature: optional_of(table, &row, "signature")?,
             at: optional_of(table, &row, "at")?,
+            by: None,
         })
     })
     .collect()
