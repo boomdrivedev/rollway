@@ -318,11 +318,11 @@ pub async fn answer(
             };
             let columns = own(&reading.proposals()?, &id);
             let has_place = planned::has_place(reading, &id)?;
-            Ok(Ok((head, id, columns, has_place)))
+            Ok(Ok((head, id, columns, has_place, reading.told_of_ledger())))
         })
         .await
         .map_err(Refused::Words)?;
-    let (head, id, columns, has_place) = read?;
+    let (head, id, columns, has_place, told) = read?;
     let standing = &head.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
@@ -396,7 +396,8 @@ pub async fn answer(
         "Your key signs it now.".to_owned()
     };
     let also = starts.asked(host.width);
-    let words = format!("{also}{sheet}\n{does}{key_words}\n");
+    let of_ledger = sheet::ledger_lines(&told, host.width);
+    let words = format!("{of_ledger}{also}{sheet}\n{does}{key_words}\n");
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
     let event = judged.signed(&head, &[], signer.as_ref(), given, &words)?;
@@ -405,6 +406,7 @@ pub async fn answer(
     args["key"] = json!(fingerprint);
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
+    told.put(&mut args);
     let time = time_of_day(now, host.offset);
     let mut text = if full {
         format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}\n")
@@ -493,6 +495,7 @@ pub async fn answer(
     if let Some(next) = next {
         written.answer.json["next"] = json!([next]);
     }
+    text.push_str(&of_ledger);
     written.unread = text.replacen(&line, &unread, 1);
     written.answer.text = text;
     Ok(written)
@@ -516,12 +519,14 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::time::Duration;
 
     use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
+    use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
@@ -1071,6 +1076,66 @@ mod tests {
             assert!(words.contains(crate::ledger::NO_LEDGER), "{words}");
             assert_eq!(keys.signatures(), 0);
             assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// An answer while the ledger is as last read says from when it is, in its
+    /// text and in its JSON.
+    #[test]
+    fn an_answer_by_a_ledger_as_last_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let since = support::ledger_as_last_read(&mut host);
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let answered = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let answer = answered.unwrap();
+            assert!(answer.text.contains(since), "{}", answer.text);
+            assert_eq!(answer.json["ledger_as_last_read"]["since"], since);
+        });
+    }
+
+    /// A send back whose push meets a change to its part that reached the cloud
+    /// first: the store passes the answer over, and the command says so with
+    /// what to do, and nowhere that it is signed.
+    #[test]
+    fn an_answer_that_another_event_came_before() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let (store, cloud) = support::synced(&kit).await;
+            host.store = store;
+            let proposal = waiting(&host).await;
+            let pushes = cloud.pushes_of(TOKEN).len();
+            cloud.hold_pushes_of(TOKEN);
+            let first = async {
+                while cloud.pushes_of(TOKEN).len() == pushes {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                cloud.write(
+                    "v1.ProposalChanged",
+                    json!({
+                        "proposal": proposal,
+                        "number": 1,
+                        "change": {"act": "points", "unit": id(0xc1), "points": 5},
+                        "place": PLACE,
+                        "signature": null,
+                        "at": AT,
+                    }),
+                );
+                cloud.let_pushes_go(TOKEN);
+            };
+            let given = Some(&*proposal);
+            let back = Answering::SendBack;
+            let notes = Some("Split it.");
+            let answered = answer(&mut host, back, given, None, notes, Some(&path), false);
+            let (answered, ()) = tokio::join!(answered, first);
+            let words = format!("{:?}", answered.expect_err("the answer does not count"));
+            assert!(words.contains("the store passed over"), "{words}");
+            assert!(words.contains("rollway show"), "{words}");
+            assert!(!words.to_lowercase().contains("signed"), "{words}");
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.proposal(&proposal).unwrap().answers, []);
         });
     }
 

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::act::Act;
+use crate::act::{Act, Answer, AnswerPart};
 use crate::plan::Standing;
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::verdict::{Refusal, Rule};
@@ -175,6 +175,14 @@ pub(crate) fn unchanged(
     ))
 }
 
+/// Whether `answer` is held to its part by the part's hash alone, and not to
+/// the whole proposal: a send back and a drop that name that hash. A yes
+/// stands by its part's hash, so a change to another part, which can need no
+/// signature, must not stop the member who takes the yes back.
+pub(crate) fn is_held_to_its_part(answer: &AnswerPart) -> bool {
+    answer.answer != Answer::Approved && answer.part_hash.is_some()
+}
+
 /// That an answer to the part of `owner` of `proposal`, which names the part
 /// by `named`, read the part as it stands.
 pub(crate) fn part_unchanged(
@@ -227,7 +235,8 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
 
 /// Checks the act of the event `name` with the arguments `args` against
 /// `standing`, which the events before it leave, and `log`: its form and its
-/// name, its drive, the proposal and the part by their hashes, how far its
+/// name, its drive, the proposal and the part by their hashes, or the part
+/// alone for a send back and a drop, how far its
 /// maker had read, and the member's act before it. It says the first that
 /// does not hold. The signature over [`signed_bytes`] is checked by
 /// [`crate::counted`].
@@ -245,27 +254,30 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
             args["drive"], log.drive
         ),
     )?;
-    let (proposal, named, read, part) = match Act::from_event(name, args.clone()) {
-        Ok(Act::Change(change)) => (change.proposal, change.proposal_hash, None, None),
+    let (proposal, whole, part) = match Act::from_event(name, args.clone()) {
+        Ok(Act::Change(change)) => (change.proposal, Some((change.proposal_hash, None)), None),
         Ok(Act::Answer(answer)) => (
             answer.proposal,
-            answer.proposal_hash,
-            Some(answer.changes),
+            Some((answer.proposal_hash, Some(answer.changes))),
             None,
         ),
-        Ok(Act::AnswerPart(answer)) => (
-            answer.proposal,
-            answer.proposal_hash,
-            Some(answer.changes),
-            Some((answer.owner, answer.part_hash)),
-        ),
+        Ok(Act::AnswerPart(answer)) => {
+            let whole = !is_held_to_its_part(&answer);
+            (
+                answer.proposal,
+                whole.then_some((answer.proposal_hash, Some(answer.changes))),
+                Some((answer.owner, answer.part_hash)),
+            )
+        }
         Ok(_) => return Err(format!("{name} is no act on a proposal")),
         Err(unreadable) => return Err(unreadable.to_string()),
     };
     let Some(on) = standing.proposal(&proposal) else {
         return Err(format!("no proposal {proposal} is made before it"));
     };
-    unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
+    if let Some((named, read)) = whole {
+        unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
+    }
     if let Some((owner, named)) = part {
         part_unchanged(standing, &proposal, owner.as_deref(), named.as_deref())
             .map_err(|refusal| refusal.words)?;

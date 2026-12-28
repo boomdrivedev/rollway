@@ -153,12 +153,14 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable()),
         // Each answer of a part of a proposal, by its number in the store's
         // order, with the owner that names the part, what it answered, the
-        // last change that it read, the hash of the part that it read, its
-        // notes, signature and time
+        // change that it was taken at, the hash of the part that it read, the
+        // units of that part, whether the standing keeps it, its notes,
+        // signature and time
         // (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
-        // The standing keeps each part's newest answer alone, so the
-        // materializer of a taken answer writes its row whole, and no
-        // standing's diff writes one, as for an approval.
+        // The rules alone say which answers a later one takes away, so the
+        // materializer of a taken answer writes its row whole and marks each
+        // row that the rules no longer keep, and no standing's diff writes
+        // one, as for an approval.
         Table::new("part_answers")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("number").primary_key())
@@ -166,6 +168,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("answer"))
             .column(Column::integer("changes"))
             .column(Column::text("part_hash"))
+            .column(Column::json("units"))
+            .column(Column::boolean("kept"))
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
@@ -207,8 +211,9 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("member").nullable())
             .column(Column::text("signature").nullable()),
         // The position in flume's store of the drive, in one row, whose
-        // `id` is 0: the greatest `seq` of the store's unit runs, of one
-        // that the rules passed over too (a-reader-keeps-its-own-position).
+        // `id` is 0: the greatest `seq` of the store's unit runs that the
+        // rules took. A run takes no signature, so one that they passed over
+        // moves nothing (a-reader-keeps-its-own-position).
         Table::new("flume_position")
             .column(Column::integer("id").primary_key())
             .column(Column::integer("seq")),
@@ -475,7 +480,7 @@ fn boolean(value: bool) -> SqlValue {
 }
 
 /// `value` as the JSON text that a column keeps.
-fn json(value: &impl Serialize) -> SqlValue {
+pub(super) fn json(value: &impl Serialize) -> SqlValue {
     SqlValue::Text(serde_json::to_string(value).expect("a standing's value writes as JSON"))
 }
 
@@ -1032,7 +1037,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, number, owner, answer, changes, part_hash FROM part_answers ORDER BY proposal, number",
+        "SELECT proposal, number, owner, answer, changes, part_hash, units FROM part_answers WHERE kept = 1 ORDER BY proposal, number",
     )? {
         let answer = PartAnswer {
             owner: optional_of(table, &row, "owner")?,
@@ -1040,10 +1045,10 @@ pub fn standing<E: Display>(
             changes: u64::try_from(number_of(table, &row, "changes")?)
                 .map_err(|error| unread(table, format!("changes: {error}")))?,
             part_hash: text_of(table, &row, "part_hash")?,
+            units: json_of(table, &row, "units")?,
         };
-        let newest = answers.entry(text_of(table, &row, "proposal")?).or_default();
-        newest.retain(|each| each.owner != answer.owner);
-        newest.push(answer);
+        let kept = answers.entry(text_of(table, &row, "proposal")?).or_default();
+        kept.push(answer);
     }
     let mut proposals = Vec::new();
     let table = "proposals";
@@ -1928,9 +1933,9 @@ pub(crate) mod tests {
             assert_eq!(
                 rows(&store, "part_answers"),
                 [
-                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "notes": notes, "signature": SIGNATURE, "at": back}),
-                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "notes": "", "signature": SIGNATURE, "at": yes}),
-                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "notes": "Yes.", "signature": SIGNATURE, "at": last}),
+                    json!({"proposal": proposal, "number": 3, "owner": ada, "answer": "sent-back", "changes": 0, "part_hash": read(ada), "units": format!("[\"{one}\"]"), "kept": 0, "notes": notes, "signature": SIGNATURE, "at": back}),
+                    json!({"proposal": proposal, "number": 4, "owner": ada, "answer": "approved", "changes": 0, "part_hash": read(ada), "units": format!("[\"{one}\"]"), "kept": 1, "notes": "", "signature": SIGNATURE, "at": yes}),
+                    json!({"proposal": proposal, "number": 5, "owner": sam, "answer": "approved", "changes": 0, "part_hash": read(sam), "units": format!("[\"{two}\"]"), "kept": 1, "notes": "Yes.", "signature": SIGNATURE, "at": last}),
                 ]
             );
             let units = rows(&store, "units");
@@ -1948,6 +1953,50 @@ pub(crate) mod tests {
                 [(Some(ada), Answer::Approved), (Some(sam), Answer::Approved)]
             );
             assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// A yes that was taken back never stands again, in the tables as in the
+    /// rules: A's part is approved, a parts set gives its unit to another
+    /// owner's name, that part is sent back, the first set is written again,
+    /// and B's part is approved. A's part has no answer, and nothing starts.
+    #[test]
+    fn a_yes_taken_back_under_another_owners_name() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (ada, sam, eve) = ("mbr-ada", "mbr-sam", "mbr-eve");
+            let (proposal, bolt) = (id(0xa1), id(0xb1));
+            let (one, two) = (id(0xc1), id(0xc2));
+            let units = [unit(&one, &bolt, "one", &[]), unit(&two, &bolt, "two", &[])];
+            let set = |first: &str| {
+                let parts = json!([
+                    {"owner": first, "intents": [], "bolts": [bolt], "units": [one]},
+                    {"owner": sam, "intents": [], "bolts": [bolt], "units": [two]},
+                ]);
+                ("v5.ProposalPartsSet", parts_set(&proposal, 0, parts, AT))
+            };
+            let answered = |owner: &str, answer: &str, units: Value| {
+                let args = part_answered(&proposal, Some(owner), answer, 0, units, "", AT);
+                ("v5.PartAnswered", args)
+            };
+            let events = [
+                ("v1.ProposalMade", proposal_made(&proposal, &bolt, &units)),
+                set(ada),
+                answered(ada, "approved", json!([{"unit": one, "claims": [CLAIM]}])),
+                set(eve),
+                answered(eve, "sent-back", json!([])),
+                set(ada),
+                answered(sam, "approved", json!([{"unit": two, "claims": [CLAIM]}])),
+            ];
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(standing.proposals[0].answer_of(Some(ada)), None);
+            assert_eq!(standing.plan.units, []);
         });
     }
 

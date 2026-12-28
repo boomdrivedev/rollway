@@ -22,7 +22,7 @@
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows). Its
 //! statements come in a fixed order, the standing's rows by table and by
 //! key and then the event's columns, after the position that a unit run
-//! raises, so that the leader and the session give the same ones.
+//! which the rules took raises, so that the leader and the session give the same ones.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -31,6 +31,7 @@ use livestore_schema::{
     Column, Event as _, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement,
     SqlValue, Table,
 };
+use rollway_rules::act::AnswerPart;
 use rollway_rules::counted::{judge_checked, Checked, Place};
 use rollway_rules::{Act, Standing, Unreadable};
 use serde_json::Value;
@@ -100,17 +101,12 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v5::WorkRetryRequested, _>(|_, context| grown(context))
 }
 
-/// The statements of an event: a unit run's raise of the position, whatever
-/// the rules say of the run, then those of [`ruled`].
+/// The statements of an event: those of [`ruled`], then the store's tree.
 fn judged(
     by: &By,
     context: &MaterializeContext<'_>,
 ) -> Result<Vec<SqlStatement>, MaterializeError> {
-    let event = context.event;
-    let seq = event.args["seq"].as_i64();
-    let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
-    let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
-    statements.extend(ruled(by, context)?);
+    let mut statements = ruled(by, context)?;
     statements.extend(grown(context)?);
     Ok(statements)
 }
@@ -204,7 +200,8 @@ fn checked(
 /// The statements that the rules give of an event: it reads the standing
 /// through the context's query, reads the event's act by its name and its
 /// arguments as the log holds them, checks whether it counts, and judges it. Where the rules take
-/// it, the statements bring the standing's rows to what it leaves, then
+/// it, the statements raise the position by a unit run's number, bring the
+/// standing's rows to what it leaves, then
 /// set the event's columns; where they refuse it or cannot read it, one
 /// row of `passed_over` alone. It fails only where the tables cannot be
 /// read, as where the context gives no query.
@@ -236,7 +233,10 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
             vec![passed(context, &rule, &refusal.words)]
         }
         Ok(()) => {
-            let mut statements = tables::brought(&before, &after);
+            let seq = event.args["seq"].as_i64();
+            let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
+            let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
+            statements.extend(tables::brought(&before, &after));
             statements.extend(event_columns(
                 event.seq_num.global,
                 &act,
@@ -407,6 +407,37 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
     bolts.chain(units).collect()
 }
 
+/// The statements that mark the rows of the parts' answers that `answer`, the
+/// taken event numbered `number`, took away: those that `before` keeps and
+/// `after`, by the rules, does not, and its own part's answer before it.
+fn taken_away(
+    number: i64,
+    answer: &AnswerPart,
+    before: &Standing,
+    after: &Standing,
+) -> Vec<SqlStatement> {
+    let kept_before = before.proposal(&answer.proposal);
+    let kept_before = kept_before.map_or(&[][..], |proposal| &proposal.answers);
+    let is_kept = |owner: Option<&str>| {
+        let proposal = after.proposal(&answer.proposal);
+        owner != answer.owner.as_deref()
+            && proposal.is_some_and(|proposal| proposal.answer_of(owner).is_some())
+    };
+    let owners = kept_before.iter().map(|kept| kept.owner.as_deref());
+    let gone = owners.filter(|owner| !is_kept(*owner));
+    gone.map(|owner| {
+        SqlStatement::new(
+            "UPDATE part_answers SET kept = 0 WHERE proposal = ? AND number < ? AND owner IS ?",
+            [
+                SqlValue::Text(answer.proposal.clone()),
+                SqlValue::Integer(number),
+                owner.map_or(SqlValue::Null, |owner| SqlValue::Text(owner.to_owned())),
+            ],
+        )
+    })
+    .collect()
+}
+
 /// The statements that set the event's columns of the rows that the taken
 /// event, number `number` in the store's order, with `args`, names. It
 /// reads the act that the rules read the event as, not the event's name, so
@@ -422,8 +453,8 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// signature and time; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
-/// time; and a part's answer's row, with its owner, answer, last change
-/// read, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
+/// time; and a part's answer's row, with its owner, answer, the change that it
+/// was taken at, the hash and the units of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// A bolt moved, held or released and a unit dropped set no column of their
 /// own.
@@ -496,20 +527,24 @@ fn event_columns(
             let taken = after.proposal(&answer.proposal);
             let taken = taken.and_then(|made| made.answer_of(answer.owner.as_deref()));
             let part_hash = taken.map_or("", |taken| &taken.part_hash);
-            let mut statements = vec![SqlStatement::new(
-                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            let units = taken.map_or(&[][..], |taken| &taken.units);
+            let changes = taken.map_or(answer.changes, |taken| taken.changes);
+            let mut statements = taken_away(number, answer, before, after);
+            statements.push(SqlStatement::new(
+                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, units, kept, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
                 [
                     argument(args, "proposal"),
                     SqlValue::Integer(number),
                     argument(args, "owner"),
                     argument(args, "answer"),
-                    argument(args, "changes"),
+                    SqlValue::Integer(i64::try_from(changes).unwrap_or(i64::MAX)),
                     SqlValue::Text(part_hash.to_owned()),
+                    tables::json(&units),
                     argument(args, "notes"),
                     argument(args, "signature"),
                     argument(args, "at"),
                 ],
-            )];
+            ));
             statements.extend(made_by(args, before, after));
             statements
         }

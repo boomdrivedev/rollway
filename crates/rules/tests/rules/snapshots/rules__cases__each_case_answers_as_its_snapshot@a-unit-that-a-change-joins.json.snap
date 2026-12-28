@@ -104,7 +104,10 @@ input_file: crates/rules/tests/cases/a-unit-that-a-change-joins.json
             "owner": null,
             "answer": "approved",
             "changes": 1,
-            "part_hash": "735e44869edae066a6962a5eb574a0e3c082d6b880610041a9c4476df7312985"
+            "part_hash": "735e44869edae066a6962a5eb574a0e3c082d6b880610041a9c4476df7312985",
+            "units": [
+              "a0000000000000000000000000000001"
+            ]
           }
         ]
       }

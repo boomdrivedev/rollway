@@ -30,17 +30,19 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use rollway_rules::counted::{self, Checked, Holder, Place, StoreHead};
 use rollway_rules::Standing;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
 use weir_ledger::{At, Principal, Words};
-use weir_resident::ledger_head::HeadError;
+use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
 use weir_resident::sync::Attached;
 use weir_tree::TreeHash;
 
+use crate::commands::now;
 use crate::sign::PublicKey;
+use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 
@@ -84,6 +86,12 @@ pub trait Ledger: Send + Sync {
         None
     }
 
+    /// From when this read is, where the cloud gave no head of the ledger just
+    /// now; none where it did, and where nothing is read.
+    fn as_last_read(&self) -> Option<AsLastRead> {
+        None
+    }
+
     /// The sizes of the store's heads on which this read's answers turn, each
     /// of which the caller proves by the store's own tree.
     fn turns_on(&self) -> Vec<u64> {
@@ -108,6 +116,64 @@ pub trait Ledger: Send + Sync {
         place: &Place,
     ) -> Option<Checked> {
         counted::checked(standing, name, args, place, &|key| self.holder(key))
+    }
+}
+
+/// A ledger that was read up to the last head that the host's copy took, as
+/// the cloud gave none just now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AsLastRead {
+    /// When the cloud last gave this host a head of it, in RFC 3339, or none
+    /// where no read kept that.
+    pub since: Option<String>,
+}
+
+impl AsLastRead {
+    fn words(&self) -> String {
+        let since = self.since.as_ref().map_or_else(
+            || "at a time that this computer did not keep".to_owned(),
+            |since| format!("at {since}"),
+        );
+        format!(
+            "The ledger of the members' keys is as last read {since}, as it could not be read from the cloud just now: a key that was revoked since then still counts here."
+        )
+    }
+}
+
+/// What a member is told of the drive's ledger, on a proposal's sheet and with
+/// an answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    /// Why no answer, or no new one, counts now; none where they do.
+    pub unread: Option<String>,
+    /// From when the ledger is, where it was not read just now.
+    pub as_last_read: Option<AsLastRead>,
+}
+
+impl Told {
+    /// What a member is told of `ledger`.
+    pub fn of(ledger: &dyn Ledger) -> Told {
+        Told {
+            unread: ledger.unread(),
+            as_last_read: ledger.as_last_read(),
+        }
+    }
+
+    /// Each thing that a member is told, in words.
+    pub fn lines(&self) -> Vec<String> {
+        let old = self.as_last_read.as_ref().map(AsLastRead::words);
+        self.unread.clone().into_iter().chain(old).collect()
+    }
+
+    /// Puts what a member is told into the fields of `json`: nothing where
+    /// the ledger was read just now, and to its end.
+    pub fn put(&self, json: &mut Value) {
+        if let Some(why) = &self.unread {
+            json["unread_ledger"] = json!(why);
+        }
+        if let Some(old) = &self.as_last_read {
+            json["ledger_as_last_read"] = json!({"since": old.since});
+        }
     }
 }
 
@@ -206,6 +272,7 @@ struct OfAccount {
     ledger: Arc<weir_ledger::Ledger>,
     named: String,
     heads: Heads,
+    as_last_read: Option<AsLastRead>,
 }
 
 impl Ledger for OfAccount {
@@ -218,6 +285,10 @@ impl Ledger for OfAccount {
         Some(format!(
             "No new answer counts on this drive now, as its ledger is not read to its end: {stop}."
         ))
+    }
+
+    fn as_last_read(&self) -> Option<AsLastRead> {
+        self.as_last_read.clone()
     }
 
     fn turns_on(&self) -> Vec<u64> {
@@ -373,7 +444,7 @@ async fn of_account(
     };
     let read = match opened {
         Ok(copy) => {
-            let read = read_copy(&copy, store, &attachment.host_id, words).await;
+            let read = read_copy(&copy, store, &attachment.host_id, words, &folders.state).await;
             // A lock still held at the end goes with the process, and what
             // was read stands.
             let _ = copy.shut().await;
@@ -433,12 +504,14 @@ fn hold_domain(file: &Path, domain: Option<&str>) -> Result<(), String> {
 }
 
 /// The ledger that `copy` holds up to the newest head that it can take, for
-/// `store` on the host `host`.
+/// `store` on the host `host`, whose state folder `state` keeps when the cloud
+/// last gave a head.
 async fn read_copy(
     copy: &OpenStore,
     store: Store<'_>,
     host: &str,
     words: &Words,
+    state: &Path,
 ) -> Result<OfAccount, String> {
     // The last head stays where the cloud gives no newer one, and weir's read
     // says where the copy never took one. A head that was given and is not
@@ -448,6 +521,17 @@ async fn read_copy(
     if let Err(error @ (HeadError::Refused(_) | HeadError::NotChecked { .. })) = &taken {
         return Err(error.to_string());
     }
+    let as_last_read = match &taken {
+        // A moment that is not kept leaves the one before it, so a later read
+        // says an older time and nothing untrue.
+        Ok(HeadTake::Taken { .. } | HeadTake::Kept { .. }) => {
+            let _ = keep_read(state, copy.id(), now());
+            None
+        }
+        Ok(HeadTake::NoSnapshot) | Err(_) => Some(AsLastRead {
+            since: last_read(state, copy.id()),
+        }),
+    };
     let ledger = weir_ledger::Ledger::read(copy, words).map_err(|unread| match &taken {
         Err(error) => format!("{unread}: {error}"),
         Ok(_) => unread.to_string(),
@@ -491,6 +575,7 @@ async fn read_copy(
             stop.unwrap_or_default()
         ),
         ledger: Arc::new(ledger),
+        as_last_read,
     })
 }
 
@@ -554,6 +639,7 @@ pub(crate) mod given {
     #[derive(Clone, Default)]
     pub(crate) struct Given {
         pub(crate) keys: Vec<(PublicKey, Holder)>,
+        pub(crate) as_last_read: Option<AsLastRead>,
     }
 
     impl Given {
@@ -573,6 +659,7 @@ pub(crate) mod given {
             });
             Given {
                 keys: keys.collect(),
+                as_last_read: None,
             }
         }
 
@@ -599,6 +686,7 @@ pub(crate) mod given {
                 });
             Given {
                 keys: keys.chain(ada).collect(),
+                as_last_read: None,
             }
         }
     }
@@ -613,6 +701,10 @@ pub(crate) mod given {
                 )
             });
             names.collect::<Vec<_>>().join(", ")
+        }
+
+        fn as_last_read(&self) -> Option<AsLastRead> {
+            self.as_last_read.clone()
         }
 
         fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String> {
@@ -776,6 +868,14 @@ mod tests {
                     .map(|(head, _)| head.size)
                     .collect();
                 assert_eq!(sizes, [2]);
+
+                // It says from when it is only where the cloud gave no head.
+                let kept = last_read(&folders.state, "ledger_acct-1");
+                assert!(kept.is_some());
+                let told = Told::of(&ledger);
+                let old = (!gives_a_head).then_some(AsLastRead { since: kept });
+                assert_eq!(told.as_last_read, old);
+                assert_eq!(told.lines().len(), usize::from(!gives_a_head));
             }
 
             let file = folders.data.join(DOMAINS).join(store_id(&drive));

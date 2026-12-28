@@ -120,6 +120,15 @@ Where the drive's ledger does not read, or not to its end, a line above the firs
 - **WHEN** `rollway show` prints the sheet of a proposal on a drive whose ledger does not read since its head was refused
 - **THEN** the first line begins `! No answer counts on this drive now`, names the refused head, and the line that asks the person comes after it
 
+### Requirement: A sheet says from when the ledger is where it was not read just now
+
+Where the cloud gave no head of the drive's ledger just now, a line above the first line of the sheet SHALL say from when the ledger is, and that a key revoked since then still counts here. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
+
+#### Scenario: A ledger as last read
+
+- **WHEN** `rollway show` prints the sheet of a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
+- **THEN** the first line names that time, and the line that asks the person comes after it
+
 ### Requirement: The sheet shows each repository's bolts and their units
 
 The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units. A unit SHALL have a mark of what the proposal does to it, its title, its kind and points, its words, the units that it comes after, and its claims' names. The proposal's id SHALL end the sheet.

@@ -16,7 +16,7 @@ use crate::proposal::{
     ProposedBolt,
 };
 use crate::proposing::{check, not_waiting, read_change, units_agree, unknown, View};
-use crate::signed::{hash_of, part_unchanged, unchanged};
+use crate::signed::{hash_of, is_held_to_its_part, part_unchanged, unchanged};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -103,11 +103,13 @@ fn parts_at(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<ProposalPart> {
 /// with its newest answer and whether that answer stands: whether the part is
 /// the one that the answer read, by its hash. A parts set takes no signature
 /// and can replace the set that the answer read, so the part is never read
-/// again from the sets.
+/// again from the sets. An answer that names no unit stands for no part, as
+/// no later answer could take it away.
 fn standing_of(proposal: &Proposal, part: ProposalPart) -> PartStanding {
     let answer = proposal.answer_of(part.owner.as_deref()).cloned();
     let stands = answer
         .as_ref()
+        .filter(|answer| !answer.units.is_empty())
         .is_some_and(|answer| answer.part_hash == hash_of(&proposal.proposal, &part));
     let state = match &answer {
         Some(answer) if stands => match answer.answer {
@@ -275,8 +277,11 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
     Ok(())
 }
 
-/// A member's answer to one part of a waiting proposal, which replaces the
-/// part's answer before it. A yes or a drop that leaves every part of the
+/// A member's answer to one part of a waiting proposal, which takes away the
+/// part's answer before it and each that shares a unit with it
+/// ([`Proposal::take_answer`]). A send back and a drop that name the part by
+/// its hash are held to that hash alone, and are taken at the proposal's last
+/// change, so a change to another part stops none. A yes or a drop that leaves every part of the
 /// proposal, as the change that it read leaves it, with a yes or a drop
 /// that stands applies the proposal as that change leaves it without the
 /// dropped parts' work, all or none, or ends it dropped where each part is
@@ -294,15 +299,20 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         return Err(not_waiting(proposal));
     }
     read_change(proposal, answer.changes)?;
-    let named = answer.proposal_hash.as_deref();
-    unchanged(standing, proposal, named, Some(answer.changes))?;
+    let changes = if is_held_to_its_part(answer) {
+        proposal.last_change()
+    } else {
+        let named = answer.proposal_hash.as_deref();
+        unchanged(standing, proposal, named, Some(answer.changes))?;
+        answer.changes
+    };
     let plan = &standing.plan;
-    let view = View::of(proposal, plan, answer.changes);
-    let parts = parts_of(proposal, plan, &view, answer.changes);
+    let view = View::of(proposal, plan, changes);
+    let parts = parts_of(proposal, plan, &view, changes);
     let whose = part_words(answer.owner.as_deref());
     let at = format!(
-        "{whose} of proposal {} at change {}",
-        proposal.proposal, answer.changes
+        "{whose} of proposal {} at change {changes}",
+        proposal.proposal
     );
     let Some(part) = parts.iter().find(|part| part.owner == answer.owner) else {
         let owners: Vec<String> = parts
@@ -312,9 +322,8 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         return Err(Refusal::new(
             Rule::PartUnknown,
             format!(
-                "proposal {} at change {} has no {}: its parts are {}",
+                "proposal {} at change {changes} has no {}: its parts are {}",
                 proposal.proposal,
-                answer.changes,
                 whose.trim_start_matches("the "),
                 owners.join(" and ")
             ),
@@ -343,14 +352,21 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             }
         }
     }
-    let mut next = proposal.clone();
-    next.answers.retain(|each| each.owner != answer.owner);
-    next.answers.push(PartAnswer {
+    let taken = PartAnswer {
         owner: answer.owner.clone(),
         answer: answer.answer,
-        changes: answer.changes,
+        changes,
         part_hash: hash_of(&proposal.proposal, part),
-    });
+        units: part.units.iter().map(|unit| unit.id.clone()).collect(),
+    };
+    let others = parts.iter().filter(|part| part.owner != answer.owner);
+    let beside: Vec<Option<String>> = others
+        .map(|part| standing_of(proposal, part.clone()))
+        .filter(|part| part.stands)
+        .map(|part| part.part.owner)
+        .collect();
+    let mut next = proposal.clone();
+    next.take_answer(taken, &beside);
     if answer.answer != Answer::SentBack {
         let standings: Vec<PartStanding> = parts
             .into_iter()

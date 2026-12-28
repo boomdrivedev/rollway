@@ -55,6 +55,9 @@ pub struct Acts {
     /// whichever of their keys signed it.
     last: BTreeMap<String, String>,
     answers: Vec<Signed>,
+    /// Each event of the log that carries a signature, by its name and its
+    /// arguments, and that the rules took it, or why not.
+    outcomes: Vec<(String, Value, Result<(), String>)>,
 }
 
 impl Acts {
@@ -75,6 +78,7 @@ impl Acts {
             edge,
             last: BTreeMap::new(),
             answers: Vec::new(),
+            outcomes: Vec::new(),
         };
         for event in log {
             acts.take(event);
@@ -84,7 +88,12 @@ impl Acts {
 
     fn take(&mut self, event: weir_tree::Event) {
         let checked = self.check(&event.name, &event.args);
-        let is_taken = self.judge(&event.name, &event.args, checked.as_ref());
+        let taken = self.judge(&event.name, &event.args, checked.as_ref());
+        let is_taken = taken.is_ok();
+        if event.args["signature"].is_string() {
+            let (name, args) = (event.name.clone(), event.args.clone());
+            self.outcomes.push((name, args, taken));
+        }
         let holds_each_head = self.heads.contains_key(&self.number);
         self.number = event.number;
         self.edge.push(leaf(&event));
@@ -104,10 +113,34 @@ impl Acts {
     }
 
     /// Takes the act of the event `name` with `args`, as it was `checked`,
-    /// into the plan, and gives whether the rules took it.
-    pub fn judge(&mut self, name: &str, args: &Value, checked: Option<&Checked>) -> bool {
-        Act::from_event(name, args.clone())
-            .is_ok_and(|act| judge_checked(&mut self.standing, &act, checked).is_ok())
+    /// into the plan, or gives why the rules pass it over.
+    pub fn judge(
+        &mut self,
+        name: &str,
+        args: &Value,
+        checked: Option<&Checked>,
+    ) -> Result<(), String> {
+        let act = Act::from_event(name, args.clone()).map_err(|why| why.to_string())?;
+        let taken = judge_checked(&mut self.standing, &act, checked);
+        taken.map_err(|refusal| refusal.words)
+    }
+
+    /// Why the store passed over the signed event `name` with `args`; none
+    /// where it took it. The log can hold copies of one act, of which one at
+    /// most is taken, and then the act is.
+    pub fn passed_over(&self, name: &str, args: &Value) -> Option<String> {
+        let mut why = None;
+        for (_, _, taken) in self
+            .outcomes
+            .iter()
+            .filter(|(n, a, _)| n == name && a == args)
+        {
+            match taken {
+                Ok(()) => return None,
+                Err(words) => why = Some(words.clone()),
+            }
+        }
+        Some(why.unwrap_or_else(|| "the store's log does not hold it".to_owned()))
     }
 
     /// The plan and its proposals as the log leaves them, each act counted by
@@ -179,7 +212,8 @@ impl Acts {
     }
 
     /// The answers of the proposal `proposal` that the store took and that
-    /// say where it stands: its whole answer, or each part's newest.
+    /// say where it stands: its whole answer, or each part's newest that no
+    /// later answer took away.
     pub fn answers(&self, proposal: &str) -> Vec<&Signed> {
         let mut newest: Vec<&Signed> = Vec::new();
         for act in &self.answers {
@@ -188,6 +222,11 @@ impl Acts {
                 newest.push(act);
             }
         }
+        let held = self.standing.proposal(proposal);
+        newest.retain(|act| {
+            let owner = act.args["owner"].as_str();
+            !act.is_of_a_part() || held.is_some_and(|held| held.answer_of(owner).is_some())
+        });
         newest
     }
 }

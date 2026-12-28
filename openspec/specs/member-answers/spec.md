@@ -201,7 +201,7 @@ An act SHALL become its member's last act only where it names this drive and nam
 
 ### Requirement: An answer counts only by its member's own signature
 
-An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash as it stands, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
+An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash as it stands, or for a part's send back or drop the part's alone, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
 
 #### Scenario: A yes that is not the member's own
 
@@ -218,14 +218,46 @@ An answer SHALL count only where its signature verifies by weir-sign's check, sh
 - **WHEN** a member approves a proposal of the drive `local` on a host whose own ledger Rollway does not read, with the key that its settings name
 - **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
 
+### Requirement: A yes is proven where the ledger's copy is out of other programs' reach
+
+A yes is proven to each host and cloud that keeps its own copy of the ledger where no other program can write. On a host where an agent runs as the person, that agent can make this host count a yes that no member gave. No other host and no cloud takes it. Each host SHALL count a yes by its own copy of the ledger, and by no other host's count.
+
+#### Scenario: A host whose copy another program wrote
+
+- **WHEN** a program that runs as the person writes a key of its own into one host's copy of the ledger, and a yes by that key reaches another host, whose copy does not hold the key
+- **THEN** the other host passes the yes over under `act-not-counted`
+
+### Requirement: An answer that the store passed over is told as passed over
+
+After the push of a signed act, the command SHALL read from the store's log whether the act counted. Where the store passed it over, as where another event came before it in the store's order, the command SHALL be refused, saying that the store passed it over, why, that what stood before it still stands, and what to do. It SHALL say of no such act that it is signed.
+
+#### Scenario: A send back that another event reached the store before
+
+- **WHEN** a member sends a part back, and a change to that part reaches the cloud before the send back does
+- **THEN** the command is refused saying that the store passed the answer over and that `rollway show` shows how things stand, and says nowhere that it is signed
+
+### Requirement: An answer says from when the ledger is where it was not read just now
+
+Where the cloud gave no head of the drive's ledger just now, the words told before the signature and the answer SHALL say from when the ledger is, and that a key revoked since then still counts here. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
+
+#### Scenario: A yes while the ledger is as last read
+
+- **WHEN** a member approves a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
+- **THEN** the words told before the touch and the answer each name that time
+
 ### Requirement: An answer of the older events does not count
 
-`v1.ProposalAnswered` and `v5.PartAnswered` name neither a drive nor a proposal's hash, so none of them SHALL count.
+`v1.ProposalAnswered`, `v5.PartAnswered`, `v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so none of them SHALL count. Each SHALL be passed over with its reason, and none SHALL stop the store.
 
 #### Scenario: A signed answer of the older form
 
 - **WHEN** a `v1.ProposalAnswered` that a member's key signed is judged
 - **THEN** it is passed over under `act-not-counted`, saying that nothing says what its member read, and the proposal waits
+
+#### Scenario: A copied answer to an elaboration and a copied unit
+
+- **WHEN** the store's log holds a copy of a member's signed `v1.ElaborationAnswered` of a waiting elaboration, and one of their signed `v1.UnitAdded` in an open bolt
+- **THEN** each is passed over under `act-not-counted` with that reason, the elaboration waits, the plan holds no such unit, and the store goes on
 
 ### Requirement: A key counts for the acts of its time
 

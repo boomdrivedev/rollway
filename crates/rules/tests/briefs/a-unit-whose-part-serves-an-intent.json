@@ -98,7 +98,7 @@
             "parts": [
               {
                 "owner": null,
-                "intents": [],
+                "intents": ["another-intent@1a2b3c4d5e6f"],
                 "bolts": ["b0000000000000000000000000000001"],
                 "units": ["a0000000000000000000000000000002"]
               }

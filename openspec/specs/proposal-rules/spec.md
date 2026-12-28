@@ -286,6 +286,20 @@ A part's answer SHALL replace the part's answer before it. The answer SHALL keep
 - **WHEN** member A's part is approved, and a member then sends it back
 - **THEN** the rules take both, and A's part is sent back
 
+### Requirement: A new answer takes away each answer that shares a unit with it
+
+A part's answer SHALL take away the part's answer before it, and each kept answer that shares a unit with it, whatever the owner of that one's part is called. Of two parts that hold one unit as the proposal then stands, the standing answer of the other part SHALL stay, but for a yes, which a send back or a drop SHALL take away.
+
+#### Scenario: A yes taken back under another owner's name
+
+- **WHEN** a proposal has member A's part with unit U1 and member B's part with unit U2, A's part is approved, a parts set at the same change names the owner of U1 as member C, a member sends C's part back, the first parts set is written again, and B's part is approved
+- **THEN** A's part waits on a member, and the plan stands as it stood
+
+#### Scenario: A unit in two owners' parts
+
+- **WHEN** a unit is in member A's part and in member B's part, and a member approves the one and then the other
+- **THEN** both yeses stand, and the proposal is approved
+
 ### Requirement: The plan changes at the answer that leaves every part with a yes or a drop that stands
 
 A part's yes or drop that reads change K SHALL change the plan where each part of the proposal at K then has a yes or a drop that stands at K. The rules SHALL apply the proposal as K leaves it, all or none, and the proposal SHALL be approved. Where it does not apply, the rules SHALL refuse the answer and change nothing. An answer that leaves a part waiting or sent back SHALL change no plan and check none.
@@ -319,9 +333,18 @@ A `v5.ProposalAnswered`, a `v5.ProposalPartAnswered` and a `v5.ProposalChanged` 
 - **WHEN** a member reads a waiting proposal, the proposal changes, and the member's yes names the hash that it had
 - **THEN** the rules refuse the yes under the rule that a proposal changed since, and the proposal waits
 
+### Requirement: A send back and a drop are held to their part alone
+
+The rules SHALL hold a part's send back and drop that name the part by its hash to that hash alone, and take each at the proposal's last change, so that a change to another part stops none. A yes SHALL be held to the proposal's hash too.
+
+#### Scenario: A send back after a change to another part
+
+- **WHEN** a member reads member A's part, a change then sets the points of a unit of member B's part, and the member's send back of A's part names the hashes that they read
+- **THEN** the rules take it, and A's part is sent back
+
 ### Requirement: A part's send back leaves the proposal waiting
 
-A part's send back SHALL leave the proposal waiting and the plan as it stood. Each other part's answer SHALL stand as it stood, and each repository that the proposal covers SHALL stay in the proposal.
+A part's send back SHALL leave the proposal waiting and the plan as it stood. Each other part's answer SHALL stand as it stood, but for a yes to a part that shares a unit with it, and each repository that the proposal covers SHALL stay in the proposal.
 
 #### Scenario: One part sent back
 
