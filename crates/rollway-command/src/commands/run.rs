@@ -717,15 +717,20 @@ impl Plan {
             let folder = clones.folder(&*host.run, &unit.repository);
             let taken = folder.and_then(|folder| {
                 asked.any = true;
-                intents.ask(&*host.run, &unit.claims, drive@@ = intents.of_unit(&self.standing, &unit.id, &unit.claims@@ = serves.for_a_brief();
-                let launch = Launch { priority: host.priority, ..launch_of(
-                    &self.standing,
-                    unit,
-                    serves.as_deref(),
-                    drive,
-                    folder,
-                    recipient,
-                )};
+                intents.ask(&*host.run, &unit.claims, drive);
+                let serves = intents.of_unit(&self.standing, &unit.id, &unit.claims);
+                let serves = serves.for_a_brief();
+                let launch = Launch {
+                    priority: host.priority,
+                    ..launch_of(
+                        &self.standing,
+                        unit,
+                        serves.as_deref(),
+                        drive,
+                        folder,
+                        recipient,
+                    )
+                };
                 flume::launch(&*host.run, &launch)
             });
             match taken {

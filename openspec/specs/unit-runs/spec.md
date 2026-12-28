@@ -254,7 +254,7 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 
 ### Requirement: A launch carries the priority that the person names
 
-Each launch that `rollway run --priority <number>` asks for, of a unit and of a bolt's place alike, SHALL carry that number as flume's `--priority`, the higher number first. `rollway ask --priority <number>` SHALL do the same for its planning run. Without the option a launch SHALL carry none, and Rollway SHALL choose no number itself. Where flume refuses the number, Rollway SHALL say so in one line and ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
+Each launch that `rollway run --priority <number>` asks for, of a unit and of a bolt's place alike, SHALL carry that number as flume's `--priority`, the higher number first. `rollway ask --priority <number>` SHALL do the same for its planning run. Without the option a launch SHALL carry none, and Rollway SHALL choose no number itself.
 
 #### Scenario: A bolt and its unit with a number
 
@@ -265,6 +265,10 @@ Each launch that `rollway run --priority <number>` asks for, of a unit and of a 
 
 - **WHEN** `rollway run` starts a bolt's place and its first unit
 - **THEN** neither launch names a priority
+
+### Requirement: A priority that is not given is said
+
+Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a follow, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
 
 #### Scenario: A flume that refuses the number
 
