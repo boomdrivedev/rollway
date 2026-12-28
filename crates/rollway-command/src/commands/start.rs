@@ -1,4 +1,4 @@
-//! `rollway start`: one piece of work of any kind, from a person's words to
+//! `rollway start`: one unit of any kind, from a person's words to
 //! its landing, with one touch of their key.
 //!
 //! A start is a draft of one unit and its yes
@@ -9,7 +9,7 @@
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
 //! approval does ([`super::watch`]): it starts the drive's run in the
-//! background, which launches the piece, and follows the run's lines; on a
+//! background, which launches the unit, and follows the run's lines; on a
 //! drive with the cloud the broker launches it.
 //!
 //! flume alone knows the kinds, so the kind goes to it as it was typed.
@@ -38,7 +38,7 @@ use crate::sign;
 /// flume's works in. An agent's session has it with no id.
 pub const FLUME_PLACE: &str = "FLUME_PLACE";
 
-/// How much of a piece's name its words make, in characters.
+/// How much of a unit's name its words make, in characters.
 const LONGEST: usize = 40;
 
 /// What a start was given.
@@ -48,7 +48,7 @@ pub struct Starting {
     pub kind: String,
     /// The repository, `owner/name`.
     pub repository: String,
-    /// What the piece does.
+    /// What the unit does.
     pub words: String,
     /// An open bolt of the repository by its name or its id, or none.
     pub bolt: Option<String>,
@@ -81,7 +81,7 @@ impl Session {
     }
 }
 
-/// Starts the piece of `starting` and follows it on `screen`, or in the
+/// Starts the unit of `starting` and follows it on `screen`, or in the
 /// `session` of a place only proposes it.
 pub async fn start(
     host: &mut Host,
@@ -97,7 +97,7 @@ pub async fn start(
     } = starting;
     if words.trim().is_empty() {
         return Err(Refused::InvalidInput(
-            "the words are empty: say what the piece does".to_owned(),
+            "the words are empty: say what the unit does".to_owned(),
         ));
     }
     let (head, count) = host
@@ -173,7 +173,7 @@ pub async fn start(
         ),
         json: json!({
             "repository": repository,
-            "piece": name,
+            "name": name,
             "change": "signed",
             "kind": kind,
             "bolt": bolt,
@@ -226,9 +226,9 @@ fn open_bolt(standing: &Standing, given: &str, repository: &str) -> Result<Bolt,
     })
 }
 
-/// The name of a piece of the words `words`: their ASCII letters and
+/// The name of a unit of the words `words`: their ASCII letters and
 /// digits in lower case, joined by hyphens and cut at a word's end to
-/// [`LONGEST`] characters, or `piece` where they have none, then the
+/// [`LONGEST`] characters, or `unit` where they have none, then the
 /// [`last_digits`] of `id`, since flume keeps the places and branches of
 /// ended work.
 fn name_of(words: &str, id: &str) -> String {
@@ -246,7 +246,7 @@ fn name_of(words: &str, id: &str) -> String {
         }
     }
     if name.is_empty() {
-        name.push_str("piece");
+        name.push_str("unit");
     }
     let digits = last_digits(id);
     format!("{}-{digits}", name.to_ascii_lowercase())
@@ -282,7 +282,7 @@ mod tests {
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const WORDS: &str = "Fix the typo in the README";
-    /// The name of the first piece of [`WORDS`].
+    /// The name of the first unit of [`WORDS`].
     const TYPO: &str = "fix-the-typo-in-the-readme-000000e0";
     const EVENTS: [&str; 3] = [
         "v1.ProposalMade",
@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_with_no_bolt() {
+    fn a_unit_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
             let starting = starting(&kit, "flume/chore", WORDS);
@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_in_a_bolt_by_name_and_by_id() {
+    fn a_unit_in_a_bolt_by_name_and_by_id() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, keys) = host(&kit);
             let bolt = id(0xb1);
@@ -522,7 +522,7 @@ mod tests {
     }
 
     /// One signature, what it starts and where it goes told, and the three events in one write
-    /// after it, before the piece's start. What a terminal obeys is not
+    /// after it, before the unit's start. What a terminal obeys is not
     /// told.
     #[test]
     fn one_touch_and_no_sheet() {
@@ -658,15 +658,15 @@ mod tests {
             (WORDS, "fix-the-typo-in-the-readme"),
             ("  Bump `serde` to 1.0.2!  ", "bump-serde-to-1-0-2"),
             ("Größe ändern", "gr-e-ndern"),
-            ("直す", "piece"),
-            ("?!", "piece"),
+            ("直す", "unit"),
+            ("?!", "unit"),
             // 38 characters, with no room for another word.
             (
                 "one two three four five six seven there go",
                 "one-two-three-four-five-six-seven-there",
             ),
             (
-                "Say which of the commands a person runs once the piece has landed",
+                "Say which of the commands a person runs once the unit has landed",
                 "say-which-of-the-commands-a-person-runs",
             ),
             (&"a".repeat(60), &"a".repeat(40)),
@@ -688,7 +688,7 @@ mod tests {
                 format!(
                     "signed {TYPO} flume/chore in {ROLLWAY}, with no bolt\n\
                      started   {TYPO}  from main\n\
-                     code      {TYPO}  a Claude begins, with the piece's words\n\
+                     code      {TYPO}  a Claude begins, with the unit's words\n\
                      landed    {TYPO}  aaaaaaa on main\n"
                 )
             );
@@ -697,7 +697,7 @@ mod tests {
                 "done: nothing of the plan is left to run\n"
             );
             for (answer, change) in said.iter().zip(["signed", "started", "stage", "landed"]) {
-                assert_eq!(answer.json["piece"], TYPO);
+                assert_eq!(answer.json["name"], TYPO);
                 assert_eq!(answer.json["change"], change);
             }
             assert_eq!(world.launched(), [place]);
@@ -745,10 +745,10 @@ mod tests {
         });
     }
 
-    /// A piece that was approved before and never started stands by its
-    /// title over the line of the piece that the key starts.
+    /// A unit that was approved before and never started stands by its
+    /// title over the line of the unit that the key starts.
     #[test]
-    fn a_start_names_the_earlier_piece_that_it_starts() {
+    fn a_start_names_the_earlier_unit_that_it_starts() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, keys) = host(&kit);
             host.begin = Box::new(|_| Err("no program".to_owned()));
@@ -757,7 +757,7 @@ mod tests {
             let (mut screen, _) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let told = keys.told();
-            let also = "Your yes also starts 1 piece that you approved before: sweep up.\n";
+            let also = "Your yes also starts 1 unit that you approved before: sweep up.\n";
             assert!(
                 told.starts_with(&format!("{also}your key starts chore")),
                 "{told}"

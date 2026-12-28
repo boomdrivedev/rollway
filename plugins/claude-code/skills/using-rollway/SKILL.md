@@ -1,6 +1,6 @@
 ---
 name: using-rollway
-description: Read a drive's plan and its proposals with Rollway, propose bolts and pieces of work from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts or pieces of work, when a member asks for work in a repository, or when it sets a bolt's policy.
+description: Read a drive's plan and its proposals with Rollway, propose bolts and units from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts or units, when a member asks for work in a repository, or when it sets a bolt's policy.
 ---
 
 # Using Rollway
@@ -13,8 +13,8 @@ to do your part, and which part is the member's.
 ## What Rollway keeps
 
 A drive's plan is each repository's line of open bolts, with their
-units, and the repository's pieces with no bolt. A bolt is a branch of
-work with a goal. A unit is one piece of work, in a bolt or in no bolt.
+units, and the repository's units with no bolt. A bolt is a branch of
+work with a goal. A unit is one change by one agent, in a bolt or in none.
 A proposal changes the plan: it adds bolts and units, and it waits on a
 member until the member answers it.
 
@@ -31,7 +31,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its pieces with no bolt | `rollway plan` |
+| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its units with no bolt | `rollway plan` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
@@ -39,7 +39,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | What one unit is part of: its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
 
 Add `--json` to any command for one JSON object that a program reads.
-The JSON of `rollway plan` and `rollway show` gives a repository's pieces
+The JSON of `rollway plan` and `rollway show` gives a repository's units
 with no bolt as `no_bolt`.
 Add `--drive <drive>` to read a drive that is not your session's.
 
@@ -92,7 +92,7 @@ of its repository.
 
 An example draft across two repositories. It adds a new bolt with two
 units to `boomdrivedev/rollway`, the second waiting for the first, and
-a piece with no bolt to `boomdrivedev/flume`:
+a unit with no bolt to `boomdrivedev/flume`:
 
 ```json
 {
@@ -174,7 +174,7 @@ rollway ask --no-wait <owner/name> <claim>...
 
 Without `--no-wait` and `--json`, the command stays until the run's
 proposal stands and prints its sheet, which can take minutes. The sheet
-says why each piece goes where it goes, each rule with nothing to build,
+says why each unit goes where it goes, each rule with nothing to build,
 what the member decides, and what Boom doesn't say yet. Where no rule needs
 work there is no proposal: the command says `Nothing to build:` and why, for
 each rule. Tell the member that. Only an ask that waits says it: `rollway
@@ -182,9 +182,9 @@ show` and `rollway plan` don't, and after `--no-wait` the reason stands in
 `.rollway-planning/planned.json` of the run's place, as `nothing_to_build`.
 
 One session on the larger model plans all new work of the run together,
-over the whole plan: a piece goes into a bolt that waits, one in progress
-or a new one. Where only the rule of a planned piece changed, a small
-model says what becomes of the piece.
+over the whole plan: a unit goes into a bolt that waits, one in progress
+or a new one. Where only the rule of a planned unit changed, a small
+model says what becomes of the unit.
 
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
@@ -311,13 +311,13 @@ merged unit landed. The approval lets that commit through, and no
 other. The member's security key signs it, with a touch, and Rollway
 reads the member from that key.
 
-`rollway start <kind> <owner/name> "<words>"` starts one piece of work
+`rollway start <kind> <owner/name> "<words>"` starts one unit
 from words, in the open bolt that `--bolt` names or in no bolt. A start is
-a person's act: one touch of their security key signs it, and the piece
+a person's act: one touch of their security key signs it, and the unit
 starts at once. In an agent's session, one with a place, the same command
-only proposes the piece. It asks no key and starts nothing, and it answers
+only proposes the unit. It asks no key and starts nothing, and it answers
 the proposal's id, its sheet and, in `next`, the `rollway approve` that a
-person runs. You can run it there to propose one piece, with
+person runs. You can run it there to propose one unit, with
 `--place <place id>` where you know your place's id. Never take the place
 out of your session's variables to make it start. Tell the member what
 waits.
@@ -353,7 +353,7 @@ flume. One call is one pass:
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.
 
-A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a piece
+A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
 `--recipient <recipient>` names who flume wakes for the ends of the
 places. Without it, flume finds one, and else the launch names
@@ -367,9 +367,9 @@ each bolt is on its repository's branch. Two commands take an ask to main:
 in the background after a yes. A run at work takes up a later yes by itself.
 
 In a terminal the approval stays open as a window: it prints each change of
-a piece on a line until the run ends. Ctrl-C ends the window alone, and the
+a unit on a line until the run ends. Ctrl-C ends the window alone, and the
 work goes on. With `--json`, or with no terminal, the approval returns once
-a run has read the yes, or after 30 seconds: `starts` counts the pieces that
+a run has read the yes, or after 30 seconds: `starts` counts the units that
 start now, `from_before` names those of them that an earlier yes approved,
 `not_begun` says why nothing started or that no run has read the yes yet,
 and `next` names the command that shows the work or starts it.
@@ -384,7 +384,7 @@ the passes itself: Ctrl-C ends them, and they can take hours.
 approved work is left and nothing runs it, and since when, with
 `rollway run --follow` as what to do. The JSON of the first two gives
 `run`: whether a run is `at_work`, since when none is (`since_at`), how
-many pieces are `with_turn` and `started`, how many bolts are to merge
+many units are `with_turn` and `started`, how many bolts are to merge
 (`merges`), and `next`. Run that command in the background then, or tell
 the member.
 

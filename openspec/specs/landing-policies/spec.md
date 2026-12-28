@@ -82,11 +82,11 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 - **WHEN** an approver approves a bolt whose policy is auto
 - **THEN** the command is refused under `bolt-auto`, no key is asked to sign, and the store holds the events that it held before
 
-### Requirement: The approver reads which earlier pieces start with the approval
+### Requirement: The approver reads which earlier units start with the approval
 
-Before the key signs, Rollway SHALL name to its holder each piece that was approved before and that starts with the approval, in the line with which an answer does. The JSON's `from_before` SHALL give them.
+Before the key signs, Rollway SHALL name to its holder each unit that was approved before and that starts with the approval, in the line with which an answer does. The JSON's `from_before` SHALL give them.
 
-#### Scenario: Pieces from before
+#### Scenario: Units from before
 
 - **WHEN** nothing runs the plan, whose bolt holds two approved units that never started, and an approver approves a head of the bolt
 - **THEN** the words told before the signature open with the line that names both units

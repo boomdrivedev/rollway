@@ -1,4 +1,4 @@
-//! What a yes starts: the pieces that it gives their turn, and those that a
+//! What a yes starts: the units that it gives their turn, and those that a
 //! member approved before and that nothing started. The run that a yes
 //! starts takes up both, so the person reads the second kind by name before
 //! their key signs, whichever command asks for the yes.
@@ -6,11 +6,11 @@
 use rollway_rules::{turns, Standing};
 use serde_json::{json, Value};
 
-use super::answer::pieces;
+use super::answer::units;
 use super::Host;
 use crate::sheet;
 
-/// A piece that was approved before the yes that starts it.
+/// A unit that was approved before the yes that starts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Earlier {
     unit: String,
@@ -19,7 +19,7 @@ struct Earlier {
     title: String,
 }
 
-/// The pieces that start with a yes.
+/// The units that start with a yes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Starts {
     /// How many of them the yes's own proposal names.
@@ -29,8 +29,9 @@ pub(super) struct Starts {
 
 impl Starts {
     /// What the yes that leaves `after` of `before` starts, `proposal`
-    /// being the one that it approves, or none. A piece whose turn had come already starts with it only where
-    /// nothing runs the plan now, neither a run at work nor the cloud.
+    /// being the one that it approves, or none. A unit whose turn had come
+    /// already starts with it only where nothing runs the plan now, neither a
+    /// run at work nor the cloud.
     pub(super) fn of(
         host: &Host,
         (before, after): (&Standing, &Standing),
@@ -70,7 +71,7 @@ impl Starts {
         self.own + self.earlier.len()
     }
 
-    /// The line that names the earlier pieces before the key signs, broken
+    /// The line that names the earlier units before the key signs, broken
     /// at `width` columns, or nothing where there are none.
     pub(super) fn asked(&self, width: usize) -> String {
         if self.earlier.is_empty() {
@@ -79,13 +80,13 @@ impl Starts {
         let titles: Vec<&str> = self.earlier.iter().map(|each| &*each.title).collect();
         let words = format!(
             "Your yes also starts {} that you approved before: {}.",
-            pieces(titles.len()),
+            units(titles.len()),
             titles.join(", ")
         );
         sheet::under("", &words, width)
     }
 
-    /// How many of the pieces are from before, after the words that count
+    /// How many of the units are from before, after the words that count
     /// them all, or nothing where none is.
     pub(super) fn words_of_earlier(&self) -> String {
         match (self.own, self.earlier.len()) {
@@ -96,9 +97,9 @@ impl Starts {
         }
     }
 
-    /// The earlier pieces as JSON.
+    /// The earlier units as JSON.
     pub(super) fn json(&self) -> Value {
-        let piece = |each: &Earlier| json!({"unit": each.unit, "repository": each.repository, "name": each.name});
-        self.earlier.iter().map(piece).collect()
+        let unit = |each: &Earlier| json!({"unit": each.unit, "repository": each.repository, "name": each.name});
+        self.earlier.iter().map(unit).collect()
     }
 }

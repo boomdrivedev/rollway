@@ -129,9 +129,9 @@ mod tests {
     const OTHER_INTENT: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
-    /// waiting for the first, and adds a piece with no bolt in `FLUME`: the sheet gives a
+    /// waiting for the first, and adds a unit with no bolt in `FLUME`: the sheet gives a
     /// section for each repository, the bolt by its goal and both units under
-    /// it, the waiting unit naming the other, and that piece under its
+    /// it, the waiting unit naming the other, and that unit under its
     /// repository. The full sheet adds the names, ids, versions, statements
     /// and the place, and the JSON is one for both, with its one part, of no
     /// owner, waiting with no answer.
@@ -268,7 +268,7 @@ mod tests {
         });
     }
 
-    /// A proposal that changes the words of three pieces with no bolt: one
+    /// A proposal that changes the words of three units with no bolt: one
     /// past its first two sentences, one in its second sentence, and one in
     /// its title alone. The sheet gives what changed, as it was and as it is
     /// now, and the full sheet the whole of both. Once the plan has moved on
@@ -277,29 +277,29 @@ mod tests {
     fn a_sheet_of_changed_words() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            let piece = |n: u8, name: &str, words: &str| {
-                let mut piece = no_bolt(&id(n), name);
-                piece["words"] = json!(words);
-                piece["claims"] = json!([]);
-                piece
+            let unit = |n: u8, name: &str, words: &str| {
+                let mut unit = no_bolt(&id(n), name);
+                unit["words"] = json!(words);
+                unit["claims"] = json!([]);
+                unit
             };
             let held = [
-                piece(0xc1, "late", "One. Two. Three."),
-                piece(0xc2, "second", "A title\n\nOne\nand more. Two.\n\nThree."),
-                piece(0xc3, "titled", "The old title\n\nOne."),
+                unit(0xc1, "late", "One. Two. Three."),
+                unit(0xc2, "second", "A title\n\nOne\nand more. Two.\n\nThree."),
+                unit(0xc3, "titled", "The old title\n\nOne."),
             ];
             support::approved(&host, id(0xa1), &[], &held).await;
             let mut now = [
-                piece(0xc1, "late", "One. Two. Four."),
-                piece(
+                unit(0xc1, "late", "One. Two. Four."),
+                unit(
                     0xc2,
                     "second",
                     "A title\n\nOne\nand less! 2.5 is two.\n\nThree.",
                 ),
-                piece(0xc3, "titled", "The new title\n\nOne."),
+                unit(0xc3, "titled", "The new title\n\nOne."),
             ];
-            for piece in &mut now {
-                piece["does"] = json!("change");
+            for unit in &mut now {
+                unit["does"] = json!("change");
             }
             support::made(&host, &id(0xa2), &[], &now).await;
             let mut sheets = String::new();

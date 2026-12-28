@@ -113,7 +113,7 @@ mod tests {
             let listed = proposals(&mut host, false).await.unwrap();
             assert_eq!(
                 warned.take(),
-                "Nothing runs on this drive since 8:51 AM UTC, and 1 piece waits for it. \
+                "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
                  Start it: rollway run --follow\n"
             );
             assert_eq!(listed.json["run"]["next"], json!(["rollway run --follow"]));

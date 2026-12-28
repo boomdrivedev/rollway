@@ -20,7 +20,7 @@ use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
-use super::follow::{changes, quoted, waits, Change, Piece, Told, What};
+use super::follow::{changes, quoted, waits, Change, Followed, Told, What};
 use super::run::Clones;
 use super::{next_command, Host};
 use crate::events::{v5, Event};
@@ -54,8 +54,12 @@ pub(super) fn change_of(bolt: &Bolt, change: What) -> Change {
 }
 
 /// The place of `bolt` in its repository's clone.
-pub(super) fn piece(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<Piece, String> {
-    Ok(Piece {
+pub(super) fn followed(
+    bolt: &Bolt,
+    run: &dyn Run,
+    clones: &mut Clones,
+) -> Result<Followed, String> {
+    Ok(Followed {
         repository: bolt.repository.clone(),
         name: branch(&bolt.name),
         place: flume::place_name(KIND, &bolt.name),
@@ -172,7 +176,7 @@ pub(super) fn cancel_of(
 
 /// The record that the ask for the merge of `bolt` is taken back.
 pub(super) fn taken_back(bolt: &Bolt) -> Change {
-    let words = "a new piece joined it, so the ask for its merge is taken back";
+    let words = "a new unit joined it, so the ask for its merge is taken back";
     change_of(bolt, What::MergeCanceled).with_words(words)
 }
 
@@ -226,8 +230,8 @@ impl Bolts {
                     BoltStage::BranchCreated
                 }
                 Newest::Live(_) => {
-                    let read = piece(bolt, run, clones)
-                        .and_then(|piece| flume::status(run, &piece.folder, &piece.place));
+                    let read = followed(bolt, run, clones)
+                        .and_then(|unit| flume::status(run, &unit.folder, &unit.place));
                     match read {
                         Ok(Some(place)) => {
                             let given = place.submission.as_ref();
@@ -304,8 +308,8 @@ impl Bolts {
         bolt: &Bolt,
         clones: &mut Clones,
     ) -> Option<Change> {
-        let asked = piece(bolt, run, clones)
-            .and_then(|piece| flume::submit(run, &piece.folder, &piece.place));
+        let asked = followed(bolt, run, clones)
+            .and_then(|unit| flume::submit(run, &unit.folder, &unit.place));
         match asked {
             Ok(()) => {
                 let words = "each unit has ended, so Sluice is asked to merge it";
@@ -348,9 +352,9 @@ impl Bolts {
         let Some((id, target)) = self.submissions.get(&bolt.bolt) else {
             return Ok(false);
         };
-        let piece = piece(bolt, run, clones)?;
-        sluice::withdraw(run, &piece.folder, id, target.as_deref())?;
-        let place = flume::status(run, &piece.folder, &piece.place)?;
+        let unit = followed(bolt, run, clones)?;
+        sluice::withdraw(run, &unit.folder, id, target.as_deref())?;
+        let place = flume::status(run, &unit.folder, &unit.place)?;
         Ok(place.is_some_and(|place| stage(&place, ask) == BoltStage::BranchCreated))
     }
 
@@ -412,17 +416,17 @@ pub(super) fn merges(
     open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt))
         .map(|bolt| {
             let run = &*host.run;
-            let read = piece(bolt, run, clones).and_then(|piece| {
-                let place = flume::status(run, &piece.folder, &piece.place)?;
-                Ok((piece, place))
+            let read = followed(bolt, run, clones).and_then(|unit| {
+                let place = flume::status(run, &unit.folder, &unit.place)?;
+                Ok((unit, place))
             });
             let said = match read {
-                Ok((piece, Some(place))) => {
+                Ok((unit, Some(place))) => {
                     let place = as_told(place, asks.get(&bolt.bolt));
                     let now = (host.clock)();
-                    let mut said = changes(&mut Told::default(), &piece, &place, &[], now);
+                    let mut said = changes(&mut Told::default(), &unit, &place, &[], now);
                     for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
-                        said.extend(asked(run, &piece.fix(fix)));
+                        said.extend(asked(run, &unit.fix(fix)));
                     }
                     said
                 }
@@ -434,13 +438,13 @@ pub(super) fn merges(
         .collect()
 }
 
-/// What the place of `piece` waits for from a person, or why flume does not
+/// What the place of `unit` waits for from a person, or why flume does not
 /// say it; none where it waits for nobody.
-pub(super) fn asked(run: &dyn Run, piece: &Piece) -> Option<Change> {
-    match flume::status(run, &piece.folder, &piece.place) {
-        Ok(place) => waits(piece, &place?),
+pub(super) fn asked(run: &dyn Run, unit: &Followed) -> Option<Change> {
+    match flume::status(run, &unit.folder, &unit.place) {
+        Ok(place) => waits(unit, &place?),
         Err(why) => {
-            let change = Change::of(&piece.repository, &piece.name, What::NotRecorded);
+            let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
             Some(change.with_words(why))
         }
     }

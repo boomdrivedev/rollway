@@ -2,7 +2,7 @@
 //! leave it and from the plan, for each command that shows one. Its first
 //! line asks the person for their answer. Then comes a section for each
 //! repository with its bolts, each by its goal, their units and its
-//! pieces with no bolt, each unit marked with what the proposal does to it,
+//! units with no bolt, each unit marked with what the proposal does to it,
 //! and at last the proposal's id. A unit gives its title, two lines of its
 //! words at most, and its claims by name. The intents that the units serve
 //! stand above the repositories, each by its words and its version, and under
@@ -175,18 +175,18 @@ fn listing(items: &[String]) -> String {
 /// change the plan where it holds more or other. It promises nothing, for a
 /// yes alone starts nothing. A send-back and a drop ask of the whole.
 fn question(units: &[ProposedUnit], given: Given) -> String {
-    let pieces = |count: usize| match count {
-        1 => "this piece".to_owned(),
-        _ => format!("these {count} pieces"),
+    let these = |count: usize| match count {
+        1 => "this unit".to_owned(),
+        _ => format!("these {count} units"),
     };
     let added = units.iter().filter(|unit| unit.does == Does::Add).count();
     match given {
         Given::SentBack => "Send this plan back?".to_owned(),
         Given::Dropped => "Drop this plan?".to_owned(),
         Given::Approved if added == 0 => "Change your plan like this?".to_owned(),
-        Given::Approved if added == units.len() => format!("Build {}?", pieces(added)),
+        Given::Approved if added == units.len() => format!("Build {}?", these(added)),
         Given::Approved => {
-            format!("Build {}, and change your plan like this?", pieces(added))
+            format!("Build {}, and change your plan like this?", these(added))
         }
     }
 }
@@ -562,7 +562,7 @@ pub fn drawn(
     })
 }
 
-/// What a bolt or a piece with no bolt does once its yes is given, where
+/// What a bolt or a unit with no bolt does once its yes is given, where
 /// nothing of it waits for a person.
 pub(crate) const BY_ITSELF: &str = "Goes to main by itself once its checks pass.";
 

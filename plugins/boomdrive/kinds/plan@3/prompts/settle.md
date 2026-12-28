@@ -6,7 +6,7 @@ You are the {{stage}} stage of the planning run {{name}}, working in the place {
 
 {{/words}}It committed `.rollway-planning/clashes.json`. Read that file first. Where the branch's last commit is not that file's, the failure is not a clash of this run's answers: stop short, saying the failure's words.
 
-Each clash of the file's `clashes` gives its kind as `clash`, its `questions` and its `words`. Read those questions in `.rollway-planning/questions.json`, and their answers in `.rollway-planning/answers.json` and, where it is there, `.rollway-planning/settled.json`, whose answer to a question takes the place of the first file's. Read no other question. Each asks what becomes of one planned piece, its `unit`, whose rule changed from the version `names` to the version `claim`; `differs` gives the lines that changed.
+Each clash of the file's `clashes` gives its kind as `clash`, its `questions` and its `words`. Read those questions in `.rollway-planning/questions.json`, and their answers in `.rollway-planning/answers.json` and, where it is there, `.rollway-planning/settled.json`, whose answer to a question takes the place of the first file's. Read no other question. Each asks what becomes of one planned unit, its `unit`, whose rule changed from the version `names` to the version `claim`; `differs` gives the lines that changed.
 
 - `crosses-context`: the change reaches past one context or one repository, as the question's `crosses` says. Read the rule, the context map and the plan in `.rollway-planning/given.md`, and answer the question with both sides in mind. The small model's answer is only a first view.
 - `unreadable`, `unanswered`, `answered-twice`, `unit-differs`, `bolt-differs`, `kind-unknown`, `name-unknown`, `words-too-long` and `other-repository` are clashes of the answers: answer each question of the clash again, so that the answers agree with one another, with their questions, with the plan and, where it is there, with `.rollway-planning/plan.json`.
@@ -17,11 +17,11 @@ Each clash of the file's `clashes` gives its kind as `clash`, its `questions` an
 Answer each question with one of:
 
     { "question": 2, "answer": "keep" }
-    { "question": 2, "answer": "amend", "words": "The piece's new words." }
+    { "question": 2, "answer": "amend", "words": "The unit's new words." }
     { "question": 2, "answer": "split", "units": [{ "unit": "sign-a-change", "kind": "change", "words": "Each change is signed.", "points": 2, "waits": [] }] }
     { "question": 2, "answer": "cancel" }
 
-A piece's words are one or two short sentences, 400 characters at most. The `kind` of a part is one of the question's `kinds`, and its `points` are one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89. A piece's words can open with lines that begin `Missing: `, each a thing that its agent has to ask for. Keep each of them, first and as it stands, in the words that you write, and in those of each part that needs it, unless the rule's new version now says it. They don't count toward the 400 characters.
+A unit's words are one or two short sentences, 400 characters at most. The `kind` of a part is one of the question's `kinds`, and its `points` are one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89. A unit's words can open with lines that begin `Missing: `, each a thing that its agent has to ask for. Keep each of them, first and as it stands, in the words that you write, and in those of each part that needs it, unless the rule's new version now says it. They don't count toward the 400 characters.
 
 Write `.rollway-planning/settled.json` as `{"answers": [ ... ]}`, with one answer for each question of each clash, keeping each settled answer already there for a question that no clash names. Then commit that file alone: `git add -- .rollway-planning/settled.json`, then `git commit --allow-empty -m "chore(planning): settle the answers that clash" -- .rollway-planning/settled.json`. Change no other file, and write nothing to Rollway: the run's next stage, `rollway planning change`, checks the answers again and writes what they propose.
 

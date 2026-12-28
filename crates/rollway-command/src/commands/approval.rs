@@ -289,7 +289,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 warned.take(),
-                "Nothing runs on this drive, and 2 pieces wait for it. \
+                "Nothing runs on this drive, and 2 units wait for it. \
                  Start it: rollway run --follow\n"
             );
             assert_eq!(
@@ -354,17 +354,17 @@ mod tests {
         }
     }
 
-    /// The key's holder reads each piece that was approved before and never
+    /// The key's holder reads each unit that was approved before and never
     /// started, as the run that the approval starts takes it up.
     #[test]
-    fn an_approval_names_the_earlier_pieces_that_it_starts() {
+    fn an_approval_names_the_earlier_units_that_it_starts() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path, _) = host_with_key(&kit);
             the_bolt(&host, Some("manual")).await;
             let approved = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
             let approved = approved.await.unwrap();
             let told = keys.told();
-            let also = "Your yes also starts 2 pieces that you approved before: first, second.\n";
+            let also = "Your yes also starts 2 units that you approved before: first, second.\n";
             assert!(told.starts_with(&format!("{also}This approves")), "{told}");
             assert_eq!(approved.json["from_before"][0]["name"], "first");
         });

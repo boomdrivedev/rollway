@@ -738,14 +738,14 @@ fn from_boom(
 ) -> Result<Drive, String> {
     let of = brief.drive.as_str();
     let mut drive = Drive::default();
-    let (needed, of_pieces) = find::cited(due, plans);
+    let (needed, of_units) = find::cited(due, plans);
     for cited in needed {
         let whole = boom::whole(run, &cited, of).map_err(|why| {
             format!("the run stops, since Boom does not give the due rule {cited} whole: {why}")
         })?;
         drive.read.insert(cited, whole);
     }
-    for cited in of_pieces {
+    for cited in of_units {
         // One that Boom does not give marks nothing.
         if let Ok(whole) = boom::whole(run, &cited, of) {
             drive.read.insert(cited, whole);
@@ -1402,9 +1402,9 @@ mod tests {
             by_hand.store = store.clone();
             host.stores = Box::new(move |_| store.clone().from_source());
             let unit = support::id(0xc1);
-            let mut piece = support::no_bolt(&unit, "sign-acts");
-            piece["claims"] = json!([BEFORE]);
-            support::approved(&by_hand, support::id(0xa1), &[], &[piece]).await;
+            let mut planned = support::no_bolt(&unit, "sign-acts");
+            planned["claims"] = json!([BEFORE]);
+            support::approved(&by_hand, support::id(0xa1), &[], &[planned]).await;
             cloud.write(
                 "v2.UnitStarted",
                 json!({
