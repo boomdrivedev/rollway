@@ -1,0 +1,82 @@
+--- stderr ---
+    Blocking waiting for file lock on build directory
+    Checking smallvec v1.16.6
+    Checking once_cell v1.21.4
+    Checking tokio v1.54.1
+    Checking aho-corasick v1.1.5
+   Compiling libc v0.2.191
+    Checking ff v0.13.1
+    Checking regex-automata v0.4.19
+   Compiling regex-syntax v0.8.12
+    Checking group v0.13.0
+    Checking elliptic-curve v0.13.8
+   Compiling regex v1.13.2
+    Checking icu_normalizer v2.4.0
+    Checking rustls v0.23.48
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+   Compiling clang-sys v1.9.1
+    Checking ecdsa v0.16.9
+    Checking ssh-encoding v0.2.0
+    Checking parking_lot_core v0.9.12
+    Checking primeorder v0.13.6
+    Checking url v2.5.9
+   Compiling bindgen v0.72.1
+    Checking p256 v0.13.2
+    Checking parking_lot v0.12.5
+    Checking ssh-cipher v0.2.0
+    Checking ahash v0.8.17
+    Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking ssh-key v0.6.7
+    Checking jsonschema-value v0.60.2
+    Checking referencing v0.60.2
+    Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking fancy-regex v0.19.2
+    Checking tokio-rustls v0.26.6
+    Checking hyper v1.13.1
+    Checking tower v0.5.3
+    Checking jsonschema v0.60.2
+    Checking tower-http v0.6.11
+    Checking hyper-util v0.1.22
+    Checking tokio-util v0.7.20
+    Checking hyper-rustls v0.27.10
+    Checking rustls-platform-verifier v0.7.1
+    Checking tungstenite v0.30.0
+    Checking reqwest v0.13.5
+    Checking tempfile v3.27.0
+    Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking tlog_tiles v0.2.0
+    Checking tokio-tungstenite v0.30.0
+   Compiling libsqlite3-sys v0.35.0
+    Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking backon v1.7.0
+    Checking process-wrap v11.1.0
+   Compiling weir-git-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+   Compiling rollway v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/rollway)
+    Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/brief)
+    Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/rules)
+    Checking rusqlite v0.37.0
+    Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking rollway-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/rollway-command)
+error[E0603]: function `as_last_read` is private
+   --> crates/rollway-command/src/command.rs:440:38
+    |
+440 |                     return commands::as_last_read(&host.store, Ok(answer));
+    |                                      ^^^^^^^^^^^^ private function
+    |
+note: the function `as_last_read` is defined here
+   --> crates/rollway-command/src/commands/mod.rs:208:1
+    |
+208 | fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0603`.
+error: could not compile `rollway-command` (lib) due to 1 previous error

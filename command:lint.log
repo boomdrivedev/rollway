@@ -1,0 +1,330 @@
+--- stderr ---
+    Blocking waiting for file lock on build directory
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+    Checking memchr v2.8.4
+    Checking smallvec v1.16.6
+   Compiling serde v1.0.230
+    Checking crypto-common v0.1.7
+    Checking allocator-api2 v0.2.22
+    Checking hashbrown v0.17.2
+    Checking digest v0.10.7
+    Checking getrandom v0.2.17
+   Compiling serde_json v1.0.157
+    Checking indexmap v2.14.2
+    Checking pin-project-lite v0.2.19
+    Checking getrandom v0.4.4
+    Checking errno v0.3.15
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling num-traits v0.2.19
+   Compiling serde_derive v1.0.230
+    Checking bytes v1.12.2
+   Compiling zerocopy v0.8.66
+   Compiling cfg-if v1.0.5
+   Compiling synstructure v0.14.0
+    Checking cpufeatures v0.2.17
+    Checking aho-corasick v1.1.5
+   Compiling find-msvc-tools v0.1.18
+   Compiling parking_lot_core v0.9.12
+   Compiling shlex v2.0.1
+    Checking percent-encoding v2.3.2
+   Compiling cc v1.14.0
+    Checking regex-automata v0.4.19
+    Checking sha2 v0.10.9
+    Checking rand_core v0.6.4
+   Compiling ahash v0.8.17
+   Compiling ref-cast v1.0.27
+   Compiling zerofrom-derive v0.1.8
+   Compiling ref-cast-impl v1.0.27
+   Compiling heck v0.5.0
+   Compiling regex-syntax v0.8.12
+    Checking zerofrom v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling tokio-macros v2.7.2
+    Checking signal-hook-registry v1.4.9
+    Checking socket2 v0.6.6
+    Checking mio v1.2.5
+    Checking stable_deref_trait v1.2.1
+    Checking futures-core v0.3.34
+    Checking tokio v1.54.1
+    Checking num-integer v0.1.47
+    Checking yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling regex v1.13.2
+    Checking num-bigint v0.4.8
+   Compiling displaydoc v0.2.7
+    Checking zerovec v0.11.9
+    Checking futures-sink v0.3.34
+    Checking scopeguard v1.2.0
+    Checking futures-channel v0.3.34
+    Checking lock_api v0.4.14
+    Checking num-rational v0.4.2
+    Checking num-iter v0.1.46
+    Checking signature v2.2.0
+    Checking num-complex v0.4.6
+   Compiling futures-macro v0.3.34
+    Checking der v0.7.10
+    Checking futures-task v0.3.34
+    Checking futures-io v0.3.34
+    Checking slab v0.4.12
+   Compiling thiserror v2.0.21
+    Checking parking_lot v0.12.5
+    Checking num v0.4.3
+    Checking futures-util v0.3.34
+    Checking cpufeatures v0.3.2
+   Compiling curve25519-dalek v4.1.3
+    Checking ff v0.13.1
+   Compiling thiserror-impl v2.0.21
+    Checking borrow-or-share v0.2.4
+    Checking bit-vec v0.8.0
+    Checking data-encoding v2.11.1
+    Checking base16ct v0.2.0
+    Checking bit-set v0.8.0
+    Checking sec1 v0.7.3
+    Checking fluent-uri v0.4.1
+    Checking group v0.13.0
+    Checking fraction v0.17.0
+    Checking tinystr v0.8.5
+    Checking crypto-bigint v0.5.5
+   Compiling ring v0.17.14
+    Checking bytecount v0.6.9
+    Checking micromap v0.3.0
+   Compiling unicode-general-category v1.1.0
+    Checking writeable v0.6.4
+    Checking utf_types v1.0.0
+   Compiling glob v0.3.4
+    Checking litemap v0.8.3
+    Checking num-cmp v0.1.0
+    Checking icu_locale_core v2.4.0
+   Compiling clang-sys v1.9.1
+    Checking utf8_iter v1.1.0
+    Checking elliptic-curve v0.13.8
+    Checking ed25519 v2.2.3
+    Checking potential_utf v0.1.6
+    Checking zerotrie v0.2.5
+   Compiling strum_macros v0.28.0
+    Checking hmac v0.12.1
+    Checking rustls-pki-types v1.16.0
+   Compiling icu_properties_data v2.4.0
+    Checking outref v0.5.2
+   Compiling icu_normalizer_data v2.4.0
+    Checking vsimd v0.8.0
+    Checking base64ct v1.8.3
+    Checking uuid-simd v0.8.0
+    Checking pem-rfc7468 v0.7.0
+    Checking icu_provider v2.4.0
+    Checking rfc6979 v0.4.0
+    Checking icu_collections v2.4.0
+    Checking ed25519-dalek v2.2.0
+    Checking strum v0.28.0
+    Checking spki v0.7.3
+    Checking email_address v0.2.10
+    Checking http v1.6.0
+   Compiling tracing-attributes v0.1.32
+    Checking untrusted v0.9.0
+    Checking tracing-core v0.1.37
+   Compiling rustix v1.1.6
+   Compiling minimal-lexical v0.2.1
+   Compiling nom v7.1.3
+    Checking cipher v0.4.4
+    Checking ecdsa v0.16.9
+    Checking ssh-encoding v0.2.0
+    Checking primeorder v0.13.6
+    Checking tracing v0.1.44
+   Compiling libloading v0.8.9
+   Compiling httparse v1.10.1
+   Compiling bindgen v0.72.1
+   Compiling either v1.19.0
+   Compiling rustls v0.23.48
+   Compiling itertools v0.13.0
+    Checking icu_properties v2.4.0
+    Checking p256 v0.13.2
+    Checking icu_normalizer v2.4.0
+    Checking ssh-cipher v0.2.0
+   Compiling cexpr v0.6.0
+    Checking rustls-webpki v0.103.17
+    Checking sha2 v0.11.3
+   Compiling serde_core v1.0.230
+   Compiling rustc-hash v2.1.4
+   Compiling strsim v0.11.1
+   Compiling bitflags v2.13.2
+   Compiling jsonschema-value v0.60.2
+   Compiling foldhash v0.2.0
+   Compiling shlex v1.3.0
+   Compiling fnv v1.0.7
+   Compiling equivalent v1.0.3
+   Compiling ident_case v1.0.1
+   Compiling darling_core v0.20.11
+    Checking idna_adapter v1.2.2
+    Checking tempfile v3.27.0
+    Checking ssh-key v0.6.7
+    Checking http-body v1.1.0
+    Checking num_threads v0.1.7
+    Checking num-conv v0.2.2
+    Checking time-core v0.1.9
+   Compiling pkg-config v0.3.34
+   Compiling vcpkg v0.2.15
+    Checking deranged v0.5.9
+    Checking powerfmt v0.2.1
+    Checking time v0.3.55
+    Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking idna v1.1.0
+   Compiling darling_macro v0.20.11
+    Checking referencing v0.60.2
+    Checking fancy-regex v0.19.2
+    Checking sync_wrapper v1.0.3
+    Checking form_urlencoded v1.2.3
+    Checking jsonschema-regex v0.60.2
+    Checking tower-service v0.3.3
+    Checking try-lock v0.2.5
+    Checking foldhash v0.1.5
+   Compiling cfg_aliases v0.2.2
+    Checking winnow v1.0.5
+    Checking core-foundation-sys v0.8.7
+    Checking toml_parser v1.1.7+spec-1.1.0
+    Checking hashbrown v0.15.5
+    Checking want v0.3.2
+    Checking jsonschema v0.60.2
+    Checking url v2.5.9
+   Compiling darling v0.20.11
+   Compiling libsqlite3-sys v0.35.0
+    Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+   Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+   Compiling zmij v1.0.23
+    Checking toml_datetime v1.1.3+spec-1.1.0
+    Checking serde_spanned v1.1.3
+   Compiling once_cell v1.21.4
+    Checking toml_writer v1.2.0+spec-1.1.0
+    Checking semver v1.0.28
+    Checking unicode-ident v1.0.27
+    Checking atomic-waker v1.1.2
+   Compiling itoa v1.0.19
+   Compiling thiserror v1.0.69
+    Checking hyper v1.13.1
+    Checking toml v1.2.3+spec-1.1.0
+   Compiling toml_edit v0.25.21+spec-1.1.0
+    Checking rand v0.10.5
+    Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+   Compiling derive_builder_core v0.20.2
+    Checking hashlink v0.10.0
+    Checking core-foundation v0.10.1
+    Checking security-framework-sys v2.17.0
+    Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking tokio-rustls v0.26.6
+    Checking futures-executor v0.3.34
+   Compiling thiserror-impl v1.0.69
+    Checking base64 v0.23.1
+    Checking ipnet v2.12.3
+    Checking fallible-iterator v0.3.0
+    Checking tower-layer v0.3.3
+    Checking fallible-streaming-iterator v0.1.9
+    Checking tower v0.5.3
+    Checking rusqlite v0.37.0
+   Compiling referencing v0.61.2
+    Checking hyper-util v0.1.22
+    Checking futures v0.3.34
+    Checking security-framework v3.7.0
+   Compiling derive_builder_macro v0.20.2
+   Compiling proc-macro-crate v3.5.0
+   Compiling fancy-regex v0.20.2
+    Checking webpki-roots v1.0.12
+   Compiling jsonschema-regex v0.61.2
+   Compiling strum_macros v0.27.2
+   Compiling jsonschema-value v0.61.2
+    Checking base64 v0.21.7
+    Checking jiff-core v0.1.8
+    Checking ryu-js v1.0.4
+    Checking jiff v0.2.46
+   Compiling jsonschema-macros-core v0.61.2
+    Checking serde_json_canonicalizer v0.4.1
+    Checking derive_builder v0.20.2
+    Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking rustls-platform-verifier v0.7.1
+    Checking strum v0.27.2
+    Checking hyper-rustls v0.27.10
+    Checking tower-http v0.6.11
+   Compiling nix v0.32.0
+    Checking http-body-util v0.1.5
+    Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking tokio-util v0.7.20
+    Checking sha1 v0.11.0
+   Compiling serde_derive_internals v0.29.1
+   Compiling getrandom v0.3.4
+   Compiling schemars v0.8.22
+    Checking weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking tungstenite v0.30.0
+   Compiling schemars_derive v0.8.22
+    Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking reqwest v0.13.5
+    Checking croner v4.0.3
+    Checking signed_note v0.2.0
+    Checking tlog_tiles v0.2.0
+    Checking webpki-roots v0.26.11
+    Checking version-ranges v0.1.3
+   Compiling nix v0.31.4
+   Compiling jsonschema-macros v0.61.2
+    Checking dyn-clone v1.0.20
+    Checking utf8parse v0.2.2
+    Checking anstyle-parse v1.0.1
+    Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking jsonschema v0.61.2
+    Checking codespace v0.1.1
+    Checking tokio-tungstenite v0.30.0
+    Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking backon v1.7.0
+    Checking wait-timeout v0.2.1
+    Checking regress v0.12.0
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstyle v1.0.15
+    Checking anstyle-query v1.1.6
+    Checking weir-duration v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking colorchoice v1.0.6
+    Checking rusty-fork v0.3.1
+    Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking anstream v1.0.1
+    Checking process-wrap v11.1.0
+    Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+    Checking clap_lex v1.1.2
+    Checking weir-decide v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+   Compiling prettyplease v0.3.0
+    Checking proptest v1.12.0
+    Checking clap_builder v4.6.10
+    Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+   Compiling clap_derive v4.6.9
+    Checking bstr v1.14.0
+    Checking globset v0.4.22
+    Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/brief)
+    Checking clap v4.6.10
+    Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/rules)
+    Checking weir-branch v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking console v0.16.8
+    Checking insta v1.49.0
+    Checking typespace v0.1.4
+    Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking typify-impl v0.10.2
+    Checking typify v0.10.2
+    Checking weir-schema v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f)
+    Checking rollway-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F49/crates/rollway-command)
+error[E0603]: function `as_last_read` is private
+   --> crates/rollway-command/src/command.rs:440:38
+    |
+440 |                     return commands::as_last_read(&host.store, Ok(answer));
+    |                                      ^^^^^^^^^^^^ private function
+    |
+note: the function `as_last_read` is defined here
+   --> crates/rollway-command/src/commands/mod.rs:208:1
+    |
+208 | fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0603`.
+error: could not compile `rollway-command` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `rollway-command` (lib test) due to 1 previous error
