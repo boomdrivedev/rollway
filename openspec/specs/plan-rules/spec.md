@@ -89,6 +89,15 @@ The rules SHALL close an open bolt that is not held and of whose units none is s
 - **WHEN** the close of a held bolt whose units have each merged is judged
 - **THEN** the rules refuse it under the rule that a bolt is held
 
+### Requirement: A unit that came back stays so in a closed bolt
+
+A unit that came back SHALL stay so when its bolt closes. The rules SHALL refuse its retry there, and SHALL take a member's removal of it.
+
+#### Scenario: A bolt that landed without a unit
+
+- **WHEN** a bolt closes while a unit of it came back, and a retry of that unit is judged
+- **THEN** the rules refuse the retry under the rule that a bolt is not open
+
 ### Requirement: A unit starts once each unit it waits for has merged
 
 The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged.
@@ -98,18 +107,64 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 - **WHEN** the start of a queued unit is judged, and a unit that it waits for is started
 - **THEN** the rules refuse it under the rule that a wait has not merged
 
-### Requirement: A started unit merges or is dropped
+### Requirement: A started unit merges or comes back
 
-The rules SHALL merge a started unit, and drop a started unit at its place's drop. The rules SHALL refuse a merge or a drop of a unit that is not started.
+The end of a unit's launch SHALL merge the unit where it landed or was done, and SHALL bring it back where it was dropped, refused or canceled. The rules SHALL also bring back a queued unit whose turn has come and whose launch was refused. A `v1.UnitDropped` or `v2.UnitDropped` that a store holds SHALL drop a started unit.
 
 #### Scenario: A queued unit merged
 
-- **WHEN** the merge of a queued unit is judged
+- **WHEN** the merge of a queued unit that never ran is judged
 - **THEN** the rules refuse it under the rule that a unit is not started
+
+#### Scenario: Each end of a launch
+
+- **WHEN** a started unit's launch ends landed, done, dropped, refused or canceled
+- **THEN** the unit is merged after the first two and came back after each other, and only after the first two has a unit that waits for it its turn
+
+### Requirement: A landing merges a unit in any of its tries
+
+The rules SHALL merge a unit that has run, whether it runs, came back or is queued again. They SHALL refuse the end of any other unit, and an end that the plan holds already.
+
+#### Scenario: A landing of an earlier try
+
+- **WHEN** a unit came back, is tried again and runs, and the landing of its first try is judged
+- **THEN** the unit is merged, and the rules refuse a later end of its second try
+
+### Requirement: Work that came back is tried again or dropped
+
+A retry SHALL queue a unit that came back, and SHALL name the unit's last launch that ended. A removal SHALL drop a unit that is queued or came back, with each queued unit that waits for it, directly or through others. The rules SHALL refuse a removal that does not name just those units, or whose work changed since its maker read it.
+
+#### Scenario: A drop with what waits for it
+
+- **WHEN** a bolt has one merged unit, one that came back and one that waits for that one, and a member's removal of the second names the third
+- **THEN** both are dropped, and the bolt's merge is due
+
+#### Scenario: A removal that leaves a unit out
+
+- **WHEN** a removal of a unit names no unit, and a queued unit waits for it
+- **THEN** the rules refuse it under the rule that the dependents differ
+
+### Requirement: A removal counts only by its member's signature
+
+A removal SHALL count only where it is an act of the form `rollway-act/1` that a key signed which the drive's ledger holds for a member, by the check that a member's answer has. One that does not count SHALL be refused under `act-not-counted` and SHALL drop nothing.
+
+#### Scenario: A removal that no member signed
+
+- **WHEN** a removal of a queued unit is judged with no signature, with a time changed after its signature, or with the signature of a key that the ledger holds for no member
+- **THEN** each is refused under `act-not-counted`, the unit stays queued, and the member's own removal after them drops it
+
+### Requirement: A removal can drop a bolt
+
+A removal of a bolt SHALL take each of its units that is queued or came back, and SHALL be refused while one runs. An open bolt that a unit's removal leaves with nothing to do and nothing merged SHALL be dropped.
+
+#### Scenario: A bolt with nothing left
+
+- **WHEN** a removal takes the last unit of a bolt of which nothing merged
+- **THEN** the bolt is dropped and leaves its repository's line
 
 ### Requirement: An open bolt and a unit in work each have their own name in their repository
 
-No two open bolts of one repository SHALL share a name, and no two units of one repository that are queued or started SHALL share a name. The rules SHALL refuse each act that would give a bolt or a unit such a name, in the plan or in the plan as a waiting proposal leaves it.
+No two open bolts of one repository SHALL share a name, and no two units of one repository that are queued, started or came back SHALL share a name. The rules SHALL refuse each act that would give a bolt or a unit such a name, in the plan or in the plan as a waiting proposal leaves it.
 
 #### Scenario: A unit added under a queued unit's name
 

@@ -697,7 +697,9 @@ mod tests {
                 "done: nothing of the plan is left to run\n"
             );
             for (answer, change) in said.iter().zip(["signed", "started", "stage", "landed"]) {
-                assert_eq!(answer.json["name"], TYPO);
+                // The start's own answer names its unit by its id.
+                let named = if change == "signed" { "name" } else { "unit" };
+                assert_eq!(answer.json[named], TYPO);
                 assert_eq!(answer.json["change"], change);
             }
             assert_eq!(world.launched(), [place]);
@@ -728,7 +730,7 @@ mod tests {
             let words = "flume knows no kind acme/polsh";
             assert!(shown.stderr.contains(words), "{}", shown.stderr);
             let units = units(&host).await;
-            assert_eq!(units[0].state, UnitState::Queued);
+            assert_eq!(units[0].state, UnitState::CameBack);
         });
     }
 

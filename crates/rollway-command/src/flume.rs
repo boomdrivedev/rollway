@@ -93,6 +93,27 @@ pub struct Launch {
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
     pub recipient: Option<String>,
+    /// The head of the branch that flume kept of an earlier try, for the
+    /// place to take that branch up, or none to cut a new one.
+    pub take_up: Option<String>,
+}
+
+/// Why flume started nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlaunched {
+    pub words: String,
+    /// Whether flume itself refused it, in its own words. Else nobody knows
+    /// what flume did: it did not run, did not end in time or broke.
+    pub is_refusal: bool,
+}
+
+impl From<String> for Unlaunched {
+    fn from(words: String) -> Unlaunched {
+        Unlaunched {
+            words,
+            is_refusal: false,
+        }
+    }
 }
 
 /// The recipient that Rollway names where flume finds nobody to answer a
@@ -598,9 +619,9 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
-pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
+pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     match launched(run, launch) {
-        Err(words) if launch.recipient.is_none() && finds_no_recipient(&words) => launched(
+        Err(why) if launch.recipient.is_none() && finds_no_recipient(&why.words) => launched(
             run,
             &Launch {
                 recipient: Some(RECIPIENT.to_owned()),
@@ -612,7 +633,7 @@ pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
 }
 
 /// Asks flume once for `launch`.
-fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
+fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     let mut command = Command::new(FLUME);
     command
         .args(["launch", "--json", "--drive", &launch.drive])
@@ -630,29 +651,43 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
-    let answer = asked(run, Call::new("flume launch", command, LAUNCH_FOR))?;
-    serde_json::from_value(answer["launched"]["place"].clone())
-        .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
+    if let Some(head) = &launch.take_up {
+        command.args(["--take-up", head]);
+    }
+    let answer = answered(run, Call::new("flume launch", command, LAUNCH_FOR))?;
+    serde_json::from_value(answer["launched"]["place"].clone()).map_err(|_| {
+        let words = "flume launched the place, and its answer does not name it";
+        format!("{words}: {answer}").into()
+    })
 }
 
 /// The JSON that the program of `call`, flume or the merge queue, answers it
 /// with, or why there is none: it did not run or did not end within the call's limit, or it refused, in its own
 /// words.
 pub(crate) fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
+    answered(run, call).map_err(|why| why.words)
+}
+
+/// The same, with whether the program itself refused it.
+fn answered(run: &dyn Run, call: Call) -> Result<Value, Unlaunched> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
         .output(call, &Halt::default())
         .map_err(|error| format!("{what} did not run: {error}"))?;
     match ended.stopped {
-        Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, HOST, limit)),
-        Some(Stopped::Halted) => return Err(weir_bounded::halted(&what, HOST)),
+        Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, HOST, limit).into()),
+        Some(Stopped::Halted) => return Err(weir_bounded::halted(&what, HOST).into()),
         None => {}
     }
     let answer = serde_json::from_slice::<Value>(&ended.stdout);
     if ended.status.is_some_and(|status| status.success()) {
-        return answer.map_err(|error| format!("{what}'s answer is no JSON: {error}"));
+        return answer.map_err(|error| format!("{what}'s answer is no JSON: {error}").into());
     }
-    Err(refusal(&what, &ended, answer.ok()))
+    let answer = answer.ok();
+    Err(Unlaunched {
+        is_refusal: answer.as_ref().and_then(programs::reason).is_some(),
+        words: refusal(&what, &ended, answer),
+    })
 }
 
 /// flume's words for its refusal of the call `what`: the reason of its
@@ -718,6 +753,7 @@ mod tests {
             base: Some("bolt/the-bolt".into()),
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
+            take_up: Some("a".repeat(40)),
         }
     }
 
@@ -733,6 +769,7 @@ mod tests {
         let plain = Launch {
             base: None,
             recipient: None,
+            take_up: None,
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
@@ -761,6 +798,8 @@ mod tests {
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
+            "--take-up",
+            &"a".repeat(40),
         ];
         assert_eq!(
             arguments,
@@ -813,6 +852,7 @@ mod tests {
                             name: "the-unit".into(),
                             kind: "flume/change@5".into(),
                             repository: Some("boomdrivedev/rollway".into()),
+                            branch: Some("change/the-unit".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
                         }),
@@ -824,6 +864,8 @@ mod tests {
                             outcome: "landed".into(),
                             commit: Some(commit),
                             ended_at: "2026-12-12T11:00:00Z".into(),
+                            reason: None,
+                            head: None,
                         }),
                     },
                 ],
@@ -871,18 +913,25 @@ mod tests {
         assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
-        assert!(why.starts_with("flume launched the place"), "{why}");
+        assert!(why.words.starts_with("flume launched the place"), "{why:?}");
+        assert!(!why.is_refusal);
     }
 
-    /// A refusal is flume's reason alone, in the one form and in today's; in
+    /// A refusal is flume's reason alone, in the one form and in today's, and
+    /// no other failure is one: in
     /// JSON with no reason, the whole of it; with no JSON, its standard error; with
     /// neither, how it ended; and a program that does not run says so.
     #[test]
     fn flumes_refusal_in_its_words() {
         let reason = "the base bolt/the-bolt does not stand";
         let refused = json!({"refused": {"refusal": {"reason": reason}}}).to_string();
-        let said = |answer: Answer| launch(&answering(answer), &a_launch()).unwrap_err();
-        assert_eq!(said(Answer::code(1).stdout(refused)), reason);
+        let why = launch(&answering(Answer::code(1).stdout(refused)), &a_launch()).unwrap_err();
+        assert_eq!((why.words.as_str(), why.is_refusal), (reason, true));
+        let said = |answer: Answer| {
+            let why = launch(&answering(answer), &a_launch()).unwrap_err();
+            assert_eq!(why.is_refusal, why.words == reason, "{why:?}");
+            why.words
+        };
         let error = json!({"error": {
             "kind": "not_found",
             "message": reason,
@@ -897,7 +946,7 @@ mod tests {
         );
         let silent = said(Answer::code(3));
         assert!(silent.contains("exit status: 3"), "{silent}");
-        let absent = launch(&Scripted::default(), &a_launch()).unwrap_err();
+        let absent = launch(&Scripted::default(), &a_launch()).unwrap_err().words;
         assert!(absent.starts_with("flume launch did not run: "), "{absent}");
     }
 
@@ -1025,8 +1074,8 @@ mod tests {
         status(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(
-            why.contains("flume launch ") && why.contains("3600s"),
-            "{why}"
+            why.words.contains("flume launch ") && why.words.contains("3600s"),
+            "{why:?}"
         );
         submit(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
         list(&run).unwrap_err();

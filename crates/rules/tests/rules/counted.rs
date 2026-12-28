@@ -8,7 +8,7 @@ use rollway_rules::counted::{
     judge_event, Holder, Holders, Judged, Ledger, MemberKey, Place, StoreHead, NAMESPACE,
 };
 use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
-use rollway_rules::{judge_event_json, PartState, Rule, Standing};
+use rollway_rules::{judge_event_json, PartState, Rule, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -435,6 +435,41 @@ fn a_unit_added() {
     store.passes_over("v1.UnitAdded", &other, "signature does not verify");
     let by_member = signed(&key, added);
     assert_eq!(store.takes("v1.UnitAdded", &by_member), Ok(()));
+}
+
+/// A removal drops a unit only by the signature of a member over that act in
+/// the form `rollway-act/1`.
+#[test]
+fn a_unit_removed() {
+    const REMOVED: &str = "v5.WorkRemoved";
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let yes = store.yes(1, DRIVE, None, &key);
+    assert_eq!(store.takes(YES, &yes), Ok(()));
+    let own = json!({
+        "work": {"type": "unit", "id": id(0xc1)}, "launch": null,
+        "at": "2026-12-10T10:00:00Z",
+    });
+    let removal = |store: &Store| {
+        let maker = store.maker(DRIVE, store.last_acts.get(ADA).cloned());
+        made(&store.standing, "WorkRemoved", own.clone(), &maker).unwrap()
+    };
+
+    let unsigned = removal(&store);
+    store.passes_over(REMOVED, &unsigned, "carries no signature");
+    let mut other = signed(&key, removal(&store));
+    other["at"] = json!("2026-12-10T11:00:00Z");
+    store.passes_over(REMOVED, &other, "signature does not verify");
+    let no_members = signed(&SoftKey::new(Made::Ed25519Sk, 9), removal(&store));
+    store.passes_over(REMOVED, &no_members, "for no member");
+    let mut of_no_form = removal(&store);
+    of_no_form["format"] = json!("another/1");
+    let of_no_form = signed(&key, of_no_form);
+    store.passes_over(REMOVED, &of_no_form, "no act of the form rollway-act/1");
+
+    let by_member = signed(&key, removal(&store));
+    assert_eq!(store.takes(REMOVED, &by_member), Ok(()));
+    assert_eq!(store.standing.plan.units[0].state, UnitState::Dropped);
 }
 
 /// A bolt's approval that names another member than the one who signed it

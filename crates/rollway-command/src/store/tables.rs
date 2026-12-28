@@ -21,14 +21,14 @@ use rollway_rules::act::Answer;
 use rollway_rules::{
     Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Owner,
     OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal, ProposalState, ProposedBolt,
-    ProposedUnit, Standing, Unit, UnitState,
+    ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use weir_tree::TreeHash;
 
-/// The store's twenty tables, in the order in which a materializer gives
+/// The store's twenty-one tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -194,6 +194,22 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("intent").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("at").nullable()),
+        // Each try of a unit that merged nothing, by its number from 1: its
+        // launch, its outcome, the words of its end, the head that flume
+        // kept and what its retry asks, as the rules leave them, with the
+        // place and the branch where it ran and when it was tried again
+        // (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+        Table::new("unit_tries")
+            .column(Column::text("unit").primary_key())
+            .column(Column::integer("number").primary_key())
+            .column(Column::text("launch"))
+            .column(Column::text("outcome"))
+            .column(Column::text("words").nullable())
+            .column(Column::text("head").nullable())
+            .column(Column::text("asked").nullable())
+            .column(Column::text("place").nullable())
+            .column(Column::text("branch").nullable())
+            .column(Column::text("retried").nullable()),
         Table::new("passed_over")
             .column(Column::integer("number").primary_key())
             .column(Column::text("event"))
@@ -339,7 +355,7 @@ struct Shape {
 }
 
 /// The tables that hold the standing, in the order of [`tables`].
-const SHAPES: [Shape; 13] = [
+const SHAPES: [Shape; 14] = [
     Shape {
         table: "bolts",
         keys: &["bolt"],
@@ -429,6 +445,11 @@ const SHAPES: [Shape; 13] = [
         keys: &["bolt"],
         columns: &["owner", "from", "intent"],
     },
+    Shape {
+        table: "unit_tries",
+        keys: &["unit", "number"],
+        columns: &["launch", "outcome", "words", "head", "asked"],
+    },
 ];
 
 /// One part of a row's key, ordered as SQLite orders it.
@@ -497,8 +518,8 @@ fn claim(cited: &str) -> [SqlValue; 2] {
 }
 
 /// The rows of each table of [`SHAPES`] that `standing` gives.
-fn rows(standing: &Standing) -> [Rows; 13] {
-    let mut tables: [Rows; 13] = Default::default();
+fn rows(standing: &Standing) -> [Rows; 14] {
+    let mut tables: [Rows; 14] = Default::default();
     let plan = &standing.plan;
     let mut lines = BTreeMap::new();
     for line in plan.lines.values() {
@@ -629,6 +650,20 @@ fn rows(standing: &Standing) -> [Rows; 13] {
                 optional(owner.intent.as_deref()),
             ],
         );
+    }
+    for (unit, tries) in &standing.tries {
+        for (index, each) in tries.iter().enumerate() {
+            tables[13].insert(
+                vec![key(unit), position(index + 1)],
+                vec![
+                    text(&each.launch),
+                    word(&each.outcome),
+                    optional(each.words.as_deref()),
+                    optional(each.head.as_deref()),
+                    optional(each.asked.as_deref()),
+                ],
+            );
+        }
     }
     tables
 }
@@ -1095,11 +1130,31 @@ pub fn standing<E: Display>(
         });
     }
 
+    let mut tries: BTreeMap<String, Vec<Try>> = BTreeMap::new();
+    let table = "unit_tries";
+    for row in read(
+        &query,
+        table,
+        "SELECT unit, launch, outcome, words, head, asked FROM unit_tries ORDER BY unit, number",
+    )? {
+        tries
+            .entry(text_of(table, &row, "unit")?)
+            .or_default()
+            .push(Try {
+                launch: text_of(table, &row, "launch")?,
+                outcome: word_of::<TryEnd>(table, &row, "outcome")?,
+                words: optional_of(table, &row, "words")?,
+                head: optional_of(table, &row, "head")?,
+                asked: optional_of(table, &row, "asked")?,
+            });
+    }
+
     let mut standing = Standing {
         plan,
         proposals,
         elaborations,
         owners,
+        tries,
     };
     standing.normalize();
     Ok(standing)
@@ -1229,6 +1284,42 @@ pub fn unit_columns<E: Display>(
     .collect()
 }
 
+/// Where a try of a unit that merged nothing ran, which its row of
+/// `unit_tries` holds beside what the rules keep of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TryColumns {
+    pub unit: String,
+    /// The place that it ran in, or none where its launch made none.
+    pub place: Option<String>,
+    /// The branch that its start named.
+    pub branch: Option<String>,
+    /// When it was tried again, in RFC 3339, or none where it was not.
+    pub retried: Option<String>,
+}
+
+/// Each try's own columns, by unit and in the order of its tries, read
+/// through `query`.
+pub fn try_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<TryColumns>, String> {
+    let table = "unit_tries";
+    read(
+        &query,
+        table,
+        "SELECT unit, place, branch, retried FROM unit_tries ORDER BY unit, number",
+    )?
+    .into_iter()
+    .map(|row| {
+        Ok(TryColumns {
+            unit: text_of(table, &row, "unit")?,
+            place: optional_of(table, &row, "place")?,
+            branch: optional_of(table, &row, "branch")?,
+            retried: optional_of(table, &row, "retried")?,
+        })
+    })
+    .collect()
+}
+
 /// An approval of one head of a bolt, as a row of `bolt_approvals` holds
 /// it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1349,7 +1440,7 @@ pub fn passed_over<E: Display>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use livestore_schema::EventInput;
+    use livestore_schema::{Event as _, EventInput};
     use rollway_rules::Rule;
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
@@ -1357,7 +1448,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::drive::local;
-    use crate::events::{self, Event};
+    use crate::events::{self, v5, Event};
     use crate::store::open::{
         self,
         tests::{build, folders},
@@ -1680,9 +1771,6 @@ pub(crate) mod tests {
                 "v5.BoltBranchCreated",
                 "v5.BoltMergeStatusChanged",
                 "v5.WorkAttemptStarted",
-                "v5.WorkAttemptFinished",
-                "v5.WorkRemoved",
-                "v5.WorkRetryRequested",
             ];
             for name in nowhere {
                 committed(&store, name, example(name)).await;
@@ -2409,24 +2497,22 @@ pub(crate) mod tests {
             let next = proposal_made(&waiting, &id(0xb2), &[unit(&second, &id(0xb2), "two", &[])]);
             committed(&store, "v1.ProposalMade", next).await;
             let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
-            let other_signature =
-                "-----BEGIN SSH SIGNATURE-----\nT1RIRVI=\n-----END SSH SIGNATURE-----\n";
-            let change = |points: u32, signature: &str| {
+            let change = |points: u32| {
                 json!({
                     "proposal": waiting,
                     "number": 1,
                     "change": {"act": "points", "unit": second, "points": points},
                     "place": null,
-                    "signature": signature,
+                    "signature": SIGNATURE,
                     "at": AT,
                 })
             };
             committed(&store, "v1.BoltHeld", hold("m1")).await;
             let store = on_host(&kit, store, OTHER).await;
-            committed(&store, "v1.ProposalChanged", change(5, other_signature)).await;
+            committed(&store, "v1.ProposalChanged", change(5)).await;
             committed(&store, "v1.BoltHeld", hold("m2")).await;
             let store = on_host(&kit, store, &this).await;
-            committed(&store, "v1.ProposalChanged", change(8, SIGNATURE)).await;
+            committed(&store, "v1.ProposalChanged", change(8)).await;
 
             let over = passed(&store);
             assert_eq!(over.len(), 2, "{over:?}");
@@ -2492,8 +2578,9 @@ pub(crate) mod tests {
     /// Each event of the generated list of names of a version that the store
     /// speaks, by each example of its schema: it names each proposal, bolt,
     /// unit, place and signature that the example gives as text, and as its
-    /// member who took the act, the text of `by` or `approver`. So an event that a new version adds, or
-    /// a renamed one, fails here until it is named
+    /// member who took the act, the text of `by` or `approver`, or a retry's
+    /// `member`. So an event that a new version adds, or a renamed one,
+    /// fails here until it is named
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn what_each_event_of_the_definition_names() {
@@ -2516,6 +2603,12 @@ pub(crate) mod tests {
             if rollway_rules::Act::from_event(name, examples[0].clone()).is_err() {
                 continue;
             }
+            // The member whom an owner's event names took no act.
+            let member: &[&str] = if *name == v5::WorkRetryRequested::NAME {
+                &["/member"]
+            } else {
+                &["/by", "/approver"]
+            };
             for example in examples {
                 let given = |pointers: &[&str]| {
                     pointers
@@ -2523,14 +2616,18 @@ pub(crate) mod tests {
                         .find_map(|pointer| example.pointer(pointer).and_then(Value::as_str))
                         .map_or(SqlValue::Null, |text| SqlValue::Text(text.into()))
                 };
+                let work = |kind: &str| match example.pointer("/work/type") {
+                    Some(held) if held == kind => "/work/id",
+                    _ => "/work/none",
+                };
                 assert_eq!(
                     materialize::named(name, example),
                     [
                         given(&["/proposal"]),
-                        given(&["/bolt", "/unit/bolt"]),
-                        given(&["/unit", "/unit/id"]),
+                        given(&["/bolt", "/unit/bolt", work("bolt")]),
+                        given(&["/unit", "/unit/id", work("unit")]),
                         given(&["/place"]),
-                        given(&["/by", "/approver"]),
+                        given(member),
                         given(&["/signature"]),
                     ],
                     "{name}"

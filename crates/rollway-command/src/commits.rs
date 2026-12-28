@@ -67,6 +67,15 @@ pub fn new(run: &dyn Run, folder: &Path, base: &str, span: &Span) -> Option<Vec<
         .collect()
 }
 
+/// The head of the branch `branch` in the clone at `folder`, or none where it
+/// holds none or git gives no answer.
+pub fn head(run: &dyn Run, folder: &Path, branch: &str) -> Option<String> {
+    let local = format!("refs/heads/{branch}");
+    let arguments = ["for-each-ref", "--format=%(objectname)", &local];
+    let head = asked(run, folder, "git for-each-ref", &arguments)?;
+    head.lines().next().map(str::to_owned)
+}
+
 /// What git prints for `arguments` in `folder`, or none where it does not
 /// run, does not end in time, fails, or prints more than a call keeps.
 fn asked(run: &dyn Run, folder: &Path, what: &str, arguments: &[&str]) -> Option<String> {

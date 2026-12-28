@@ -255,7 +255,7 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, and an approval of a bolt.
+/// added to an open bolt, a removal of work, and an approval of a bolt.
 pub fn takes_a_member(act: &Act) -> bool {
     matches!(
         act,
@@ -263,6 +263,7 @@ pub fn takes_a_member(act: &Act) -> bool {
             | Act::AnswerPart(_)
             | Act::AnswerElaboration(_)
             | Act::AddUnit(_)
+            | Act::Remove(_)
             | Act::Approve(_)
     )
 }
@@ -382,6 +383,10 @@ fn signed_by(
     match act {
         Act::Answer(_) | Act::AnswerPart(_) => Err(format!(
             "it is no act of the form {}: it names neither its drive nor the proposal by its hash, so nothing says what its member read",
+            signed::FORMAT
+        )),
+        Act::Remove(_) => Err(format!(
+            "it is no act of the form {}: it names neither its drive nor how far its member had read",
             signed::FORMAT
         )),
         Act::Approve(approve) if approve.approver != holder.member => Err(format!(

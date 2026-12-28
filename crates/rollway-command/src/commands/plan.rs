@@ -100,6 +100,7 @@ fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<Str
                     id: None,
                     folder,
                     given: None,
+                    drop_command: None,
                 },
             ),
             Err(why) => {
@@ -387,7 +388,7 @@ fn left_in<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
     units
 }
 
-/// The queued and started units with no bolt of `repository`, or of every
+/// The units in work with no bolt of `repository`, or of every
 /// repository, in the plan's order.
 fn with_no_bolt<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
     plan.units
@@ -405,6 +406,7 @@ pub(crate) fn state_words(state: UnitState) -> &'static str {
     match state {
         UnitState::Queued => "queued",
         UnitState::Started => "started",
+        UnitState::CameBack => "came back",
         UnitState::Merged => "merged",
         UnitState::Dropped => "dropped",
     }

@@ -628,7 +628,7 @@ mod tests {
             kit::run(Setup::default(), move |kit| async move {
                 let (host, _) = host(&kit);
                 let (mut runs, world) = self::host(&kit);
-                let end = if lands { Step::Lands(A) } else { Step::Done };
+                let end = if lands { Step::Lands(A) } else { Step::Drops };
                 world.goes("chore--tidy", &[works(1), end]);
                 approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let written = written(&host).await;

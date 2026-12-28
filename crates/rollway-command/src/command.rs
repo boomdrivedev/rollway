@@ -22,6 +22,7 @@ use std::sync::Arc;
 use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
+use crate::commands::back::Dropping as Dropped;
 use crate::commands::follow::{Followed, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
@@ -140,8 +141,27 @@ enum Command {
     /// Send one part of a waiting proposal back, signed by your security
     /// key
     SendBack(Answering),
-    /// Drop one part of a waiting proposal, signed by your security key
-    Drop(Answering),
+    /// Drop one part of a waiting proposal, or with --unit or --bolt work of
+    /// the plan that came back or never started, signed by your security key
+    Drop(Dropping),
+    /// What waits for you, each unit that came back with how it ended and
+    /// the commands that answer it, then what runs and what is to start
+    Status,
+    /// Try a unit again that came back, with what is known of it. In a
+    /// session with a place, an agent's, the place asks
+    Retry {
+        /// The unit, by its name or its id
+        unit: String,
+        /// Words for the next try, which its brief then holds
+        #[arg(long)]
+        words: Option<String>,
+        /// The repository of the unit, as owner/name
+        #[arg(long)]
+        repository: Option<String>,
+        /// The place that asks, by its id
+        #[arg(long)]
+        place: Option<String>,
+    },
     /// Act on a bolt
     #[command(subcommand)]
     Bolt(OnBolt),
@@ -291,6 +311,26 @@ struct Answering {
     /// settings
     #[arg(long)]
     key: Option<PathBuf>,
+}
+
+/// The arguments of a drop: of one part of a waiting proposal, or with
+/// `--unit` or `--bolt` of work of the plan.
+#[derive(Args)]
+#[command(group(ArgGroup::new("work").args(["unit", "bolt"])))]
+struct Dropping {
+    #[command(flatten)]
+    answering: Answering,
+    /// The unit of the plan to drop, by its name or its id, with each queued
+    /// unit that waits for it
+    #[arg(long, conflicts_with_all = ["proposal", "part", "notes", "full"])]
+    unit: Option<String>,
+    /// The bolt to drop, by its id or an open bolt's name, with each unit of
+    /// it that is queued or came back
+    #[arg(long, conflicts_with_all = ["proposal", "part", "notes", "full"])]
+    bolt: Option<String>,
+    /// The repository of the unit or the bolt, as owner/name
+    #[arg(long, requires = "work")]
+    repository: Option<String>,
 }
 
 /// Runs the command line of this process's arguments for the program whose
@@ -680,9 +720,35 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
         Command::SendBack(answering) => answer(host, Given::SendBack, answering)
             .await
             .map(Written::returned),
-        Command::Drop(answering) => answer(host, Given::Drop, answering)
-            .await
-            .map(Written::returned),
+        Command::Drop(Dropping {
+            answering,
+            unit,
+            bolt,
+            repository,
+        }) => {
+            let work = unit.as_deref().map(Dropped::Unit);
+            let work = work.or(bolt.as_deref().map(Dropped::Bolt));
+            let dropped = match work {
+                None => answer(host, Given::Drop, answering).await,
+                Some(work) => {
+                    let key = answering.key.as_deref();
+                    commands::back::drop(host, work, repository.as_deref(), key).await
+                }
+            };
+            dropped.map(Written::returned)
+        }
+        Command::Status => commands::status::status(host).await,
+        Command::Retry {
+            unit,
+            words,
+            repository,
+            place,
+        } => {
+            let session = Session::of(place, variable(FLUME_PLACE_ID), variable(FLUME_PLACE));
+            let (repository, words) = (repository.as_deref(), words.as_deref());
+            let asked = commands::back::retry(host, &session, &unit, repository, words);
+            asked.await.map(Written::returned)
+        }
         Command::Bolt(OnBolt::Policy {
             bolt,
             policy,
@@ -898,6 +964,29 @@ mod tests {
             &["run", "--follow", "--recipient", "a/role"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
+            &[
+                "drop",
+                "--unit",
+                "first",
+                "--repository",
+                "boomdrivedev/rollway",
+            ],
+            &[
+                "drop",
+                "--bolt",
+                "the-bolt",
+                "--key",
+                "/h/.ssh/id_ed25519_sk",
+            ],
+            &[
+                "retry",
+                "first",
+                "--words",
+                "Read the log.",
+                "--place",
+                place,
+            ],
+            &["status"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
             &["bolt", "policy", "the-bolt", "manual", "--place", place],
         ] {
@@ -905,6 +994,9 @@ mod tests {
         }
         for args in [
             &["approve", "0a1b", "--bolt", "the-bolt"][..],
+            &["drop", "0a1b", "--unit", "first"],
+            &["drop", "--unit", "first", "--bolt", "the-bolt"],
+            &["drop", "--repository", "boomdrivedev/rollway"],
             &["approve", "--artifact", commit],
             &["approve", "0a1b", "--artifact", commit],
             &["approve", "--repository", "boomdrivedev/rollway"],
