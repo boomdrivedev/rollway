@@ -39,7 +39,7 @@ use crate::planning::find::{self, Changed, Found, Next};
 use crate::planning::given::{self, Drive, Giving};
 use crate::planning::kinds::Runs;
 use crate::planning::open::{MembersChange, OpenPlan};
-use crate::planning::reasons::Planned;
+use crate::planning::reasons::{self, Planned};
 use crate::planning::walk::{self, record_name, Questions};
 use crate::store::drive_store::{Reading, WriteError};
 use crate::store::DriveStore;
@@ -1099,13 +1099,16 @@ async fn changing(
         let longest = Some(plan_change::LONGEST);
         answers::checked(brief, walked, answers, settled, &held.standing, longest)
     };
-    let composed = match packets.and_then(|packets| new.with(packets)) {
-        Err(clashes) => Err(clashes),
-        Ok(checked) => composed(planning, brief, walked, &checked, &held, &at)?,
+    let (composed, cancelled) = match packets.and_then(|packets| new.with(packets)) {
+        Err(clashes) => (Err(clashes), Vec::new()),
+        Ok(checked) => (
+            composed(planning, brief, walked, &checked, &held, &at)?,
+            reasons::cancelled(&checked, &found.due, &found.held),
+        ),
     };
     let whole = find::planned_whole(brief, &found.due, &found.unplanned, walked);
     let composed = composed.map(|composed| with_planned(composed, whole, brief, &at));
-    let planned = Planned::of(brief, file, found.held, &held.plans(brief));
+    let planned = Planned::of(brief, file, found.held, &cancelled, &held.plans(brief));
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,

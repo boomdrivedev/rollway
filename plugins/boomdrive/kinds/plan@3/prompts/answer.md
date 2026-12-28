@@ -7,13 +7,13 @@ Say what becomes of each unit, with one of:
     { "question": 2, "answer": "keep" }
     { "question": 2, "answer": "amend", "words": "The unit's words, as the rule's new version needs them." }
     { "question": 2, "answer": "split", "units": [{ "unit": "sign-a-change", "kind": "change", "words": "Each change is signed.", "points": 2, "waits": [] }] }
-    { "question": 2, "answer": "cancel" }
+    { "question": 2, "answer": "cancel", "why": "Each mail names its reader already, so no work is left." }
 
-- Keep it where its words still make the rule hold at its new version.
+- Keep it where its words still make the rule hold at its new version. The unit then names that version, and its words stay as they are.
 - Amend its words where they must change. A unit's words are one or two short sentences, 400 characters at most.
 - A unit's words can open with lines that begin `Missing: `, each a thing that its agent has to ask for. Keep each of them, first and as it stands, in the words that you write, and in those of each part that needs it, unless the rule's new version now says it. They don't count toward the 400 characters.
 - Split it where its work is now two units or more, each of which goes in its bolt. `kind` is one of the question's `kinds`, `points` one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89, and `waits` names other units of the bolt.
-- Cancel it where the new version leaves it nothing to do.
+- Cancel it where the new version leaves it nothing to do. `why` says what in the rule's new version leaves the unit nothing to do, in one sentence of at most 300 characters. The person reads it after the words "Nothing to build:", so make it stand alone.
 
 A question that has `crosses` goes on to a larger model after you. Answer it too.
 

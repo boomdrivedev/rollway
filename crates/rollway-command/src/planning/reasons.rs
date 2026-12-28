@@ -8,8 +8,9 @@
 use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 
+use super::answers::Checked;
 use super::change::{Becomes, PlanFile};
-use super::find::Held;
+use super::find::{Due, Held};
 use super::open::OpenPlan;
 use super::walk::record_name;
 use crate::sheet::{title, title_of, under};
@@ -36,6 +37,60 @@ pub struct Planned {
     /// Each due rule that needs no work, with the intents that it serves.
     #[serde(default)]
     nothing_to_build: Vec<NothingToBuild>,
+    /// Each due rule that a unit which has started makes hold, as `new` says
+    /// with why. Nothing changes such a unit, so it doesn't name the rule.
+    #[serde(default)]
+    made_already: Vec<Made>,
+}
+
+/// A due rule of a repository, by its version.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Made {
+    repository: String,
+    rule: String,
+}
+
+/// A due rule that lost its unit by a cancel, with why it needs no work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cancelled {
+    pub repository: String,
+    pub rule: String,
+    pub why: String,
+}
+
+/// Each rule of `due` that lost its unit by a cancel of `checked`, with the
+/// cancel's reason, but one that another unit of the run names, and one that
+/// a unit of `held` keeps for later.
+pub fn cancelled(checked: &Checked, due: &[Due], held: &[Held]) -> Vec<Cancelled> {
+    let mut all: Vec<Cancelled> = Vec::new();
+    for work in &checked.work {
+        let repository = &work.repository;
+        for (touched, why) in &work.cancelled {
+            for rule in &touched.claims {
+                let mut due = due.iter();
+                let is_due = due.any(|due| due.repository == *repository && due.rule == *rule);
+                let has_unit = work.units.iter().any(|unit| unit.claims.contains(rule))
+                    || work.named.iter().any(|named| named.claims.contains(rule))
+                    || work
+                        .amended
+                        .iter()
+                        .any(|(unit, _)| unit.claims.contains(rule));
+                let mut held = held.iter();
+                let is_held = held.any(|held| held.repository == *repository && held.rule == *rule);
+                let mut said = all.iter();
+                let is_said = said.any(|one| one.repository == *repository && one.rule == *rule);
+                if is_due && !has_unit && !is_held && !is_said {
+                    all.push(Cancelled {
+                        repository: repository.clone(),
+                        rule: rule.clone(),
+                        why: why.clone(),
+                    });
+                }
+            }
+        }
+    }
+    all
 }
 
 /// A due rule of a repository that needs no work there, by its version, with
@@ -67,28 +122,32 @@ fn said<'a>(all: &'a [Says], repository: &str, name: &str) -> Option<&'a str> {
 }
 
 impl Planned {
-    /// What `new` and `held` leave of the plan, over `plans`, the plan of
-    /// each due repository of `brief`.
+    /// What `new`, `held` and the rules of `cancelled` leave of the plan, over
+    /// `plans`, the plan of each due repository of `brief`.
     pub fn of(
         brief: &Brief,
         new: Option<PlanFile>,
         held: Vec<Held>,
+        cancelled: &[Cancelled],
         plans: &[OpenPlan],
     ) -> Planned {
         let none = new.iter().flat_map(|new| &new.work.none);
-        let none = none.map(|none| {
+        let none = none.map(|none| (&none.repository, &none.rule, &none.why));
+        let cancelled = cancelled.iter();
+        let cancelled = cancelled.map(|one| (&one.repository, &one.rule, &one.why));
+        let none = none.chain(cancelled).map(|(repository, rule, why)| {
             let due = brief.repositories.iter();
             let claims = due
-                .filter(|due| due.repository == none.repository)
+                .filter(|due| due.repository == *repository)
                 .flat_map(|due| &due.claims);
             let intents = claims
-                .filter(|claim| claim.claim == none.rule)
+                .filter(|claim| claim.claim == *rule)
                 .flat_map(|claim| &claim.intents);
             NothingToBuild {
-                repository: none.repository.clone(),
-                rule: none.rule.clone(),
+                repository: repository.clone(),
+                rule: rule.clone(),
                 intents: intents.map(|intent| intent.intent.clone()).collect(),
-                why: none.why.trim().to_owned(),
+                why: why.trim().to_owned(),
             }
         });
         let mut planned = Planned {
@@ -105,6 +164,15 @@ impl Planned {
             let goals = plan.bolts.iter();
             let goals = goals.map(|bolt| says(&bolt.name, bolt.goal.clone()));
             planned.goals.extend(goals);
+            let made = new.iter().flat_map(|new| &new.work.made);
+            let made = made.filter(|made| {
+                let by = plan.unit_named(&made.by);
+                made.repository == plan.repository && by.is_some_and(|by| !by.is_waiting())
+            });
+            planned.made_already.extend(made.map(|made| Made {
+                repository: made.repository.clone(),
+                rule: made.rule.clone(),
+            }));
             for open in plan.units.iter().filter(|open| open.covers()) {
                 let unit = &open.unit;
                 let title = title_of(&unit.words, &unit.name);
@@ -127,6 +195,15 @@ impl Planned {
     /// Each due rule that needs no work.
     pub fn nothing_to_build(&self) -> &[NothingToBuild] {
         &self.nothing_to_build
+    }
+
+    /// Whether the run found that `rule` needs no new work in `repository`,
+    /// with a reason.
+    pub fn needs_none(&self, repository: &str, rule: &str) -> bool {
+        let mut none = self.nothing_to_build.iter();
+        let mut made = self.made_already.iter();
+        none.any(|one| one.repository == repository && one.rule == rule)
+            || made.any(|one| one.repository == repository && one.rule == rule)
     }
 
     /// The bolt `name` of `repository` by its goal, as the sheet names it.

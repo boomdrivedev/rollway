@@ -8,10 +8,12 @@
 //! every due rule of the repository left the entry of Boom to which it did in
 //! Rollway's store, also where it found nothing to build.
 
+use std::collections::BTreeSet;
+
 use rollway_rules::waiting::{
-    waiting, Accepted, Binds, CameTo, Given, Is, Named, PlannedTo, Run, Stands,
+    waiting, Accepted, Binds, CameTo, Given, Is, Named, PlannedTo, Run, Stands, UnitIs,
 };
-use rollway_rules::UnitState;
+use rollway_rules::{Change, Does, Standing, UnitState};
 use serde_json::json;
 
 use super::ask::{ended, planned, Ended, KIND};
@@ -22,7 +24,7 @@ use crate::boom;
 use crate::flume::{self, Listed};
 use crate::planning::commit::{self, FOUND, PROPOSED};
 use crate::planning::find::Found;
-use crate::planning::open::OpenPlan;
+use crate::planning::walk::sent_back;
 
 /// Adds to `answer`, that of an ask which launched `run`, each of its claims
 /// that was planned already, that needs no work, or that another run plans
@@ -31,10 +33,11 @@ use crate::planning::open::OpenPlan;
 pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let claims = run.given.as_ref().map_or(&[][..], |given| &given.claims);
     let mut unread = Vec::new();
-    let (units, planned_to) = held(host, &run.repository).await.unwrap_or_else(|why| {
-        unread.push(why);
-        (Vec::new(), None)
-    });
+    let ((units, a_proposal_waits), planned_to) =
+        held(host, &run.repository).await.unwrap_or_else(|why| {
+            unread.push(why);
+            ((Vec::new(), false), None)
+        });
     let runs = runs(host, run, claims).unwrap_or_else(|why| {
         unread.push(why);
         Vec::new()
@@ -53,8 +56,7 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
                 unread.push(why);
                 None
             }),
-            // An ask launches its run whatever stands in the rule's way, and
-            // refuses a rule with no intent in progress itself.
+            // An ask refuses a rule with no intent in progress itself.
             intents: Vec::new(),
             held_in: Vec::new(),
         });
@@ -66,11 +68,11 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let stands = waiting(&Given {
         rules,
         repositories: vec![run.repository.clone()],
-        units: vec![Named {
-            repository: run.repository.clone(),
-            rules: units,
-            state: None,
-        }],
+        units,
+        proposal_waits_in: a_proposal_waits
+            .then(|| run.repository.clone())
+            .into_iter()
+            .collect(),
         runs,
         planned: planned.into_iter().collect(),
     });
@@ -85,7 +87,8 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
                 format!("an earlier planning run found that {rule} needs no work in {repository}\n")
             }
             Is::Planning => format!("another planning run plans {rule} in {repository} now\n"),
-            // The ask is the member's press that each of them waits for.
+            // The ask is the member's press that each of the first two waits
+            // for, and it launches its run whatever stands in a rule's way.
             Is::Waits | Is::Failed | Is::Later { .. } => continue,
         };
         answer.text.push_str(&words);
@@ -101,33 +104,89 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     }
 }
 
-/// The rules that the units of `repository` name: those of the plan but the
-/// dropped ones, and those of the proposal that waits but the ones that a
-/// member sent back; and the entry of Boom's store to which a run planned
-/// every due rule of it, or none. A drive with no store has neither, and none
-/// is made.
-async fn held(host: &Host, repository: &str) -> Result<(Vec<String>, Option<u64>), String> {
+/// What [`units`] gives of `repository`, and the entry of Boom's store to
+/// which a run planned every due rule of it, or none. A drive with no store
+/// has neither, and none is made.
+async fn held(host: &Host, repository: &str) -> Result<((Vec<Named>, bool), Option<u64>), String> {
     if !host.store.is_there() {
-        return Ok((Vec::new(), None));
+        return Ok(((Vec::new(), false), None));
     }
-    let (standing, answers, planned_to) = host
+    let (standing, planned_to) = host
         .store
-        .reading(|reading| {
-            Ok((
-                reading.standing()?,
-                reading.part_answers()?,
-                reading.planned_to(repository)?,
-            ))
-        })
+        .reading(|reading| Ok((reading.standing()?, reading.planned_to(repository)?)))
         .await?;
-    let open = OpenPlan::of(&standing, repository, &answers);
-    let planned = standing.plan.units.iter();
-    let planned =
-        planned.filter(|unit| unit.repository == repository && unit.state != UnitState::Dropped);
-    let proposed = open.units.iter().filter(|held| held.covers());
-    let units = planned.chain(proposed.map(|held| &held.unit));
-    let rules = units.flat_map(|unit| unit.claims.clone()).collect();
-    Ok((rules, planned_to))
+    Ok((units(&standing, repository), planned_to))
+}
+
+/// What [`waiting`] is given of the units of `repository` in `standing`, and
+/// whether a proposal waits there: each unit of the plan as the plan holds it,
+/// each that the waiting proposal adds or changes as the proposal leaves it,
+/// and each that a proposal added and that is in neither, as dropped.
+fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
+    let named = |rules: &[String], state| Named {
+        repository: repository.to_owned(),
+        rules: rules.to_vec(),
+        state: Some(state),
+    };
+    let of_plan = || {
+        let units = standing.plan.units.iter();
+        units.filter(|unit| unit.repository == repository)
+    };
+    let mut ids: BTreeSet<&str> = of_plan().map(|unit| unit.id.as_str()).collect();
+    let mut units: Vec<Named> = of_plan()
+        .map(|unit| {
+            let state = match unit.state {
+                UnitState::Queued => UnitIs::Queued,
+                UnitState::Started => UnitIs::Started,
+                UnitState::CameBack => UnitIs::CameBack,
+                UnitState::Merged => UnitIs::Merged,
+                UnitState::Dropped => UnitIs::Dropped,
+            };
+            named(&unit.claims, state)
+        })
+        .collect();
+    let mut proposals = standing.proposals.iter();
+    let waits = proposals.find(|proposal| proposal.waits() && proposal.covers(repository));
+    let left = waits
+        .and_then(|proposal| standing.proposed(&proposal.proposal, proposal.last_change()))
+        .map_or_else(Vec::new, |proposed| proposed.units);
+    let back = waits.map_or_else(Vec::new, |proposal| {
+        sent_back(standing, &proposal.proposal, &[])
+    });
+    let is_back = |id: &str| {
+        back.iter().any(|part| {
+            part.units.iter().any(|unit| unit.id == id) || part.changes.iter().any(|one| one == id)
+        })
+    };
+    for unit in left.iter().filter(|unit| unit.repository == repository) {
+        if unit.does == Does::Drop {
+            continue;
+        }
+        ids.insert(&unit.id);
+        let state = if is_back(&unit.id) {
+            UnitIs::SentBack
+        } else {
+            UnitIs::Queued
+        };
+        units.push(named(&unit.claims, state));
+    }
+    for proposal in &standing.proposals {
+        let made = proposal.units.iter().filter(|unit| unit.does == Does::Add);
+        let made = made.map(|unit| (&unit.id, &unit.repository, &unit.claims));
+        let joined = proposal
+            .changes
+            .iter()
+            .filter_map(|made| match &made.change {
+                Change::Add { unit } => Some((&unit.id, &unit.repository, &unit.claims)),
+                _ => None,
+            });
+        for (id, of, claims) in made.chain(joined) {
+            if of == repository && !ids.contains(id.as_str()) {
+                units.push(named(claims, UnitIs::Dropped));
+            }
+        }
+    }
+    (units, waits.is_some())
 }
 
 /// Each planning run of the host's drive on this host, but `own`, that was
@@ -150,15 +209,22 @@ fn runs(host: &Host, own: &Followed, claims: &[String]) -> Result<Vec<Run>, Stri
 }
 
 /// The rules that the planning run in `listed` was given to plan in
-/// `repository`, by what its find left; none where it left nothing that
-/// reads or is another drive's.
+/// `repository`, by what its find left, but those that it left for later; none
+/// where it left nothing that reads or is another drive's.
 fn given(host: &Host, listed: &Listed, repository: &str) -> Vec<String> {
     let found = commit::read(listed.place.as_ref(), FOUND).ok().flatten();
     let found = found.and_then(|text| serde_json::from_str::<Found>(&text).ok());
     let found = found.filter(|found| found.drive == host.store.drive().as_str());
-    let due = found.into_iter().flat_map(|found| found.due);
-    due.filter(|due| due.repository == repository)
-        .map(|due| due.rule)
+    let Some(found) = found else {
+        return Vec::new();
+    };
+    let is_held = |rule: &str| {
+        let mut held = found.held.iter();
+        held.any(|held| held.repository == repository && held.rule == rule)
+    };
+    let due = found.due.iter();
+    due.filter(|due| due.repository == repository && !is_held(&due.rule))
+        .map(|due| due.rule.clone())
         .collect()
 }
 
@@ -184,10 +250,7 @@ fn came_to(
     }
     let folder = listed.place.as_ref();
     let left = planned(folder).unwrap_or_default();
-    let needs_none = |rule: &String| {
-        let mut none = left.nothing_to_build().iter();
-        none.any(|none| none.repository == repository && none.rule == *rule)
-    };
+    let needs_none = |rule: &String| left.needs_none(repository, rule);
     let (none, others): (Vec<String>, Vec<String>) = rules.into_iter().partition(needs_none);
     let proposed = commit::read(folder, PROPOSED).ok().flatten();
     let proposed = proposed.and_then(|text| serde_json::from_str::<Proposed>(&text).ok());
@@ -214,6 +277,9 @@ mod tests {
     use crate::drive::local;
     use crate::store::open;
 
+    /// What a run can leave, held against what `waiting` calls later.
+    mod left_and_later;
+
     const FOLDER: &str = "/clones/rollway";
 
     /// The run of an ask that names [`CLAIM`].
@@ -232,18 +298,22 @@ mod tests {
         }
     }
 
+    /// What the find of an earlier run left, to which [`CLAIM`] `is` due.
+    fn found(is: &str) -> Value {
+        json!({
+            "drive": "local", "point": 0, "marked": [], "changed": [], "held": [],
+            "elaborations": [], "unplanned": [],
+            "due": [{"repository": ROLLWAY, "rule": CLAIM, "is": is, "on": []}],
+        })
+    }
+
     /// The place of an earlier run that was given [`CLAIM`], with the files
     /// `files` beside what its find left.
     fn left(kit: &Kit, files: &[(&str, Value)]) -> String {
         let place = kit.state().join("place");
         let folder = place.join(commit::FOLDER);
         std::fs::create_dir_all(&folder).unwrap();
-        let found = json!({
-            "drive": "local", "point": 0, "marked": [], "changed": [], "held": [],
-            "elaborations": [], "unplanned": [],
-            "due": [{"repository": ROLLWAY, "rule": CLAIM, "is": "new", "on": []}],
-        });
-        for (file, value) in [&[(FOUND, found)], files].concat() {
+        for (file, value) in [&[(FOUND, found("new"))], files].concat() {
             std::fs::write(folder.join(file), value.to_string()).unwrap();
         }
         place.display().to_string()
@@ -341,8 +411,9 @@ mod tests {
     }
 
     /// An earlier run of this host by what it came to: it found nothing to
-    /// build, it wrote a plan, it goes on, and it failed, of which the ask
-    /// says nothing.
+    /// build, it wrote a plan, it goes on, it failed or left the claim for
+    /// later, of which the ask says nothing, and it found that a started unit
+    /// makes the claim hold.
     #[test]
     fn a_claim_of_an_earlier_run() {
         let over = json!({"statechart": {"over": true}});
@@ -350,6 +421,14 @@ mod tests {
             "repository": ROLLWAY, "rule": CLAIM, "intents": [], "why": "It holds.",
         }]});
         let wrote = json!({"proposal": id(0xa1), "changes": [], "elaborations": []});
+        let wrote_others = wrote.clone();
+        let made = json!({"new": null, "held": [], "made_already": [{
+            "repository": ROLLWAY, "rule": CLAIM,
+        }]});
+        let mut held = found("changed");
+        held["held"] = json!([{
+            "repository": ROLLWAY, "rule": CLAIM, "unit": "tidy", "why": "It has started.",
+        }]);
         let retry = json!({"waiting_on": {"act": "retry", "why": "failed"}});
         let cases = [
             (
@@ -358,8 +437,8 @@ mod tests {
                 format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
             ),
             (
-                vec![(PROPOSED, wrote)],
-                over,
+                vec![(PROPOSED, wrote.clone())],
+                over.clone(),
                 format!("{CLAIM} is planned already in {ROLLWAY}\n"),
             ),
             (
@@ -368,6 +447,18 @@ mod tests {
                 format!("another planning run plans {CLAIM} in {ROLLWAY} now\n"),
             ),
             (vec![], retry, String::new()),
+            // A unit that has started makes it hold, beside a plan for others.
+            (
+                vec![("planned.json", made), (PROPOSED, wrote)],
+                over.clone(),
+                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
+            ),
+            // The run left it for later, beside a plan for others.
+            (
+                vec![(PROPOSED, wrote_others), (FOUND, held)],
+                over,
+                String::new(),
+            ),
         ];
         for (files, status, words) in cases {
             kit::run(Setup::default(), |kit| async move {

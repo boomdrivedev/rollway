@@ -100,6 +100,9 @@ pub struct OpenPlan {
     /// Each unit in work, each that a proposal adds, and each merged unit
     /// of an open bolt, by name.
     pub units: Vec<OpenUnit>,
+    /// Each unit in work that the waiting proposal touches, as the plan holds
+    /// it until the proposal has ended.
+    pub until_then: Vec<OpenUnit>,
     /// The proposal that waits for a yes and covers the repository.
     pub proposal: Option<String>,
     /// Each part of it that a member sent back.
@@ -145,6 +148,7 @@ impl OpenPlan {
         let mut waiting = standing.proposals.iter();
         let waiting = waiting.find(|proposal| proposal.waits() && proposal.covers(repository));
         let mut back = Vec::new();
+        let mut until_then = Vec::new();
         if let Some(proposal) = waiting {
             back = sent_back(standing, &proposal.proposal, answers);
             let back_ids: BTreeSet<&str> = back
@@ -181,7 +185,9 @@ impl OpenPlan {
                 }
             }
             for touched in left_units {
-                units.retain(|held| held.unit.id != touched.id);
+                if let Some(at) = units.iter().position(|held| held.unit.id == touched.id) {
+                    until_then.push(units.remove(at));
+                }
                 let stands = match touched.does {
                     Does::Drop => continue,
                     Does::Add if back_ids.contains(touched.id.as_str()) => UnitStands::SentBack,
@@ -230,9 +236,17 @@ impl OpenPlan {
             repository: repository.to_owned(),
             bolts,
             units,
+            until_then,
             proposal: waiting.map(|proposal| proposal.proposal.clone()),
             back,
         }
+    }
+
+    /// Whether the part of the waiting proposal that changes the unit `id` was
+    /// sent back.
+    pub fn changes_back(&self, id: &str) -> bool {
+        let mut changes = self.back.iter().flat_map(|part| &part.changes);
+        changes.any(|changed| changed == id)
     }
 
     pub fn bolt_named(&self, name: &str) -> Option<&OpenBolt> {

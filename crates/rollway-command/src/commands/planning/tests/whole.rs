@@ -567,7 +567,8 @@ fn new_and_changed_work_together() {
 }
 
 /// A changed rule of two contexts: the small model's answer clashes until
-/// the larger model has settled it. A second clash exits 1.
+/// the larger model has settled it. A second clash exits 1. The unit is kept,
+/// so the proposal names the rule's version on it, and changes no word of it.
 #[test]
 fn a_change_across_a_contexts_edge() {
     kit::run(Setup::default(), |kit| async move {
@@ -586,6 +587,48 @@ fn a_change_across_a_contexts_edge() {
         wrote(&run.folder, "settled.json", &json!({"answers": [keeps]}));
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let waiting = standing.proposals.iter().find(|each| each.waits()).unwrap();
+        let units = standing.proposed(&waiting.proposal, 0).unwrap().units;
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].claims, [NAMES]);
+        assert_eq!(units[0].words, "The words of name-the-reader.");
+    });
+}
+
+/// A cancel gives why the rule's new version leaves its unit nothing to do, in
+/// at most 300 characters, and the rule then needs no work, with that reason.
+#[test]
+fn a_cancel_and_its_reason() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let cancels = |why: &str| json!({"question": 1, "answer": "cancel", "why": why});
+        for (answer, clash) in [
+            (json!({"question": 1, "answer": "cancel"}), "unreadable"),
+            (cancels(" "), "unreadable"),
+            (cancels(&"a".repeat(301)), "words-too-long"),
+        ] {
+            answered(&run.folder, vec![answer]);
+            let shown = run.changes(None).await;
+            assert_eq!(shown.exit, 3, "{shown:?}");
+            let clashes = run_file(&run.folder, "clashes.json");
+            assert_eq!(clashes["clashes"][0]["clash"], clash);
+            std::fs::remove_file(run.folder.join(".rollway-planning/clashes.json")).unwrap();
+        }
+        let why = "Each mail names its reader already.";
+        wrote(
+            &run.folder,
+            "settled.json",
+            &json!({"answers": [cancels(why)]}),
+        );
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let says = format!("Nothing to build: {why}\n");
+        assert!(shown.stdout.contains(&says), "{}", shown.stdout);
+        let planned = run_file(&run.folder, "planned.json");
+        assert_eq!(planned["nothing_to_build"][0]["rule"], NAMES);
+        assert_eq!(planned["nothing_to_build"][0]["why"], why);
     });
 }
 

@@ -38,8 +38,10 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// that accepted it, `intents`, the state of each intent that it came from as
 /// `proposed`, `in-progress`, `done` or `canceled`, and `held_in`, the
 /// repositories in which it held before. An entry of `units` can give the
-/// `state` of its one unit, as `queued`, `started`, `came-back`, `merged` or
-/// `dropped`, and `planned` gives `{ "repository", "boom_point" }` of each
+/// `state` of its one unit, as `queued`, `started`, `came-back`, `merged`,
+/// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
+/// whose send back stands. `proposal_waits_in` can give each repository of
+/// which a proposal waits, and `planned` gives `{ "repository", "boom_point" }` of each
 /// `v3.RepositoriesPlanned`. A host that gives none of them has no rule
 /// `later`.
 ///
@@ -48,7 +50,9 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// planning run is started for now, empty while one goes on, and `is` is
 /// `waits`, `planning`, `planned`, `no-work`, `failed`, after which only a
 /// member starts the next, or `later`, with `until` beside it as
-/// `an-intent-is-in-progress` or `a-started-unit-has-ended`. The host gives a
+/// `an-intent-is-in-progress`, `a-started-unit-has-ended` or
+/// `a-waiting-proposal-has-ended`. A send back starts its run also while its
+/// rules are `later`. The host gives a
 /// brief the `boom_point` of a repository only where no rule is `later`
 /// there. Throws an `Error` whose words say why where the
 /// text cannot be read.
