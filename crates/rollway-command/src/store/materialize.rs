@@ -5,6 +5,8 @@
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
 //! cancel are no acts and change nothing of the plan: a pass reads them from the log.
+//! So is the event of which repositories a planning run planned, which an ask
+//! reads there.
 //! Nor is each event that Rollway reads nowhere yet. The store's tree grows
 //! with them all, and an event of a later version, which LiveStore passes
 //! over, stops nothing: the tables hold the tree up to it, and no head past it

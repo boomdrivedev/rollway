@@ -285,6 +285,17 @@ pub fn whole(run: &dyn Run, claim: &str, drive: &str) -> Result<Whole, String> {
     asked(run, &["show", claim], drive)
 }
 
+/// The number of the entry of Boom's store that accepted the version `claim`,
+/// `<name>@<version>`, which is an accepted one, or none where Boom gives none.
+pub fn accepted_in(run: &dyn Run, claim: &str, drive: &str) -> Result<Option<u64>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        decided_in: Option<u64>,
+    }
+    let answer: Answer = asked(run, &["show", claim], drive)?;
+    Ok(answer.decided_in)
+}
+
 /// The intent `intent`, `<name>@<version>`, whole, with each of its versions,
 /// that one among them.
 pub fn intent(run: &dyn Run, intent: &str, drive: &str) -> Result<Intent, String> {

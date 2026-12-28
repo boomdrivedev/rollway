@@ -24,6 +24,18 @@ pub struct Given {
     /// Each planning run of the drive, in the order in which they started,
     /// whoever started them.
     pub runs: Vec<Run>,
+    /// Each repository of each `v3.RepositoriesPlanned` of the drive.
+    #[serde(default)]
+    pub planned: Vec<PlannedTo>,
+}
+
+/// A repository whose every due rule a planning run planned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedTo {
+    pub repository: String,
+    /// The number of the newest entry of Boom's store that the run's brief
+    /// was read after.
+    pub boom_point: u64,
 }
 
 /// An accepted rule, `<name>@<version>`, with what it binds.
@@ -31,6 +43,11 @@ pub struct Given {
 pub struct Accepted {
     pub rule: String,
     pub binds: Binds,
+    /// The number of the entry of Boom's store that accepted this version, or
+    /// none where the caller does not know it: no [`PlannedTo`] then takes
+    /// the rule.
+    #[serde(default)]
+    pub accepted_in: Option<u64>,
 }
 
 /// The repositories that a rule binds.
@@ -109,7 +126,8 @@ pub enum Is {
     Waits,
     /// A run that goes on has it.
     Planning,
-    /// A unit names it, or a run that wrote a plan had it.
+    /// A unit names it, a run that wrote a plan had it, or a run that planned
+    /// every due rule of the repository read Boom at or after its accept.
     Planned,
     /// A run found that it needs no work.
     NoWork,
@@ -124,6 +142,8 @@ pub enum Is {
 /// A unit or a run takes a rule at the version that it names and in its own
 /// repository alone, so a newer version waits again. A run that failed or
 /// was dropped took nothing, and nothing starts again by itself after it.
+/// A run that planned every due rule of a repository took each that was
+/// accepted at or before the entry of Boom that its brief was read after.
 pub fn waiting(given: &Given) -> Waiting {
     let mut rules: Vec<Stands> = Vec::new();
     for accepted in &given.rules {
@@ -139,7 +159,7 @@ pub fn waiting(given: &Given) -> Waiting {
                 rules.push(Stands {
                     rule: accepted.rule.clone(),
                     repository: repository.clone(),
-                    is: stands(given, &accepted.rule, repository),
+                    is: stands(given, accepted, repository),
                 });
             }
         }
@@ -160,10 +180,10 @@ pub fn waiting(given: &Given) -> Waiting {
     }
 }
 
-/// How `rule` stands in `repository`. Of the runs that took it, the last
+/// How `accepted` stands in `repository`. Of the runs that took it, the last
 /// says how.
-fn stands(given: &Given, rule: &str, repository: &str) -> Is {
-    let names = |rules: &[String]| rules.iter().any(|named| named == rule);
+fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
+    let names = |rules: &[String]| rules.contains(&accepted.rule);
     let mut units = given.units.iter();
     if units.any(|unit| unit.repository == repository && names(&unit.rules)) {
         return Is::Planned;
@@ -181,7 +201,14 @@ fn stands(given: &Given, rule: &str, repository: &str) -> Is {
             (CameTo::Failed | CameTo::Dropped, taken) => taken,
         };
     }
-    is
+    let is_planned = accepted.accepted_in.is_some_and(|entry| {
+        let mut planned = given.planned.iter();
+        planned.any(|to| to.repository == repository && entry <= to.boom_point)
+    });
+    match is {
+        Is::Waits | Is::Failed if is_planned => Is::Planned,
+        is => is,
+    }
 }
 
 /// [`waiting`] in JSON text: takes the text of a [`Given`] and gives that of

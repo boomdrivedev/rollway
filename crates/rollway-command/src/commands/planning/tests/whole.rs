@@ -638,6 +638,103 @@ fn nothing_due() {
     });
 }
 
+/// The entry of Boom after which a brief of every due rule was read.
+const POINT: u64 = 4725;
+
+/// The brief of every due rule of `ROLLWAY`, which are `rules`.
+fn every(rules: &[&str]) -> Value {
+    let mut due = due(ROLLWAY, rules);
+    due["boom_point"] = json!(POINT);
+    brief_of(vec![due], vec![])
+}
+
+/// To which entry of Boom the store says that `ROLLWAY` is planned.
+async fn planned_to(kit: &Kit) -> Option<u64> {
+    let store = support::store(kit);
+    let read = |reading: &Reading<'_>| reading.planned_to(ROLLWAY);
+    store.reading(read).await.unwrap()
+}
+
+/// A run of every due rule that finds nothing to build writes which
+/// repository it planned, at its end alone, and once where it runs again. A
+/// run of chosen rules that finds the same writes nothing.
+#[test]
+fn a_run_of_every_due_rule_that_finds_nothing() {
+    for is_every in [true, false] {
+        kit::run(Setup::default(), move |kit| async move {
+            let folder = worktree(&kit);
+            let mut run = run_on(&kit, folder, &[PRICES], boom(&[], "none@000000000000"));
+            if is_every {
+                run.file = params(&kit, &every(&[PRICES]));
+            }
+            assert_eq!(run.finds().await.exit, 0);
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+            let none = json!([{"repository": ROLLWAY, "rule": PRICES, "why": "It holds."}]);
+            let plan = json!({"work": {"none": none}, "plan": {}});
+            let shown = run.changes(Some(&plan)).await;
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            let again = run.changes(None).await;
+            assert_eq!((again.exit, again.stdout), (0, shown.stdout));
+            let (logged, to) = if is_every {
+                (vec!["v3.RepositoriesPlanned"], Some(POINT))
+            } else {
+                (vec![], None)
+            };
+            assert_eq!(support::logged(&kit).await, logged);
+            assert_eq!(planned_to(&kit).await, to);
+        });
+    }
+}
+
+/// A run of every due rule writes which repository it planned after the
+/// proposal that it makes, and none while its session's file is refused.
+#[test]
+fn a_run_of_every_due_rule_that_proposes() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &FOUR).await;
+        run.file = params(&kit, &every(&FOUR));
+        assert_eq!(run.finds().await.exit, 0);
+        let mut lacks = four_ways();
+        lacks["work"]["made"] = json!([]);
+        run.refuses(&kit, &lacks).await;
+        assert_eq!(planned_to(&kit).await, None);
+        let shown = run.changes(Some(&four_ways())).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let logged = support::logged(&kit).await;
+        assert_eq!(logged.last().unwrap(), "v3.RepositoriesPlanned");
+        assert_eq!(planned_to(&kit).await, Some(POINT));
+    });
+}
+
+/// A run that leaves a rule for later names no repository, so that the rule
+/// waits again: a rule of an intent that is only proposed, and a newer
+/// version of a rule whose unit has started.
+#[test]
+fn a_run_that_leaves_a_rule_for_later() {
+    const SENDS_NEWER: &str = "a-mail-goes-once@232323232323";
+    let mut proposed = every(&[PRICES]);
+    proposed["repositories"][0]["claims"][0]["intents"] =
+        json!([{"intent": WELCOME, "state": "proposed", "owner": null}]);
+    for brief in [proposed, every(&[SENDS_NEWER])] {
+        kit::run(Setup::default(), |kit| async move {
+            planned(&kit).await;
+            let started = json!({
+                "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
+                "at": support::AT,
+            });
+            support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
+            let boom = boom(&[], "none@000000000000");
+            says(&boom, SENDS_NEWER, "", &[], &[]);
+            let mut run = run_on(&kit, worktree(&kit), &[], boom);
+            run.file = params(&kit, &brief);
+            assert_eq!(run.finds().await.exit, 7);
+            let shown = run.changes(None).await;
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            assert_eq!(planned_to(&kit).await, None);
+        });
+    }
+}
+
 /// A rule named on a unit that a waiting proposal adds: the unit comes
 /// again with it, and the unit that waits for it still does. A name that a
 /// member dropped from the proposal does not come back.

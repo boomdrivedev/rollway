@@ -145,9 +145,14 @@ Once its run is launched, an ask SHALL say of each of its claims, at its version
 - **WHEN** an ask names a claim that an earlier run on the host found to need no work
 - **THEN** its run is launched, and the ask says that an earlier planning run found that the claim needs no work
 
+#### Scenario: A claim that a run of another host planned
+
+- **WHEN** an ask names a claim that Boom accepted at or before the entry to which Rollway's store says that the repository was planned
+- **THEN** its run is launched, and the ask says that the claim is planned already
+
 ### Requirement: What an ask can't read of the plan refuses nothing
 
-An ask SHALL read the units from Rollway's store and the earlier runs from the places that flume holds on the host, and SHALL make no store where the drive has none. What does not read SHALL be said, in JSON as `already_unread`, and SHALL refuse nothing: a member may ask again.
+An ask SHALL read the units, and the entry of Boom to which the repository was planned, from Rollway's store, and the earlier runs from the places that flume holds on the host, and SHALL make no store where the drive has none. What does not read SHALL be said, in JSON as `already_unread`, and SHALL refuse nothing: a member may ask again.
 
 #### Scenario: A flume that does not answer
 

@@ -86,6 +86,24 @@ Where what is due gives one claim more than once in a repository, the brief SHAL
 - **WHEN** two repositories each give one claim at one version, the first with `held` true and the second with `held` false
 - **THEN** the brief holds the claim in each repository, with that repository's own `held`
 
+### Requirement: A brief of every due rule says to which entry of Boom it was read
+
+A due repository MAY give a `boom_point`, the number of the newest entry of Boom's store that its claims were read after. A caller SHALL give it only where the claims are every due rule of the repository, and none for rules that were chosen. The brief SHALL hold it as given, and SHALL hold no such field where none is given. Where one repository is given more than once, the point that one entry gives SHALL stand.
+
+#### Scenario: Every due rule and an ask of one
+
+- **WHEN** what is due gives one repository twice, once with every due rule and the point 4725, and once with one asked rule and no point
+- **THEN** the brief holds the repository once, with the point 4725
+
+### Requirement: A brief gives one point of Boom
+
+A `boom_point` that is no whole number from 0 to 9007199254740991 SHALL be refused with words that name its field. Two points in one brief, or in what is due, SHALL be refused with words that name both, since they mean that the caller read two states of Boom.
+
+#### Scenario: Two points
+
+- **WHEN** two entries of what is due give the points 4725 and 4726
+- **THEN** it is refused with words that name both points and both places
+
 ### Requirement: A claim or an intent that is given two ways is refused
 
 The composition SHALL refuse one claim given anywhere in what is due at two versions, or at one version with two statements or two lists of intents, and one intent given twice among the due intents. The words SHALL name the claim or the intent, and both of its places.
@@ -160,6 +178,20 @@ A rule SHALL be taken where a unit of the plan or of a waiting proposal names it
 
 - **WHEN** the one run that had a rule failed
 - **THEN** the rule is given as failed, and nothing is started for it
+
+### Requirement: A repository that a run planned whole takes each rule accepted before
+
+The function SHALL take, for each repository of each `v3.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
+
+#### Scenario: A rule accepted at the entry and one after it
+
+- **WHEN** a repository is planned to the entry 4725, and a rule of it was accepted in the entry 4725 and another in 4726
+- **THEN** the first is planned, and a run is started for the second
+
+#### Scenario: Another repository of a rule
+
+- **WHEN** a rule binds two repositories, and one of them is planned to an entry after its accept
+- **THEN** a run is started for the rule in the other alone
 
 ### Requirement: One script builds each of Rollway's modules for size
 
