@@ -3872,7 +3872,7 @@ mod tests {
         }
     }
 
-    /// Each record in both looks. The plain one is one line that begins with
+    /// Each record in both looks. The plain one begins with
     /// its word, which a search finds, and the unit's title; the one in color
     /// stands under the title, with a mark of its state and no stage.
     #[test]
@@ -4321,7 +4321,8 @@ mod tests {
 
     /// The made-up run, in color and plain, in a narrow terminal and in one
     /// wider than a page grows. That in color names no stage but in a command.
-    /// Each record of the plain one begins with its word.
+    /// Each record of the plain one begins with its word, and wraps at the
+    /// width.
     #[test]
     fn the_run_at_a_glance() {
         let records = made_up::run();
@@ -4361,8 +4362,12 @@ mod tests {
             "waits",
         ];
         for (page, word) in plain.iter().zip(words) {
-            let record = support::plain(std::slice::from_ref(page));
-            assert!(record.starts_with(&format!(" {word:<9} ")), "{record}");
+            for (width, most) in [(80, 80), (120, 96)] {
+                let record = page.render(&weir_terminal::Look::plain(width));
+                assert!(record.starts_with(&format!(" {word:<9} ")), "{record}");
+                let is_within = record.lines().all(|line| line.chars().count() <= most);
+                assert!(is_within, "{record}");
+            }
         }
         assert_eq!(plain.len(), words.len());
     }

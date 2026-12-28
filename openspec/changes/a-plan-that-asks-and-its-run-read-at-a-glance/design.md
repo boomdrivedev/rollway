@@ -134,8 +134,11 @@ statement that it gives today, the proposal's id among them.
 
 `Change` keeps its fields and its JSON. Beside it a record carries `Shown`: the
 title, the time as RFC 3339, the try that mends, the hold, the role that a
-question is for, and the failed checks with their reasons. `Change::plain()` gives one line and `Change::lines()` the
-parts for a terminal, from the same two values. `Answer` gets the page for its
+question is for, and the failed checks with their reasons. `Change::plain()` gives one part and `Change::lines()` the
+parts for a terminal, from the same two values. The look wraps the plain part at
+its width, 96 columns in a pipe, since Rollway has no width of its own; so a
+record starts with its first word, and a line need not. A program reads the run
+with `--json`, which no width breaks. `Answer` gets the page for its
 look, so `NO_COLOR` in a terminal gives the plain lines.
 
 | record | plain, after its first word and the title | in a terminal, under the title |

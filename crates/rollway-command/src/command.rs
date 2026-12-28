@@ -459,7 +459,8 @@ fn has_color(look: &Look) -> bool {
 /// runs is in a process group of its own, so the Ctrl-C ends none.
 ///
 /// In a terminal with color each record is drawn under its unit's title, with
-/// the time of day at `offset`; elsewhere it is one line.
+/// the time of day at `offset`; elsewhere it is one part, which begins with its
+/// first word and which the look wraps at its width.
 fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen {
     let is_colored = !json && has_color(&terminal.borrow().look());
     let has_last = is_colored && std::io::stderr().is_terminal();

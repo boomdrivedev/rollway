@@ -46,3 +46,4 @@ made-up plan is taken from a real one. `src` below is
 - [x] 4.3 The format by itself. Check: `devenv shell -- treefmt --fail-on-change`.
 - [x] 4.4 Once, after 4.3: the lint, which is the type check too, of the crate that changed. Check: `sluice exec main -- moon run command:lint`.
 - [x] 4.5 The specs and this change's deltas. Check: `sluice exec main -- check-openspec`.
+- [x] 4.6 The specs, the proposal, the design, `README.md` and the comments of `record.rs`, `command.rs` and `follow.rs` say that a plain record is one part, which the look wraps at its width, with its first word at its start. Test: `the_run_at_a_glance` holds at 80 and at 120 columns that each record starts with its word and that no line passes the look's width. Check: `devenv shell -- treefmt --fail-on-change`, then `sluice exec main -- moon run command:lint`, then `sluice exec main -- check-openspec`.

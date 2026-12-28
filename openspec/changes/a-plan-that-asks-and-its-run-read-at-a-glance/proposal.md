@@ -28,8 +28,9 @@ nobody asked.
   each unit by its title, with the time, what its agent does, each commit, each
   check that failed with its reason, and one line that lives below. A fact that
   Flume or Sluice does not give is left out.
-- **Plain with no terminal.** Each record stays one line, and its first word
-  stays as it is. `--json` keeps its form.
+- **Plain with no terminal.** Each record is one part, wrapped at the look's
+  width, and starts with the first word that it has today. `--json` keeps its
+  form, one record on each line.
 - **BREAKING** for a program that reads the text of a sheet or of a run: the
   words after the first are new.
 

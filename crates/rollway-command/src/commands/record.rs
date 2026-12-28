@@ -1,6 +1,7 @@
 //! What a person reads of a [`Change`]: [`Shown`], what its text gives beside
 //! the fields of its JSON, and the two drawings of the two. In plain text
-//! [`Change::plain`] is one line, which begins with one word of what happened.
+//! [`Change::plain`] is one part, which begins with one word of what happened
+//! and which the look wraps at its width.
 //! In a terminal with color [`Change::lines`] are the parts under the title of
 //! the unit, and a [`Scroll`] puts them there: the title where the unit
 //! changes, and the time of day where it does. Both take each fact from the
@@ -295,9 +296,10 @@ impl Change {
         })
     }
 
-    /// The record in plain text: one line, which begins with its first word,
+    /// The record in plain text: one part, which begins with its first word,
     /// the unit's title and what happened, and ends with the command that
-    /// answers it.
+    /// answers it. The look wraps it at its width, so a line past its first
+    /// begins with any word.
     pub fn plain(&self) -> Page {
         if self.change == What::Slow {
             // It is of no unit.

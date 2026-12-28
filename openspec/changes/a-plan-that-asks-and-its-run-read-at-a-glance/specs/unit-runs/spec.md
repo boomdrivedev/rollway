@@ -9,7 +9,7 @@ The text of a follow SHALL name each unit by its title, and a bolt and its fix b
 #### Scenario: A made-up run
 
 - **WHEN** a made-up run of six units, with a check that fails, a mended unit, a question and a unit on hold, is printed in color and plain, at 80 and at 120 columns
-- **THEN** each is its snapshot; that in color gives each title above its unit's records and no stage; and in the plain one each line starts with the first word of its record
+- **THEN** each is its snapshot; that in color gives each title above its unit's records and no stage; and in the plain one each record starts with its first word, and a longer one wraps at the width
 
 #### Scenario: Two units in turn
 
