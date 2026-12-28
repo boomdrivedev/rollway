@@ -35,6 +35,37 @@ pub struct Given {
     /// Each repository of each `v3.RepositoriesPlanned` of the drive.
     #[serde(default)]
     pub planned: Vec<PlannedTo>,
+    /// Each elaboration that a rule of `rules` came from. A caller that gives
+    /// none has no rule that is later for the others of its elaboration.
+    #[serde(default)]
+    pub elaborations: Vec<Elaboration>,
+}
+
+/// The rules that one elaboration proposed. They are planned together, so
+/// the signed ones start nothing while one of them waits for its answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elaboration {
+    pub rules: Vec<OfElaboration>,
+}
+
+/// A rule that an elaboration proposed, `<name>@<version>`, and how that
+/// version stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfElaboration {
+    pub rule: String,
+    pub is: VersionIs,
+}
+
+/// How a version of a rule stands, in Boom's words. A proposed one waits for
+/// its answer, and no other does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VersionIs {
+    Proposed,
+    Accepted,
+    Rejected,
+    Withdrawn,
+    Superseded,
 }
 
 /// A repository whose every due rule a planning run planned.
@@ -196,7 +227,7 @@ pub struct Stands {
 
 /// How a rule stands in a repository, at its version: the field `is`, with
 /// `until` beside it for a rule that is later.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "kebab-case")]
 pub enum Is {
     /// No unit names it and no run took it, so a plan is due.
@@ -217,7 +248,7 @@ pub enum Is {
 }
 
 /// What a rule that is later waits for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Until {
     /// It came from intents, none of them is in progress, and it did not hold
@@ -233,6 +264,10 @@ pub enum Until {
     /// It came from no intent and was not judged in the repository, so nothing
     /// says that it needs work there. A member's ask plans it.
     AMemberAsks,
+    /// Rules of the same elaboration, each `<name>@<version>`, still wait for
+    /// their answer. A yes or a no to the last of them ends the wait, and a
+    /// member's ask plans the rule before that.
+    TheRestOfItsElaborationIsAnswered(Vec<String>),
 }
 
 /// Where each accepted rule of `given` stands, and what a run is started for
@@ -250,6 +285,10 @@ pub enum Until {
 /// while a unit that has started names another version of it, or a queued one
 /// while a proposal waits in the repository. So is one that a part sent back
 /// names, which keeps no run of that send back from starting.
+///
+/// A rule of an elaboration of which another rule still waits for its answer is
+/// later too, so that the signed ones start together once the last is
+/// answered. A run that failed, and a part sent back, wait for no such answer.
 ///
 /// A rule from no intent is planned where it does not hold. Where it was not
 /// judged, nothing says so, and it is later until a member asks. A rule with an
@@ -345,9 +384,11 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
         Is::Waits | Is::Failed if judged(accepted, repository) == Some(Judged::Holds) => Is::NoWork,
         Is::Waits | Is::Failed => match later(given, accepted, repository) {
             Some(until) => Is::Later { until },
-            // A run that failed had the ask already, and says more.
-            None if is == Is::Waits && needs_an_ask(accepted, repository) => Is::Later {
-                until: Until::AMemberAsks,
+            // A run that failed had an ask already, and says more than what
+            // an ask passes over.
+            None if is == Is::Waits => match before_an_ask(given, accepted, repository) {
+                Some(until) => Is::Later { until },
+                None => is,
             },
             None => is,
         },
@@ -361,6 +402,34 @@ fn judged(accepted: &Accepted, repository: &str) -> Option<Judged> {
     let mut judged = accepted.judged.iter();
     let found = judged.find(|judged| judged.repository == repository);
     found.map(|judged| judged.is)
+}
+
+/// What `accepted` waits for in `repository` before a run starts for it by
+/// itself, though a member's ask could plan it now, or none.
+fn before_an_ask(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
+    let unanswered = unanswered_beside(given, &accepted.rule);
+    if !unanswered.is_empty() {
+        return Some(Until::TheRestOfItsElaborationIsAnswered(unanswered));
+    }
+    needs_an_ask(accepted, repository).then_some(Until::AMemberAsks)
+}
+
+/// Each other rule of an elaboration of `rule` that still waits for its
+/// answer, once, in the order in which the caller gives them.
+fn unanswered_beside(given: &Given, rule: &str) -> Vec<String> {
+    let mut unanswered: Vec<String> = Vec::new();
+    for elaboration in &given.elaborations {
+        if !elaboration.rules.iter().any(|one| one.rule == rule) {
+            continue;
+        }
+        for one in &elaboration.rules {
+            let waits = one.is == VersionIs::Proposed && one.rule != rule;
+            if waits && !unanswered.contains(&one.rule) {
+                unanswered.push(one.rule.clone());
+            }
+        }
+    }
+    unanswered
 }
 
 /// Whether nothing but a member's ask says that `accepted` needs work in

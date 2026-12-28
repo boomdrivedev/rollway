@@ -127,7 +127,7 @@ struct Place {
 /// repository's folder and launches a planning run in it. It gives its
 /// answer, and the run as a person follows it.
 pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Refused> {
-    let due = claimed(asking, asked)?;
+    let (due, elaborations) = claimed(asking, asked)?;
     let folder = match &asked.folder {
         Some(folder) => folder.clone(),
         None => cloned(asking, &asked.repository)?,
@@ -147,7 +147,7 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
         "launched {} at {}, place {}\n",
         place.identity, place.place, place.store_id
     ));
-    let answer = Answer {
+    let mut answer = Answer {
         text: words,
         json: json!({
             "repository": asked.repository,
@@ -158,6 +158,9 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
             "brief": brief,
         }),
     };
+    if !elaborations.is_empty() {
+        answer.json["elaborations"] = json!(elaborations);
+    }
     let run = Followed {
         repository: asked.repository.clone(),
         place: flume::place_name(KIND, &name),
@@ -354,8 +357,9 @@ async fn made(
 
 /// Each claim that `asked` names, as the brief gives it, at the version and
 /// in the words that Boom accepts, with the intents that the version names
-/// (everything-done-for-an-intent-names-it-by-version).
-fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
+/// (everything-done-for-an-intent-names-it-by-version); and each elaboration
+/// that proposed one of them, `<repository>/<name>`, once.
+fn claimed(asking: &Asking, asked: &Asked) -> Result<(Vec<Value>, Vec<String>), Refused> {
     if !rollway_brief::is_repository(&asked.repository) {
         return Err(Refused::InvalidInput(format!(
             "{:?} is not a repository: owner/name on its forge",
@@ -365,12 +369,19 @@ fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
     let name = registered(asking, &asked.repository)?;
     let standing: Standing = boom_answers(asking, &["query", "--repository", &name])?;
     let shows = boom_command(asking, &["query", "--repository", &name]);
+    let mut elaborations: Vec<String> = Vec::new();
     let claims = asked.claims.iter();
-    claims
+    let claims = claims
         .map(|claim| {
             let claim = accepted(&standing, claim, &asked.repository, &shows)?;
             let cited = format!("{}@{}", claim.name, claim.version);
-            let intents = intents(asking, &cited)?;
+            let shown: Shown = boom_answers(asking, &["show", &cited])?;
+            for elaboration in shown.origin.iter().filter_map(boom::Origin::elaboration) {
+                if !elaborations.contains(&elaboration) {
+                    elaborations.push(elaboration);
+                }
+            }
+            let intents = intents(&shown, &cited)?;
             Ok(json!({
                 "claim": cited,
                 "statement": claim.statement,
@@ -378,23 +389,25 @@ fn claimed(asking: &Asking, asked: &Asked) -> Result<Vec<Value>, Refused> {
                 "intents": intents,
             }))
         })
-        .collect()
+        .collect::<Result<Vec<Value>, Refused>>()?;
+    Ok((claims, elaborations))
 }
 
 /// What `boom show` gives of a claim's version, of which an ask reads the
-/// intents.
+/// intents and where the version came from.
 #[derive(Deserialize)]
 struct Shown {
     intents: Vec<boom::NamedIntent>,
+    #[serde(default)]
+    origin: Vec<boom::Origin>,
 }
 
-/// The intents that the claim `claim`, by its version, names in Boom, as a
+/// The intents that the claim `claim`, by its version, names in `shown`, as a
 /// brief gives them. Boom names an intent's maker by their name in Boom,
 /// which is no member's id, so the brief gives none as its owner. An intent
 /// that was rejected or split ended with no work of its own, so it reads
 /// `canceled`, the one word that a brief has for that.
-fn intents(asking: &Asking, claim: &str) -> Result<Vec<Value>, Refused> {
-    let shown: Shown = boom_answers(asking, &["show", claim])?;
+fn intents(shown: &Shown, claim: &str) -> Result<Vec<Value>, Refused> {
     let intents = shown.intents.iter().map(|each| {
         let cited = each.cited();
         let state = match each.state.as_deref() {
@@ -887,7 +900,7 @@ mod tests {
 
     /// The brief of `asked` with the kinds `change` and `chore`.
     fn briefed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
-        let claims = claimed(asking, asked)?;
+        let (claims, _) = claimed(asking, asked)?;
         let kinds = ["change", "chore"].map(str::to_owned);
         composed(asking, asked, &claims, &kinds)
     }
@@ -908,6 +921,23 @@ mod tests {
             let words = refused(ask(&mut asking(boom.clone()), &asked(&[claim])));
             assert!(boom.calls().iter().all(|call| call.program == "boom"));
             words
+        }
+
+        /// Two claims of one elaboration name it once, and an origin that is
+        /// a file names none.
+        #[test]
+        fn claims_of_one_elaboration() {
+            let boom = boom();
+            for claim in [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED] {
+                let shown = json!({"intents": [], "origin": [
+                    {"file": "design.md", "fingerprint": "8d1fccacdeb3"},
+                    {"repository": "trial", "elaboration": "greet", "reference": "elaboration:trial/greet"},
+                ]});
+                boom.script("boom", &["show", claim, "--json"], gives(&shown));
+            }
+            let named = claimed(&asking(boom), &asked(&[GREETS, FALLS_BACK]));
+            let (_, elaborations) = named.unwrap_or_else(|_| panic!("it is refused"));
+            assert_eq!(elaborations, ["trial/greet"]);
         }
 
         #[test]

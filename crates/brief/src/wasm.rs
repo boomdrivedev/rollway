@@ -47,8 +47,11 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
 /// which a proposal waits, and `planned` gives `{ "repository", "boom_point" }` of each
-/// `v3.RepositoriesPlanned`. A host that gives none of them has no rule
-/// `later`.
+/// `v3.RepositoriesPlanned`. `elaborations` can give `{ "rules": [{ "rule",
+/// "is" }] }` of each elaboration that a rule came from: every rule that it
+/// proposed, with `is` as `proposed` for one that still waits for its answer,
+/// `accepted`, `rejected`, `withdrawn` or `superseded`. A host that gives none
+/// of them has no rule `later`.
 ///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
 /// }], "rules": [{ "rule", "repository", "is" }] }`: `start` is what a
@@ -56,8 +59,10 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `waits`, `planning`, `planned`, `no-work`, `failed`, after which only a
 /// member starts the next, or `later`, with `until` beside it as
 /// `an-intent-is-in-progress`, `a-started-unit-has-ended`,
-/// `a-waiting-proposal-has-ended` or `a-member-asks`. A send back starts its run also while its
-/// rules are `later`. The host gives a
+/// `a-waiting-proposal-has-ended` or `a-member-asks`, or as
+/// `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each rule of
+/// the same elaboration that still waits for its answer. A send back starts its
+/// run also while its rules are `later`. The host gives a
 /// brief the `boom_point` of a repository only where no rule is `later`
 /// there. Throws an `Error` whose words say why where the
 /// text cannot be read.

@@ -273,6 +273,43 @@ A rule from no intent that was not judged in a repository, and that is not known
 - **WHEN** a member asks for that rule, and the run of the ask goes on
 - **THEN** the rule is given as `planning`, and as `failed` once that run failed
 
+### Requirement: A rule is later until the rest of its elaboration is answered
+
+The rules of one elaboration are planned together. A rule that nothing took SHALL be later while another rule of an elaboration of it is `proposed`, and nothing SHALL be started for it. `until` SHALL then be `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each such rule by its version, once (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: One of three rules not answered
+
+- **WHEN** two rules of an elaboration are accepted, and the third still waits for its answer
+- **THEN** each of the two is later, `until` names the third, and nothing is started
+
+#### Scenario: The last answer
+
+- **WHEN** a person accepts or rejects that third rule
+- **THEN** one start holds each signed rule of the elaboration
+
+#### Scenario: An ask before the last answer
+
+- **WHEN** a member asks for one of the two while the third waits, and the run of the ask goes on
+- **THEN** the rule is given as `planning`
+
+### Requirement: A caller gives the rules of each elaboration
+
+A caller SHALL be able to give each elaboration that a rule came from, with every rule that it proposed and how that version stands: `proposed`, `accepted`, `rejected`, `withdrawn` or `superseded`. A caller that gives none SHALL get no rule as later for its elaboration.
+
+#### Scenario: A caller that gives no elaboration
+
+- **WHEN** a caller gives an accepted rule and no elaboration
+- **THEN** a run is started for the rule
+
+### Requirement: What else keeps a rule back is said before its elaboration
+
+Where an intent, a unit or a proposal keeps a run from planning a rule, `until` SHALL say that and not the rest of its elaboration. A rule whose run failed SHALL be given as failed. A rule that a part sent back names SHALL never wait for its elaboration.
+
+#### Scenario: A part sent back
+
+- **WHEN** a sent-back part names a rule, and another rule of its elaboration waits for its answer
+- **THEN** the rule is later until the proposal has ended, and the run that the send back starts is not kept back
+
 ### Requirement: A rule is later until a started unit on another version has ended
 
 A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit has started, or came back and waits for a member's answer. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting where no proposal waits in the repository.
