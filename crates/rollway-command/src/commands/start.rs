@@ -1,5 +1,5 @@
 //! `rollway start`: one unit of any kind, from a person's words to
-//! its landing, with one touch of their key.
+//! its landing, signed once by their key.
 //!
 //! A start is a draft of one unit and its yes
 //! (every-change-comes-from-an-approved-plan). It reads the store and shuts
@@ -16,7 +16,7 @@
 //!
 //! In a session with a place, an agent's, the same words are only proposed,
 //! and wait for a person
-//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key).
+//! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key).
 
 use std::path::PathBuf;
 
@@ -56,7 +56,7 @@ pub struct Starting {
     pub words: String,
     /// An open bolt of the repository by its name or its id, or none.
     pub bolt: Option<String>,
-    /// The key that signs, else the one of Rollway's settings.
+    /// The key that signs, else the one that timber names.
     pub key: Option<PathBuf>,
 }
 
@@ -176,7 +176,6 @@ pub async fn start(
     let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
     events.push(signed);
     let reached = host.store.write_all(&events).await?;
-    drop(signer);
 
     let unit = after
         .proposal(&proposal)
@@ -199,6 +198,8 @@ pub async fn start(
             "from_before": starts.json(),
         }),
     };
+    signing::put_touch(&mut signed.json, signer.public_key());
+    drop(signer);
     of_ledger.put(&mut signed.json);
     if reached == Reached::Waits {
         signed.json["change"] = json!("waits");

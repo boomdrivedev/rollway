@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use livestore_schema::Event as _;
-use rollway_rules::counted::{follows, judge_shown, Checked, Place};
+use rollway_rules::counted::{judge_shown, Checked, Place};
 use rollway_rules::signed::{Maker, ReadUpTo};
 use rollway_rules::{Act, Standing};
 use serde_json::Value;
@@ -189,9 +189,7 @@ impl Acts {
     pub fn follows(&mut self, name: &str, args: &Value, key: &PublicKey) -> Checked {
         let place = self.next(args);
         let ledger = self.ledger.clone();
-        let checked = follows(&self.standing, name, args, &place, key, &|key| {
-            ledger.holder(key)
-        });
+        let checked = ledger.follows(&self.standing, name, args, &place, key);
         self.keep(Some(&checked));
         checked
     }
@@ -199,6 +197,12 @@ impl Acts {
     fn keep(&mut self, checked: Option<&Checked>) {
         let last = checked.and_then(|checked| checked.member.clone().zip(checked.last_act.clone()));
         self.last.extend(last);
+    }
+
+    /// Whether the drive's ledger is its computer's own, which takes its
+    /// owner's plain SSH key.
+    pub fn is_of_own_ledger(&self) -> bool {
+        self.ledger.is_own()
     }
 
     /// How far this build reads the log: the number of the last event before

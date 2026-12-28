@@ -236,6 +236,26 @@ impl Accounts {
             })
     }
 
+    /// That the `host.toml` of each account reads, where the account has one,
+    /// or why one does not, so that nothing says which drives it names. A
+    /// folder that is not there holds no account.
+    pub fn each_reads(&self) -> Result<(), String> {
+        let unread = |error: io::Error| format!("{} does not read: {error}", self.folder.display());
+        let entries = match std::fs::read_dir(&self.folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(unread(error)),
+        };
+        for entry in entries {
+            let folder = entry.map_err(unread)?.path();
+            if folder.is_dir() {
+                weir_attach::read_attachment(&folder.join(HOST_TOML))
+                    .map_err(|error| error.to_string().replace('\n', "; "))?;
+            }
+        }
+        Ok(())
+    }
+
     /// What attaches `drive`'s store to its object, where a `host.toml`
     /// names it with `rollway` among its stores: none otherwise, and the
     /// store has no backend.

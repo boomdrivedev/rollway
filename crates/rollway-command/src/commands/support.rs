@@ -27,6 +27,7 @@ use crate::store::open::{
     tests::{build, folders},
 };
 use crate::store::DriveStore;
+use crate::timber::script::Script;
 
 pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
@@ -107,6 +108,7 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
             Ok(format!("{n:032x}"))
         }),
         keys: Box::new(NoKeys),
+        timber: Box::new(Script::default()),
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),

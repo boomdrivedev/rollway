@@ -1,7 +1,7 @@
 //! `rollway approve`, `rollway send-back` and `rollway drop`: a member's
 //! answer to one part of a waiting proposal, signed on the host by their
-//! security key through weir's signing crate
-//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! own key through weir's signing crate
+//! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
@@ -303,7 +303,7 @@ impl<'a> Judged<'a> {
 
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
-/// the key of Rollway's settings. The member reads the sheet before they
+/// the key that timber names. The member reads the sheet before they
 /// sign, with every word where `full`. An approval of the proposal starts
 /// the drive's run in the background, where the drive has no cloud and the
 /// plan holds work.
@@ -418,6 +418,7 @@ pub async fn answer(
     let reached = host.store.write(&event).await?;
     let mut args = event.args();
     args["key"] = json!(fingerprint);
+    signing::put_touch(&mut args, signer.public_key());
     if reached == Reached::Waits {
         // The proposal stands as it stood until the cloud takes the answer,
         // so its planning run's place stays too.
@@ -548,6 +549,7 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use rollway_rules::signed::act_hash;
@@ -561,8 +563,10 @@ mod tests {
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::{Outcome, Vars};
+    use crate::ledger::own::{plain, Log};
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
     use crate::sign::Key;
+    use crate::timber::script::Script;
 
     /// The answer of a command that returns.
     async fn answer(
@@ -1114,9 +1118,8 @@ mod tests {
         });
     }
 
-    /// On a drive of no account nothing says whose key signs, though the
-    /// settings name one, so a yes is refused with what is missing, before a
-    /// touch.
+    /// Where nothing says whose key signs, a yes is refused with what is
+    /// missing, before a touch.
     #[test]
     fn a_yes_with_no_copy_of_the_ledger() {
         kit::run(Setup::default(), |kit| async move {
@@ -1652,81 +1655,148 @@ mod tests {
         });
     }
 
-    /// No `--key`, with Rollway's settings naming the key
-    /// `~/.ssh/id_ecdsa_sk` and the passphrase program `/bin/askpass`, and
-    /// `HOME` set to `/h`: the signer is asked for `/h/.ssh/id_ecdsa_sk` with
-    /// `/bin/askpass`, which weir-sign's `ssh-keygen` gets as `SSH_ASKPASS`,
-    /// with `SSH_ASKPASS_REQUIRE` set to `force`, as weir-sign's own tests
-    /// show.
+    /// The host of a test on a computer with no account, whose own ledger holds
+    /// the plain key `owner` as its owner's and `machine` as a machine's, with
+    /// the keys and what timber answers. timber names the owner's key.
+    fn on_its_own_computer(kit: &Kit) -> (Host, SoftKeys, Script, [PathBuf; 2]) {
+        let mut host = support::host(kit, "");
+        let keys = SoftKeys::default();
+        let paths = ["owner", "machine"].map(|name| kit.state().join(name));
+        // The keys of the seeds 1 and 2, as they are made in turn.
+        let [owner, _] = paths.each_ref().map(|path| keys.make(path, Made::Plain));
+        let timber = Script::default();
+        let log = Log::made(&plain(1)).with_machine(&plain(2), &plain(1));
+        timber.ledger(log.given());
+        timber.names(&paths[0], &owner);
+        host.keys = Box::new(keys.clone());
+        host.timber = Box::new(timber.clone());
+        host.store = host.store.clone().by_timber(Arc::new(timber.clone()));
+        (host, keys, timber, paths)
+    }
+
+    /// The words of the refusal of a yes to `proposal`, signed by `key`, else
+    /// by the key that timber names, which signs nothing and writes nothing.
+    async fn refused_yes(
+        kit: &Kit,
+        host: &mut Host,
+        keys: &SoftKeys,
+        proposal: &str,
+        key: Option<&Path>,
+    ) -> String {
+        let before = (keys.signatures(), support::logged(kit).await);
+        let yes = Answering::Approve;
+        let refused = answer(host, yes, Some(proposal), None, None, key, false).await;
+        let after = (keys.signatures(), support::logged(kit).await);
+        assert_eq!(after, before);
+        match refused {
+            Err(Refused::Words(words)) => words,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// On a computer with no account, a yes with no `--key` is signed by the
+    /// plain key that timber names and counts by the computer's own ledger. The
+    /// member is told that the key asks for no touch, and the answer says that
+    /// none signed it.
     #[test]
-    fn the_key_and_its_passphrase_program_from_the_settings() {
+    fn a_yes_by_a_plain_key_of_the_computers_own_ledger() {
         kit::run(Setup::default(), |kit| async move {
-            let mut host = support::host(&kit, "");
+            let (mut host, keys, _, [owner, _]) = on_its_own_computer(&kit);
+            let proposal = waiting(&host).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let answer = answer(&mut host, yes, id, None, None, None, false).await;
+            let answer = answer.unwrap();
+            assert_eq!(answer.json["state"], "approved");
+            assert_eq!(answer.json["touch"], false);
+            assert!(keys.told().contains("asks for no touch"), "{}", keys.told());
+            assert_eq!(keys.asked(), [Key::at(owner)]);
+            assert_eq!(keys.signatures(), 1);
+            let passed_over = host.store.reading(|reading| reading.passed_over());
+            assert_eq!(passed_over.await.unwrap(), []);
+            assert_eq!(host.store.not_judged(), []);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units.len(), 2);
+        });
+    }
+
+    /// Each yes that a computer with no account refuses before a key signs: by
+    /// a machine's key, by a file that is now of another key than timber names,
+    /// and with no ledger, whose refusal names the command that makes it.
+    #[test]
+    fn a_yes_that_the_computers_own_ledger_does_not_take() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, timber, [owner, machine]) = on_its_own_computer(&kit);
+            let proposal = waiting(&host).await;
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, Some(&machine)).await;
+            assert!(words.contains("of the machine deploy"), "{words}");
+
+            timber.names(&owner, &plain(2).public_key());
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for key in [plain(1), plain(2)] {
+                let key = sign::fingerprint(&key.public_key());
+                assert!(words.contains(&key), "{key}: {words}");
+            }
+
+            let none = Script::default();
+            host.timber = Box::new(none.clone());
+            // A computer that never had one keeps nothing of it.
+            std::fs::remove_dir_all(kit.data().join("ledgers")).unwrap();
+            host.store = host.store.clone().by_timber(Arc::new(none));
+            for key in [None, Some(&*owner)] {
+                let words = refused_yes(&kit, &mut host, &keys, &proposal, key).await;
+                assert!(words.contains("timber init --key <file>"), "{words}");
+            }
+        });
+    }
+
+    /// No `--key`: the signer is asked for the file that timber names, with no
+    /// passphrase program. Where Rollway's settings still name a key, the yes is
+    /// refused naming the file and the command that names the key to timber.
+    #[test]
+    fn the_key_that_timber_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let timber = Script::default();
+            let key = keys.make(&path, Made::Ed25519Sk);
+            timber.names(&path, &key);
+            host.timber = Box::new(timber);
             let config = kit.state().join("config");
+            let file = config.join("rollway").join("config.toml");
             std::fs::create_dir_all(config.join("rollway")).unwrap();
-            std::fs::write(
-                config.join("rollway").join("config.toml"),
-                "key = { path = \"~/.ssh/id_ecdsa_sk\", askpass = \"/bin/askpass\" }\n",
-            )
-            .unwrap();
+            std::fs::write(&file, "key = { path = \"~/.ssh/id_ecdsa_sk\" }\n").unwrap();
             host.vars = Vars {
                 home: Some(PathBuf::from("/h")),
                 xdg_config_home: Some(config),
             };
-            let keys = SoftKeys::default();
-            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::Ed25519Sk);
-            host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
-            answer(
-                &mut host,
-                Answering::Approve,
-                Some(&proposal),
-                None,
-                None,
-                None,
-                false,
-            )
-            .await
-            .unwrap();
-            assert_eq!(
-                keys.asked(),
-                [Key {
-                    path: PathBuf::from("/h/.ssh/id_ecdsa_sk"),
-                    askpass: Some(PathBuf::from("/bin/askpass")),
-                }]
-            );
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for named in [
+                &*file.display().to_string(),
+                "timber init --key ~/.ssh/id_ecdsa_sk",
+            ] {
+                assert!(words.contains(named), "{named}: {words}");
+            }
+            assert_eq!(keys.asked(), []);
+
+            std::fs::remove_file(&file).unwrap();
+            let signer = signing::signer(&host, None, "the answer").await;
+            assert!(signer.is_ok());
+            assert_eq!(keys.asked(), [Key::at(path)]);
         });
     }
 
-    /// No `--key`, and Rollway's settings name no key: refused naming
-    /// `--key` and the settings file, and nothing is written.
+    /// No `--key`, and timber names none: refused naming `--key` and the
+    /// command that names one to timber, and nothing is written.
     #[test]
     fn no_key() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, _) = host_with_key(&kit);
-            host.vars = Vars {
-                home: Some(PathBuf::from("/h")),
-                xdg_config_home: None,
-            };
             let proposal = waiting(&host).await;
-            let refused = answer(
-                &mut host,
-                Answering::Approve,
-                Some(&proposal),
-                None,
-                None,
-                None,
-                false,
-            )
-            .await
-            .unwrap_err();
-            let Refused::Words(words) = refused else {
-                panic!("{refused:?}");
-            };
-            assert!(words.contains("--key"), "{words}");
-            assert!(words.contains("/h/.config/rollway/config.toml"), "{words}");
-            assert_eq!(keys.signatures(), 0);
-            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for named in ["give --key <key>", "timber init --key <file>"] {
+                assert!(words.contains(named), "{named}: {words}");
+            }
         });
     }
 

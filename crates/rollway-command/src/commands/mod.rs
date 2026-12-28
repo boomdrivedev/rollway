@@ -27,6 +27,7 @@ use crate::sheet;
 use crate::sign::Keys;
 use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
+use crate::timber::Ask;
 
 pub mod answer;
 pub mod approval;
@@ -70,6 +71,9 @@ pub struct Host {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
     pub keys: Box<dyn Keys>,
+    /// timber, which names the key that signs where a command names none
+    /// (rollway-signs-with-the-key-that-timber-names).
+    pub timber: Box<dyn Ask>,
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,

@@ -176,12 +176,119 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 
 ### Requirement: A drive that no account names counts by its computer's own ledger
 
-A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. `timber init` makes that ledger. Until Rollway reads it, no act of a member can be judged on such a drive, and each refusal SHALL say that no account names the drive, name `timber init`, and say that the computer's own ledger is not read yet (`timbers-key-store-decides-which-key-signs@3c79a1fb881d`). A yes there counts once it is.
+A drive that no account names SHALL have its own computer's ledger, which `timber init` makes and timber alone opens. At each read of the ledger, Rollway SHALL ask timber for its entries, judge them through weir's reader, from the first, and keep none. No setting of Rollway's SHALL stand in for the ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). A drive that an account names SHALL count by the account's ledger, with nothing asked of timber.
 
-#### Scenario: A yes on the drive local
+#### Scenario: A yes by the owner's plain key
 
-- **WHEN** a member approves a proposal of the drive `local`, which no account names, with the key that Rollway's settings name
-- **THEN** the command is refused before a touch, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
+- **WHEN** a member approves a proposal of the drive `local`, which no account names, with the plain SSH key by which this computer's own ledger begins
+- **THEN** the yes counts, and the proposal is approved
+
+#### Scenario: A computer with no ledger
+
+- **WHEN** timber answers that this computer has no ledger, Rollway never took one there, and a member approves a proposal of the drive `local`
+- **THEN** the command is refused before a touch, saying that no account names the drive and naming `timber init --key <file>`
+
+### Requirement: A drive that an account may name does not count by the computer's own ledger
+
+Where no account that reads names the drive, and an account's `host.toml` does not read, or the folder of the accounts is unknown or does not read, nothing says whose the drive is: its ledger SHALL not read, and the refusal SHALL say why.
+
+#### Scenario: An account's file that does not read
+
+- **WHEN** the one `host.toml` of this computer does not read, and a member approves a proposal of a drive with the plain SSH key by which this computer's own ledger begins
+- **THEN** the command is refused before a touch, naming the file
+
+### Requirement: timber answers on its socket, else by its command
+
+Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks an older protocol, it SHALL ask timber's command, `timber ledger entries --json` for the ledger. An answer that does not come SHALL be told with why, and never as a ledger that is not there.
+
+#### Scenario: No timber, or one that is too old
+
+- **WHEN** no process answers on timber's socket, and timber is not on the computer's PATH, or does not know the command
+- **THEN** the ledger does not read, the refusal says to install timber or to update it, and it does not say that there is no ledger
+
+#### Scenario: A process of an older protocol
+
+- **WHEN** timber's serving process speaks a protocol older than 12
+- **THEN** Rollway asks timber's command, and takes its answer
+
+### Requirement: timber's words control no terminal
+
+Rollway SHALL give timber's words as one line, with each character that controls a terminal or turns the text's direction as its escape.
+
+#### Scenario: Words that control a terminal
+
+- **WHEN** timber answers `unreadable`, and its words hold an escape character
+- **THEN** the refusal shows it as `\u{1b}`, and no terminal obeys it
+
+### Requirement: Only the owner's keys sign a person's act by a computer's own ledger
+
+A computer's own ledger holds one person, its owner. By it, an act of a person SHALL count only by a key that stood for the owner at the act's place, a plain SSH key among them. A machine's key SHALL sign no person's act, and the refusal SHALL name the machine. By an account's ledger no plain SSH key SHALL count.
+
+#### Scenario: A machine's key on a yes
+
+- **WHEN** a yes is signed by a key that this computer's own ledger holds for the machine `deploy`
+- **THEN** it does not count, and the refusal names `deploy`
+
+#### Scenario: A plain key by an account's ledger
+
+- **WHEN** a yes on a drive that an account names is signed by a plain SSH key
+- **THEN** it does not count, saying that the key signs without showing its person present
+
+### Requirement: A computer's own ledger goes on from the one last taken
+
+Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read, and SHALL keep `last.json` before the drive's digest. Where another process kept more of the ledger during a read, Rollway SHALL ask timber again and judge the answer by what is kept then.
+
+#### Scenario: A ledger that grew
+
+- **WHEN** Rollway took 2 entries of the ledger, and timber then gives those 2 and a third
+- **THEN** the ledger reads, and Rollway keeps the size and the root of the 3
+
+#### Scenario: Two reads at once
+
+- **WHEN** timber gives Rollway 2 entries of the ledger, and before Rollway keeps them another process takes a third, which revokes a key
+- **THEN** Rollway asks timber again, and the key is revoked in what it reads
+
+### Requirement: A computer's own ledger that does not go on is refused
+
+Rollway SHALL refuse a computer's own ledger that begins with another entry than the one it keeps, that has fewer entries, or whose first entries do not give the root that it keeps. Each refusal SHALL say which it is, and change nothing that is kept. Where any of it is kept, timber's answer that there is no ledger SHALL be told as a ledger that is lost, and never as one to make.
+
+#### Scenario: Another ledger in its place
+
+- **WHEN** Rollway took this computer's own ledger, and timber then gives one with another first entry
+- **THEN** the ledger does not read, saying that another ledger stands in its place
+
+#### Scenario: A ledger whose end was cut
+
+- **WHEN** Rollway took 3 entries of the ledger, and timber then gives its first 2
+- **THEN** the ledger does not read, saying that its end was cut, that it has 2 entries and that Rollway took 3
+
+#### Scenario: A ledger with a changed entry
+
+- **WHEN** Rollway took 3 entries of the ledger, and timber then gives 3 of which the second is another
+- **THEN** the ledger does not read, saying that an entry was changed
+
+#### Scenario: A ledger that is lost
+
+- **WHEN** Rollway took this computer's own ledger, and timber then answers that there is none
+- **THEN** the ledger does not read, saying that it is lost, and the refusal does not name `timber init`
+
+### Requirement: A computer's own ledger is refused where how far it was taken is gone
+
+Where a drive's digest is kept in `ledgers/own/` and `last.json` is not, nothing shows that the ledger is whole. The ledger SHALL not read for any drive of the computer, and nothing SHALL be kept anew. The refusal SHALL name the file, and the folder that the person removes to have the ledger taken as it is.
+
+#### Scenario: The file is removed
+
+- **WHEN** Rollway took this computer's own ledger, `last.json` is then removed, and timber gives the ledger without its last entry
+- **THEN** no drive counts by it, and the refusal says that `last.json` is gone
+
+### Requirement: A drive that lost its account does not count by the computer's own ledger
+
+Where Rollway keeps the domain of an account's ledger for a drive that no account names now, the ledger SHALL not read. The refusal SHALL say that the drive's ledger was an account's, and name the file that keeps its domain.
+
+#### Scenario: An account that is gone from the computer
+
+- **WHEN** a drive's acts counted by an account's ledger, the account's files are then gone, and this computer has a ledger of its own
+- **THEN** no act of the drive is judged by the computer's own ledger, and the refusal names the file
 
 ### Requirement: A ledger whose head is refused is not read
 
@@ -194,16 +301,25 @@ Where the cloud gives a head of the ledger that the copy's events do not give, o
 
 ### Requirement: A drive keeps the domain of its ledger
 
-Rollway SHALL keep the domain of each drive's ledger, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read.
+Rollway SHALL keep the domain of the ledger of each drive that an account names, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read.
 
 #### Scenario: An account of the same name with another ledger
 
 - **WHEN** a drive's ledger was read once, and the drive's account then gives a ledger with another first entry
 - **THEN** the ledger does not read, naming the file that keeps the drive's domain
 
+### Requirement: A kept domain that is empty is told as empty
+
+A file that keeps a drive's domain and holds nothing SHALL be told as empty, and never as another ledger.
+
+#### Scenario: A file with nothing in it
+
+- **WHEN** a drive's acts counted by this computer's own ledger, and the file that keeps the drive's domain is then empty
+- **THEN** the ledger does not read, and the refusal says that the file is empty and not that another ledger stands in its place
+
 ### Requirement: Only a head of the store's own tree proves an act
 
-Of a store that syncs, Rollway SHALL take from the ledger only the heads that the store's own object in the cloud wrote, and none that names a host. Of any other store it SHALL take only the heads that its own host wrote. A head SHALL make an act count only where its root is the root of the store's own tree at its size. An act that a head says the store held before a key was registered SHALL not count by that key, whether or not the head is the tree's.
+Of a store that syncs, Rollway SHALL take from the ledger only the heads that the store's own object in the cloud wrote. Of any other store it SHALL take only the heads that its own host wrote, and from a computer's own ledger those that a machine's key of that ledger signed. A head SHALL make an act count only where its root is the root of the store's own tree at its size.
 
 #### Scenario: A head that a host wrote for a synced store
 
@@ -220,14 +336,23 @@ Of a store that syncs, Rollway SHALL take from the ledger only the heads that th
 - **WHEN** a ledger that revoked a key holds a head of the store before that, of more events than the host's copy holds
 - **THEN** an act by the key past the heads that the copy proves cannot be judged, and is not taken as one past the revocation
 
+### Requirement: A key counts for no act from before it was registered
+
+An act that a head of the ledger says the store held before a key was registered SHALL not count by that key, whether or not the head is the store's own tree's.
+
+#### Scenario: A key that is registered after a head
+
+- **WHEN** the ledger holds a head of the store's first 3 events and then registers a key, and the third event is an act by that key
+- **THEN** the act does not count by the key
+
 ### Requirement: A store opens whatever its ledger gives
 
 Where the drive's ledger does not read, the store SHALL open, and no act of a member SHALL be judged by it. Once the ledger reads, or registers or revokes a key, the next opening SHALL make the tables again from the store's log.
 
 #### Scenario: A host with no copy of the ledger
 
-- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host whose own ledger Rollway does not read, and Rollway's settings name the key
-- **THEN** the store opens, the proposal is shown approved, and `not_judged` holds the yes under `act-not-judged`, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
+- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a computer that has no ledger of its own
+- **THEN** the store opens, the proposal is shown approved, and `not_judged` holds the yes under `act-not-judged`, saying that no account names the drive and naming `timber init --key <file>`
 
 ### Requirement: An act that cannot be judged is neither a yes nor none
 

@@ -4,7 +4,7 @@
 //! holds it, and the acts on it that the store passed over; or of a
 //! proposal that the store never took, its acts passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
-//! a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //! Given the name of a unit, it gives what that unit is part of

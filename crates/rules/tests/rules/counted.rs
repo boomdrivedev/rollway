@@ -5,13 +5,14 @@
 use std::collections::BTreeMap;
 
 use rollway_rules::counted::{
-    checked, judge_event, judge_shown, Holder, Holders, Judged, Ledger, MemberKey, Place,
-    StoreHead, NAMESPACE,
+    checked, judge_event, judge_shown, Holder, Holders, Judged, Keys, Ledger, MemberKey, Place,
+    StoreHead, Uncounted, NAMESPACE,
 };
 use rollway_rules::signed::{act_hash, made, part_hash, signed_bytes, Maker, ReadUpTo};
 use rollway_rules::{judge_event_json, Act, PartState, ProposalState, Rule, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
+use weir_sign::PublicKey;
 
 const ADA: &str = "mbr-ada";
 const SAM: &str = "mbr-sam";
@@ -353,11 +354,71 @@ fn a_ledger_that_does_not_read() {
     };
     for (args, shown) in [(&altered, None), (&yes, Some("its head was refused"))] {
         let act = Act::from_event(YES, args.clone()).unwrap();
-        let checked = checked(&store.standing, YES, args, &place, &holders);
+        let checked = checked(
+            &store.standing,
+            YES,
+            args,
+            &place,
+            Keys::of_account(&holders),
+        );
         let taken = judge_shown(&mut store.standing, &act, place.number, checked.as_ref());
         assert_eq!(taken.ok().flatten().as_deref(), shown);
         assert_eq!(store.standing.proposals[0].waits(), shown.is_none());
     }
+}
+
+/// By a computer's own ledger its owner's plain key counts, and a machine's key
+/// never does, by the machine's name. By an account's no plain key does,
+/// whomever it holds the key for. Where the ledger does not read, nothing
+/// judges a yes by a plain key on a computer's own, and on an account's it
+/// counts for nothing.
+#[test]
+fn a_plain_key_by_each_kind_of_ledger() {
+    let [owners, machines] = [1, 2].map(|seed| SoftKey::new(Made::Plain, seed));
+    let is = |key: &PublicKey, held: &SoftKey| key.key_data() == held.public_key().key_data();
+    let holders = |key: &PublicKey| {
+        let member = is(key, &owners).then(|| Holder::of(ADA.to_owned(), 1, None, &[], None));
+        Ok(member)
+    };
+    let machine = |key: &PublicKey| is(key, &machines).then(|| "deploy".to_owned());
+    let unread = |_: &PublicKey| Err("timber did not answer".to_owned());
+    let store = Store::new();
+    let place = Place {
+        drive: DRIVE.to_owned(),
+        number: 3,
+        head: Some(head(2)),
+        last_acts: BTreeMap::new(),
+    };
+    let counts = |keys: Keys<'_>, key: &SoftKey| {
+        let yes = store.yes(1, DRIVE, None, key);
+        let checked = checked(&store.standing, YES, &yes, &place, keys).unwrap();
+        checked.counts
+    };
+    let own = Keys::of_computer(&holders, &machine);
+    assert_eq!(counts(own, &owners), Ok(()));
+    let wrong = [
+        (counts(own, &machines), "of the machine deploy"),
+        (counts(own, &SoftKey::new(Made::Plain, 3)), "for no member"),
+        (
+            counts(Keys::of_account(&holders), &owners),
+            "without showing its person present",
+        ),
+        (
+            counts(Keys::of_account(&unread), &owners),
+            "without showing its person present",
+        ),
+    ];
+    for (counts, says) in wrong {
+        let Err(Uncounted::Wrong(why)) = counts else {
+            panic!("{says}: {counts:?}");
+        };
+        assert!(why.contains(says), "{says}: {why}");
+    }
+    let of_an_unread = counts(Keys::of_computer(&unread, &machine), &owners);
+    assert!(
+        matches!(&of_an_unread, Err(Uncounted::NotJudged { why, .. }) if why == "timber did not answer"),
+        "{of_an_unread:?}"
+    );
 }
 
 /// Ada answers one proposal, approves a part of another and sends that part

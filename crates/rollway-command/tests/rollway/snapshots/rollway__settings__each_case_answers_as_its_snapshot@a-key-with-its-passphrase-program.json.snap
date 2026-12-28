@@ -4,5 +4,4 @@ expression: answer(case)
 input_file: crates/rollway-command/tests/settings/a-key-with-its-passphrase-program.json
 ---
 file: /h/.config/rollway/config.toml
-key: /h/.ssh/id_ecdsa_sk
-askpass: /bin/askpass
+refused: /h/.config/rollway/config.toml holds the setting `key`, and Rollway takes no key from its settings: timber names the key that signs. Name it with `timber init --key ~/.ssh/id_ecdsa_sk`, then remove `key` from the file. `ssh-keygen` asks for the key's passphrase itself, or through SSH_ASKPASS where that is set
