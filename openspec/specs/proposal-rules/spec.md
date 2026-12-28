@@ -264,7 +264,7 @@ The rules SHALL take a part's answer only where the proposal, as the change that
 
 ### Requirement: A part's newest answer stands while the part is as it read it
 
-A part's answer SHALL replace the part's answer before it. An answer that read change M SHALL stand at change K while the part's units and bolts, as K leaves them, are as M left them. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise.
+A part's answer SHALL replace the part's answer before it. The answer SHALL keep the hash of the part that it read, over the part's owner, intents, bolts and units, and SHALL stand while the part has that hash, whatever change and whatever parts set left it so. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise.
 
 #### Scenario: A yes kept through another owner's new work
 
@@ -275,6 +275,11 @@ A part's answer SHALL replace the part's answer before it. An answer that read c
 
 - **WHEN** member A's part is approved at change 0, and a change then sets the points of a unit of A's part
 - **THEN** A's part waits on a member
+
+#### Scenario: A yes undone by another parts set at the same change
+
+- **WHEN** member A's part is approved, a second parts set at the same change then puts a unit of member B's part into A's part, and a member approves the rest of B's part
+- **THEN** A's part waits on a member, and the plan stands as it stood
 
 #### Scenario: A second answer of one part
 

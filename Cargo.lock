@@ -970,8 +970,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2496,6 +2498,7 @@ dependencies = [
 name = "rollway-command"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "clap",
  "getrandom 0.3.4",
  "insta",
@@ -2503,6 +2506,7 @@ dependencies = [
  "proptest",
  "rollway-brief",
  "rollway-rules",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",
@@ -2516,6 +2520,7 @@ dependencies = [
  "weir-attach",
  "weir-bounded",
  "weir-instance",
+ "weir-ledger",
  "weir-resident",
  "weir-schema",
  "weir-sign",
@@ -2526,6 +2531,7 @@ dependencies = [
 name = "rollway-rules"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.2.17",
  "insta",
  "livestore-schema",
  "proptest",
@@ -2537,6 +2543,7 @@ dependencies = [
  "time",
  "wasm-bindgen",
  "weir-instance",
+ "weir-sign",
 ]
 
 [[package]]
@@ -3938,6 +3945,23 @@ dependencies = [
  "weir-duration",
  "weir-engine",
  "weir-policy",
+]
+
+[[package]]
+name = "weir-ledger"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=6d8c5e7f017cd5167790ee6d8650c460fc05cb69#6d8c5e7f017cd5167790ee6d8650c460fc05cb69"
+dependencies = [
+ "livestore-schema",
+ "serde",
+ "serde_json",
+ "ssh-key",
+ "time",
+ "weir-attach",
+ "weir-instance",
+ "weir-resident",
+ "weir-sign",
+ "weir-tree",
 ]
 
 [[package]]

@@ -144,6 +144,15 @@ A retry SHALL queue a unit that came back, and SHALL name the unit's last launch
 - **WHEN** a removal of a unit names no unit, and a queued unit waits for it
 - **THEN** the rules refuse it under the rule that the dependents differ
 
+### Requirement: A removal counts only by its member's signature
+
+A removal SHALL count only where it is an act of the form `rollway-act/1` that a key signed which the drive's ledger holds for a member, by the check that a member's answer has. One that does not count SHALL be refused under `act-not-counted` and SHALL drop nothing.
+
+#### Scenario: A removal that no member signed
+
+- **WHEN** a removal of a queued unit is judged with no signature, with a time changed after its signature, or with the signature of a key that the ledger holds for no member
+- **THEN** each is refused under `act-not-counted`, the unit stays queued, and the member's own removal after them drops it
+
 ### Requirement: A removal can drop a bolt
 
 A removal of a bolt SHALL take each of its units that is queued or came back, and SHALL be refused while one runs. An open bolt that a unit's removal leaves with nothing to do and nothing merged SHALL be dropped.
@@ -207,7 +216,7 @@ The rules SHALL set the promotion policy, `auto` or `manual`, of an open bolt. A
 
 ### Requirement: An approval names one artifact of an open bolt whose policy is not auto
 
-The rules SHALL take an approval of an open bolt whose policy is manual or that no policy names, and SHALL keep each approval on its bolt, with its artifact and its approver, in the order taken. The rules SHALL refuse an approval of a bolt that is not open, and of a bolt whose policy is auto. The rules SHALL judge an approval alike whatever its signature holds.
+The rules SHALL take an approval of an open bolt whose policy is manual or that no policy names, and SHALL keep each approval on its bolt, with its artifact and its approver, in the order taken. The rules SHALL refuse an approval of a bolt that is not open, and of a bolt whose policy is auto. Whether an approval's signature counts is judged before these rules.
 
 #### Scenario: A manual bolt approved
 

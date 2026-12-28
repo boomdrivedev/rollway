@@ -118,8 +118,8 @@ fn set_policy(plan: &mut Plan, set: &SetPolicy) -> Result<(), Refusal> {
 }
 
 /// An approval of one head of an open bolt whose policy is manual or that
-/// no act set, kept on the bolt in the order taken. The rules judge no
-/// signature and no approver: the gate that counts an approval checks both
+/// no act set, kept on the bolt in the order taken. [`crate::counted`] checks
+/// its signature and its approver before it is judged here
 /// (every-approval-is-signed-with-its-approvers-passkey;
 /// rollways-rules-set-a-bolts-policy-and-take-its-approvals-only-while-it-is-open).
 fn approve_head(plan: &mut Plan, approve: &Approve) -> Result<(), Refusal> {

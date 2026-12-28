@@ -8,9 +8,9 @@
 //! An act names the drive, the proposal and the part, or the work that it
 //! removes, by their hashes, how
 //! far its maker had read the store, and the member's signed act before it,
-//! and the member signs every field but `signature`. The check of the
-//! signature itself is its caller's, as is the store's hash tree: this
-//! module opens no log and holds no key.
+//! and the member signs every field but `signature`. [`crate::counted`]
+//! checks the signature and whose key made it. The store's hash tree is its
+//! caller's: this module opens no log.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::act::{Act, Work};
 use crate::plan::Standing;
-use crate::proposal::{Proposal, ProposedBolt, ProposedUnit};
+use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
 
@@ -54,7 +54,8 @@ pub struct Log {
     /// The head of the store's tree at the number that the act says its
     /// maker had read, or none where the log holds no such event.
     pub head: Option<String>,
-    /// The hash of the signer's last signed act before the act, or none.
+    /// The hash of the signer's last signed act before the act, by any of
+    /// their keys, or none.
     pub signers_last_act: Option<String>,
 }
 
@@ -134,14 +135,20 @@ pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Op
     let last = standing.proposal(proposal)?.last_change();
     let parts = standing.parts(proposal, last)?;
     let part = parts.iter().find(|part| part.owner.as_deref() == owner)?;
-    Some(sha256(&canonical(&json!({
+    Some(hash_of(proposal, part))
+}
+
+/// The hash of `part` of the proposal `proposal`: its owner, its intents, its
+/// bolts and its units.
+pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
+    sha256(&canonical(&json!({
         "format": "rollway-part/1",
         "proposal": proposal,
         "owner": part.owner,
         "intents": sorted(&part.intents),
         "bolts": bolts_of(&part.bolts),
         "units": units_of(&part.units),
-    }))))
+    })))
 }
 
 /// That an act on `proposal`, a waiting proposal of `standing`, which names
@@ -235,17 +242,12 @@ fn formed(mut args: Value, act: &str, maker: &Maker) -> Value {
     args
 }
 
-/// Whether the event's arguments `args` are a signed act of the form
-/// `rollway-act/1`, of any event of the store.
-pub fn is_signed(args: &Value) -> bool {
-    args["format"] == FORMAT && args["signature"].is_string()
-}
-
 /// Checks the act of the event `name` with the arguments `args` against
 /// `standing`, which the events before it leave, and `log`: its form and its
 /// name, its drive, the proposal and the part, or the work, by their hashes, how far its
 /// maker had read, and the member's act before it. It says the first that
-/// does not hold. Its caller checks the signature over [`signed_bytes`].
+/// does not hold. The signature over [`signed_bytes`] is checked by
+/// [`crate::counted`].
 pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result<(), String> {
     let held = |holds: bool, why: String| if holds { Ok(()) } else { Err(why) };
     let act = name.split_once('.').map_or(name, |(_, act)| act);

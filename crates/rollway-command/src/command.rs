@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::background;
 use crate::commands::answer::Answering as Given;
@@ -28,7 +29,7 @@ use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
 use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
-use crate::ledger;
+use crate::ledger::Ledger;
 use crate::programs::Programs;
 use crate::sign::SshKeygen;
 use crate::store::{open, DriveStore};
@@ -335,6 +336,16 @@ struct Dropping {
 /// Runs the command line of this process's arguments for the program whose
 /// build is `build`, prints its answer, and gives the code to exit with.
 pub fn main(build: Build) -> ExitCode {
+    started(build, None)
+}
+
+/// [`main`], whose stores count each member's act by `ledger` and not by
+/// the drive's own: a test's program, which has no drive with a ledger.
+pub fn main_by_ledger(build: Build, ledger: Arc<dyn Ledger>) -> ExitCode {
+    started(build, Some(ledger))
+}
+
+fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
     // The system gives it only while the process has one thread.
     let offset = UtcOffset::current_local_offset().ok();
     let installed = std::env::current_exe()
@@ -356,7 +367,14 @@ pub fn main(build: Build) -> ExitCode {
     if is_background {
         background::leaves_the_terminal();
     }
-    let outcome = run(build, offset, cli.drive.as_deref(), cli.json, cli.command);
+    let outcome = run(
+        build,
+        ledger,
+        offset,
+        cli.drive.as_deref(),
+        cli.json,
+        cli.command,
+    );
     let mut printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
     if is_background {
         // Its last words are in the drive's file.
@@ -385,6 +403,7 @@ fn arguments(line: String) -> Cli {
 /// drive from its brief alone.
 fn run(
     build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
     offset: Option<UtcOffset>,
     drive: Option<&str>,
     json: bool,
@@ -417,7 +436,7 @@ fn run(
                 return Ok(answer);
             }
             say(&mut std::io::stdout(), &answer, false);
-            let mut host = host(build, offset, drive, json);
+            let mut host = host(build, ledger, offset, drive, json);
             return runtime()?.block_on(async {
                 let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
                 commands::as_last_read(&host.store, outcome)
@@ -426,7 +445,7 @@ fn run(
         command => command,
     };
     runtime()?.block_on(dispatch(
-        &mut host(build, offset, drive, json),
+        &mut host(build, ledger, offset, drive, json),
         json,
         command,
     ))
@@ -539,11 +558,22 @@ fn warning(words: &str, has_color: bool) -> String {
     }
 }
 
-/// What a command reads of this host, with the store of `drive`. With
+/// What a command reads of this host, with the store of `drive`, by `ledger`
+/// where one is given. With
 /// `json` it warns a person of nothing.
-fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId, json: bool) -> Host {
+fn host(
+    build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
+    offset: Option<UtcOffset>,
+    drive: DriveId,
+    json: bool,
+) -> Host {
     let program = std::env::current_exe();
     let store = DriveStore::of_host(drive.clone(), build.of_store());
+    let store = match ledger {
+        Some(ledger) => store.by_ledger(ledger),
+        None => store,
+    };
     let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     Host {
@@ -556,7 +586,6 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId, json: bool) -> 
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         keys: Box::new(SshKeygen::default()),
-        ledger: Box::new(ledger::host),
         run: Box::new(programs),
         offset,
         begin: Box::new(move |yes| {
@@ -884,7 +913,7 @@ mod tests {
     fn a_first_read_while_the_cloud_does_not_answer() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            support::with_the_cloud(&kit, &mut host);
+            support::with_a_silent_cloud(&kit, &mut host);
             let plan = looked(&mut host, None).await;
             let line = plan.text.lines().next().unwrap_or_default();
             assert!(line.contains("within 10 seconds"), "{line}");

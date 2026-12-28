@@ -29,7 +29,7 @@ pub mod sluice;
 pub mod store;
 mod version;
 
-pub use command::main;
+pub use command::{main, main_by_ledger};
 pub use version::Build;
 
 #[cfg(test)]

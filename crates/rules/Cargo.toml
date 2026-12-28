@@ -24,6 +24,9 @@ serde_json.workspace = true
 # it names a proposal, a part and the act before it.
 serde_json_canonicalizer.workspace = true
 sha2.workspace = true
+# The check of a member's signature and the key that made it, weir's own
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
@@ -38,6 +41,9 @@ proptest = { workspace = true, optional = true }
 # The WebAssembly module's bindings for a JavaScript host.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
+# The random bytes that ssh-key's curves name, which a check never asks for:
+# getrandom 0.2 builds for a browser only with its feature `js`.
+getrandom_02 = { package = "getrandom", version = "0.2.17", features = ["js"] }
 
 # insta holds the table of cases' answers, one snapshot for each case of a
 # folder (`glob`), and proptest runs the properties over the sequences that
@@ -45,4 +51,6 @@ wasm-bindgen.workspace = true
 [dev-dependencies]
 insta.workspace = true
 proptest.workspace = true
+# weir's keys made in software for a test, which sign as a security key does.
+weir-sign = { workspace = true, features = ["soft"] }
 rollway-rules = { path = ".", features = ["generate"] }

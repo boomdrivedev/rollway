@@ -17,18 +17,41 @@
 //! the property runs 32 cases. Example tests beside it show a reader the
 //! property.
 
+use std::sync::Arc;
+
 use livestore_schema::Event as _;
 use proptest::prelude::*;
 use rollway_command::drive::local;
 use rollway_command::events::{v1, v2, v4, v5, Event};
+use rollway_command::ledger::Ledger;
+use rollway_command::sign::PublicKey;
 use rollway_command::store::open::{self, Folders};
 use rollway_command::store::query;
 use rollway_command::store::tables::{self, PassedOver};
+use rollway_rules::counted::{Checked, Holder, Place};
 use rollway_rules::generate::{self, Seed};
 use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
 use weir_resident::store::OpenStore;
+
+/// A ledger that counts each act as it is given: the generator signs none,
+/// and the property is of the acts that count.
+struct Unsigned;
+
+impl Ledger for Unsigned {
+    fn named(&self) -> String {
+        "none".to_owned()
+    }
+
+    fn holder(&self, _: &PublicKey) -> Result<Option<Holder>, String> {
+        Ok(None)
+    }
+
+    fn checked(&self, _: &Standing, _: &str, _: &Value, _: &Place) -> Option<Checked> {
+        None
+    }
+}
 
 /// Rollway's store for the drive `local`, in the kit's data folder or state
 /// folder, with a build of the test's own.
@@ -41,6 +64,7 @@ async fn opened(kit: &Kit) -> OpenStore {
         &folders,
         open::Build::new("a-test", "a-test"),
         &local(),
+        Arc::new(Unsigned),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -310,7 +334,7 @@ fn a_proposal_worked_and_one_refused() {
             ..Seed::default()
         },
         Seed {
-            kind: 0xe7,
+            kind: 0xe1,
             a: 1,
             ..Seed::default()
         },

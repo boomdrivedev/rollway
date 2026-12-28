@@ -1814,9 +1814,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let bolt = standing.plan.bolt(&place.bolt);
         if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place)) {
             let head = place.head_commit.as_deref();
-            let refused = &made.plan.runs.refused_approvals;
-            let is_refused = refused.contains_key(&bolt.bolt);
-            of_bolt(&approval_awaited(host, bolt, head, is_refused));
+            of_bolt(&approval_awaited(host, bolt, head));
         }
     }
     let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
@@ -2963,45 +2961,6 @@ mod tests {
         });
     }
 
-    /// A yes that does not verify, of a unit in a new bolt: a follow asks
-    /// for no place, ends and names the unit.
-    #[test]
-    fn a_unit_whose_approval_does_not_verify() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            let (proposal, bolt) = (id(0xa1), id(0xb1));
-            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
-            support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
-            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
-            yes["notes"] = json!("Another's.");
-            support::commit(&kit, "v5.ProposalAnswered", yes).await;
-            let words = left(followed(&mut host).await.1);
-            assert!(words.contains("does not verify"), "{words}");
-            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
-        });
-    }
-
-    /// A yes that does not verify drops a bolt's last queued unit: the merge
-    /// is not asked for, and the follow names the bolt.
-    #[test]
-    fn a_bolt_that_a_yes_which_does_not_verify_changed() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            two_units(&host).await;
-            world.goes("change--first", &[Step::Lands(A)]);
-            let mut second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[&id(0xc1)]);
-            second["does"] = json!("drop");
-            let proposal = id(0xa2);
-            support::made(&host, &proposal, &[], &[second]).await;
-            let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
-            yes["notes"] = json!("Another's.");
-            support::commit(&kit, "v5.ProposalAnswered", yes).await;
-            let words = left(followed(&mut host).await.1);
-            assert!(words.contains("ask for its merge yourself"), "{words}");
-            assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
-        });
-    }
-
     /// The words of a follow that ends with something left.
     fn left(outcome: Outcome) -> String {
         match outcome {
@@ -3914,6 +3873,7 @@ mod tests {
                     &folders,
                     crate::store::open::tests::build(),
                     &drive,
+                    std::sync::Arc::new(crate::ledger::given::Given::members()),
                     None,
                     kit.tasks().tracker(),
                     kit.tasks().token().child_token(),

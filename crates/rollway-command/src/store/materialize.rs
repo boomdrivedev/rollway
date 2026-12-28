@@ -1,15 +1,21 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its thirty-two events, of versions 1, 2, 4 and 5. Each act, of the
+//! of its events, of versions 1 to 5. Each act, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
-//! cancel are no acts and change no row: a pass reads them from the log
+//! cancel are no acts and change nothing of the plan: a pass reads them from the log.
+//! Nor is each event that Rollway reads nowhere yet. The store's tree grows
+//! with them all, and an event of a later version, which LiveStore passes
+//! over, stops nothing: the tables hold the tree up to it, and no head past it
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 //!
 //! A materializer never fails on a refusal: a refused event is a fact of
 //! the store's order that every copy must agree on, so it is a row of
-//! `passed_over` and the standing's tables stay as they were. The row
+//! `passed_over` and the standing's tables stay as they were. So is an act of
+//! a member that does not count, as its signature does not verify with a key
+//! that the drive's ledger holds for them
+//! (a-carried-act-counts-only-by-its-makers-own-signature). The row
 //! keeps the client id of the copy that committed the event, and what the
 //! event's arguments name, so that each read shows who took the act and on
 //! which host
@@ -18,82 +24,192 @@
 //! key and then the event's columns, after the position that a unit run
 //! raises, so that the leader and the session give the same ones.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use livestore_schema::{
-    Event as _, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue,
+    Column, Event as _, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement,
+    SqlValue, Table,
 };
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::{judge, Act, Standing, UnitState, Unreadable};
+use rollway_rules::counted::{judge_checked, Checked, Place};
+use rollway_rules::{Act, Standing, UnitState, Unreadable};
 use serde_json::Value;
+use weir_resident::store::DriveId;
+use weir_tree::RightEdge;
 
 use super::drive_store::RUNS;
 use super::tables;
-use crate::events::{v1, v2, v4, v5};
+use crate::events::{v1, v2, v3, v4, v5};
+use crate::ledger::Ledger;
 
 /// The store's LiveStore schema, not yet built: the tables of
 /// [`tables::tables`], and the materializer of each event. weir adds the
 /// table `build` at the store's opening, and builds it
 /// (a-copy-names-its-build-by-the-default-of-an-empty-build-table).
-pub fn schema() -> SchemaBuilder {
-    let mut builder = Schema::builder();
+///
+/// The materializers count each member's act by `ledger`, the ledger of
+/// `drive`. The table `ledger` holds no row and names that read of it by its
+/// one column's default, so LiveStore makes the tables again from the store's
+/// own log once the ledger registers or revokes a key.
+pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
+    let named = Column::text("read").default(ledger.named());
+    let mut builder = Schema::builder().table(Table::new("ledger").column(named));
+    let by = Arc::new(By {
+        drive: drive.as_str().to_owned(),
+        ledger,
+    });
     for table in tables::tables() {
         builder = builder.table(table);
     }
     builder
-        .materialize::<v1::ProposalMade, _>(|_, context| judged(context))
-        .materialize::<v1::ProposalChanged, _>(|_, context| judged(context))
-        .materialize::<v5::ProposalChanged, _>(|_, context| judged(context))
-        .materialize::<v1::ProposalAnswered, _>(|_, context| judged(context))
-        .materialize::<v5::ProposalAnswered, _>(|_, context| judged(context))
-        .materialize::<v1::UnitAdded, _>(|_, context| judged(context))
-        .materialize::<v1::BoltMoved, _>(|_, context| judged(context))
-        .materialize::<v1::BoltHeld, _>(|_, context| judged(context))
-        .materialize::<v1::BoltReleased, _>(|_, context| judged(context))
-        .materialize::<v1::BoltClosed, _>(|_, context| judged(context))
-        .materialize::<v1::UnitStarted, _>(|_, context| judged(context))
-        .materialize::<v1::UnitMerged, _>(|_, context| judged(context))
-        .materialize::<v1::UnitDropped, _>(|_, context| judged(context))
-        .materialize::<v1::ElaborationProposed, _>(|_, context| judged(context))
-        .materialize::<v1::ElaborationAnswered, _>(|_, context| judged(context))
-        .materialize::<v2::BoltPolicySet, _>(|_, context| judged(context))
-        .materialize::<v2::BoltApproved, _>(|_, context| judged(context))
-        .materialize::<v2::UnitStarted, _>(|_, context| judged(context))
-        .materialize::<v2::UnitMerged, _>(|_, context| judged(context))
-        .materialize::<v2::UnitDropped, _>(|_, context| judged(context))
-        .materialize::<v4::BoltOwned, _>(|_, context| judged(context))
-        .materialize::<v5::BoltOwnerSet, _>(|_, context| judged(context))
-        .materialize::<v5::ProposalPartsSet, _>(|_, context| judged(context))
-        .materialize::<v5::PartAnswered, _>(|_, context| judged(context))
-        .materialize::<v5::ProposalPartAnswered, _>(|_, context| judged(context))
-        .materialize::<v5::BoltUnowned, _>(|_, context| judged(context))
-        .materialize::<v5::BoltOwnerRemoved, _>(|_, context| judged(context))
-        .materialize::<v5::WorkAttemptFinished, _>(|_, context| judged(context))
-        .materialize::<v5::WorkRetryRequested, _>(|_, context| judged(context))
-        .materialize::<v5::WorkRemoved, _>(|_, context| judged(context))
-        .materialize::<v5::BoltMergeRequested, _>(|_, _| Ok(Vec::new()))
-        .materialize::<v5::BoltMergeCancelRequested, _>(|_, _| Ok(Vec::new()))
+        .materialize::<v1::ProposalMade, _>(judging(&by))
+        .materialize::<v1::ProposalChanged, _>(judging(&by))
+        .materialize::<v5::ProposalChanged, _>(judging(&by))
+        .materialize::<v1::ProposalAnswered, _>(judging(&by))
+        .materialize::<v5::ProposalAnswered, _>(judging(&by))
+        .materialize::<v1::UnitAdded, _>(judging(&by))
+        .materialize::<v1::BoltMoved, _>(judging(&by))
+        .materialize::<v1::BoltHeld, _>(judging(&by))
+        .materialize::<v1::BoltReleased, _>(judging(&by))
+        .materialize::<v1::BoltClosed, _>(judging(&by))
+        .materialize::<v1::UnitStarted, _>(judging(&by))
+        .materialize::<v1::UnitMerged, _>(judging(&by))
+        .materialize::<v1::UnitDropped, _>(judging(&by))
+        .materialize::<v1::ElaborationProposed, _>(judging(&by))
+        .materialize::<v1::ElaborationAnswered, _>(judging(&by))
+        .materialize::<v2::BoltPolicySet, _>(judging(&by))
+        .materialize::<v2::BoltApproved, _>(judging(&by))
+        .materialize::<v2::UnitStarted, _>(judging(&by))
+        .materialize::<v2::UnitMerged, _>(judging(&by))
+        .materialize::<v2::UnitDropped, _>(judging(&by))
+        .materialize::<v4::BoltOwned, _>(judging(&by))
+        .materialize::<v5::BoltOwnerSet, _>(judging(&by))
+        .materialize::<v5::ProposalPartsSet, _>(judging(&by))
+        .materialize::<v5::PartAnswered, _>(judging(&by))
+        .materialize::<v5::ProposalPartAnswered, _>(judging(&by))
+        .materialize::<v5::BoltUnowned, _>(judging(&by))
+        .materialize::<v5::BoltOwnerRemoved, _>(judging(&by))
+        .materialize::<v5::BoltMergeRequested, _>(|_, context| grown(context))
+        .materialize::<v5::BoltMergeCancelRequested, _>(|_, context| grown(context))
+        .materialize::<v3::RepositoriesPlanned, _>(|_, context| grown(context))
+        .materialize::<v5::BoltBranchCreated, _>(|_, context| grown(context))
+        .materialize::<v5::BoltMergeStatusChanged, _>(|_, context| grown(context))
+        .materialize::<v5::WorkAttemptStarted, _>(|_, context| grown(context))
+        .materialize::<v5::WorkAttemptFinished, _>(judging(&by))
+        .materialize::<v5::WorkRemoved, _>(judging(&by))
+        .materialize::<v5::WorkRetryRequested, _>(judging(&by))
 }
 
 /// The statements of an event: a unit run's raise of the position, whatever
 /// the rules say of the run, then those of [`ruled`].
-fn judged(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
+fn judged(
+    by: &By,
+    context: &MaterializeContext<'_>,
+) -> Result<Vec<SqlStatement>, MaterializeError> {
     let event = context.event;
     let seq = event.args["seq"].as_i64();
     let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
     let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
-    statements.extend(ruled(context)?);
+    statements.extend(ruled(by, context)?);
+    statements.extend(grown(context)?);
     Ok(statements)
+}
+
+/// The materializer of an event that the rules judge.
+fn judging<E>(
+    by: &Arc<By>,
+) -> impl Fn(E, &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError>
+       + Send
+       + Sync
+       + 'static {
+    let by = Arc::clone(by);
+    move |_, context| judged(&by, context)
+}
+
+/// What the materializers count a member's act by.
+struct By {
+    drive: String,
+    ledger: Arc<dyn Ledger>,
+}
+
+/// The number `number` of the store's order, which begins at 1.
+fn unsigned(number: i64) -> u64 {
+    u64::try_from(number).unwrap_or_default()
+}
+
+/// The right edge of the store's tree over its first `number` events, as the
+/// tables hold it, or none where they hold no such event.
+fn edge(
+    context: &MaterializeContext<'_>,
+    number: u64,
+) -> Result<Option<RightEdge>, MaterializeError> {
+    let held = tables::subtrees(|sql, binds| context.query(sql, binds), number)
+        .map_err(MaterializeError::Other)?;
+    held.map(|held| RightEdge::of(number, &held).map_err(MaterializeError::Other))
+        .transpose()
+}
+
+/// The statement that keeps the store's tree with the context's event, or
+/// none where the tables hold no tree of the event before it. LiveStore
+/// gives a materializer no event whose name this build does not know, so the
+/// tables hold the tree up to the first such event, and no head past it. The
+/// store goes on, and a build that knows the event makes the tables again
+/// ([`super::acts`] reads the log's heads the same).
+fn grown(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
+    let event = context.event;
+    let (number, parent) = (event.seq_num.global, event.parent_seq_num.global);
+    let Some(mut edge) = edge(context, unsigned(parent))? else {
+        return Ok(Vec::new());
+    };
+    edge.push(weir_tree::leaf(&weir_tree::Event {
+        number: unsigned(number),
+        parent: unsigned(parent),
+        name: event.name.clone(),
+        args: event.args.clone(),
+        client: event.client_id.clone(),
+        session: event.session_id.clone(),
+    }));
+    Ok(vec![tables::grown(number, edge.subtrees())])
+}
+
+/// The context's event as its signature was checked, over the standing
+/// `before` it.
+fn checked(
+    by: &By,
+    context: &MaterializeContext<'_>,
+    before: &Standing,
+) -> Result<Option<Checked>, MaterializeError> {
+    let event = context.event;
+    let number = unsigned(event.seq_num.global);
+    let read = event.args["read_up_to"]["number"].as_u64();
+    let edge = match read.filter(|read| *read < number) {
+        Some(read) => edge(context, read)?,
+        None => None,
+    };
+    let last_acts = if event.args["signature"].is_string() {
+        tables::last_acts(|sql, binds| context.query(sql, binds))
+            .map_err(MaterializeError::Other)?
+    } else {
+        BTreeMap::new()
+    };
+    let place = Place {
+        drive: by.drive.clone(),
+        number,
+        head: edge.map(|edge| edge.root().to_string()),
+        last_acts,
+    };
+    Ok(by.ledger.checked(before, &event.name, &event.args, &place))
 }
 
 /// The statements that the rules give of an event: it reads the standing
 /// through the context's query, reads the event's act by its name and its
-/// arguments as the log holds them, and judges it. Where the rules take
+/// arguments as the log holds them, checks whether it counts, and judges it. Where the rules take
 /// it, the statements bring the standing's rows to what it leaves, then
 /// set the event's columns; where they refuse it or cannot read it, one
 /// row of `passed_over` alone. It fails only where the tables cannot be
 /// read, as where the context gives no query.
-fn ruled(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
+fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
     let before = tables::standing(|sql, binds| context.query(sql, binds))
         .map_err(MaterializeError::Other)?;
     let event = context.event;
@@ -107,14 +223,18 @@ fn ruled(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, Material
             return Ok(vec![passed(context, "unreadable", &words)]);
         }
     };
+    let checked = checked(by, context, &before)?;
+    let signed = checked.as_ref();
+    let last = signed.and_then(|checked| checked.member.as_ref().zip(checked.last_act.as_ref()));
+    let last = last.map(|(member, act)| tables::last_act(member, act));
     let mut after = before.clone();
-    match judge(&mut after, &act) {
+    let mut statements = match judge_checked(&mut after, &act, signed) {
         Err(refusal) => {
             let rule = match serde_json::to_value(refusal.rule) {
                 Ok(Value::String(rule)) => rule,
                 other => format!("{other:?}"),
             };
-            Ok(vec![passed(context, &rule, &refusal.words)])
+            vec![passed(context, &rule, &refusal.words)]
         }
         Ok(()) => {
             let mut statements = tables::brought(&before, &after);
@@ -125,9 +245,11 @@ fn ruled(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, Material
                 &before,
                 &after,
             ));
-            Ok(statements)
+            statements
         }
-    }
+    };
+    statements.extend(last);
+    Ok(statements)
 }
 
 /// The row of `passed_over` of the context's event, by its number in the
@@ -311,7 +433,7 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, last change
-/// read, notes, signature and time, and the proposal on each bolt and unit
+/// read, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// The end of a unit's launch sets where that try ran, or the revision at
 /// which it merged, and a retry sets when it was asked for. A bolt moved,
@@ -381,15 +503,19 @@ fn event_columns(
             &["at"],
             &["proposal", "change"],
         )],
-        Act::AnswerPart(_) => {
+        Act::AnswerPart(answer) => {
+            let taken = after.proposal(&answer.proposal);
+            let taken = taken.and_then(|made| made.answer_of(answer.owner.as_deref()));
+            let part_hash = taken.map_or("", |taken| &taken.part_hash);
             let mut statements = vec![SqlStatement::new(
-                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO part_answers (proposal, number, owner, answer, changes, part_hash, notes, signature, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     argument(args, "proposal"),
                     SqlValue::Integer(number),
                     argument(args, "owner"),
                     argument(args, "answer"),
                     argument(args, "changes"),
+                    SqlValue::Text(part_hash.to_owned()),
                     argument(args, "notes"),
                     argument(args, "signature"),
                     argument(args, "at"),

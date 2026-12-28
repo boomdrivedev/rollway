@@ -42,17 +42,23 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let columns = own(&reading.proposals()?, &id);
             let over = on_proposal(over, &id);
             let client = reading.client().to_owned();
+            let unread = reading.unread_ledger();
             let acts = reading.acts()?;
-            Ok(Ok((standing, id, columns, acts, over, client)))
+            Ok(Ok((standing, id, columns, acts, over, client, unread)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, over, client) = match read {
+    let (standing, id, columns, acts, over, client, unread) = match read {
         Ok(proposal) => proposal,
         Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
     if standing.proposal(&id).is_none() {
-        return Ok(sheet::never_taken(&id, &over, &standing.plan, &client));
+        let sheet = sheet::never_taken(&id, &over, &standing.plan, &client);
+        return Ok(sheet::with_unread_ledger(
+            sheet,
+            unread.as_deref(),
+            host.width,
+        ));
     }
     let statements = Statements::of(host, &standing, &id);
     let mut sheet = sheet::drawn(
@@ -81,7 +87,11 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             .push_str(&format!("\napprove it with your key: {yes}\n"));
         sheet.json["next"] = json!([yes]);
     }
-    Ok(sheet)
+    Ok(sheet::with_unread_ledger(
+        sheet,
+        unread.as_deref(),
+        host.width,
+    ))
 }
 
 /// The ids of the proposals that an act of `over` names and `standing`
@@ -181,6 +191,29 @@ mod tests {
             assert_eq!(sheet.json["parts"][0]["owner"], Value::Null);
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
+        });
+    }
+
+    /// A drive whose ledger does not read: the sheet says so on its first
+    /// line, with why, before what it asks, and its JSON says it too. Where
+    /// the ledger reads, neither does.
+    #[test]
+    fn a_sheet_of_a_drive_whose_ledger_does_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let read = show(&mut host, None, false).await.unwrap();
+            assert_eq!(read.json["unread_ledger"], Value::Null);
+
+            let unread = crate::ledger::Unread("its head was refused".to_owned());
+            host.store = host.store.clone().by_ledger(std::sync::Arc::new(unread));
+            let sheet = show(&mut host, None, false).await.unwrap();
+            let line = "! No answer counts on this drive now, as its ledger does not read: its head was refused.\n";
+            assert_eq!(sheet.text, format!("{line}{}", read.text));
+            assert_eq!(
+                format!("! {}\n", sheet.json["unread_ledger"].as_str().unwrap()),
+                line
+            );
         });
     }
 
@@ -610,19 +643,16 @@ mod tests {
                     "stands": true,
                     "notes": "Yes.",
                     "key": fingerprint,
-                    "verifies": true,
-                    "why": null,
                 })
             );
         });
     }
 
-    /// A proposal whose one part's answer the store holds, committed with
-    /// no judge, with a signature over other bytes: the sheet gives the
-    /// answer, the key's fingerprint, and that the signature does not
-    /// verify, saying why.
+    /// A proposal whose log holds an answer with a signature over other
+    /// bytes, as another program could write it: the proposal waits, and the
+    /// sheet gives the act among those passed over, with its key and why.
     #[test]
-    fn an_answer_that_does_not_verify() {
+    fn an_answer_that_does_not_count() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let (made, bolt) = (id(0xa1), id(0xb1));
@@ -648,18 +678,15 @@ mod tests {
             support::commit(&kit, "v5.PartAnswered", dropped).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
-            assert!(
-                sheet.text.contains(&format!(
-                    "    answer: dropped, reading its changes up to 0, stands\n\
-                     \x20   signed by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
-                )),
-                "{}",
-                sheet.text
-            );
-            let answer = &sheet.json["parts"][0]["answer"];
-            assert_eq!(answer["verifies"], false);
-            assert_eq!(answer["key"], json!(fingerprint));
-            assert_eq!(sheet.json["state"], "dropped");
+            assert_eq!(sheet.json["state"], "waiting");
+            assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
+            let over = sheet.json["passed_over"].as_array().unwrap();
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert_eq!(over[0]["event"], "v5.PartAnswered");
+            assert_eq!(over[0]["key"], json!(fingerprint));
+            assert_eq!(over[0]["rule"], "act-not-counted");
+            let words = over[0]["words"].as_str().unwrap();
+            assert!(sheet.text.contains(words), "{}", sheet.text);
         });
     }
 
@@ -770,7 +797,7 @@ mod tests {
             assert_eq!(over[0]["place"], Value::Null);
             assert_eq!(over[0]["member"], Value::Null);
             assert_eq!(over[0]["this_host"], true);
-            assert_eq!(over[0]["rule"], "change-out-of-order");
+            assert_eq!(over[0]["rule"], "act-not-counted");
             let text = show(&mut host, Some(&made), true).await.unwrap().text;
             assert!(
                 text.contains(&format!(

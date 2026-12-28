@@ -13,7 +13,9 @@ use rollway_command::drive::local;
 use rustix::process::{getpid, getsid, kill_process, kill_process_group, Pid, Signal};
 use serde_json::{json, Value};
 
-use crate::binary::{approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY};
+use crate::binary::{
+    approve, approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY,
+};
 
 /// The stand-in `flume`: it keeps each call's arguments in `asked`, and its
 /// store in `records`, a record a line. A place lands once `lands--<name>`
@@ -79,18 +81,6 @@ retry)
 *) refuses "$act was asked" ;;
 esac
 "#;
-
-/// The signature of the yes of [`second_yes`], made as the one of
-/// `approved_plan` was.
-const YES: &str = "\
------BEGIN SSH SIGNATURE-----\n\
-U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgFZ0edQ\n\
-L3a5CfSnLHo2bEOMm60+SLxLhZ0BSjRjwummIAAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
-AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQLgR/qWY2I\n\
-qiAFqHLlGxl/AGJJV8iMrmMhLfmcZj3NccsWhjQQWoaMjyBCGwXTgFw/yqtYCWbXoRFApM\n\
-0S4tAAQBAAAAAQ==\n\
------END SSH SIGNATURE-----\n\
-";
 
 /// The runs of a scratch folder whose plan is that of `approved_plan`.
 struct Runs {
@@ -268,19 +258,8 @@ fn second_yes(home: &Path) {
         }],
         "at": at,
     });
-    let yes = json!({
-        "proposal": proposal,
-        "answer": "approved",
-        "changes": 0,
-        "units": [{"unit": unit, "claims": []}],
-        "notes": "",
-        "signature": YES,
-        "at": at,
-    });
-    write(
-        home,
-        &[("v1.ProposalMade", made), ("v1.ProposalAnswered", yes)],
-    );
+    write(home, &[("v1.ProposalMade", made)]);
+    approve(home, &proposal);
 }
 
 /// The program that started the run has ended, and its process group is

@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 use super::answer::units;
 use super::Host;
 use crate::sheet;
-use crate::store::acts::Acts;
 
 /// A unit that was approved before the yes that starts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,15 +28,13 @@ pub(super) struct Starts {
 }
 
 impl Starts {
-    /// What the yes that leaves `after` of `before` starts, `acts` being the
-    /// signed acts before it, and `proposal` the one that it approves, or
-    /// none. A unit whose turn had come already starts with it only where
-    /// nothing runs the plan now, neither a run at work nor the cloud. An
-    /// earlier unit whose approval does not verify starts with nothing.
+    /// What the yes that leaves `after` of `before` starts, `proposal`
+    /// being the one that it approves, or none. A unit whose turn had come
+    /// already starts with it only where nothing runs the plan now, neither a
+    /// run at work nor the cloud.
     pub(super) fn of(
         host: &Host,
         (before, after): (&Standing, &Standing),
-        acts: &Acts,
         proposal: Option<&str>,
     ) -> Starts {
         let is_run =
@@ -58,7 +55,7 @@ impl Starts {
             }
             if own(&unit.id) {
                 starts.own += 1;
-            } else if acts.unverified_unit(&unit.id).is_none() {
+            } else {
                 starts.earlier.push(Earlier {
                     unit: unit.id.clone(),
                     repository: unit.repository.clone(),

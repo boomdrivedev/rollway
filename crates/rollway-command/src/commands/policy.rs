@@ -58,7 +58,7 @@ pub async fn policy(
 
     let by = match place {
         Some(place) => place.to_owned(),
-        None => member(host)?,
+        None => member(host).await?,
     };
     let word = match policy {
         Policy::Auto => "auto",
@@ -99,10 +99,10 @@ pub async fn policy(
 /// copy of the ledger holds the key of Rollway's settings for. The key
 /// signs nothing. Refused naming `--place`, the settings' `key` and the
 /// settings file where the settings name no key.
-fn member(host: &Host) -> Result<String, Refused> {
+async fn member(host: &Host) -> Result<String, Refused> {
     let signer = signer(host, "no one sets the policy")?;
     ledger::member(
-        &host.ledger,
+        &*host.store.ledger().await,
         signer.public_key(),
         "give --place to set the policy as a place",
     )
@@ -197,15 +197,13 @@ mod tests {
         (host, keys, key)
     }
 
-    /// A host that names no key in any settings, whose ledger fails the
-    /// test where it is read.
+    /// A host that names no key in any settings.
     fn host_with_no_key(kit: &Kit) -> Host {
         let mut host = support::host(kit, "");
         host.vars = Vars {
             home: Some(PathBuf::from("/h")),
             xdg_config_home: None,
         };
-        host.ledger = Box::new(|_| panic!("the ledger was read"));
         host
     }
 
@@ -245,7 +243,7 @@ mod tests {
     fn a_member_sets_a_bolt_manual() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, key) = host_with_settings(&kit);
-            host.ledger = support::ledger(&[(key, "member-7f3a")]);
+            support::by_ledger(&mut host, &[(key, "member-7f3a")]);
             let bolt = the_bolt(&host).await;
             let answer = policy(&mut host, "the-bolt", Policy::Manual, None, None)
                 .await
@@ -271,8 +269,7 @@ mod tests {
     }
 
     /// `--place` of a place, with no key in Rollway's settings: the store
-    /// holds one `v2.BoltPolicySet` of the bolt by the place, and the ledger
-    /// was not read.
+    /// holds one `v2.BoltPolicySet` of the bolt by the place.
     #[test]
     fn an_agent_sets_a_bolts_policy_with_its_place() {
         kit::run(Setup::default(), |kit| async move {
@@ -373,6 +370,7 @@ mod tests {
     fn a_policy_set_with_a_key_the_ledger_holds_for_no_member() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, key) = host_with_settings(&kit);
+            support::by_ledger(&mut host, &[]);
             the_bolt(&host).await;
             let before = support::logged(&kit).await;
             let words = words(

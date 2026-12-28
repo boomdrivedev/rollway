@@ -14,11 +14,13 @@ use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
 use crate::brief::{unit_brief, Serves};
+use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
 use crate::signed::{self, Log, Maker};
+use crate::verdict::{Refusal, Rule, Verdict};
 
 /// An event as the log holds it: its name, such as `v1.UnitAdded`, and its
 /// arguments.
@@ -29,7 +31,9 @@ struct Event {
 }
 
 /// Judges the act whose text is `act`, an event as the log holds it,
-/// against the standing whose text is `standing`. It gives the verdict's
+/// against the standing whose text is `standing`. It reads no signature, so
+/// it says whether the plan takes an act and never that the act counts:
+/// [`judge_event_json`] judges an event that a store holds. It gives the verdict's
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
 /// "offer" } }`, or the words that say why a text cannot be read.
 pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
@@ -41,6 +45,64 @@ pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
     // strings, which serde_json always writes.
     Ok(serde_json::to_string_pretty(&verdict(&standing, &act))
         .expect("a verdict is always written as JSON"))
+}
+
+/// Judges the event of a store whose text is `event`, with its signature,
+/// against the standing that the events before it leave, whose text is
+/// `standing`. `place` is the text of `{ "drive", "number", "head",
+/// "last_acts" }`, where the event stands in its store, and `ledger` that of
+/// `{ "keys": [{ "member", "key", "registered", "revoked" }], "heads":
+/// [{ "entry", "size" }], "incomplete" }`, what the drive's ledger holds.
+///
+/// The answer is as good as what the caller proves of the last two. `head`
+/// is of the caller's own tree over the store's log, at the number that the
+/// event says it read, and never a copy of what the event says. `heads` are
+/// only those that the store's own object wrote, each a head of the store's
+/// own tree. `keys` are each key up to a head of the ledger that the caller
+/// checked, and `incomplete` is null; or it says why there can be more, and
+/// `heads` are those before the first entry that did not read.
+///
+/// It gives the text
+/// of `{ "verdict", "key", "member", "last_act" }`: the verdict as
+/// [`judge_json`] gives it, the fingerprint of the key that the event's
+/// signature names, the member who signed it, and the hash to keep as that
+/// member's last act, each null where there is none. An event that does not
+/// read is refused under `unreadable`, and the caller goes on to the next.
+/// The words that say why a text cannot be read are of the caller's own three:
+/// the standing, the place and the ledger.
+pub fn judge_event_json(
+    standing: &str,
+    event: &str,
+    place: &str,
+    ledger: &str,
+) -> Result<String, String> {
+    let mut standing = read_standing(standing)?;
+    let place: Place =
+        serde_json::from_str(place).map_err(|error| unread("the event's place", &error))?;
+    let ledger: Ledger =
+        serde_json::from_str(ledger).map_err(|error| unread("the ledger", &error))?;
+    ledger.reads()?;
+    let judged = match serde_json::from_str::<Event>(event) {
+        Ok(event) => judge_event(&mut standing, &event.name, &event.args, &place, &|key| {
+            ledger.holder(key)
+        }),
+        Err(error) => Judged {
+            checked: None,
+            taken: Err(Refusal::new(Rule::Unreadable, unread("the event", &error))),
+        },
+    };
+    let verdict = match judged.taken {
+        Ok(()) => Verdict::Taken(standing),
+        Err(refusal) => Verdict::Refused(refusal),
+    };
+    let checked = judged.checked.as_ref();
+    let answer = serde_json::json!({
+        "verdict": verdict,
+        "key": checked.and_then(|checked| checked.key.as_ref()),
+        "member": checked.and_then(|checked| checked.member.as_ref()),
+        "last_act": checked.and_then(|checked| checked.last_act.as_ref()),
+    });
+    Ok(answer.to_string())
 }
 
 /// A proposal as its changes leave the plan, an entry of `proposed_json`:
@@ -174,7 +236,7 @@ pub fn made_act_json(standing: &str, act: &str, own: &str, maker: &str) -> Resul
 /// `standing`, and what the store's log gives, the text `log` of `{ "drive",
 /// "before", "head", "signers_last_act" }`. It gives the text of `{ "signed",
 /// "hash" }`: the text whose UTF-8 bytes its signature is over, which its
-/// caller checks, and the hash by which the member's next act names it; or
+/// caller checks where it does not ask [`judge_event_json`], and the hash by which the member's next act names it; or
 /// the words that say what does not hold.
 pub fn check_act_json(standing: &str, act: &str, log: &str) -> Result<String, String> {
     let standing = read_standing(standing)?;

@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
 
 use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
-use crate::store::acts::Acts;
 
 /// Whether a run is at work on the drive, and the approved work that waits
 /// for one.
@@ -31,9 +30,8 @@ pub(super) struct Idle {
 
 impl Idle {
     /// What runs on the drive of `host`, whose plan is that of `standing`:
-    /// `acts` says which approvals verify. None on a drive with the cloud,
-    /// which runs its work itself.
-    pub(super) fn of(host: &Host, standing: &Standing, acts: &Acts) -> Option<Idle> {
+    /// None on a drive with the cloud, which runs its work itself.
+    pub(super) fn of(host: &Host, standing: &Standing) -> Option<Idle> {
         if host.store.syncing().is_some() {
             return None;
         }
@@ -42,11 +40,7 @@ impl Idle {
         let last = folder.filter(|_| !at_work);
         let plan = &standing.plan;
         let is_merged_next = |bolt: &&Bolt| {
-            let is_let_through = bolt.policy != Some(Policy::Manual)
-                || bolt
-                    .approvals
-                    .iter()
-                    .any(|yes| acts.is_approved(&bolt.bolt, &yes.artifact, &yes.approver));
+            let is_let_through = bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty();
             bolt.is_open() && !bolt.held && plan.has_ended_units(&bolt.bolt) && is_let_through
         };
         let with_turn = turns(standing).into_iter();
@@ -54,9 +48,7 @@ impl Idle {
         Some(Idle {
             at_work,
             since: last.and_then(|folder| folder.last_held()),
-            with_turn: with_turn
-                .filter(|unit| acts.unverified_unit(&unit.id).is_none())
-                .count(),
+            with_turn: with_turn.count(),
             started: started
                 .filter(|unit| unit.state == UnitState::Started)
                 .count(),
@@ -69,10 +61,9 @@ impl Idle {
         if host.store.syncing().is_some() {
             return Ok(None);
         }
-        let read = host.store.reading(|reading| {
-            let (standing, acts) = (reading.standing()?, reading.acts()?);
-            Ok(Idle::of(host, &standing, &acts))
-        });
+        let read = host
+            .store
+            .reading(|reading| Ok(Idle::of(host, &reading.standing()?)));
         read.await.map_err(Refused::Words)
     }
 

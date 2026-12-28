@@ -22,12 +22,11 @@ use crate::store::tables::{PassedOver, ProposalColumns};
 /// proposal that the store passed over whose proposal waits, is none that
 /// the store took, or is none; or, where `all`, each act on a proposal.
 pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
-    let (standing, acts, columns, over, client) = host
+    let (standing, columns, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
-                reading.acts()?,
                 reading.proposals()?,
                 reading.passed_over()?,
                 reading.client().to_owned(),
@@ -35,7 +34,7 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing, &acts);
+    let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
@@ -152,6 +151,8 @@ mod tests {
                 "at": AT,
             });
             support::commit(&kit, "v1.ProposalAnswered", answer).await;
+            let hold = json!({"bolt": bolt, "by": "mbr-ada", "at": AT});
+            support::write(&host, "v1.BoltHeld", hold).await;
             support::made(
                 &host,
                 &waiting,
@@ -165,7 +166,7 @@ mod tests {
 
             let warned = support::warned(&mut host);
             let listed = proposals(&mut host, false).await.unwrap();
-            // The answer's signature does not verify, so no run starts its unit.
+            // Its bolt is held, so no run starts its unit.
             assert_eq!(warned.take(), "");
             assert_eq!(listed.json["run"]["next"], json!([]));
             assert_eq!(

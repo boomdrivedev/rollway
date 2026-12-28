@@ -16,7 +16,7 @@ use crate::proposal::{
     ProposedBolt,
 };
 use crate::proposing::{check, not_waiting, read_change, units_agree, unknown, View};
-use crate::signed::{part_unchanged, unchanged};
+use crate::signed::{hash_of, part_unchanged, unchanged};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -99,23 +99,16 @@ fn parts_at(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<ProposalPart> {
     parts_of(proposal, plan, &View::of(proposal, plan, at), at)
 }
 
-/// Whether `answer`, which read the part of its owner at its change,
-/// stands at the change that left the part as `part`: the part's units
-/// and bolts are as the answer read them.
-fn stands(proposal: &Proposal, plan: &Plan, answer: &PartAnswer, part: &ProposalPart) -> bool {
-    parts_at(proposal, plan, answer.changes)
-        .iter()
-        .find(|read| read.owner == answer.owner)
-        .is_some_and(|read| read.units == part.units && read.bolts == part.bolts)
-}
-
 /// Where `part` of `proposal` stands at the change that left it as it is,
-/// with its newest answer and whether that answer stands.
-fn standing_of(proposal: &Proposal, plan: &Plan, part: ProposalPart) -> PartStanding {
+/// with its newest answer and whether that answer stands: whether the part is
+/// the one that the answer read, by its hash. A parts set takes no signature
+/// and can replace the set that the answer read, so the part is never read
+/// again from the sets.
+fn standing_of(proposal: &Proposal, part: ProposalPart) -> PartStanding {
     let answer = proposal.answer_of(part.owner.as_deref()).cloned();
     let stands = answer
         .as_ref()
-        .is_some_and(|answer| stands(proposal, plan, answer, &part));
+        .is_some_and(|answer| answer.part_hash == hash_of(&proposal.proposal, &part));
     let state = match &answer {
         Some(answer) if stands => match answer.answer {
             Answer::Approved => PartState::Approved,
@@ -159,7 +152,7 @@ impl Standing {
         Some(
             parts_at(proposal, &self.plan, changes)
                 .into_iter()
-                .map(|part| standing_of(proposal, &self.plan, part))
+                .map(|part| standing_of(proposal, part))
                 .collect(),
         )
     }
@@ -356,11 +349,12 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         owner: answer.owner.clone(),
         answer: answer.answer,
         changes: answer.changes,
+        part_hash: hash_of(&proposal.proposal, part),
     });
     if answer.answer != Answer::SentBack {
         let standings: Vec<PartStanding> = parts
             .into_iter()
-            .map(|part| standing_of(&next, plan, part))
+            .map(|part| standing_of(&next, part))
             .collect();
         let ended = standings
             .iter()

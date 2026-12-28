@@ -102,7 +102,7 @@ pub async fn start(
     }
     let (head, count) = host
         .store
-        .reading(|reading| Ok((reading.head()?, reading.count()?)))
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.count()?)))
         .await
         .map_err(Refused::Words)?;
     let standing = &head.standing;
@@ -151,7 +151,7 @@ pub async fn start(
         |bolt| format!("in the bolt {bolt}"),
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
-    let starts = Starts::of(host, (standing, &yes.after), &head.acts, Some(&proposal));
+    let starts = Starts::of(host, (standing, &yes.after), Some(&proposal));
     let mut told = format!("{}{}\n", starts.asked(host.width), one_line(&told));
     if bolt.is_none() {
         told.push_str(&format!("{BY_ITSELF}\n"));
@@ -416,8 +416,6 @@ mod tests {
             assert_eq!(unit.words, WORDS);
             assert_eq!((unit.points, &unit.bolt), (1, &None));
             assert_eq!(launch_option(&world, "--base"), None);
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&unit.id), None);
         });
     }
 
@@ -699,7 +697,9 @@ mod tests {
                 "done: nothing of the plan is left to run\n"
             );
             for (answer, change) in said.iter().zip(["signed", "started", "stage", "landed"]) {
-                assert_eq!(answer.json["name"], TYPO);
+                // The start's own answer names its unit by its id.
+                let named = if change == "signed" { "name" } else { "unit" };
+                assert_eq!(answer.json[named], TYPO);
                 assert_eq!(answer.json["change"], change);
             }
             assert_eq!(world.launched(), [place]);
@@ -731,8 +731,6 @@ mod tests {
             assert!(shown.stderr.contains(words), "{}", shown.stderr);
             let units = units(&host).await;
             assert_eq!(units[0].state, UnitState::CameBack);
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&units[0].id), None);
         });
     }
 
@@ -790,8 +788,6 @@ mod tests {
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
             let units = units(&host).await;
             assert_eq!(units[0].state, UnitState::Queued);
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&units[0].id), None);
         });
     }
 
@@ -803,6 +799,7 @@ mod tests {
                 let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
                 let d1 = DriveId::new("d1").unwrap();
                 DriveStore::new(Some(data), Some(state), d1, attached, build())
+                    .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
             };
             let accounts = accounts(&kit.state().join("accounts"));
             attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
@@ -818,8 +815,6 @@ mod tests {
             host.store = store(None);
             let units = units(&host).await;
             assert_eq!(units[0].state, UnitState::Queued);
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&units[0].id), None);
         });
     }
 

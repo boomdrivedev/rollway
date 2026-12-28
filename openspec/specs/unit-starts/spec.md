@@ -5,6 +5,15 @@ How a person starts one unit of any Flume kind from words, with one command and 
 
 ## Requirements
 
+### Requirement: A run starts only what the store's log approves
+
+A run SHALL take the plan, and where each unit stands, from the store's log, each act counted by the one check of its signature, and never from the store's tables alone. A row of the tables that no act of the log made SHALL start nothing. Where the tables lack a unit that the log leaves queued or started, the run SHALL be refused and name the unit.
+
+#### Scenario: A unit that the log does not hold
+
+- **WHEN** another program wrote a queued unit into the store's tables, in a bolt that a member approved with one unit, and `rollway run` makes a pass
+- **THEN** it launches the approved unit and no other
+
 ### Requirement: One command starts a unit from words
 
 `rollway start <kind> <repository> "<words>"` SHALL bring one unit of that kind and those words into the plan of the command's drive, in the open bolt that `--bolt` names by its name or its id, else in no bolt. The store SHALL hold it as a proposal of one unit with its parts and its signed yes. Rollway SHALL name the unit from its words, with a part of a fresh id, so that the same words start a second unit.
@@ -12,7 +21,7 @@ How a person starts one unit of any Flume kind from words, with one command and 
 #### Scenario: A unit with no bolt
 
 - **WHEN** a person starts `flume/chore` in a repository with the words "Fix the typo in the README"
-- **THEN** the plan holds one unit of the kind `flume/chore` with those words, no bolt and a name that begins `fix-the-typo-in-the-readme-`, and its approval verifies
+- **THEN** the plan holds one unit of the kind `flume/chore` with those words, no bolt and a name that begins `fix-the-typo-in-the-readme-`
 
 #### Scenario: A unit in a bolt
 

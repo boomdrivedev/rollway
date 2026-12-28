@@ -16,9 +16,9 @@ use super::{back, bolts, Answer, Host, Outcome, Refused};
 pub async fn status(host: &mut Host) -> Outcome {
     let read = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.acts()?, reading.runs()?)));
-    let (standing, acts, runs) = read.await.map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing, &acts);
+        .reading(|reading| Ok((reading.standing()?, reading.runs()?)));
+    let (standing, runs) = read.await.map_err(Refused::Words)?;
+    let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }

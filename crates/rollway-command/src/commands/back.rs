@@ -131,7 +131,7 @@ pub async fn retry(
                 "an agent asks with its place, by its id of 32 lowercase hexadecimal digits, and this gives {place}: give --place"
             )));
         }
-        Session::Person => args["member"] = json!(person(host)?),
+        Session::Person => args["member"] = json!(person(host).await?),
     }
     let event = Event::write(v5::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
@@ -161,7 +161,7 @@ pub async fn drop(
 ) -> Result<Written, Refused> {
     let read = host
         .store
-        .reading(|reading| Ok((reading.head()?, reading.entered()?)));
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.entered()?)));
     let (head, entered) = read.await.map_err(Refused::Words)?;
     let (standing, acts) = (&head.standing, &head.acts);
     let (work, named, launch, bolt) = match given {
@@ -290,17 +290,13 @@ async fn goes_on(host: &Host, answer: Answer) -> Written {
     Written::begun(host, answer).await
 }
 
-/// The person who asks for a retry: the member whom the host's copy of the
-/// ledger holds the key of Rollway's settings for. A drive with no cloud is
-/// of no account, whose ledger would name a member, so there the key's
-/// fingerprint names the person.
-fn person(host: &Host) -> Result<String, Refused> {
+/// The person who asks for a retry: the member whom the drive's ledger holds
+/// the key of Rollway's settings for (who-signed-is-read-from-the-key).
+async fn person(host: &Host) -> Result<String, Refused> {
     let signer = policy::signer(host, "no one asks for the retry")?;
     let key = signer.public_key();
-    match ledger::member(&host.ledger, key, "give --place to ask as a place") {
-        Err(_) if host.store.syncing().is_none() => Ok(sign::fingerprint(key)),
-        member => member.map_err(Refused::Words),
-    }
+    let ledger = host.store.ledger().await;
+    ledger::member(&*ledger, key, "give --place to ask as a place").map_err(Refused::Words)
 }
 
 #[cfg(test)]
@@ -316,6 +312,7 @@ mod tests {
     use crate::commands::status::status;
     use crate::commands::support::{self, approved, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
+    use crate::ledger::given::member_of;
     use crate::sign::soft::{Made, SoftKeys};
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -438,9 +435,9 @@ mod tests {
         });
     }
 
-    /// On a drive with no cloud no ledger names a member, so the retry of a
-    /// person names the key of Rollway's settings, which signs nothing. An
-    /// agent with no place's id is refused.
+    /// The retry of a person names the member of the key of Rollway's
+    /// settings, which signs nothing, and is refused where the ledger holds
+    /// the key for no member. An agent with no place's id is refused.
     #[test]
     fn who_asks_for_a_retry() {
         kit::run(Setup::default(), |kit| async move {
@@ -451,13 +448,31 @@ mod tests {
             assert!(matches!(refused, Err(Refused::InvalidInput(_))));
             let folder = kit.state().join("config");
             std::fs::create_dir_all(folder.join("rollway")).unwrap();
-            let settings = format!("[key]\npath = {:?}\n", key.to_str().unwrap());
-            std::fs::write(folder.join("rollway/config.toml"), settings).unwrap();
-            host.vars.xdg_config_home = Some(folder);
+            let set = |key: &Path| {
+                let settings = format!("[key]\npath = {:?}\n", key.to_str().unwrap());
+                std::fs::write(folder.join("rollway/config.toml"), settings).unwrap();
+            };
+            host.vars.xdg_config_home = Some(folder.clone());
+            // The ledger holds the first four keys that a test makes.
+            let keys = SoftKeys::default();
+            let paths = (1..=5).map(|seed| kit.state().join(format!("key-{seed}")));
+            let paths: Vec<PathBuf> = paths.collect();
+            for path in &paths {
+                keys.make(path, Made::Ed25519Sk);
+            }
+            let of_a_member = std::mem::replace(&mut host.keys, Box::new(keys));
+            set(&paths[4]);
+            let refused = retry(&mut host, &Session::Person, "second", None, None).await;
+            let Err(Refused::Words(why)) = refused else {
+                panic!("a key of no member asked for the retry");
+            };
+            assert!(why.contains("for no member"), "{why}");
+
+            host.keys = of_a_member;
+            set(&key);
             let asked = retry(&mut host, &Session::Person, "second", None, None).await;
             let answer = asked.unwrap().returned();
-            let member = answer.json["member"].as_str().unwrap();
-            assert!(member.starts_with("SHA256:"), "{member}");
+            assert_eq!(answer.json["member"], member_of(1));
             assert_eq!(logged(&kit).await.pop().unwrap(), "v5.WorkRetryRequested");
         });
     }
