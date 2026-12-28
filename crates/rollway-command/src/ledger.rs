@@ -14,9 +14,11 @@
 //! domain of its ledger, that of its first entry, in Rollway's data folder,
 //! and a ledger of another domain is not read.
 //!
-//! A drive that no account names has the ledger of its own host. No tool
-//! gives a host a copy of one that weir-ledger reads, so the ledger of such
-//! a drive holds no key, and says so, and no act of a member counts there.
+//! A drive that no account names has the ledger of its own host, which
+//! Rollway does not read yet. So the ledger of such a drive holds no key, and
+//! says what is missing, and no act of a member counts there. No key of
+//! Rollway's settings stands in for it: whoever writes the settings would then
+//! say whose yes counts.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write as _};
@@ -43,7 +45,7 @@ use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 
 /// Why the ledger of a drive that no account names holds no key.
-pub const NO_COPY: &str = "this host holds no copy of the drive's ledger";
+pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, and Rollway does not read that one yet";
 
 /// The domain of the origin of each head that the cloud signs.
 const HEADS_DOMAIN: &str = "boomdrive.dev";
@@ -276,7 +278,7 @@ impl Source {
 
     /// The ledger of a host that holds no copy of one.
     pub fn none() -> Source {
-        Source::Given(Arc::new(Unread(NO_COPY.to_owned())))
+        Source::Given(Arc::new(Unread(NO_LEDGER.to_owned())))
     }
 
     /// The ledger of `drive`, whose copy lies in Rollway's `folders` and
@@ -298,7 +300,7 @@ impl Source {
             return ledger;
         }
         let ledger: Arc<dyn Ledger> = match accounts.ledger_of(drive) {
-            None => Arc::new(Unread(NO_COPY.to_owned())),
+            None => Arc::new(Unread(NO_LEDGER.to_owned())),
             Some(attached) => {
                 let store = Store {
                     drive,
@@ -344,7 +346,12 @@ async fn of_account(
 ) -> Result<OfAccount, String> {
     let attachment = match weir_attach::read_attachment(&attached.host_toml) {
         Ok(Some(attachment)) => attachment,
-        Ok(None) => return Err(NO_COPY.to_owned()),
+        Ok(None) => {
+            return Err(format!(
+                "{} attached this computer to the drive's account, and is gone",
+                attached.host_toml.display()
+            ))
+        }
         Err(error) => return Err(error.to_string()),
     };
     let account = &attachment.account_id;
@@ -799,12 +806,12 @@ mod tests {
         let mut revoked = ledger;
         revoked.keys[0].1.until = Some(4);
         let none = Given::default();
-        let no_copy = Unread(NO_COPY.to_owned());
+        let no_copy = Unread(NO_LEDGER.to_owned());
         let ledgers: [(&dyn Ledger, &str); 4] = [
             (&unsure, "the read stopped"),
             (&revoked, "revoked"),
             (&none, "for no member"),
-            (&no_copy, NO_COPY),
+            (&no_copy, NO_LEDGER),
         ];
         for (ledger, why) in ledgers {
             let words = member(ledger, &key, "stop").unwrap_err();

@@ -1053,21 +1053,22 @@ mod tests {
         });
     }
 
-    /// On a host with no copy of the drive's ledger nothing says whose key
-    /// signs, so a yes is refused with why, before a touch.
+    /// On a drive of no account nothing says whose key signs, though the
+    /// settings name one, so a yes is refused with what is missing, before a
+    /// touch.
     #[test]
     fn a_yes_with_no_copy_of_the_ledger() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             let proposal = waiting(&host).await;
-            let unread = crate::ledger::Unread(crate::ledger::NO_COPY.to_owned());
+            let unread = crate::ledger::Unread(crate::ledger::NO_LEDGER.to_owned());
             host.store = host.store.clone().by_ledger(std::sync::Arc::new(unread));
             let before = support::logged(&kit).await;
             let yes = Answering::Approve;
             let id = Some(&*proposal);
             let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
             let words = format!("{refused:?}");
-            assert!(words.contains(crate::ledger::NO_COPY), "{words}");
+            assert!(words.contains(crate::ledger::NO_LEDGER), "{words}");
             assert_eq!(keys.signatures(), 0);
             assert_eq!(support::logged(&kit).await, before);
         });

@@ -215,7 +215,7 @@ An answer SHALL count only where its signature verifies by weir-sign's check, sh
 
 #### Scenario: A drive whose ledger does not read
 
-- **WHEN** a member approves a proposal of the drive `local` on a host that holds no copy of the drive's ledger
+- **WHEN** a member approves a proposal of the drive `local` on a host whose own ledger Rollway does not read, with the key that its settings name
 - **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
 
 ### Requirement: An answer of the older events does not count

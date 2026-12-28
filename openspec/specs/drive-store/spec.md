@@ -167,7 +167,7 @@ Of a store that syncs, a command that has a member sign SHALL wait for the store
 
 ### Requirement: The store counts each member's act by the drive's ledger
 
-Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none. A drive that no account names SHALL have its own host's ledger.
+Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none. A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. Until Rollway reads that ledger, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive and that the computer's own ledger is not read yet. A yes there counts once it is.
 
 #### Scenario: A cloud that gives no head
 
@@ -212,8 +212,8 @@ Where the drive's ledger does not read, no act of a member SHALL count, each SHA
 
 #### Scenario: A host with no copy of the ledger
 
-- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host that holds no copy of the drive's ledger
-- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that the host holds no copy
+- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host whose own ledger Rollway does not read, and Rollway's settings name the key
+- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that no account names the drive and that the computer's own ledger is not read yet
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 
