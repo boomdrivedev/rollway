@@ -110,6 +110,12 @@ impl Acts {
             .is_ok_and(|act| judge_checked(&mut self.standing, &act, checked).is_ok())
     }
 
+    /// The plan and its proposals as the log leaves them, each act counted by
+    /// the one check.
+    pub fn standing(&self) -> &Standing {
+        &self.standing
+    }
+
     /// Where the next event of the log stands, whose arguments are `args`.
     fn next(&self, args: &Value) -> Place {
         let read = args["read_up_to"]["number"].as_u64();

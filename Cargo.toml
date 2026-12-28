@@ -113,6 +113,9 @@ serde_json_canonicalizer = "=0.4.1"
 sha2 = "0.11"
 # Rollway's settings, which are TOML.
 toml = "1"
+# A test's own write to a store's tables, at the version that LiveStore
+# takes so that one build holds one copy of SQLite.
+rusqlite = "0.37"
 # The root of a store's head, which the ledger holds in base64, at the
 # version that weir takes so that one build holds one copy.
 base64 = "0.22"

@@ -139,9 +139,9 @@ pub(super) async fn pass(
 ) -> Result<Made, Unmade> {
     let drive = host.store.drive().as_str().to_owned();
     has_no_cloud(host)?;
-    let (standing, runs, position) = host
+    let ((standing, runs), position) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.runs()?, reading.position()?)))
+        .reading(|reading| Ok((reading.plan()?, reading.position()?)))
         .await
         .map_err(Refused::Words)?;
     let mut plan = Plan { standing, runs };
@@ -1575,6 +1575,38 @@ mod pass {
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(standing.plan.units, []);
             assert!(standing.proposal(&proposal).unwrap().waits());
+        });
+    }
+
+    /// A unit that another program wrote into the store's tables, queued in an
+    /// approved bolt, and that no event of its log made: the run starts the
+    /// approved unit alone.
+    #[test]
+    fn a_unit_that_the_log_does_not_hold() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            one_unit(&host).await;
+            let folder = kit.data().join("stores/rollway_local");
+            let tables = std::fs::read_dir(folder).unwrap();
+            let tables = tables.map(|entry| entry.unwrap().path()).find(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                name.starts_with("state") && name.ends_with(".db")
+            });
+            let tables = rusqlite::Connection::open(tables.unwrap()).unwrap();
+            let written = tables.execute(
+                "INSERT INTO units (unit, repository, bolt, name, kind, words, points, state, proposal, entered) \
+                 SELECT ?1, repository, bolt, 'second', kind, words, points, 'queued', proposal, entered FROM units",
+                [id(0xc2)],
+            );
+            assert_eq!(written, Ok(1));
+            drop(tables);
+            assert_eq!(state(&host, &id(0xc2)).await, UnitState::Queued);
+
+            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.clones(Some(super::scripts::CLONE));
+            run(&mut host, None).await.unwrap();
+            let asked = ["launches 0", "clone", "launch first", "launches 5"];
+            assert_eq!(flume.asked(), asked);
         });
     }
 

@@ -124,6 +124,33 @@ pub struct Runs {
     pub merge_asks: BTreeMap<String, MergeAsk>,
 }
 
+impl Runs {
+    /// What the store holds of the units that `standing` holds started or
+    /// queued, and of no other; why where it holds nothing of one of them.
+    fn of(mut self, standing: &Standing) -> Result<Runs, String> {
+        let units = &standing.plan.units;
+        let is = |id: &str, state| {
+            units
+                .iter()
+                .any(|unit| unit.id == id && unit.state == state)
+        };
+        self.started.retain(|id, _| is(id, UnitState::Started));
+        self.entered.retain(|id, _| is(id, UnitState::Queued));
+        let lacks = units.iter().find(|unit| match unit.state {
+            UnitState::Started => !self.started.contains_key(&unit.id),
+            UnitState::Queued => !self.entered.contains_key(&unit.id),
+            UnitState::Merged | UnitState::Dropped => false,
+        });
+        match lacks {
+            Some(unit) => Err(format!(
+                "the store's tables do not hold the unit {} as its log leaves it",
+                unit.id
+            )),
+            None => Ok(self),
+        }
+    }
+}
+
 /// Where a bolt merged, as its `v1.BoltClosed` gives it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct MergedBolt {
@@ -553,6 +580,15 @@ impl Reading<'_> {
             }
         }
         Ok(runs)
+    }
+
+    /// The plan that a run acts on, with what the store holds of its units'
+    /// runs: each unit stands as the store's log leaves it by the one check
+    /// of each act, never as its row alone says.
+    pub fn plan(&self) -> Result<(Standing, Runs), String> {
+        let standing = self.acts()?.standing().clone();
+        let runs = self.runs()?.of(&standing)?;
+        Ok((standing, runs))
     }
 
     /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
