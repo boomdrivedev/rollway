@@ -8,10 +8,10 @@
 use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 
-use super::answers::Checked;
+use super::answers::{Checked, Placement};
 use super::change::{Becomes, PlanFile};
 use super::find::{Due, Held};
-use super::open::OpenPlan;
+use super::open::{OpenPlan, UnitStands};
 use super::walk::record_name;
 use crate::sheet::{title, title_of, under};
 
@@ -41,6 +41,33 @@ pub struct Planned {
     /// with why. Nothing changes such a unit, so it doesn't name the rule.
     #[serde(default)]
     made_already: Vec<Made>,
+    /// Each planned unit that an answer puts into another bolt, with why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<MovedTo>,
+    /// Each unit that a part sent back holds, or that its note asks to move,
+    /// and that stays as it is, since its work has begun.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub begun: Vec<HasBegun>,
+}
+
+/// A planned unit that goes into another bolt, each by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovedTo {
+    pub repository: String,
+    pub unit: String,
+    pub bolt: String,
+    pub why: String,
+}
+
+/// A unit whose work has begun, by its name, with each member who sent back
+/// the part that asks of it, where that is known.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HasBegun {
+    pub repository: String,
+    pub unit: String,
+    pub by: Vec<String>,
 }
 
 /// A due rule of a repository, by its version.
@@ -122,6 +149,67 @@ fn said<'a>(all: &'a [Says], repository: &str, name: &str) -> Option<&'a str> {
 }
 
 impl Planned {
+    /// This, with where the answers of `checked` move planned units, and with
+    /// each unit that a part sent back asks of and whose work has begun, over
+    /// `plans`, the plan of each due repository.
+    pub fn with_moves(mut self, checked: &Checked, plans: &[OpenPlan]) -> Planned {
+        for plan in plans {
+            let repository = &plan.repository;
+            let work = checked.work.iter();
+            for work in work.filter(|work| work.repository == *repository) {
+                self.goals.extend(work.bolts.iter().map(|bolt| Says {
+                    repository: repository.clone(),
+                    name: bolt.name.clone(),
+                    says: bolt.goal.clone(),
+                }));
+                self.moved.extend(work.moved.iter().map(|one| MovedTo {
+                    repository: repository.clone(),
+                    unit: plan.unit_name(&one.unit),
+                    bolt: match &one.to {
+                        Placement::New(name) => name.clone(),
+                        Placement::Open(id) => plan.bolt_name(id),
+                        Placement::NoBolt => String::new(),
+                    },
+                    why: one.why.clone(),
+                }));
+                for one in &work.begun {
+                    self.has_begun(repository, &one.unit, &one.by);
+                }
+            }
+            for part in &plan.back {
+                for unit in &part.touched {
+                    let mut held = plan.until_then.iter();
+                    let held = held.find(|held| held.unit.id == unit.id);
+                    let begun = |stands| matches!(stands, UnitStands::Started | UnitStands::Merged);
+                    if let Some(held) = held.filter(|held| begun(held.stands)) {
+                        let by: Vec<String> = part.whole.by.iter().cloned().collect();
+                        self.has_begun(repository, &held.unit.name, &by);
+                    }
+                }
+            }
+        }
+        self
+    }
+
+    /// Takes the begun unit `unit`, which `by` ask of, once.
+    fn has_begun(&mut self, repository: &str, unit: &str, by: &[String]) {
+        let mut held = self.begun.iter_mut();
+        let held = held.find(|one| one.repository == repository && one.unit == unit);
+        let Some(held) = held else {
+            self.begun.push(HasBegun {
+                repository: repository.to_owned(),
+                unit: unit.to_owned(),
+                by: by.to_vec(),
+            });
+            return;
+        };
+        for member in by {
+            if !held.by.contains(member) {
+                held.by.push(member.clone());
+            }
+        }
+    }
+
     /// What `new`, `held` and the rules of `cancelled` leave of the plan, over
     /// `plans`, the plan of each due repository of `brief`.
     pub fn of(
@@ -319,6 +407,12 @@ impl Planned {
                 decide.push_str(&under("  ", &line, width));
             }
         }
+        for one in &self.moved {
+            let unit = self.unit(&one.repository, &one.unit);
+            let bolt = quoted(self.bolt(&one.repository, &one.bolt));
+            let line = format!("{unit} moves to {bolt}: {}", one.why);
+            why.push_str(&under("  ", &line, width));
+        }
         for held in &self.held {
             let line = format!("{}: {}", record_name(&held.rule), held.why);
             why.push_str(&under("  ", &line, width));
@@ -327,6 +421,17 @@ impl Planned {
         for one in &self.untold {
             let unit = self.unit(&one.repository, &one.name);
             untold.push_str(&under("  ", &format!("{unit}: {}", one.says), width));
+        }
+        let mut begun = String::new();
+        for one in &self.begun {
+            let unit = self.unit(&one.repository, &one.unit);
+            let by = if one.by.is_empty() {
+                "a member".to_owned()
+            } else {
+                one.by.join(" and ")
+            };
+            let line = format!("{unit}: asked of by {by}, who sent the part back");
+            begun.push_str(&under("  ", &line, width));
         }
         let mut words = String::new();
         for none in &self.nothing_to_build {
@@ -344,6 +449,7 @@ impl Planned {
         for (heading, lines) in [
             ("Why the plan is so", why),
             ("For you to decide", decide),
+            ("Not moved, since its work has begun", begun),
             (
                 "Missing for work that has begun, whose agent is not told",
                 untold,

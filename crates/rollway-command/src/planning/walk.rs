@@ -26,6 +26,7 @@ use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
 use super::kinds::LeftOut;
+use super::open::OpenPlan;
 use crate::store::tables::PartAnswerColumns;
 
 /// What the walk gives, which `questions.json` holds.
@@ -93,7 +94,8 @@ pub struct Question {
     /// For `version`, the version of the claim that the unit names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<String>,
-    /// The repository's open bolts, in its line's order.
+    /// The repository's open bolts, in its line's order, and for `version`
+    /// then those that its waiting proposal makes, to which a unit can move.
     pub bolts: Vec<BoltLine>,
     /// The repository's queued and started units, by name.
     pub units: Vec<UnitLine>,
@@ -138,7 +140,7 @@ pub struct Back {
 pub enum Ask {
     /// Which unit makes the claim hold, and in which bolt.
     Place,
-    /// Whether to keep, amend, split or cancel a queued unit that names the
+    /// Whether to keep, amend, move, split or cancel a queued unit that names the
     /// claim at another version.
     Version,
 }
@@ -160,6 +162,9 @@ pub struct UnitLine {
     pub bolt: Option<String>,
     pub kind: String,
     pub claims: Vec<String>,
+    /// Whether its work has begun, so that nothing moves it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub begun: bool,
 }
 
 /// A queued unit whole, its bolt and its waits by name.
@@ -412,6 +417,14 @@ pub fn walk(
                 bolt: bolt_name(&unit.bolt),
                 kind: unit.kind.clone(),
                 claims: unit.claims.clone(),
+                begun: unit.state != UnitState::Queued,
+            })
+            .collect();
+        let open = OpenPlan::of(standing, name, &[]).bolts.into_iter();
+        let into: Vec<BoltLine> = open
+            .map(|bolt| BoltLine {
+                name: bolt.name,
+                goal: bolt.goal,
             })
             .collect();
         // The units that a waiting proposal touches in a part whose send back
@@ -516,7 +529,7 @@ pub fn walk(
                                 .collect(),
                         }),
                         names: Some(names),
-                        bolts: bolts.clone(),
+                        bolts: into.clone(),
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
                         left_out: Vec::new(),
@@ -819,6 +832,7 @@ mod tests {
                     bolt: Some("a-member-signs".to_owned()),
                     kind: "change".to_owned(),
                     claims: vec![other.to_owned()],
+                    begun: false,
                 }],
                 kinds: vec!["change".to_owned(), "chore".to_owned()],
                 left_out: Vec::new(),

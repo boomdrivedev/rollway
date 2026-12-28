@@ -16,7 +16,7 @@ use rollway_brief::Brief;
 use rollway_rules::{missing, with_missing, Change, Standing, MISSING};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::answers::{Checked, Named, NewBolt, NewUnit, Placement, Wait, Work};
+use super::answers::{Begun, Checked, Named, NewBolt, NewUnit, Placement, Wait, Work};
 use super::find::{Found, Is};
 use super::given::unit_name;
 use super::kinds::why_left_out;
@@ -61,6 +61,18 @@ pub struct Placed {
     pub places: Vec<Place>,
     pub bolts: Vec<BoltAnswer>,
     pub beside: Vec<Beside>,
+    /// Each unit that the note of a part sent back asks to move and whose
+    /// work has begun, so that it stays.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub begun: Vec<Stays>,
+}
+
+/// A unit of the plan whose work has begun, by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stays {
+    pub repository: String,
+    pub unit: String,
 }
 
 /// A new unit.
@@ -215,6 +227,7 @@ pub fn checked(text: &str, against: &Against<'_>) -> Result<(Checked, PlanFile),
         plan.places.iter().map(|one| &one.repository).collect(),
         plan.bolts.iter().map(|one| &one.repository).collect(),
         plan.beside.iter().map(|one| &one.repository).collect(),
+        plan.begun.iter().map(|one| &one.repository).collect(),
     ];
     for repository in named.into_iter().flatten().collect::<BTreeSet<_>>() {
         if !against
@@ -241,7 +254,7 @@ pub fn checked(text: &str, against: &Against<'_>) -> Result<(Checked, PlanFile),
 }
 
 /// Whether `name` is in kebab case.
-fn is_name(name: &str) -> bool {
+pub(super) fn is_name(name: &str) -> bool {
     let is_word = |word: &str| {
         let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
         !word.is_empty() && word.chars().all(plain)
@@ -271,6 +284,7 @@ struct One<'a> {
     given_places: Vec<&'a Place>,
     bolts: Vec<&'a BoltAnswer>,
     beside: Vec<&'a Beside>,
+    begun: Vec<&'a Stays>,
     refused: Vec<String>,
 }
 
@@ -297,6 +311,7 @@ impl<'a> One<'a> {
             given_places,
             bolts: mine(&placed.bolts, |one| &one.repository, name),
             beside: mine(&placed.beside, |one| &one.repository, name),
+            begun: mine(&placed.begun, |one| &one.repository, name),
             refused: Vec::new(),
         }
     }
@@ -325,6 +340,7 @@ impl<'a> One<'a> {
         self.missing();
         self.answers();
         self.side_by_side();
+        self.begun();
 
         let new_bolts = self.new_bolts.iter().map(|bolt| NewBolt {
             name: bolt.bolt.clone(),
@@ -363,6 +379,7 @@ impl<'a> One<'a> {
             named,
             none: self.none.iter().map(|none| none.rule.clone()).collect(),
             lacks: self.begun_lacks(),
+            begun: self.asked_to_move(),
             ..Work::default()
         }
     }
@@ -384,6 +401,39 @@ impl<'a> One<'a> {
             lacks.map(move |lacks| format!("{MISSING_FOR}{title}, which has begun: {lacks}"))
         });
         said.collect()
+    }
+
+    /// Each begun unit that a note asks to move, with who sent a part back.
+    fn asked_to_move(&self) -> Vec<Begun> {
+        let by = self
+            .plan
+            .back
+            .iter()
+            .filter_map(|part| part.whole.by.clone());
+        let by: Vec<String> = by.collect();
+        let begun = self.begun.iter().map(|one| Begun {
+            unit: one.unit.clone(),
+            by: by.clone(),
+        });
+        begun.collect()
+    }
+
+    /// Each unit of `begun` has started, and a part was sent back.
+    fn begun(&mut self) {
+        for one in self.begun.clone() {
+            let held = self.plan.unit_named(&one.unit);
+            if !held.is_some_and(|held| held.stands == UnitStands::Started) {
+                self.say(format!(
+                    "`begun` names {}, which is no unit of {} whose work has begun",
+                    one.unit, self.plan.repository
+                ));
+            } else if self.plan.back.is_empty() {
+                self.say(format!(
+                    "`begun` names {}, and no part was sent back that asks for it",
+                    one.unit
+                ));
+            }
+        }
     }
 
     fn placement(&self, unit: &str) -> Placement {

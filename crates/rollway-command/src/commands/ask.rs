@@ -294,7 +294,8 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 /// The sheet of the proposal that the ended planning run `run` made or
 /// changed, with the reason of each choice that it left in `folder`, its
 /// place's. Where it made none, a run that is over and found that a rule
-/// needs no work answers with that and why, and another is refused with
+/// needs no work, or that a unit of a part sent back has begun, answers with
+/// that and why, and another is refused with
 /// `why`.
 async fn made(
     host: &mut Host,
@@ -332,7 +333,10 @@ async fn made(
         }
         None => {
             let planned = folder.filter(|_| is_over).and_then(planned);
-            match planned.filter(|planned| !planned.nothing_to_build().is_empty()) {
+            let says_why = |planned: &Planned| {
+                !planned.nothing_to_build().is_empty() || !planned.begun.is_empty()
+            };
+            match planned.filter(says_why) {
                 Some(planned) => Ok(Answer {
                     text: planned.words(host.width),
                     json: json!({

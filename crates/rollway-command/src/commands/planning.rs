@@ -1100,16 +1100,19 @@ async fn changing(
         let longest = Some(plan_change::LONGEST);
         answers::checked(brief, walked, answers, settled, &held.standing, longest)
     };
-    let (composed, cancelled) = match packets.and_then(|packets| new.with(packets)) {
-        Err(clashes) => (Err(clashes), Vec::new()),
+    let (composed, cancelled, checked) = match packets.and_then(|packets| new.with(packets)) {
+        Err(clashes) => (Err(clashes), Vec::new(), Checked::default()),
         Ok(checked) => (
             composed(planning, brief, walked, &checked, &held, &at)?,
             reasons::cancelled(&checked, &found.due, &found.held),
+            checked,
         ),
     };
     let whole = find::planned_whole(brief, &found.due, &found.unplanned, walked);
     let composed = composed.map(|composed| with_planned(composed, whole, brief, &at));
-    let planned = Planned::of(brief, file, found.held, &cancelled, &held.plans(brief));
+    let plans = held.plans(brief);
+    let planned = Planned::of(brief, file, found.held, &cancelled, &plans);
+    let planned = planned.with_moves(&checked, &plans);
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,

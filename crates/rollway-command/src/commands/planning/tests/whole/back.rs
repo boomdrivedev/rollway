@@ -294,3 +294,164 @@ fn a_part_with_all_of_them() {
             .any(|unit| unit.does == Does::Add && unit.name == "greet-aloud"));
     });
 }
+
+/// The unit `log-a-mail`, whose rule did not change, as a part that
+/// gives it other points has it.
+fn more_points() -> Value {
+    let mut unit = touched("change", 0xc3, 0xb2, "log-a-mail", SENDS);
+    unit["points"] = json!(5);
+    unit
+}
+
+/// A note that puts a unit into the plan's other bolt: the same unit moves
+/// there, with the points that the plan holds, and the proposal says which bolt
+/// it came from. The run says why.
+#[test]
+fn a_note_that_moves_a_unit() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[SENDS]).await;
+        sent_back(&kit, &[more_points()]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let asked = question(&run.folder, "log-a-mail");
+        let mut lines = asked["units"].as_array().unwrap().iter();
+        let begun = lines.find(|line| line["name"] == "send-a-mail").unwrap();
+        assert_eq!(begun["begun"], true);
+
+        let why = "The note puts it with the greetings.";
+        let moves = json!({"answer": "move", "bolt": "greetings", "why": why});
+        answered(&run.folder, vec![about(&run.folder, "log-a-mail", moves)]);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        assert!(shown.stdout.contains("moves to"), "{}", shown.stdout);
+        let planned = run_file(&run.folder, "planned.json");
+        assert_eq!(planned["moved"][0]["bolt"], "greetings");
+        assert_eq!(planned["moved"][0]["why"], why);
+
+        let (changes, _, part) = after(&kit).await;
+        let unit = support::id(0xc3);
+        let moved = Change::Move {
+            unit: unit.clone(),
+            bolt: Some(support::id(0xb1)),
+        };
+        let points = Change::Points {
+            unit: unit.clone(),
+            points: 3,
+        };
+        assert_eq!(changes, [moved, points]);
+        assert_eq!(part.state, PartState::Waiting);
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let proposed = standing.proposed(&proposal(), 2).unwrap();
+        let from = proposed.unit_change(&unit).unwrap().from.as_ref().unwrap();
+        assert_eq!(from.name.as_deref(), Some("mails"));
+    });
+}
+
+/// A note that puts a unit into a bolt of its own: the bolt is made with its
+/// goal, and the unit, which the part gave other words, is new in it.
+#[test]
+fn a_note_that_makes_a_bolt() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        let mut changed = touched("change", 0xc1, 0xb1, "name-the-reader", NAMES);
+        changed["words"] = json!("Name the reader in full.");
+        sent_back(&kit, &[changed]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let goal = "Each reader is known by name.";
+        let moves = json!({
+            "answer": "move", "bolt": "names", "goal": goal, "why": "The note asks for it.",
+        });
+        answered(
+            &run.folder,
+            vec![about(&run.folder, "name-the-reader", moves)],
+        );
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let (changes, units, part) = after(&kit).await;
+        let mut made = changes.iter().filter_map(|change| match change {
+            Change::NewBolt {
+                bolt, name, goal, ..
+            } => Some((bolt, name, goal)),
+            _ => None,
+        });
+        let (bolt, name, given) = made.next().unwrap();
+        assert_eq!((name.as_str(), given.as_str()), ("names", goal));
+        let new = added(&units, "name-the-reader");
+        assert_eq!(new.bolt.as_ref(), Some(bolt));
+        assert_eq!(new.claims, [NAMES]);
+        assert_eq!(part.state, PartState::Waiting);
+    });
+}
+
+/// A move away from a unit that waits for the moved one is refused with the
+/// question of the move, before the store takes anything.
+#[test]
+fn a_move_that_leaves_a_wait_behind() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[NAMES]).await;
+        greet_aloud(&kit, &[&support::id(0xc1)]).await;
+        let changed = touched("change", 0xc1, 0xb1, "name-the-reader", NAMES);
+        sent_back(&kit, &[changed]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let moves = json!({"answer": "move", "bolt": "mails", "why": "The note asks for it."});
+        let moves = about(&run.folder, "name-the-reader", moves);
+        answered(&run.folder, vec![moves.clone()]);
+        let before = support::logged(&kit).await;
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 3, "{shown:?}");
+        assert_eq!(support::logged(&kit).await, before);
+        let clash = run_file(&run.folder, "clashes.json")["clashes"][0].clone();
+        assert_eq!(clash["rule"], "wait-across-bolts");
+        assert_eq!(clash["questions"], json!([moves["question"]]));
+        let words = clash["words"].as_str().unwrap();
+        assert!(words.contains("greet-aloud"), "{words}");
+    });
+}
+
+/// A note that asks to move a unit whose work has begun: the run says to the
+/// member who asked that it stays, and the proposal does not touch it.
+#[test]
+fn a_note_about_a_begun_unit() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[SENDS]).await;
+        sent_back(&kit, &[more_points()]).await;
+        assert_eq!(run.finds().await.exit, 5);
+        let keeps = json!({"answer": "keep", "begun": ["send-a-mail"]});
+        answered(&run.folder, vec![about(&run.folder, "log-a-mail", keeps)]);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        says_begun(&run.folder, &shown.stdout, "send-a-mail");
+        let (_, units, _) = after(&kit).await;
+        assert!(!units.iter().any(|unit| unit.id == support::id(0xc2)));
+    });
+}
+
+/// A unit of the part that begins before the find: nothing asks of it, and the
+/// run says the same.
+#[test]
+fn a_unit_of_the_part_that_has_begun() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[SENDS]).await;
+        sent_back(&kit, &[more_points()]).await;
+        let started = json!({
+            "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
+            "at": support::AT,
+        });
+        support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
+        assert_eq!(run.finds().await.exit, 7);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        says_begun(&run.folder, &shown.stdout, "log-a-mail");
+    });
+}
+
+/// That the run says to [`ADA`] that the begun unit `unit` is not moved.
+fn says_begun(folder: &Path, says: &str, unit: &str) {
+    assert!(
+        says.contains("Not moved, since its work has begun"),
+        "{says}"
+    );
+    assert!(says.contains(ADA), "{says}");
+    let planned = run_file(folder, "planned.json");
+    let begun = json!([{"repository": ROLLWAY, "unit": unit, "by": [ADA]}]);
+    assert_eq!(planned["begun"], begun);
+}

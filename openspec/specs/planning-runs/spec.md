@@ -48,7 +48,7 @@ For a planned claim that no unit of its repository names, the walk SHALL ask whi
 
 ### Requirement: A queued unit on another version of a claim asks what becomes of it
 
-For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, split or cancel the unit. A unit that has started or came back and does so SHALL be listed in flight, with no question.
+For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, move, split or cancel the unit. The question SHALL give each open bolt of the repository, those that its waiting proposal makes among them, and say of each unit in work whether it has begun. A unit that has started or came back and does so SHALL be listed in flight, with no question.
 
 #### Scenario: A queued unit and a started unit on an older version
 
@@ -113,6 +113,60 @@ The proposal SHALL change a kept unit to the claim's version with its words as t
 
 - **WHEN** four queued units on an older version are answered keep, amend, split into two, and cancel
 - **THEN** the proposal changes the first to the claim's version alone, changes the second with its new words and the claim's version, drops the third and adds its two parts in its bolt, and drops the fourth
+
+### Requirement: An answer moves a queued unit to another bolt
+
+An answer `move` SHALL put the unit into the open bolt of its repository that it names, or into a new bolt where it gives a goal, and SHALL give why in one line of at most 300 characters. It MAY give the unit new words. The proposal SHALL hold the unit as moved, with the rule at the version that is due.
+
+#### Scenario: A move to an open bolt and to a new one
+
+- **WHEN** a queued unit on an older version of a due rule is answered `move` with an open bolt, and in another run with a new bolt and its goal
+- **THEN** the proposal moves the unit there, naming the rule's version, and the second makes the bolt too and sets its owner
+
+### Requirement: A move names a bolt that takes the unit
+
+A move to a bolt that is no open bolt and no new one, or whose merge is asked for, SHALL clash as `name-unknown`. A new bolt that a move and `plan.json` both make SHALL be one bolt where they give it one goal, and clash as `bolt-differs` else.
+
+#### Scenario: A bolt that names nothing
+
+- **WHEN** a move names a bolt that is not open, with no goal
+- **THEN** the run clashes as `name-unknown` with that question, and writes nothing
+
+### Requirement: A run says each move with why
+
+`rollway planning change` SHALL say each move with why, and `planned.json` SHALL give it in `moved`.
+
+#### Scenario: The reason of a move
+
+- **WHEN** an answer moves a unit since the note of its part asks for it
+- **THEN** the run says the unit, the goal of the bolt that it moves to, and why
+
+### Requirement: A move leaves no wait across two bolts
+
+The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two stand in different bolts and the second has not merged, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
+
+#### Scenario: A unit left behind
+
+- **WHEN** a unit is moved, and another unit of its old bolt waits for it
+- **THEN** the run clashes as `refused` with the question of the move, naming both units
+
+### Requirement: A unit whose work has begun is not moved
+
+An answer about a unit of a sent-back part, and `plan.json` where a part was sent back, MAY name in `begun` each unit that has started or came back and that the note asks to move. A name of no such unit SHALL be refused. `rollway planning change` SHALL change nothing of a begun unit.
+
+#### Scenario: A note that asks to move a started unit
+
+- **WHEN** a part is sent back with a note, and the answer about its unit names a started unit in `begun`
+- **THEN** the run says that the started unit is not moved since its work has begun, with the member who asked, and the proposal does not touch it
+
+### Requirement: A run says which units stay since their work has begun
+
+`rollway planning change` SHALL say each unit that is named in `begun`, and each begun unit that a sent-back part changes, moves or drops, with the member who sent the part back. `planned.json` SHALL give them in `begun`. A unit that begins after the find, that an answer moves and that names the rule as it is due, SHALL be said so too.
+
+#### Scenario: A unit of the part that has begun
+
+- **WHEN** a unit that a sent-back part changes starts before the find
+- **THEN** no question asks of it, and the run says that it is not moved since its work has begun, with the member who sent the part back
 
 ### Requirement: A cancel gives its reason
 
@@ -368,6 +422,11 @@ What an answer makes of such a unit SHALL take the place of what the part made o
 
 - **WHEN** a part that moves a queued unit is sent back, and the unit is kept
 - **THEN** the proposal moves the same unit back to its bolt, and changes nothing else
+
+#### Scenario: A move that the note asks for
+
+- **WHEN** a part that changes a queued unit's points is sent back, and the unit is answered `move` with another open bolt
+- **THEN** the proposal moves the same unit there with the points that the plan holds, shows the bolt that it came from, and the part waits on a member
 
 ### Requirement: A unit of a sent-back part that ends stays dropped
 
