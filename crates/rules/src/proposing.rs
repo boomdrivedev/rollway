@@ -332,6 +332,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
     let view = View::made(&propose.bolts, &propose.units);
     check(&standing.plan, &view, &propose.repositories)?;
     standing.proposals.push(Proposal {
+        must_read: 0,
         proposal: id.clone(),
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),

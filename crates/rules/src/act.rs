@@ -305,6 +305,18 @@ pub struct AnswerPart {
     /// The last change that the member read.
     pub changes: u64,
     pub units: Vec<AnsweredUnit>,
+    /// How far its maker had read the store; none where the event is one of
+    /// an old store, which does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_up_to: Option<Read>,
+}
+
+/// How far the maker of an act had read the store, as the rules read it: the
+/// number of the newest event. [`crate::signed::check`] holds its head to the
+/// store's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Read {
+    pub number: u64,
 }
 
 /// The arguments of a bolt's owner removed that the rules read: not its branch,

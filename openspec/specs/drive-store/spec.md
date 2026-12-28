@@ -279,7 +279,7 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 #### Scenario: A proposal's parts and answers read back
 
 - **WHEN** a proposal is made with two parts, member A's and member B's, A's part is sent back with notes and then approved, and B's part is approved
-- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with its units, whether the rules keep it, its notes, signature and time, and the standing's reader gives each part's newest answer
+- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with whether the rules keep it, its notes, signature and time, and the standing's reader gives each part's newest answer
 
 #### Scenario: A bolt left with no owner read back
 

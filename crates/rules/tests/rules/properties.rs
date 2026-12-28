@@ -704,6 +704,7 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
             units: standing
                 .part_yes_units(&proposal.proposal, Some(owner), changes)
                 .unwrap(),
+            read_up_to: None,
         })
     };
     let points = Act::Change(ChangeProposal {

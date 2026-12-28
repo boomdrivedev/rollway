@@ -3,9 +3,9 @@
 //!
 //! A start is a draft of one unit and its yes
 //! (every-change-comes-from-an-approved-plan). It reads the store and shuts
-//! it, judges the proposal, its parts and the yes on a copy of the
-//! standing, checks the three events as the store does at the commit, has
-//! the person's key sign, and writes the three events in one
+//! it, judges the proposal and the yes on a copy of the
+//! standing, checks its events as the store does at the commit, has
+//! the person's key sign, and writes them in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
 //! approval does ([`super::watch`]): it starts the drive's run in the
@@ -20,6 +20,7 @@
 
 use std::path::PathBuf;
 
+use livestore_schema::Event as _;
 use rollway_rules::{Bolt, Standing};
 use serde_json::json;
 
@@ -32,6 +33,7 @@ use super::{
     bolt_named, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host, Outcome,
     Refused, PLAN,
 };
+use crate::events::v5;
 use crate::sheet::{ledger_lines, shown, BY_ITSELF};
 use crate::sign;
 use crate::store::drive_store::Reached;
@@ -147,6 +149,11 @@ pub async fn start(
         ..
     } = made;
     let after = after?;
+    // The yes must have read the proposal's newest parts set, and none of this
+    // write is in the store that it reads. The unit has no intent, so with no
+    // set it is in the part of no owner all the same
+    // (a-proposal-takes-a-yes-for-each-owners-part).
+    events.retain(|event| event.name() != v5::ProposalPartsSet::NAME);
     let yes = Judged::of(&after, Answering::Approve, &proposal, None)?;
     let signer = signing::signer(host, starting.key.as_deref(), "the start")?;
     let fingerprint = sign::fingerprint(signer.public_key());
@@ -304,11 +311,9 @@ mod tests {
     const WORDS: &str = "Fix the typo in the README";
     /// The name of the first unit of [`WORDS`].
     const TYPO: &str = "fix-the-typo-in-the-readme-000000e0";
-    const EVENTS: [&str; 3] = [
-        "v1.ProposalMade",
-        "v5.ProposalPartsSet",
-        "v5.ProposalPartAnswered",
-    ];
+    const EVENTS: [&str; 2] = ["v1.ProposalMade", "v5.ProposalPartAnswered"];
+    /// The events of a unit that is proposed alone.
+    const PROPOSED: [&str; 2] = ["v1.ProposalMade", "v5.ProposalPartsSet"];
 
     /// A host with a flume of its own, a key made in software that its
     /// caller names, and ids whose last 8 digits differ.
@@ -541,7 +546,7 @@ mod tests {
         counted
     }
 
-    /// One signature, what it starts and where it goes told, and the three events in one write
+    /// One signature, what it starts and where it goes told, and the two events in one write
     /// after it, before the unit's start. What a terminal obeys is not
     /// told.
     #[test]
@@ -562,8 +567,8 @@ mod tests {
                 )
             );
             let logged = support::logged(&kit).await;
-            assert_eq!(logged[..3], EVENTS);
-            assert_eq!(logged[3..], ["v2.UnitStarted"]);
+            assert_eq!(logged[..2], EVENTS);
+            assert_eq!(logged[2..], ["v2.UnitStarted"]);
         });
     }
 
@@ -874,10 +879,7 @@ mod tests {
                 assert!(standing.proposal(proposal).unwrap().waits());
                 assert!(standing.plan.units.is_empty());
             }
-            assert_eq!(
-                support::logged(&kit).await,
-                [EVENTS[0], EVENTS[1], EVENTS[0], EVENTS[1]]
-            );
+            assert_eq!(support::logged(&kit).await, [PROPOSED, PROPOSED].concat());
             assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
         });
     }

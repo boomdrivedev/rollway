@@ -54,7 +54,7 @@ pub use json::{
     check_act_json, due_json, judge_event_json, judge_json, made_act_json, part_standings_json,
     proposed_json, unit_brief_json,
 };
-pub use judge::{judge, verdict};
+pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,

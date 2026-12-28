@@ -8,8 +8,8 @@ use rollway_rules::counted::{
     checked, judge_event, judge_shown, Holder, Holders, Judged, Ledger, MemberKey, Place,
     StoreHead, NAMESPACE,
 };
-use rollway_rules::signed::{act_hash, made, signed_bytes, Maker, ReadUpTo};
-use rollway_rules::{judge_event_json, Act, PartState, Rule, Standing, UnitState};
+use rollway_rules::signed::{act_hash, made, part_hash, signed_bytes, Maker, ReadUpTo};
+use rollway_rules::{judge_event_json, Act, PartState, ProposalState, Rule, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -66,6 +66,28 @@ fn id(n: u8) -> String {
     format!("{n:032x}")
 }
 
+/// The arguments of the proposal `n` of one new bolt with one unit in
+/// `repository`.
+fn making(n: u8, repository: &str) -> Value {
+    json!({
+        "proposal": id(n),
+        "repositories": [repository],
+        "place": null,
+        "point": 0,
+        "reasons": [{"why": "asked", "link": null}],
+        "bolts": [{
+            "bolt": id(0xb0 + n), "repository": repository,
+            "name": format!("bolt-{n}"), "goal": "Tidy it.", "new": true,
+        }],
+        "units": [{
+            "does": "add", "id": id(0xc0 + n), "repository": repository,
+            "bolt": id(0xb0 + n), "name": format!("tidy-{n}"), "kind": "chore",
+            "words": "Tidy.", "points": 1, "claims": [], "waits": [],
+        }],
+        "at": "2026-12-10T09:00:00Z",
+    })
+}
+
 impl Store {
     /// A store of two proposals, each of one new bolt with one unit, in a
     /// repository of its own.
@@ -76,23 +98,7 @@ impl Store {
             last_acts: BTreeMap::new(),
         };
         for (n, repository) in [(1, "acme/site"), (2, "acme/shop")] {
-            let making = json!({
-                "proposal": id(n),
-                "repositories": [repository],
-                "place": null,
-                "point": 0,
-                "reasons": [{"why": "asked", "link": null}],
-                "bolts": [{
-                    "bolt": id(0xb0 + n), "repository": repository,
-                    "name": format!("bolt-{n}"), "goal": "Tidy it.", "new": true,
-                }],
-                "units": [{
-                    "does": "add", "id": id(0xc0 + n), "repository": repository,
-                    "bolt": id(0xb0 + n), "name": format!("tidy-{n}"), "kind": "chore",
-                    "words": "Tidy.", "points": 1, "claims": [], "waits": [],
-                }],
-                "at": "2026-12-10T09:00:00Z",
-            });
+            let making = making(n, repository);
             assert_eq!(store.takes("v1.ProposalMade", &making), Ok(()));
         }
         store
@@ -160,17 +166,18 @@ impl Store {
 
     /// The answer `answer` to the part of `owner` of the proposal `n`, which
     /// names `last` as its member's last act, signed by `key`.
-    fn of_part(
+    fn of_part<'a>(
         &self,
         n: u8,
-        owner: &str,
+        owner: impl Into<Option<&'a str>>,
         answer: &str,
         last: Option<String>,
         key: &SoftKey,
     ) -> Value {
+        let owner = owner.into();
         let read = self.standing.proposal(&id(n)).unwrap();
         let changes = read.last_change();
-        let units = self.standing.part_yes_units(&id(n), Some(owner), changes);
+        let units = self.standing.part_yes_units(&id(n), owner, changes);
         let units = units.filter(|_| answer == "approved").unwrap_or_default();
         let own = json!({
             "proposal": id(n),
@@ -347,7 +354,7 @@ fn a_ledger_that_does_not_read() {
     for (args, shown) in [(&altered, None), (&yes, Some("its head was refused"))] {
         let act = Act::from_event(YES, args.clone()).unwrap();
         let checked = checked(&store.standing, YES, args, &place, &holders);
-        let taken = judge_shown(&mut store.standing, &act, checked.as_ref());
+        let taken = judge_shown(&mut store.standing, &act, place.number, checked.as_ref());
         assert_eq!(taken.ok().flatten().as_deref(), shown);
         assert_eq!(store.standing.proposals[0].waits(), shown.is_none());
     }
@@ -460,12 +467,12 @@ fn a_yes_taken_back_under_another_owners_name() {
 }
 
 /// A unit in the parts of two owners: the yes to each stands beside the other,
-/// and approves the proposal. A send back of the one takes the yes to the
-/// other away.
+/// and approves the proposal. A send back and a drop of the one take the yes
+/// to the other away.
 #[test]
 fn a_unit_in_two_parts() {
     let [_, key, sams] = keys();
-    for (answer, is_approved) in [("approved", true), ("sent-back", false)] {
+    for (answer, is_approved) in [("approved", true), ("sent-back", false), ("dropped", false)] {
         let mut store = of_two_units();
         let set = parts_set(1, &[(ADA, &[0xc1, 0xc3]), (SAM, &[0xc3])]);
         assert_eq!(store.takes(SET, &set), Ok(()));
@@ -480,18 +487,19 @@ fn a_unit_in_two_parts() {
     }
 }
 
-/// A send back and a drop hold to their part alone: each counts where another
-/// part changed after its member read the proposal, and does not where its own
-/// part did. A yes counts in neither.
+/// A send back counts whatever part changed after its member read the
+/// proposal. A yes and a drop do not.
 #[test]
 fn a_part_answered_after_a_change() {
     let [_, key, _] = keys();
-    for (answer, changed, counts) in [
-        ("sent-back", 0xc3, true),
-        ("dropped", 0xc3, true),
-        ("approved", 0xc3, false),
-        ("sent-back", 0xc1, false),
-        ("dropped", 0xc1, false),
+    for (answer, changed, state) in [
+        ("sent-back", 0xc3, Some(PartState::SentBack)),
+        // The part is not the one that was sent back, so it waits on a member.
+        ("sent-back", 0xc1, Some(PartState::Waiting)),
+        ("dropped", 0xc3, None),
+        ("dropped", 0xc1, None),
+        ("approved", 0xc3, None),
+        ("approved", 0xc1, None),
     ] {
         let mut store = of_two_units();
         let set = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
@@ -500,16 +508,225 @@ fn a_part_answered_after_a_change() {
         let points = json!({"act": "points", "unit": id(changed), "points": 5});
         let points = change(2, &points);
         assert_eq!(store.takes("v1.ProposalChanged", &points), Ok(()));
-        if counts {
+        if let Some(state) = state {
             assert_eq!(store.takes(PART, &act), Ok(()), "{answer}");
-            let state = if answer == "dropped" {
-                PartState::Dropped
-            } else {
-                PartState::SentBack
-            };
             assert_eq!(states(&store, 2), [state, PartState::Waiting]);
         } else {
             store.passes_over(PART, &act, "is not as the maker");
+        }
+    }
+}
+
+/// A yes that was taken back never stands again under another unit's id. Ada
+/// approves her part. Changes that nobody signed take its unit out and put the
+/// same work in under another id, in the part of no owner, which she sends
+/// back, or drops. Two more changes put her unit back as it was, by which her
+/// part is as her yes read it, and Sam approves his own. Nothing starts.
+#[test]
+fn a_yes_taken_back_under_another_units_id() {
+    let [_, key, sams] = keys();
+    for no in ["sent-back", "dropped"] {
+        let mut store = of_two_units();
+        let set = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
+        assert_eq!(store.takes(SET, &set), Ok(()));
+        let yes = store.of_part(1, ADA, "approved", None, &key);
+        assert_eq!(store.takes(PART, &yes), Ok(()));
+        let read = part_hash(&store.standing, &id(1), Some(ADA)).unwrap();
+
+        let swap = |store: &mut Store, number: u64, out: u8, put: u8| {
+            let unit = json!({
+                "id": id(put), "repository": "acme/site", "bolt": id(0xb1), "name": "tidy-1",
+                "kind": "chore", "words": "Tidy.", "points": 1, "claims": [], "waits": [],
+            });
+            for (number, act) in [
+                (number, json!({"act": "drop", "unit": id(out)})),
+                (number + 1, json!({"act": "add", "unit": unit})),
+            ] {
+                let args = change(number, &act);
+                assert_eq!(store.takes("v1.ProposalChanged", &args), Ok(()));
+            }
+        };
+        swap(&mut store, 2, 0xc1, 0xc9);
+        let back = store.of_part(1, None, no, Some(act_hash(&yes)), &key);
+        assert_eq!(store.takes(PART, &back), Ok(()), "{no}");
+        swap(&mut store, 4, 0xc9, 0xc1);
+        let again = part_hash(&store.standing, &id(1), Some(ADA)).unwrap();
+        assert_eq!(again, read);
+
+        let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
+        assert_eq!(store.takes(PART, &sams_yes), Ok(()));
+        assert_eq!(states(&store, 5), [PartState::Waiting, PartState::Approved]);
+        assert!(store.standing.proposals[0].waits());
+        assert_eq!(store.standing.plan.units, []);
+    }
+}
+
+/// A drop that would end the proposal applies nothing that its member did not
+/// read. While Sam reads the last part that waits, a change that nobody signed
+/// renames an open bolt that no part holds: his drop is passed over, and the
+/// bolt keeps its name. Where he drops his part and Ada hers, the bolt keeps
+/// its name too.
+#[test]
+fn a_drop_that_a_change_to_no_part_overtook() {
+    let [_, key, sams] = keys();
+    let mut store = Store::new();
+    let opened = store.yes(1, DRIVE, None, &key);
+    assert_eq!(store.takes(YES, &opened), Ok(()));
+    let of_third = |mut args: Value| {
+        args["proposal"] = json!(id(3));
+        args
+    };
+    let made = making(3, "acme/site");
+    assert_eq!(store.takes("v1.ProposalMade", &made), Ok(()));
+    let unit = json!({
+        "id": id(0xc4), "repository": "acme/site", "bolt": id(0xb3), "name": "more",
+        "kind": "chore", "words": "More.", "points": 1, "claims": [], "waits": [],
+    });
+    let second = of_third(change(1, &json!({"act": "add", "unit": unit})));
+    assert_eq!(store.takes("v1.ProposalChanged", &second), Ok(()));
+    let mut set = of_third(parts_set(1, &[(ADA, &[0xc3]), (SAM, &[0xc4])]));
+    for part in set["parts"].as_array_mut().unwrap() {
+        part["bolts"] = json!([id(0xb3)]);
+    }
+    assert_eq!(store.takes(SET, &set), Ok(()));
+
+    for (adas, ends) in [
+        ("approved", ProposalState::Approved),
+        ("dropped", ProposalState::Dropped),
+    ] {
+        let mut store = Store {
+            standing: store.standing.clone(),
+            number: store.number,
+            last_acts: store.last_acts.clone(),
+        };
+        let first = store.of_part(3, ADA, adas, Some(act_hash(&opened)), &key);
+        assert_eq!(store.takes(PART, &first), Ok(()));
+        let drop = store.of_part(3, SAM, "dropped", None, &sams);
+        let rename = json!({"act": "rename-bolt", "bolt": id(0xb1), "name": "another"});
+        let rename = of_third(change(2, &rename));
+        assert_eq!(store.takes("v1.ProposalChanged", &rename), Ok(()));
+        store.passes_over(PART, &drop, "is not as the maker");
+        assert!(store.standing.proposals[2].waits());
+
+        let read = store.of_part(3, SAM, "dropped", Some(act_hash(&drop)), &sams);
+        assert_eq!(store.takes(PART, &read), Ok(()));
+        assert_eq!(store.standing.proposals[2].state, ends);
+        // Only the drop that read the new name, beside a yes, gives it.
+        let is_applied = ends == ProposalState::Approved;
+        let bolt = store.standing.plan.bolt(&id(0xb1)).unwrap();
+        assert_eq!(bolt.name == "another", is_applied, "{}", bolt.name);
+        assert_eq!(store.standing.plan.unit(&id(0xc3)).is_some(), is_applied);
+        assert!(store.standing.plan.unit(&id(0xc4)).is_none());
+    }
+}
+
+/// No parts set stops a send back. While Ada reads her part to send it back, a
+/// set that nobody signed names another owner of it, or another intent. Her
+/// send back counts, and the first set, written again, brings no yes back.
+#[test]
+fn a_send_back_of_a_part_that_changed() {
+    let [_, key, sams] = keys();
+    let first = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
+    let renamed = parts_set(1, &[("mbr-eve", &[0xc1]), (SAM, &[0xc3])]);
+    let mut of_another_intent = first.clone();
+    of_another_intent["parts"][0]["intents"] = json!(["a-shop-is-tidy@5e6f7a8b9c0d"]);
+    for changed in [renamed, of_another_intent] {
+        let mut store = of_two_units();
+        assert_eq!(store.takes(SET, &first), Ok(()));
+        let yes = store.of_part(1, ADA, "approved", None, &key);
+        assert_eq!(store.takes(PART, &yes), Ok(()));
+        let back = store.of_part(1, ADA, "sent-back", Some(act_hash(&yes)), &key);
+
+        assert_eq!(store.takes(SET, &changed), Ok(()));
+        assert_eq!(store.takes(PART, &back), Ok(()));
+        assert_eq!(states(&store, 1), [PartState::Waiting, PartState::Waiting]);
+
+        assert_eq!(store.takes(SET, &first), Ok(()));
+        let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
+        assert_eq!(store.takes(PART, &sams_yes), Ok(()));
+        assert_eq!(
+            states(&store, 1),
+            [PartState::SentBack, PartState::Approved]
+        );
+        assert_eq!(store.standing.plan.units, []);
+
+        let again = store.of_part(1, ADA, "approved", Some(act_hash(&back)), &key);
+        assert_eq!(store.takes(PART, &again), Ok(()));
+        assert_eq!(store.standing.plan.units.len(), 2);
+    }
+}
+
+/// A yes and a drop that a no overtook are passed over: while Ada reads, Sam
+/// sends his part back or drops it, or the very same parts are set again.
+/// Sam's yes refuses neither. Once she has read what came, her answer counts.
+#[test]
+fn an_answer_that_a_no_overtook() {
+    let [_, key, sams] = keys();
+    for late in ["approved", "dropped"] {
+        for (came, counts) in [
+            ("sent-back", false),
+            ("dropped", false),
+            ("set", false),
+            ("approved", true),
+        ] {
+            let mut store = of_two_units();
+            let set = parts_set(1, &[(ADA, &[0xc1]), (SAM, &[0xc3])]);
+            assert_eq!(store.takes(SET, &set), Ok(()));
+            let answer = store.of_part(1, ADA, late, None, &key);
+            let taken = if came == "set" {
+                store.takes(SET, &set)
+            } else {
+                let sams = store.of_part(1, SAM, came, None, &sams);
+                store.takes(PART, &sams)
+            };
+            assert_eq!(taken, Ok(()));
+            if counts {
+                assert_eq!(store.takes(PART, &answer), Ok(()), "{late} {came}");
+                continue;
+            }
+            store.passes_over(PART, &answer, "had read the store up to event 4");
+            let last = Some(act_hash(&answer));
+            assert_eq!(states(&store, 1)[0], PartState::Waiting);
+            let again = store.of_part(1, ADA, late, last, &key);
+            assert_eq!(store.takes(PART, &again), Ok(()), "{late} {came}");
+        }
+    }
+}
+
+/// A send back takes away the yes to every part, and a drop none of another
+/// part's work. Sam approves his part, and Ada hers. Where she then sends the
+/// third part back, both wait again, and take a new yes at once. Where she
+/// drops it, the plan takes the work of both and not the third's.
+#[test]
+fn one_member_approves_and_drops_the_rest() {
+    let [_, key, sams] = keys();
+    for (answer, units) in [("sent-back", 0), ("dropped", 2)] {
+        let mut store = of_two_units();
+        let unit = json!({
+            "id": id(0xc4), "repository": "acme/site", "bolt": id(0xb1), "name": "rest",
+            "kind": "chore", "words": "Rest.", "points": 1, "claims": [], "waits": [],
+        });
+        let third = change(2, &json!({"act": "add", "unit": unit}));
+        assert_eq!(store.takes("v1.ProposalChanged", &third), Ok(()));
+        let set = parts_set(2, &[(ADA, &[0xc1]), (SAM, &[0xc3]), ("mbr-eve", &[0xc4])]);
+        assert_eq!(store.takes(SET, &set), Ok(()));
+        let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
+        assert_eq!(store.takes(PART, &sams_yes), Ok(()));
+        let yes = store.of_part(1, ADA, "approved", None, &key);
+        assert_eq!(store.takes(PART, &yes), Ok(()));
+        let rest = store.of_part(1, "mbr-eve", answer, Some(act_hash(&yes)), &key);
+        assert_eq!(store.takes(PART, &rest), Ok(()));
+
+        let plan = &store.standing.plan;
+        assert_eq!(plan.units.len(), units, "{answer}");
+        assert!(plan.unit(&id(0xc4)).is_none());
+        assert_eq!(store.standing.proposals[0].waits(), units == 0);
+        if units == 0 {
+            use PartState::{Approved, SentBack, Waiting};
+            assert_eq!(states(&store, 2), [Waiting, Waiting, SentBack]);
+            let again = store.of_part(1, SAM, "approved", Some(act_hash(&sams_yes)), &sams);
+            assert_eq!(store.takes(PART, &again), Ok(()));
+            assert_eq!(states(&store, 2), [Waiting, Approved, SentBack]);
         }
     }
 }

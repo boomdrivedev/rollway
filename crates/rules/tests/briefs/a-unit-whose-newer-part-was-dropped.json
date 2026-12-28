@@ -63,8 +63,7 @@
             "owner": null,
             "answer": "approved",
             "changes": 0,
-            "part_hash": "",
-            "units": ["a0000000000000000000000000000002"]
+            "part_hash": ""
           }
         ],
         "parts": [
@@ -118,15 +117,13 @@
             "owner": "mbr-ada",
             "answer": "dropped",
             "changes": 0,
-            "part_hash": "",
-            "units": ["a0000000000000000000000000000002"]
+            "part_hash": ""
           },
           {
             "owner": "mbr-sam",
             "answer": "approved",
             "changes": 0,
-            "part_hash": "",
-            "units": ["a0000000000000000000000000000003"]
+            "part_hash": ""
           }
         ],
         "parts": [

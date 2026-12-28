@@ -116,8 +116,8 @@ impl Acts {
         }
     }
 
-    /// Takes the act of the event `name` with `args`, as it was `checked`,
-    /// into the plan, or gives why the rules pass it over. One that nothing
+    /// Takes the act of the event `name` with `args`, the next of the log, as
+    /// it was `checked`, into the plan, or gives why the rules pass it over. One that nothing
     /// can judge is taken as its member gave it, as the store's tables take
     /// it, and the answer is then why nothing can.
     pub fn judge(
@@ -127,7 +127,8 @@ impl Acts {
         checked: Option<&Checked>,
     ) -> Result<Option<String>, String> {
         let act = Act::from_event(name, args.clone()).map_err(|why| why.to_string())?;
-        let taken = judge_shown(&mut self.standing, &act, checked);
+        let number = self.number + 1;
+        let taken = judge_shown(&mut self.standing, &act, number, checked);
         taken.map_err(|refusal| refusal.words)
     }
 
