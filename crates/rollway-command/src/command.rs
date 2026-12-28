@@ -431,13 +431,15 @@ fn run(
                 kinds,
                 recipient,
             };
-            let (answer, planning) = ask(drive.clone(), &asked)?;
-            if json || no_wait {
-                return Ok(answer);
-            }
-            say(&mut std::io::stdout(), &answer, false);
+            let runtime = runtime()?;
+            let (mut answer, planning) = ask(drive.clone(), &asked)?;
             let mut host = host(build, ledger, offset, drive, json);
-            return runtime()?.block_on(async {
+            return runtime.block_on(async {
+                commands::taken::told(&host, &mut answer, &planning).await;
+                if json || no_wait {
+                    return commands::as_read(&host.store, Ok(answer));
+                }
+                say(&mut std::io::stdout(), &answer, false);
                 let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
                 commands::as_read(&host.store, outcome)
             });

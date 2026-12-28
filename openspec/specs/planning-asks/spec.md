@@ -131,6 +131,29 @@ An ask that launches SHALL give the repository, each claim at its version, the k
 - **WHEN** `rollway --json ask` launches a run
 - **THEN** standard output holds one JSON value with the repository, the claims, the kind, the place, its id and the brief
 
+### Requirement: An ask says which claims are planned already
+
+Once its run is launched, an ask SHALL say of each of its claims, at its version, whether it is planned already in the repository, whether an earlier planning run found that it needs no work there, or whether another planning run plans it now, by the function that says which rules wait for a plan. With `--json` it SHALL give them as `already`.
+
+#### Scenario: A claim that a unit names
+
+- **WHEN** an ask names a claim that a unit of a waiting proposal names at the same version
+- **THEN** its run is launched, and the ask says that the claim is planned already
+
+#### Scenario: A claim that needed no work
+
+- **WHEN** an ask names a claim that an earlier run on the host found to need no work
+- **THEN** its run is launched, and the ask says that an earlier planning run found that the claim needs no work
+
+### Requirement: What an ask can't read of the plan refuses nothing
+
+An ask SHALL read the units from Rollway's store and the earlier runs from the places that flume holds on the host, and SHALL make no store where the drive has none. What does not read SHALL be said, in JSON as `already_unread`, and SHALL refuse nothing: a member may ask again.
+
+#### Scenario: A flume that does not answer
+
+- **WHEN** flume does not give its places after the launch
+- **THEN** the ask says that it is not known whether each claim was planned already, and exits as it would without
+
 ### Requirement: An ask waits for its proposal
 
 Without `--json` and `--no-wait`, an ask SHALL say each stage of its run in a line, and what the run asks of the person with the command that answers it, until the run's proposal stands. It SHALL then print the proposal's sheet and the command that approves it, and exit 0. Where the run ends with no proposal and no reason why there is nothing to build, or waits for a retry of a stage that failed, it SHALL exit 1 with what the run printed.

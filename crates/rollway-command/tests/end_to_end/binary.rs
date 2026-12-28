@@ -412,7 +412,7 @@ fn an_ask_end_to_end() {
         &bin,
         "flume",
         &format!(
-            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nstatus) cat '{bound}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
+            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlist) echo '{{\"list\": {{\"places\": []}}}}' ;;\nstatus) cat '{bound}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
             kept.display()
         ),
     );
@@ -444,6 +444,8 @@ fn an_ask_end_to_end() {
     assert_eq!(asked.status.code(), Some(0), "{asked:?}");
     let answer = printed(&asked);
     assert_eq!(answer["claims"], json!([claim]));
+    assert_eq!(answer["already"], json!([]));
+    assert_eq!(answer["already_unread"], Value::Null);
     let served = &answer["brief"]["repositories"][0]["claims"][0]["intents"][0];
     assert_eq!(served["intent"], format!("{intent}@5e6f7a8b9c0d"));
     assert_eq!(answer["kind"], "rollway/plan@3");

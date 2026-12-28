@@ -128,6 +128,39 @@ The crate SHALL build as a WebAssembly module for a JavaScript host. Its `compos
 - **WHEN** a JavaScript host gives `compose` what is due with one statement of 16,384 letters
 - **THEN** it throws an `Error` whose words give the bound
 
+### Requirement: One function says which rules wait for a plan
+
+One function SHALL say, from what its caller read, where each accepted rule stands in each repository of the drive that it binds, and what a planning run is started for now. While a run goes on, nothing SHALL be started. The brief's module SHALL give the function as `waiting`, in JSON text, and SHALL take nothing of the signed acts for it.
+
+#### Scenario: A rule of the whole system
+
+- **WHEN** a rule binds the whole system over three repositories, and a unit of one names it
+- **THEN** a run is started for the rule in the other two
+
+#### Scenario: A run that goes on
+
+- **WHEN** a rule waits, and a planning run of another repository goes on
+- **THEN** the function says that a run goes on, and starts nothing
+
+#### Scenario: Both builds
+
+- **WHEN** the machine's build and the module take each case of the function's table
+- **THEN** each gives the answer that the case holds
+
+### Requirement: A unit or a run takes a rule at its version
+
+A rule SHALL be taken where a unit of the plan or of a waiting proposal names its version in the repository, or where a run that wrote a plan or found nothing to build had it there, whoever started the run. A run that failed or was dropped SHALL take nothing, and its rule SHALL be told apart, since only a member starts the next.
+
+#### Scenario: A rule found done by a run that another started
+
+- **WHEN** a planning run that a cloud started, and another that a computer started, each found that a rule needs no work
+- **THEN** neither rule waits, and a newer version of each does
+
+#### Scenario: A run that failed
+
+- **WHEN** the one run that had a rule failed
+- **THEN** the rule is given as failed, and nothing is started for it
+
 ### Requirement: One script builds each of Rollway's modules for size
 
 `crates/rules/build-wasm.sh` SHALL take the name of the crate that it builds and the folder that it writes, and SHALL be the one recipe of the module of Rollway's rules and of the brief's module. The brief's module SHALL hold no custom section.

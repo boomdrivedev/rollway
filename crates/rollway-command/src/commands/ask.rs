@@ -9,7 +9,9 @@
 //! as the launch's parameters. So a drive with no cloud gets work planned
 //! (no-open-source-tool-needs-the-cloud).
 //!
-//! The launch opens no store: the run that it makes reads the plan. [`wait`]
+//! The launch opens no store: the run that it makes reads the plan. Once it
+//! is launched, [`super::taken`] says which of the claims were planned
+//! already. [`wait`]
 //! then follows the run by its status, says each of its stages and what its
 //! agent does as a follow says a unit's, with the last line of a terminal and
 //! the same wait for a slow flume ([`super::follow`]), and reads Rollway's
@@ -253,7 +255,7 @@ fn silent(host: &Host) -> Refused {
 }
 
 /// Whether a planning run ended, with why it made nothing.
-enum Ended {
+pub(super) enum Ended {
     No,
     /// Each of its regions reached its end, or its place is gone.
     Over(String),
@@ -262,7 +264,7 @@ enum Ended {
 }
 
 /// Whether the run whose place is `place` ended.
-fn ended(place: Option<&flume::Place>) -> Ended {
+pub(super) fn ended(place: Option<&flume::Place>) -> Ended {
     let Some(place) = place else {
         return Ended::Over("its place is gone".to_owned());
     };
@@ -542,7 +544,7 @@ fn accepted<'a>(
 
 /// The reasons that a planning run left in `folder`; none where it left
 /// none, as a run of an older version.
-fn planned(folder: &Path) -> Option<Planned> {
+pub(super) fn planned(folder: &Path) -> Option<Planned> {
     let text = commit::read(folder, PLANNED).ok()??;
     serde_json::from_str(&text).ok()
 }

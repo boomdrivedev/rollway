@@ -49,6 +49,7 @@ mod starts;
 pub mod status;
 #[cfg(test)]
 pub(crate) mod support;
+pub mod taken;
 pub mod unit;
 pub mod watch;
 
