@@ -823,6 +823,13 @@ mod tests {
     /// one claim names the intent `WELCOME`, in progress, and the other none.
     fn boom() -> Scripted {
         let scripted = Scripted::default();
+        gives_claims(&scripted);
+        scripted
+    }
+
+    /// Scripts what [`boom`] gives in `scripted`, after what it holds: the
+    /// first answer scripted for a call is the one that the call gets.
+    fn gives_claims(scripted: &Scripted) {
         scripted.script(
             "boom",
             &SHOW,
@@ -852,9 +859,8 @@ mod tests {
                 ]}),
             ),
         );
-        names(&scripted, GREETS_ACCEPTED, &[(WELCOME, "in_progress")]);
-        names(&scripted, FALLS_BACK_ACCEPTED, &[]);
-        scripted
+        names(scripted, GREETS_ACCEPTED, &[(WELCOME, "in_progress")]);
+        names(scripted, FALLS_BACK_ACCEPTED, &[]);
     }
 
     /// Scripts that the claim `claim` names `intents` in `boom`, each by its
@@ -923,11 +929,11 @@ mod tests {
             words
         }
 
-        /// Two claims of one elaboration name it once, and an origin that is
-        /// a file names none.
+        /// Two claims of one elaboration are both due and name it once, and
+        /// an origin that is a file names none.
         #[test]
         fn claims_of_one_elaboration() {
-            let boom = boom();
+            let boom = Scripted::default();
             for claim in [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED] {
                 let shown = json!({"intents": [], "origin": [
                     {"file": "design.md", "fingerprint": "8d1fccacdeb3"},
@@ -935,8 +941,11 @@ mod tests {
                 ]});
                 boom.script("boom", &["show", claim, "--json"], gives(&shown));
             }
+            gives_claims(&boom);
             let named = claimed(&asking(boom), &asked(&[GREETS, FALLS_BACK]));
-            let (_, elaborations) = named.unwrap_or_else(|_| panic!("it is refused"));
+            let (due, elaborations) = named.unwrap_or_else(|_| panic!("it is refused"));
+            let due: Vec<&Value> = due.iter().map(|claim| &claim["claim"]).collect();
+            assert_eq!(due, [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED]);
             assert_eq!(elaborations, ["trial/greet"]);
         }
 

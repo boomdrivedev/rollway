@@ -20,7 +20,8 @@ use rollway_command::events::Event;
 use rollway_command::sign::NAMESPACE;
 use rollway_command::store::drive_store::Reading;
 use rollway_command::store::{open, DriveStore};
-use rollway_rules::signed;
+use rollway_rules::act::WorkType;
+use rollway_rules::{launch_id, signed};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -611,12 +612,15 @@ fn a_pass_with_a_stand_in_flume() {
     assert_eq!(answer["started"][0]["number"], 20);
 
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    // The bolt's launch gives the id that its merge is asked for by.
+    let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --id {id}");
     assert_eq!(
         asked.lines().collect::<Vec<_>>(),
         [
             "launches --json --drive local --after 0",
             "clone --json boomdrivedev/rollway",
-            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner",
+            &of_the_bolt,
             "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
             "launches --json --drive local --after 20",
         ]

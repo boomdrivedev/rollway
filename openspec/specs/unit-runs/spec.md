@@ -768,6 +768,15 @@ With `--json`, each record of an agent SHALL give its facts as fields beside tho
 - **WHEN** a follow with `--json` says that an agent is done with one commit
 - **THEN** the object gives `change` as `done`, `commits` as 1, `started_at` and `finished_at`, and `subject` and `tasks` as null
 
+### Requirement: A follow with --json gives a hold as a field
+
+With `--json`, the record of work that somebody holds SHALL give the hold as `hold`: `by`, `since_at`, `until`, what the place waited for `before`, and `let_go`, the command that ends the hold. Every other record SHALL give `hold` as null. A window SHALL read a record that lacks a member, or that has one it does not know.
+
+#### Scenario: A record of another build
+
+- **WHEN** a window reads a run's record with no `hold` and with a member that the window does not know
+- **THEN** it reads the change that the record gives
+
 ### Requirement: Each call to flume ends at its limit
 
 Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, each launch at one hour, and each ask for a bolt's merge, and each cancel of one by its number, at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
