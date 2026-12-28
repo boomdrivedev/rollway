@@ -29,10 +29,12 @@ use super::propose::{self, Made};
 use super::starts::Starts;
 use super::watch::Written;
 use super::{
-    bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
+    bolt_named, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host, Outcome,
+    Refused, PLAN,
 };
 use crate::sheet::{ledger_lines, shown, BY_ITSELF};
 use crate::sign;
+use crate::store::drive_store::Reached;
 
 /// The variable that names the folder of the place that a session of
 /// flume's works in. An agent's session has it with no id.
@@ -166,7 +168,7 @@ pub async fn start(
     let at = moment((host.clock)());
     let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
     events.push(signed);
-    host.store.write_all(&events).await?;
+    let reached = host.store.write_all(&events).await?;
     drop(signer);
 
     let unit = after
@@ -191,6 +193,16 @@ pub async fn start(
         }),
     };
     of_ledger.put(&mut signed.json);
+    if reached == Reached::Waits {
+        signed.json["change"] = json!("waits");
+        let act = one_line(&format!(
+            "The start of {name} {kind} in {repository}, {of_bolt},"
+        ));
+        let next = next_command(host, PLAN);
+        let mut answer = waits_for_cloud(&act, next, signed.json);
+        answer.text.push_str(&ledger_lines);
+        return Ok(answer);
+    }
     if host.store.syncing().is_some() {
         let next = next_command(host, PLAN);
         signed

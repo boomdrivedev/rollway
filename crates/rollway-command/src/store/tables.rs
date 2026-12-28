@@ -84,10 +84,12 @@ pub fn tables() -> Vec<Table> {
             .column(Column::integer("position").primary_key())
             .column(Column::text("claim"))
             .column(Column::text("version").nullable()),
+        // Each wait by its place, as the claims are, so a unit that names one
+        // unit twice reads here as it does in the log, and has the same hash.
         Table::new("unit_waits")
             .column(Column::text("unit").primary_key())
-            .column(Column::text("waits_for").primary_key())
-            .column(Column::integer("position")),
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("waits_for")),
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
@@ -128,8 +130,8 @@ pub fn tables() -> Vec<Table> {
         Table::new("proposal_waits")
             .column(Column::text("proposal").primary_key())
             .column(Column::text("unit").primary_key())
-            .column(Column::text("waits_for").primary_key())
-            .column(Column::integer("position")),
+            .column(Column::integer("position").primary_key())
+            .column(Column::text("waits_for")),
         Table::new("proposal_changes")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("number").primary_key())
@@ -229,7 +231,8 @@ pub fn tables() -> Vec<Table> {
         // The position in flume's store of the drive, in one row, whose
         // `id` is 0: the greatest `seq` of the store's unit runs that the
         // rules took. A run takes no signature, so one that they passed over
-        // moves nothing (a-reader-keeps-its-own-position).
+        // moves nothing, and nor does the end of a bolt's launch, which they
+        // take whatever it says (a-reader-keeps-its-own-position).
         Table::new("flume_position")
             .column(Column::integer("id").primary_key())
             .column(Column::integer("seq")),
@@ -394,8 +397,8 @@ const SHAPES: [Shape; 14] = [
     },
     Shape {
         table: "unit_waits",
-        keys: &["unit", "waits_for"],
-        columns: &["position"],
+        keys: &["unit", "position"],
+        columns: &["waits_for"],
     },
     Shape {
         table: "proposals",
@@ -427,8 +430,8 @@ const SHAPES: [Shape; 14] = [
     },
     Shape {
         table: "proposal_waits",
-        keys: &["proposal", "unit", "waits_for"],
-        columns: &["position"],
+        keys: &["proposal", "unit", "position"],
+        columns: &["waits_for"],
     },
     Shape {
         table: "proposal_changes",
@@ -567,10 +570,7 @@ fn rows(standing: &Standing) -> [Rows; 14] {
             tables[2].insert(vec![key(&unit.id), position(index)], claim(cited).into());
         }
         for (index, waits_for) in unit.waits.iter().enumerate() {
-            tables[3].insert(
-                vec![key(&unit.id), key(waits_for)],
-                vec![position(index).value()],
-            );
+            tables[3].insert(vec![key(&unit.id), position(index)], vec![text(waits_for)]);
         }
     }
     for proposal in &standing.proposals {
@@ -611,8 +611,8 @@ fn rows(standing: &Standing) -> [Rows; 14] {
             }
             for (index, waits_for) in unit.waits.iter().enumerate() {
                 tables[8].insert(
-                    vec![key(id), key(&unit.id), key(waits_for)],
-                    vec![position(index).value()],
+                    vec![key(id), key(&unit.id), position(index)],
+                    vec![text(waits_for)],
                 );
             }
         }

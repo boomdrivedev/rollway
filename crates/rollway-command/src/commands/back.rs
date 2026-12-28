@@ -22,13 +22,14 @@ use super::follow::{Change, What};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, moment, next_command, policy, signing, time_of_day, Answer, Host, Refused,
-    STATUS,
+    bolt_named, bolts, moment, next_command, policy, signing, time_of_day, waits_for_cloud, Answer,
+    Host, Refused, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v5, Event};
 use crate::ledger;
 use crate::sign;
+use crate::store::drive_store::Reached;
 
 /// Each unit of `standing` that came back, by its id, with the record that
 /// says how its launch ended and the commands that answer it.
@@ -232,11 +233,16 @@ pub async fn drop(
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.\n");
     let removal = (v5::WorkRemoved::NAME, args);
     let event = signing::signed(signer.as_ref(), &head, &[], removal, &words, "the drop")?;
-    host.store.write(&event).await?;
+    let reached = host.store.write(&event).await?;
 
     let mut args = event.args();
     args["key"] = json!(sign::fingerprint(signer.public_key()));
     let time = time_of_day((host.clock)(), host.offset);
+    if reached == Reached::Waits {
+        let act = format!("The drop of {named}, of {time},");
+        let next = next_command(host, STATUS);
+        return Ok(Written::alone(waits_for_cloud(&act, next, args)));
+    }
     let mut text = format!("Dropped, signed at {time}: {named}; {with}.{last}\n");
     let is_over = |bolt: &&Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
@@ -280,12 +286,7 @@ fn judged(standing: &Standing, name: &str, args: &Value) -> Result<Standing, Ref
 /// the drive has no cloud.
 async fn goes_on(host: &Host, answer: Answer) -> Written {
     if host.store.syncing().is_some() {
-        return Written {
-            answer,
-            run: None,
-            see: None,
-            unread: String::new(),
-        };
+        return Written::alone(answer);
     }
     Written::begun(host, answer).await
 }

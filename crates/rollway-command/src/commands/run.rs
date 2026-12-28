@@ -249,7 +249,7 @@ pub(super) async fn pass(
     asked.any |= any;
     let taken = plan.refused(asked.refused, &moment((host.clock)()));
     match host.store.write_all(&taken.events).await {
-        Ok(()) => pass.wrote(taken),
+        Ok(_) => pass.wrote(taken),
         Err(error) => pass.lost(taken, &words(error)),
     }
     for next in next {
@@ -284,7 +284,7 @@ pub(super) async fn pass(
                 bolts.places.take(&second.records);
                 let taken = plan.take(&second.records);
                 match host.store.write_all(&taken.events).await {
-                    Ok(()) => pass.wrote(taken),
+                    Ok(_) => pass.wrote(taken),
                     Err(error) => pass.lost(taken, &words(error)),
                 }
                 pass.unread(&asked.launched, "flume's store gives no launch of it");

@@ -110,7 +110,7 @@ The brief of a unit's launch SHALL name each intent that the unit's claims name 
 
 ### Requirement: A brief with no answer from Boom names the intents of its part
 
-Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its newest approved proposal, by their versions, and SHALL say that they are the part's. A proposal that nobody approved SHALL give none.
+Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its newest approved proposal, by their versions, and SHALL say that they are the part's. A proposal that nobody approved SHALL give none, and nor SHALL a part with no yes, as one that a member dropped.
 
 #### Scenario: A Boom that does not answer
 
@@ -121,6 +121,11 @@ Where nobody read the claims' intents in Boom, the brief of a unit's launch SHAL
 
 - **WHEN** a proposal that waits names another intent for the same unit, and nobody read its claims in Boom
 - **THEN** the brief names the approved proposal's intent alone
+
+#### Scenario: A dropped part that names another intent
+
+- **WHEN** a member dropped the unit's part of a newer proposal, which another part's yes approved, and nobody read the unit's claims in Boom
+- **THEN** the brief names the intent of the earlier proposal's approved part alone
 
 ### Requirement: A launch's brief gives the path to the unit's context
 
@@ -256,7 +261,7 @@ Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs
 #### Scenario: The position reads every run that carries a number
 
 - **WHEN** the tests read which events of the Rust's list of names carry `seq`, among those that the rules read as an act
-- **THEN** they are the events that move the position once the rules take them, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
+- **THEN** they are the events that move the position once the rules take them as a unit's run, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
 
 ### Requirement: A record that no run can hold is named and changes nothing
 

@@ -84,8 +84,8 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 
 /// The names of the unit runs that carry the number of the record of
 /// flume's store that each was read from, by their generated types, each of
-/// which raises the position in the store's tables once the rules took it. A test holds them to
-/// the names that the rules read as an act and whose schema has `seq`
+/// which raises the position in the store's tables once the rules took it as
+/// a run of a unit. A test holds them to the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 4] = [
     v2::UnitStarted::NAME,
@@ -174,6 +174,17 @@ pub struct MergedUnit {
     pub unit: String,
     /// The commit that it merged as.
     pub revision: String,
+}
+
+/// Where the events of a write are once it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// In the store that orders them: the cloud's, or the host's own where
+    /// the store has no backend.
+    Store,
+    /// On the host's copy alone, waiting to reach the cloud, which can still
+    /// put other events before them: a signed act of them may yet not count.
+    Waits,
 }
 
 /// Why a write took no act.
@@ -1018,7 +1029,7 @@ impl DriveStore {
 
     /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
     /// event.
-    pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
+    pub async fn write(&self, event: &Event) -> Result<Reached, WriteError> {
         self.write_all(std::slice::from_ref(event)).await
     }
 
@@ -1032,11 +1043,12 @@ impl DriveStore {
     /// commit, waits once for their push where the store has a backend, and
     /// shuts the store. The cloud can put another event before a signed act
     /// at its push, by which the act then does not count: the write fails and
-    /// says so, though the log holds the act. The ask for a bolt's merge and its cancel are no
+    /// says so, though the log holds the act. Where the push did not end
+    /// within the wait, the write says that its events wait. The ask for a bolt's merge and its cancel are no
     /// acts, and are committed as they are. A write of no event opens no store.
-    pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
+    pub async fn write_all(&self, events: &[Event]) -> Result<Reached, WriteError> {
         if events.is_empty() {
-            return Ok(());
+            return Ok(Reached::Store);
         }
         let acts = acts_of(events)?;
         let is_signed = events.iter().any(has_signature);
@@ -1066,12 +1078,12 @@ impl DriveStore {
                 .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
-            self.wait_for_push(store).await;
+            let reached = self.wait_for_push(store).await;
             if is_signed {
                 let acts = holding.reading(&self.drive).acts();
                 has_counted(&acts.map_err(WriteError::Failed)?, events)?;
             }
-            Ok(())
+            Ok(reached)
         }
         .await;
         holding.shut().await;
@@ -1117,12 +1129,16 @@ impl DriveStore {
     }
 
     /// Waits up to `push_for` for none of the store's events to wait on the
-    /// cloud, where the store has a backend.
-    async fn wait_for_push(&self, store: &OpenStore) {
+    /// cloud, where the store has a backend, and says whether one still does.
+    async fn wait_for_push(&self, store: &OpenStore) -> Reached {
         let started = Instant::now();
-        while waiting(store) > 0 && started.elapsed() < self.push_for {
+        while waiting(store) > 0 {
+            if started.elapsed() >= self.push_for {
+                return Reached::Waits;
+            }
             tokio::time::sleep(LOOKS_EVERY).await;
         }
+        Reached::Store
     }
 }
 
@@ -1618,7 +1634,7 @@ mod tests {
             );
             let made = proposal(1, ROLLWAY);
             let started = Instant::now();
-            synced.write(&made).await.unwrap();
+            assert_eq!(synced.write(&made).await.unwrap(), Reached::Waits);
             assert!(started.elapsed() >= PUSH_FOR, "{:?}", started.elapsed());
             assert!(state.join("stores/rollway_d1").is_dir());
             assert!(!data.join("stores/rollway_d1").exists());
@@ -1735,7 +1751,8 @@ mod tests {
     /// The position is 0 over an empty log and over a log of version 1's
     /// runs, which carry no number, and the greatest number over a log of
     /// version 2's, whatever their order. A run that the rules passed over
-    /// moves nothing, whatever its number.
+    /// moves nothing, whatever its number, and nor does the end of a bolt's
+    /// launch, which they take.
     #[test]
     fn the_position_is_the_greatest_number_of_a_run() {
         kit::run(Setup::default(), |kit| async move {
@@ -1811,6 +1828,24 @@ mod tests {
                 json!({"branch": "bolt/b", "revision": revision, "seq": 9_007_199_254_740_991_i64}),
             )
             .await;
+            assert_eq!(position().await, Ok(131));
+
+            let end = json!({
+                "work": {"type": "bolt", "id": id(0xb1)},
+                "launch": format!("lch-{}", id(0xd1)),
+                "outcome": "dropped",
+                "branch": null,
+                "revision": null,
+                "words": null,
+                "head": null,
+                "seq": 9_007_199_254_740_991_i64,
+                "at": AT,
+            });
+            let end = Event::read("v5.WorkAttemptFinished", end).unwrap();
+            let (_, before) = store.read().await.unwrap();
+            store.write(&end).await.unwrap();
+            let (_, passed) = store.read().await.unwrap();
+            assert_eq!(passed, before, "the rules take the end");
             assert_eq!(position().await, Ok(131));
         });
     }
