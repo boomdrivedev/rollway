@@ -697,11 +697,12 @@ impl Held {
                     });
                 }
             }
+            let acts = reading.acts()?;
             Ok(Held {
                 standing,
                 point: reading.count()?,
-                answers: reading.part_answers()?,
-                acts: reading.acts()?.maker(None),
+                answers: acts.signed(reading.part_answers()?),
+                acts: acts.maker(None),
                 members,
             })
         };

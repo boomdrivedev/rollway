@@ -14,6 +14,8 @@ Where they say that `.rollway-planning/plan.json` is refused, that file is yours
 2. This repository: its README, its settings, and the code that the new rules are about. A rule can hold here already.
 3. Where `.rollway-planning/answers.json` is there, a small model has said there what becomes of each planned unit whose rule changed. That work is not yours to plan, but it tells you how those bolts will stand.
 
+Where `given.md` holds a part that was sent back, a person read an earlier plan and wrote what they want instead. Do what their note asks, of each unit that it names, and of the whole part where it names none. What you plan takes the place of what the part added; what becomes of a planned unit that the part changed, moved or dropped, a small model says, and that unit stands in the plan as it stood before.
+
 A rule that `given.md` calls new is yours. A rule that it calls changed is not: name it nowhere.
 
 ## First, the work

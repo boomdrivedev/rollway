@@ -1,0 +1,51 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "intents": ["in-progress"],
+        "accepted_in": 7
+      }
+    ],
+    "repositories": ["trial/greeter"],
+    "units": [
+      {
+        "repository": "trial/greeter",
+        "rules": ["the-greeting-names-its-reader@3a91c0d2e8f4"],
+        "state": "dropped-by-plan"
+      }
+    ],
+    "runs": [
+      {
+        "repository": "trial/greeter",
+        "rules": ["the-greeting-names-its-reader@3a91c0d2e8f4"],
+        "came_to": "wrote-plan"
+      }
+    ],
+    "planned": [
+      {
+        "repository": "trial/greeter",
+        "boom_point": 9
+      }
+    ]
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter"
+      }
+    ],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits"
+      }
+    ]
+  }
+}

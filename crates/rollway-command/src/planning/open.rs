@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rollway_rules::{Change, Does, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
-use super::walk::{sent_back, SentBack};
+use super::walk::{sent_back, stands_again, SentBack};
 use crate::store::tables::PartAnswerColumns;
 
 /// An open bolt.
@@ -101,12 +101,16 @@ pub struct OpenPlan {
     /// of an open bolt, by name.
     pub units: Vec<OpenUnit>,
     /// Each unit in work that the waiting proposal touches, as the plan holds
-    /// it until the proposal has ended.
+    /// it until the proposal has ended, but those of `again`.
     pub until_then: Vec<OpenUnit>,
     /// The proposal that waits for a yes and covers the repository.
     pub proposal: Option<String>,
     /// Each part of it that a member sent back.
     pub back: Vec<SentBack>,
+    /// The ids of the queued units that such a part changes, moves or drops.
+    /// Each is among `units` as the plan holds it, since the run plans the
+    /// part again.
+    pub again: BTreeSet<String>,
 }
 
 impl OpenPlan {
@@ -149,8 +153,10 @@ impl OpenPlan {
         let waiting = waiting.find(|proposal| proposal.waits() && proposal.covers(repository));
         let mut back = Vec::new();
         let mut until_then = Vec::new();
+        let mut again = BTreeSet::new();
         if let Some(proposal) = waiting {
             back = sent_back(standing, &proposal.proposal, answers);
+            again = stands_again(standing, &back);
             let back_ids: BTreeSet<&str> = back
                 .iter()
                 .flat_map(|part| part.units.iter().map(|unit| unit.id.as_str()))
@@ -185,6 +191,9 @@ impl OpenPlan {
                 }
             }
             for touched in left_units {
+                if again.contains(&touched.id) {
+                    continue;
+                }
                 if let Some(at) = units.iter().position(|held| held.unit.id == touched.id) {
                     until_then.push(units.remove(at));
                 }
@@ -237,16 +246,10 @@ impl OpenPlan {
             bolts,
             units,
             until_then,
+            again,
             proposal: waiting.map(|proposal| proposal.proposal.clone()),
             back,
         }
-    }
-
-    /// Whether the part of the waiting proposal that changes the unit `id` was
-    /// sent back.
-    pub fn changes_back(&self, id: &str) -> bool {
-        let mut changes = self.back.iter().flat_map(|part| &part.changes);
-        changes.any(|changed| changed == id)
     }
 
     pub fn bolt_named(&self, name: &str) -> Option<&OpenBolt> {

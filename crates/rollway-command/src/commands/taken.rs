@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use rollway_rules::waiting::{
     waiting, Accepted, Binds, CameTo, Given, Is, Named, PlannedTo, Run, Stands, UnitIs,
 };
-use rollway_rules::{Change, Does, Standing, UnitState};
+use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
 
 use super::ask::{ended, planned, Ended, KIND};
@@ -121,7 +121,9 @@ async fn held(host: &Host, repository: &str) -> Result<((Vec<Named>, bool), Opti
 /// What [`waiting`] is given of the units of `repository` in `standing`, and
 /// whether a proposal waits there: each unit of the plan as the plan holds it,
 /// each that the waiting proposal adds or changes as the proposal leaves it,
-/// and each that a proposal added and that is in neither, as dropped.
+/// and each that a proposal added and that is in neither, as dropped. One that
+/// an approved proposal dropped from the plan is told apart, since the rules
+/// that it named lost their work with it.
 fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
     let named = |rules: &[String], state| Named {
         repository: repository.to_owned(),
@@ -132,6 +134,14 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
         let units = standing.plan.units.iter();
         units.filter(|unit| unit.repository == repository)
     };
+    let approved = standing.proposals.iter();
+    let approved = approved.filter(|proposal| proposal.state == ProposalState::Approved);
+    let dropped_by_plan: BTreeSet<String> = approved
+        .filter_map(|proposal| standing.proposed(&proposal.proposal, proposal.last_change()))
+        .flat_map(|proposed| proposed.units)
+        .filter(|unit| unit.does == Does::Drop)
+        .map(|unit| unit.id)
+        .collect();
     let mut ids: BTreeSet<&str> = of_plan().map(|unit| unit.id.as_str()).collect();
     let mut units: Vec<Named> = of_plan()
         .map(|unit| {
@@ -140,6 +150,7 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
                 UnitState::Started => UnitIs::Started,
                 UnitState::CameBack => UnitIs::CameBack,
                 UnitState::Merged => UnitIs::Merged,
+                UnitState::Dropped if dropped_by_plan.contains(&unit.id) => UnitIs::DroppedByPlan,
                 UnitState::Dropped => UnitIs::Dropped,
             };
             named(&unit.claims, state)
@@ -154,9 +165,10 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
         sent_back(standing, &proposal.proposal, &[])
     });
     let is_back = |id: &str| {
-        back.iter().any(|part| {
-            part.units.iter().any(|unit| unit.id == id) || part.changes.iter().any(|one| one == id)
-        })
+        let mut touched = back
+            .iter()
+            .flat_map(|part| part.units.iter().chain(&part.touched));
+        touched.any(|unit| unit.id == id)
     };
     for unit in left.iter().filter(|unit| unit.repository == repository) {
         if unit.does == Does::Drop {
