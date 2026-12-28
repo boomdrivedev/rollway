@@ -597,17 +597,17 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal, its last line SHALL say, while an agent works and nothing new comes, how long the agent has been at work, changed in place. Where the look read the whole status, and it says that the agent waits for something it started, the line SHALL say so instead, with since when and what. Each record SHALL take the line's place, and the line SHALL be gone at the end. Into a file, a pipe or with `--json`, a follow SHALL print no such line.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line. While an agent works and nothing new comes, it SHALL say how long the agent has been at work, changed in place. Where the look read the whole status, and it says that the agent waits for something it started, it SHALL say so instead, with since when and what. Each record SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, a follow SHALL print no such line.
 
 #### Scenario: An agent at work
 
 - **WHEN** 2 minutes and 10 seconds have passed since an agent began, in a terminal
-- **THEN** the last line is `code      greeting  at work for 2m 10s`
+- **THEN** the live line's words are `code greeting: at work for 2 min`
 
 #### Scenario: An agent that waits for its checks
 
 - **WHEN** flume's status gives an agent as waiting, with its own task `run the suite` running since 4 minutes and 35 seconds
-- **THEN** the last line is `code      greeting  waits for what it started 4m 35s ago: run the suite`
+- **THEN** the live line's words are `code greeting: waits for what it started 4 min ago: run the suite`
 
 #### Scenario: Several agents
 
@@ -621,7 +621,7 @@ Where a follow prints text to a terminal, its last line SHALL say, while an agen
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume takes longer than 30 seconds for a read of a place, a follow SHALL say `Flume is slow to answer; the work goes on`, and SHALL go on with the other places, launches and ends. Where a read of its launches or of a clone gets no answer in time, it SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again then, its first pass included. It SHALL say either once until flume answers in time, in a terminal as the last line.
+Where flume takes longer than 30 seconds for a read of a place, a follow SHALL say `Flume is slow to answer; the work goes on`, and SHALL go on with the other places, launches and ends. Where a read of its launches or of a clone gets no answer in time, it SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again then, its first pass included. It SHALL say either once until flume answers in time.
 
 #### Scenario: One slow status
 
@@ -682,3 +682,12 @@ Rollway SHALL end each read of flume, and each ask that a planning run's place b
 
 - **WHEN** flume answers no call
 - **THEN** a read ends at 30 seconds, and a follow's read of a place at five minutes, with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes
+
+### Requirement: In a terminal the live line says that flume is slow
+
+Where a follow prints text to a terminal with color, its live line SHALL say that flume is slow, with for how long, and no record SHALL say it. Elsewhere one record SHALL say it.
+
+#### Scenario: A slow place in a terminal
+
+- **WHEN** flume takes longer than 30 seconds for the place of a unit at work, in a terminal with color
+- **THEN** the live line says `Flume is slow to answer; the work goes on` with for how long, and no record says it
