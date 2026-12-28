@@ -2,6 +2,8 @@
 //! in progress, `mails`, whose branch changed a file, with a Boom that the
 //! kit scripts.
 
+use std::cell::RefCell;
+
 use weir_resident::kit::Answer as Gives;
 
 use super::*;
@@ -1319,8 +1321,9 @@ fn no_kind_that_can_run() {
 /// A plan that a member approved, built and closed, and then a run for a new
 /// rule of the same repository, by each ledger of [`support::of_built`]. Where
 /// the ledger holds the yes's key, the work goes into a proposal of its own;
-/// where it does not read, the run ends short with the ledger's reason, never
-/// as nothing to build, and writes nothing; and where it reads and holds
+/// where it does not read, at the find or only once the session has planned,
+/// the run ends short with the ledger's reason, never as nothing to build, and
+/// writes nothing; and where it reads and holds
 /// another key, the yes counts for nothing and the work joins the proposal,
 /// which waits.
 #[test]
@@ -1346,10 +1349,16 @@ fn a_run_after_a_yes_by_each_ledger() {
                 &mut run.host.stores,
                 Box::new(|_| unreachable!("the stores are put back below")),
             );
-            run.host.stores = Box::new(move |drive| stores(drive).by_ledger(ledger.clone()));
+            let read_by = Rc::new(RefCell::new(ledger));
+            let by = Rc::clone(&read_by);
+            run.host.stores = Box::new(move |drive| stores(drive).by_ledger(by.borrow().clone()));
 
             let found = run.finds().await;
             if n == 1 {
+                let [reads, _, _] = support::of_built();
+                let unread = read_by.replace(reads);
+                assert_eq!(run.finds().await.exit, 0);
+                read_by.replace(unread);
                 let changed = run.changes(Some(&new)).await;
                 for shown in [found, changed] {
                     assert_eq!(shown.exit, 1, "{shown:?}");
