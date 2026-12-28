@@ -21,6 +21,11 @@
 //! run acts on what it reads, so its store is [`DriveStore::from_source`],
 //! and is refused there instead, as millpond's tick is.
 //!
+//! While the store holds an act that nothing can judge, as the drive's ledger
+//! does not read or is not known up to it, no write commits and no key signs
+//! ([`Reading::judged`]): the plan is then shown and never acted on
+//! (a-gate-check-fails-what-it-cannot-read).
+//!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
@@ -51,6 +56,7 @@ use crate::background::Folder;
 use crate::commands::{moment, now};
 use crate::events::{v1, v2, v5, Event};
 use crate::ledger::{Ledger, Source, Told, Unread};
+use crate::not_judged;
 use crate::sign::PublicKey;
 
 /// How long a write to a store with a backend waits for none of its events
@@ -363,6 +369,9 @@ pub struct DriveStore {
     /// Where an opening found that the copy did not catch up, which each
     /// clone of the store shares: a command waits for that once.
     behind: Arc<Mutex<Option<Behind>>>,
+    /// The acts that nothing could judge at the last read, which each clone of
+    /// the store shares, so that each answer says them.
+    not_judged: Arc<Mutex<Vec<PassedOver>>>,
     /// Whether an opening whose copy did not catch up is refused.
     needs_source: bool,
 }
@@ -414,8 +423,23 @@ impl Reading<'_> {
         tables::standing(|sql, binds| query(self.store, sql, binds))
     }
 
-    /// The head that a write is checked at before a key signs it.
+    /// The acts that nothing can judge, in the store's order.
+    pub fn not_judged(&self) -> Result<Vec<PassedOver>, String> {
+        tables::not_judged(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// That the plan can be acted on: each act of the store is judged, or why
+    /// one is not, with what to do. A command that goes on to write or to
+    /// start something asks it first, so that it says this and not what a
+    /// plan that nobody may rely on would have it say.
+    pub fn judged(&self) -> Result<(), String> {
+        not_judged::refusal(&self.not_judged()?).map_or(Ok(()), Err)
+    }
+
+    /// The head that a write is checked at before a key signs it, refused
+    /// where an act cannot be judged.
     pub fn head(&self) -> Result<Head, String> {
+        self.judged()?;
         Ok(Head {
             store: self.store.id().to_owned(),
             client: self.client().to_owned(),
@@ -651,8 +675,10 @@ impl Reading<'_> {
 
     /// The plan that a run acts on, with what the store holds of its units'
     /// runs: each unit stands as the store's log leaves it by the one check
-    /// of each act, never as its row alone says.
+    /// of each act, never as its row alone says. It is refused where an act
+    /// cannot be judged.
     pub fn plan(&self) -> Result<(Standing, Runs), String> {
+        self.judged()?;
         let standing = self.acts()?.standing().clone();
         let runs = self.runs()?.of(&standing)?;
         Ok((standing, runs))
@@ -751,6 +777,7 @@ impl DriveStore {
             push_for: PUSH_FOR,
             pull_for: PULL_FOR,
             behind: Arc::default(),
+            not_judged: Arc::default(),
             needs_source: false,
         }
     }
@@ -838,6 +865,27 @@ impl DriveStore {
     pub fn behind(&self) -> Option<Behind> {
         let behind = self.behind.lock();
         behind.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The acts that nothing could judge at this store's last read.
+    pub fn not_judged(&self) -> Vec<PassedOver> {
+        let held = self.not_judged.lock();
+        held.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Gives `holding` to `read`, and keeps the acts that nothing can judge.
+    fn read_of<T>(
+        &self,
+        holding: &Holding,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let reading = holding.reading(&self.drive);
+        let acts = reading.not_judged()?;
+        *self
+            .not_judged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = acts;
+        read(&reading)
     }
 
     /// Rollway's state folder, or none where it or the data folder is
@@ -1028,7 +1076,8 @@ impl DriveStore {
     /// event's act in order against what the acts before it in the write
     /// leave. Where the rules refuse one, or a member's act does not count
     /// at the head, it commits nothing and gives the
-    /// first refusal; where they take each, it commits every event in one
+    /// first refusal, and so it does where the store holds an act that nothing
+    /// can judge; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
     /// shuts the store. The cloud can put another event before a signed act
     /// at its push, by which the act then does not count: the write fails and
@@ -1048,6 +1097,8 @@ impl DriveStore {
         let holding = holding.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
+            let judged_all = holding.reading(&self.drive).judged();
+            judged_all.map_err(WriteError::Failed)?;
             if is_signed {
                 has_settled(store.id(), waiting(store))?;
             }
@@ -1099,7 +1150,7 @@ impl DriveStore {
         read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let holding = self.opened().await?;
-        let read = read(&holding.reading(&self.drive));
+        let read = self.read_of(&holding, read);
         holding.shut().await;
         read
     }
@@ -1111,7 +1162,7 @@ impl DriveStore {
         read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let holding = self.opened_to_sign().await?;
-        let read = read(&holding.reading(&self.drive));
+        let read = self.read_of(&holding, read);
         holding.shut().await;
         read
     }

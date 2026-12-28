@@ -59,7 +59,7 @@ The module SHALL give `made_act`, which makes an act's arguments and the text th
 
 ### Requirement: The module judges a store's event with its signature
 
-The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`.
+The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`, and one that the ledger does not let anybody judge under `act-not-judged`, which says neither that it counts nor that it does not. Neither SHALL change the standing.
 
 #### Scenario: A yes with other words than were signed
 
@@ -86,12 +86,12 @@ The module's text SHALL say that the head comes from the caller's own tree and n
 
 ### Requirement: A caller says where its list of keys is not complete
 
-The ledger's text SHALL always have `incomplete`: null, or why the ledger can hold more keys than the list. Where it says why, a key SHALL count only for the acts that the largest of the heads holds, and an act by a key that the list lacks SHALL be refused with that reason.
+The ledger's text SHALL always have `incomplete`: null, or why the ledger can hold more keys than the list. Where it says why, a key SHALL count only for the acts that the largest of the heads holds, and a later act by it, and an act by a key that the list lacks, SHALL be refused under `act-not-judged` with that reason.
 
 #### Scenario: A list of keys that is not complete
 
 - **WHEN** the caller's `incomplete` says that an entry of the ledger does not read, and an act by a key that the list lacks is judged
-- **THEN** the verdict refuses it under `act-not-counted`, with those words
+- **THEN** the verdict refuses it under `act-not-judged`, with those words
 
 ### Requirement: An event that does not read never stops the caller of `judge_event`
 

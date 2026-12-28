@@ -147,6 +147,10 @@ pub enum Rule {
     /// drive's ledger holds for them, over what the store holds
     /// (a-carried-act-counts-only-by-its-makers-own-signature).
     ActNotCounted,
+    /// A member's act of which nothing says whether it counts, as the drive's
+    /// ledger does not read or is not known up to the act: it is neither a
+    /// yes nor none (a-gate-check-fails-what-it-cannot-read).
+    ActNotJudged,
     /// An event of a store that the rules cannot read, or that is no act on
     /// the plan or a proposal: the store passes it over, and goes on.
     Unreadable,
@@ -154,7 +158,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 45] = [
+    pub const ALL: [Rule; 46] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -199,6 +203,7 @@ impl Rule {
         Rule::PartUnknown,
         Rule::ProposalHasParts,
         Rule::ActNotCounted,
+        Rule::ActNotJudged,
         Rule::Unreadable,
     ];
 }

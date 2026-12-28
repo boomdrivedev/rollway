@@ -22,6 +22,7 @@ use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
 
+use crate::not_judged;
 use crate::sheet;
 use crate::sign::Keys;
 use crate::store::drive_store::WriteError;
@@ -174,12 +175,36 @@ impl From<WriteError> for Refused {
 /// What a command gives.
 pub type Outcome = Result<Answer, Refused>;
 
+/// `outcome` as the command that used `store` gives it, with what its reader
+/// must know of what it read: see [`with_not_judged`] and [`as_last_read`].
+pub(crate) fn as_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    as_last_read(store, with_not_judged(store, outcome))
+}
+
+/// `outcome` as the command that used `store` gives it: where the store holds
+/// an act that nothing can judge, an answer's first line names it with why,
+/// and its JSON has `not_judged`. A refusal says that itself, where it is for
+/// that.
+fn with_not_judged(store: &DriveStore, outcome: Outcome) -> Outcome {
+    let acts = store.not_judged();
+    let Some(line) = not_judged::line(&acts) else {
+        return outcome;
+    };
+    outcome.map(|mut answer| {
+        answer.text.insert_str(0, &format!("{line}\n"));
+        if let Some(members) = answer.json.as_object_mut() {
+            members.insert("not_judged".to_owned(), not_judged::json(&acts));
+        }
+        answer
+    })
+}
+
 /// `outcome` as the command that used `store` gives it: where the host's copy
 /// did not catch up with the cloud, its first line says so, with since when,
 /// and its JSON has `as_last_read`; and a refusal says it after its words,
 /// since what it did not find can be in the cloud
 /// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
-pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
     let Some(behind) = store.behind() else {
         return outcome;
     };
@@ -450,6 +475,7 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
         | Rule::ActNotCounted
+        | Rule::ActNotJudged
         | Rule::Unreadable => None,
     }
 }
@@ -850,6 +876,7 @@ mod tests {
                     "elaboration-unknown",
                     "elaboration-not-waiting",
                     "act-not-counted",
+                    "act-not-judged",
                     "unreadable",
                 ],
             ),

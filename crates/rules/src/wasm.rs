@@ -42,13 +42,19 @@ pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
 /// - `keys` hold every key up to a head of the ledger that the caller
 ///   checked. Where they do not, as past an entry that the caller cannot
 ///   read, `incomplete` says why, and `heads` are those before that entry. A
-///   key then counts only for the acts that the largest of them holds.
+///   key then counts only for the acts that the largest of them holds, and
+///   nothing judges a later act by it, nor one by a key that is not listed.
 ///
 /// It gives the JSON text of `{
 /// "verdict", "key", "member", "last_act" }`, whose `last_act`, where it is
 /// not null, the caller keeps as the member's last act. The cloud calls it
 /// for each event that it folds and for each that it is asked to store
 /// (a-carried-act-counts-only-by-its-makers-own-signature).
+///
+/// An act that nothing can judge is refused under `act-not-judged`, and is
+/// neither a yes nor none: a caller that meets one takes no act that turns on
+/// it until its ledger is complete, and never reads it as `act-not-counted`,
+/// an act that is wrong.
 ///
 /// An event that does not read, or that is no act, is refused under
 /// `unreadable`: the caller passes it over and goes on. Throws an `Error`

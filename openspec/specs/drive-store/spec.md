@@ -176,7 +176,7 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 
 ### Requirement: A drive that no account names counts by its computer's own ledger
 
-A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. `timber init` makes that ledger. Until Rollway reads it, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive, name `timber init`, and say that the computer's own ledger is not read yet (`timbers-key-store-decides-which-key-signs@3c79a1fb881d`). A yes there counts once it is.
+A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. `timber init` makes that ledger. Until Rollway reads it, no act of a member can be judged on such a drive, and each refusal SHALL say that no account names the drive, name `timber init`, and say that the computer's own ledger is not read yet (`timbers-key-store-decides-which-key-signs@3c79a1fb881d`). A yes there counts once it is.
 
 #### Scenario: A yes on the drive local
 
@@ -190,7 +190,7 @@ Where the cloud gives a head of the ledger that the copy's events do not give, o
 #### Scenario: A head that another key signed
 
 - **WHEN** the copy of an account's ledger took a head, and the cloud then gives one that is signed by another key than the one it serves
-- **THEN** the ledger does not read, and no act of a member counts
+- **THEN** the ledger does not read, and no act of a member can be judged
 
 ### Requirement: A drive keeps the domain of its ledger
 
@@ -215,14 +215,42 @@ Of a store that syncs, Rollway SHALL take from the ledger only the heads that th
 - **WHEN** a ledger that revoked a key holds two heads of the store before that, and the second's root is not that of the store's tree at its size
 - **THEN** the key counts for the acts that the first head holds, and for none after them
 
+#### Scenario: A head past the host's copy
+
+- **WHEN** a ledger that revoked a key holds a head of the store before that, of more events than the host's copy holds
+- **THEN** an act by the key past the heads that the copy proves cannot be judged, and is not taken as one past the revocation
+
 ### Requirement: A store opens whatever its ledger gives
 
-Where the drive's ledger does not read, no act of a member SHALL count, each SHALL be passed over with why, and the store SHALL open. Once the ledger registers or revokes a key, the next opening SHALL make the tables again from the store's log.
+Where the drive's ledger does not read, the store SHALL open, and no act of a member SHALL be judged by it. Once the ledger reads, or registers or revokes a key, the next opening SHALL make the tables again from the store's log.
 
 #### Scenario: A host with no copy of the ledger
 
 - **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host whose own ledger Rollway does not read, and Rollway's settings name the key
-- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
+- **THEN** the store opens, the proposal is shown approved, and `not_judged` holds the yes under `act-not-judged`, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
+
+### Requirement: An act that cannot be judged is neither a yes nor none
+
+An act SHALL be one that cannot be judged where the ledger does not read or is not known up to it, and all of it that needs no ledger holds. The tables SHALL hold such an act as its member gave it, where the rules take it, and `not_judged` SHALL hold it under `act-not-judged` with the ledger's own reason. An act that is wrong by itself, or by a ledger that was read, SHALL count for nothing and be passed over.
+
+#### Scenario: A plan built after a yes, by three ledgers
+
+- **WHEN** a store holds a proposal, a member's signed yes to its part, its unit started and merged and its bolt closed, and is read by a ledger that holds the yes's key, by one that does not read, and by one that reads and holds another key alone
+- **THEN** the first gives the proposal approved and the unit merged, the second gives the same with the yes in `not_judged`, and the third gives the proposal waiting and the yes passed over under `act-not-counted`
+
+### Requirement: Nothing is written while the store holds an act that cannot be judged
+
+While the store holds an act that cannot be judged, no command SHALL write an event, ask a key to sign or start a unit. The refusal SHALL name the act, give the ledger's own reason, and say what to do.
+
+#### Scenario: A proposal while a yes cannot be judged
+
+- **WHEN** a store holds a yes that cannot be judged, and an agent proposes
+- **THEN** the command is refused with the ledger's reason, and the store holds no new event
+
+#### Scenario: The ledger reads again
+
+- **WHEN** the ledger of that store then reads and holds the yes's key, and the agent proposes again
+- **THEN** the store takes the proposal
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 

@@ -46,7 +46,7 @@ pub async fn policy(
     }
     let standing = host
         .store
-        .reading(|reading| reading.standing())
+        .reading(|reading| reading.judged().and_then(|()| reading.standing()))
         .await
         .map_err(Refused::Words)?;
     let bolt = bolt_named(&standing, given, repository)?;

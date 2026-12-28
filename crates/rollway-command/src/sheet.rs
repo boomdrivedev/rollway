@@ -661,11 +661,12 @@ fn part_of(
             "notes": null,
             "key": null,
         });
-        if let Some(Signed { args, key, .. }) = logged {
+        if let Some(signed) = logged {
+            let Signed { args, key, .. } = signed;
             let notes = args["notes"].as_str().unwrap_or_default();
             text.push_str(&under("    notes: ", notes, width));
             if full {
-                text.push_str(&signed_by("    ", key.as_deref()));
+                text.push_str(&signed_by("    ", signed));
             }
             json["notes"] = json!(notes);
             json["key"] = json!(key);
@@ -728,10 +729,16 @@ pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> 
 }
 
 /// The line of the full sheet that names the key of an answer, which the
-/// store took, by its fingerprint; nothing where no key is known.
-fn signed_by(before: &str, key: Option<&str>) -> String {
+/// store took, by its fingerprint, and whether nothing can judge it; nothing
+/// where no key is known.
+fn signed_by(before: &str, signed: &Signed) -> String {
+    let verifies = signed.not_judged.as_ref().map_or_else(
+        || "the signature verifies".to_owned(),
+        |why| format!("nothing says whether it counts, as {why}"),
+    );
+    let key = signed.key.as_ref();
     key.map_or_else(String::new, |key| {
-        format!("{before}signed by {key}: the signature verifies\n")
+        format!("{before}signed by {key}: {verifies}\n")
     })
 }
 
@@ -739,20 +746,21 @@ fn signed_by(before: &str, key: Option<&str>) -> String {
 /// JSON: the answer, the changes that it read, its notes, and the SHA-256
 /// fingerprint of the key that signed it. The short sheet, by `look`, gives
 /// the answer and its notes.
-fn answer_of(Signed { args, key, .. }: &Signed, look: &Look<'_>) -> (String, Value) {
+fn answer_of(signed: &Signed, look: &Look<'_>) -> (String, Value) {
+    let Signed { args, key, .. } = signed;
     let answer = args["answer"].as_str().unwrap_or_default();
     let changes = args["changes"].as_i64().unwrap_or_default();
     let notes = args["notes"].as_str().unwrap_or_default();
-    let (reading, signed) = if look.full {
+    let (reading, by) = if look.full {
         (
             format!(", reading its changes up to {changes}"),
-            signed_by("", key.as_deref()),
+            signed_by("", signed),
         )
     } else {
         (String::new(), String::new())
     };
     let text = format!(
-        "answer: {}{reading}\n{}{signed}",
+        "answer: {}{reading}\n{}{by}",
         answer.replace('-', " "),
         under("notes: ", notes, look.width)
     );

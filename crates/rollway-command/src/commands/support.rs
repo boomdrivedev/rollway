@@ -18,8 +18,8 @@ use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::given::{Given, ADA};
-use crate::ledger::AsLastRead;
-use crate::sign::soft::SoftKey;
+use crate::ledger::{AsLastRead, Ledger, Unread};
+use crate::sign::soft::{Made, SoftKey};
 use crate::sign::{Key, Keys, PublicKey, SignError, Signer, NAMESPACE};
 use crate::store::drive_store::Reading;
 use crate::store::open::{
@@ -378,6 +378,54 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     let maker = acts.maker(Some(&key.public_key()));
     let yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
     signed_by(key, yes)
+}
+
+/// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
+/// part of [`ADA`], who approves that part with her key; then the unit starts
+/// and merges, and the bolt closes.
+pub(crate) async fn built(host: &Host) {
+    let (proposal, bolt, only) = (id(0xa1), id(0xb1), id(0xc1));
+    let units = [unit(&only, Some(&bolt), "first", &[])];
+    made(host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+    let part = json!({"owner": ADA, "intents": [], "bolts": [bolt], "units": [only]});
+    let parts = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
+    write(host, "v5.ProposalPartsSet", parts).await;
+
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let own = json!({
+        "proposal": proposal, "owner": ADA, "answer": "approved", "changes": 0,
+        "units": standing.part_yes_units(&proposal, Some(ADA), 0).unwrap(),
+        "notes": "", "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
+    write(host, "v5.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
+
+    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
+    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
+    write(host, "v2.UnitStarted", started).await;
+    let merged = json!({
+        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
+    });
+    write(host, "v2.UnitMerged", merged).await;
+    let closed = json!({"bolt": bolt, "branch": "main", "revision": revision, "at": AT});
+    write(host, "v1.BoltClosed", closed).await;
+}
+
+/// Why the ledger of [`of_built`] does not read.
+pub(crate) const NOT_READ: &str = "its head was refused";
+
+/// The three ledgers that a store of [`built`] is read by: one that holds the
+/// key of its yes, one that does not read, and one that reads and holds
+/// another key alone.
+pub(crate) fn of_built() -> [Arc<dyn Ledger>; 3] {
+    let another = SoftKey::new(Made::Ed25519Sk, 1).public_key();
+    [
+        Arc::new(Given::members()),
+        Arc::new(Unread(NOT_READ.to_owned())),
+        Arc::new(Given::standing(&[(another, ADA)])),
+    ]
 }
 
 /// The event's arguments `args`, signed by `key`.

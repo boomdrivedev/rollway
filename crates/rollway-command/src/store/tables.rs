@@ -214,18 +214,12 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("retried").nullable()),
-        Table::new("passed_over")
-            .column(Column::integer("number").primary_key())
-            .column(Column::text("event"))
-            .column(Column::text("rule"))
-            .column(Column::text("words"))
-            .column(Column::text("client"))
-            .column(Column::text("proposal").nullable())
-            .column(Column::text("bolt").nullable())
-            .column(Column::text("unit").nullable())
-            .column(Column::text("place").nullable())
-            .column(Column::text("member").nullable())
-            .column(Column::text("signature").nullable()),
+        table_of_acts(PASSED_OVER),
+        // Each act that nothing can judge, as the drive's ledger does not
+        // read or is not known up to it. The other tables hold it as its
+        // member gave it, and no command writes while there is one
+        // (a-gate-check-fails-what-it-cannot-read).
+        table_of_acts(NOT_JUDGED),
         // The position in flume's store of the drive, in one row, whose
         // `id` is 0: the greatest `seq` of the store's unit runs that the
         // rules took. A run takes no signature, so one that they passed over
@@ -247,6 +241,28 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("member").primary_key())
             .column(Column::text("act")),
     ]
+}
+
+/// The table of the acts that the rules passed over.
+pub(super) const PASSED_OVER: &str = "passed_over";
+
+/// The table of the acts that nothing can judge.
+pub(super) const NOT_JUDGED: &str = "not_judged";
+
+/// The table `name` of acts of the store's log, each a [`PassedOver`].
+fn table_of_acts(name: &str) -> Table {
+    Table::new(name)
+        .column(Column::integer("number").primary_key())
+        .column(Column::text("event"))
+        .column(Column::text("rule"))
+        .column(Column::text("words"))
+        .column(Column::text("client"))
+        .column(Column::text("proposal").nullable())
+        .column(Column::text("bolt").nullable())
+        .column(Column::text("unit").nullable())
+        .column(Column::text("place").nullable())
+        .column(Column::text("member").nullable())
+        .column(Column::text("signature").nullable())
 }
 
 /// The statement that keeps the store's tree of `number` events, whose
@@ -323,7 +339,8 @@ pub fn flume_position<E: Display>(
 }
 
 /// An event that the rules refused, or could not read, in the store's
-/// order: a row of `passed_over`. Each field from `proposal` on is the
+/// order: a row of `passed_over`, or of `not_judged`, whose words are the
+/// ledger's own reason. Each field from `proposal` on is the
 /// event's argument that names it, where that argument is text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PassedOver {
@@ -1418,11 +1435,26 @@ pub fn part_answers<E: Display>(
 pub fn passed_over<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
 ) -> Result<Vec<PassedOver>, String> {
-    let table = "passed_over";
+    acts_of(query, PASSED_OVER)
+}
+
+/// The acts that nothing can judge, in the store's order, read through
+/// `query`.
+pub fn not_judged<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<PassedOver>, String> {
+    acts_of(query, NOT_JUDGED)
+}
+
+/// The rows of `table`, one of acts, in the store's order.
+fn acts_of<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+    table: &'static str,
+) -> Result<Vec<PassedOver>, String> {
     read(
         &query,
         table,
-        "SELECT number, event, rule, words, client, proposal, bolt, unit, place, member, signature FROM passed_over ORDER BY number",
+        &format!("SELECT number, event, rule, words, client, proposal, bolt, unit, place, member, signature FROM {table} ORDER BY number"),
     )?
     .into_iter()
     .map(|row| {

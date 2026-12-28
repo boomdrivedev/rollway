@@ -1077,3 +1077,58 @@ fn no_kind_that_can_run() {
         });
     }
 }
+
+/// A plan that a member approved, built and closed, and then a run for a new
+/// rule of the same repository, by each ledger of [`support::of_built`]. Where
+/// the ledger holds the yes's key, the work goes into a proposal of its own;
+/// where it does not read, the run ends short with the ledger's reason, never
+/// as nothing to build, and writes nothing; and where it reads and holds
+/// another key, the yes counts for nothing and the work joins the proposal,
+/// which waits.
+#[test]
+fn a_run_after_a_yes_by_each_ledger() {
+    let new = json!({
+        "work": {"units": [unit("show-the-tax", &[PRICES], &["src/price.rs"], &[])]},
+        "plan": {
+            "new_bolts": [{
+                "repository": ROLLWAY, "bolt": "prices", "goal": "A buyer sees what they pay.",
+                "why": "No open bolt is of prices.",
+            }],
+            "places": [place("show-the-tax", Some("prices"))],
+        },
+    });
+    for (n, ledger) in support::of_built().into_iter().enumerate() {
+        let new = new.clone();
+        kit::run(Setup::default(), move |kit| async move {
+            support::built(&support::host(&kit, "")).await;
+            let before = support::logged(&kit).await;
+            let boom = boom(&[], "none@000000000000");
+            let mut run = run_on(&kit, worktree(&kit), &[PRICES], boom);
+            let stores = std::mem::replace(
+                &mut run.host.stores,
+                Box::new(|_| unreachable!("the stores are put back below")),
+            );
+            run.host.stores = Box::new(move |drive| stores(drive).by_ledger(ledger.clone()));
+
+            let found = run.finds().await;
+            if n == 1 {
+                let changed = run.changes(Some(&new)).await;
+                for shown in [found, changed] {
+                    assert_eq!(shown.exit, 1, "{shown:?}");
+                    assert!(shown.stderr.contains(support::NOT_READ), "{shown:?}");
+                    assert!(!shown.stderr.contains("nothing to build"), "{shown:?}");
+                }
+                assert_eq!(support::logged(&kit).await, before);
+                return;
+            }
+            assert_eq!(found.exit, 0, "{found:?}");
+            let shown = run.changes(Some(&new)).await;
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            let logged = support::logged(&kit).await;
+            let wrote = &logged[before.len()..];
+            let has = |name: &str| wrote.iter().any(|event| event.ends_with(name));
+            assert_eq!(has(".ProposalMade"), n == 0, "{wrote:?}");
+            assert_eq!(has(".ProposalChanged"), n == 2, "{wrote:?}");
+        });
+    }
+}
