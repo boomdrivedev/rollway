@@ -502,6 +502,29 @@ Where flume holds the ask for a bolt's merge by a number, the bolt's drop SHALL 
 - **WHEN** a member drops a bolt whose merge was asked for by `flume retry`
 - **THEN** the bolt is dropped, and the answer says that the ask stands and that the bolt can still land
 
+### Requirement: A drop is judged once more before the ask is taken back
+
+The rules SHALL judge a bolt's signed drop at the head of the store once more before the ask for its merge is taken back. A plan that changed while the key signed SHALL refuse the drop and leave the ask as it stands.
+
+#### Scenario: A plan that changes while the key signs
+
+- **WHEN** a unit joins a bolt whose merge is asked for, between the read of the plan that a member signs its drop by and the cancel
+- **THEN** the rules refuse the drop, and the ask for the merge stands
+
+### Requirement: A refused drop says what became of the ask
+
+Where a bolt's drop is refused after the ask for its merge was taken back, the refusal SHALL say what holds: that the ask is gone, with `rollway run --follow`, which asks again once the merge is due; that the merge was asked for again since; or that the bolt has landed. A refused drop SHALL ask for no merge itself. Where it is not known whether the ask was taken back, the refusal SHALL say so, with the command that drops the bolt and the one that keeps it.
+
+#### Scenario: A plan that changes while the ask is taken back
+
+- **WHEN** a unit joins a bolt after its drop had the ask for its merge canceled, and before the drop is written
+- **THEN** nothing is dropped, and the refusal says that the ask was taken back and names `rollway run --follow`, which asks for the merge by the next number once the unit has landed
+
+#### Scenario: A merge that lands as the plan changes
+
+- **WHEN** a unit joins a bolt while its drop takes the ask back, and flume says that the merge came before the cancel
+- **THEN** nothing is dropped, and the refusal says that the bolt has landed
+
 ### Requirement: A pass takes the ask for a merge back for a new unit
 
 Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
