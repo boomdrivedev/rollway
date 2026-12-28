@@ -437,7 +437,7 @@ fn run(
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
-                    return commands::as_last_read(&host.store, Ok(answer));
+                    return commands::as_read(&host.store, Ok(answer));
                 }
                 say(&mut std::io::stdout(), &answer, false);
                 let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
