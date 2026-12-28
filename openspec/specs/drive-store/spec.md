@@ -283,7 +283,7 @@ Where the cloud gives a head of the ledger that the copy's events do not give, o
 
 ### Requirement: A drive keeps the domain of its ledger
 
-Rollway SHALL keep the domain of the ledger of each drive that an account names, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read.
+Rollway SHALL keep the domain of the ledger of each drive that an account names, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read. A file that keeps a drive's domain and holds nothing SHALL be told as empty, and never as another ledger.
 
 #### Scenario: An account of the same name with another ledger
 

@@ -650,6 +650,8 @@ fn hold_domain(file: &Path, domain: Option<&str>, then: &str) -> Result<(), Stri
                 std::fs::create_dir_all(folder)?;
                 let mut beside = tempfile::NamedTempFile::new_in(folder)?;
                 writeln!(beside, "{domain}")?;
+                // Else a crash can leave the name with nothing in it.
+                beside.as_file().sync_all()?;
                 match beside.persist_noclobber(file) {
                     // Another process kept one first, which is held to next.
                     Err(error) if error.error.kind() != io::ErrorKind::AlreadyExists => {
@@ -666,7 +668,7 @@ fn hold_domain(file: &Path, domain: Option<&str>, then: &str) -> Result<(), Stri
             ))
         }
     };
-    let kept = kept.trim();
+    let kept = kept_domain(file, &kept)?;
     if domain == Some(kept) {
         return Ok(());
     }
@@ -674,6 +676,18 @@ fn hold_domain(file: &Path, domain: Option<&str>, then: &str) -> Result<(), Stri
         "it is of the domain {}, and the drive's ledger is of {kept}, as {named} keeps it; {then}",
         domain.unwrap_or("none")
     ))
+}
+
+/// The domain that `text` of the file `file` keeps, or that it keeps none,
+/// which says nothing of another ledger.
+fn kept_domain<'a>(file: &Path, text: &'a str) -> Result<&'a str, String> {
+    match text.trim() {
+        "" => Err(format!(
+            "{} is empty, which kept the first entry of the drive's ledger, so nothing says which ledger that was: put the file back from a backup, or remove it where the drive never had another ledger than the one here now",
+            file.display()
+        )),
+        domain => Ok(domain),
+    }
 }
 
 /// The ledger that `copy` holds up to the newest head that it can take, for
@@ -823,9 +837,8 @@ fn of_computer(
         }
     };
     let domain = ledger.domain().unwrap_or_default().to_owned();
-    hold_domain(&of_drive, Some(&domain), RESTORE).map_err(|why| {
-        format!("another ledger stands in the place of this computer's own: {why}")
-    })?;
+    hold_domain(&of_drive, Some(&domain), RESTORE)
+        .map_err(|why| format!("this computer's own ledger does not read: {why}"))?;
     // weir's reader counts a head only by the key of a machine that this
     // ledger holds, and the store's own tree proves it.
     let is_ours =
@@ -934,7 +947,7 @@ fn known(own: &Path, of_drive: &Path, last: &Path) -> Result<Known, String> {
         of_drives(own).map_err(|error| format!("{} does not read: {error}", own.display()))?;
     for file in std::iter::once(of_drive.to_path_buf()).chain(of_drives) {
         match std::fs::read_to_string(&file) {
-            Ok(domain) => return Ok(Known::Domain(domain.trim().to_owned())),
+            Ok(domain) => return Ok(Known::Domain(kept_domain(&file, &domain)?.to_owned())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("{} does not read: {error}", file.display())),
         }
@@ -1336,6 +1349,28 @@ mod tests {
             assert_eq!(held.is_ok(), holds, "{domain:?}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "sha256:a\n");
         }
+    }
+
+    /// A kept file with nothing in it, as a crash can leave one, is told as
+    /// that and never as another ledger, and holds until the person removes it.
+    #[test]
+    fn a_kept_domain_that_is_empty() {
+        let data = tempfile::tempdir().unwrap();
+        let log = Log::made(&plain(1));
+        assert!(read_own(data.path(), log.given()).is_ok());
+        let own = data.path().join("ledgers/own");
+        let file = own.join(store_id(&local()));
+        for text in ["", "\n"] {
+            std::fs::write(&file, text).unwrap();
+            let refused = read_own(data.path(), log.given()).err().unwrap();
+            let says = format!("{} is empty", file.display());
+            assert!(refused.contains(&says), "{refused}");
+            assert!(!refused.contains("another ledger stands"), "{refused}");
+            let of_an_account = hold_domain(&file, Some("sha256:a"), MOVED).unwrap_err();
+            assert!(of_an_account.contains(&says), "{of_an_account}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(read_own(data.path(), log.given()).is_ok());
     }
 
     /// The heads of a store whose tree has the roots `roots`, at the entries 2
