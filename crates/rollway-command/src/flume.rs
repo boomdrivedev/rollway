@@ -11,8 +11,8 @@
 //!
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
 //! good (a-call-that-can-wait-never-holds-a-queue): a read or a done at the
-//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge
-//! at [`SUBMIT_FOR`]. [`is_slow`] knows the words of a read that got no
+//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge,
+//! or its cancel, at [`SUBMIT_FOR`]. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
 //! answer names. The pass reads flume's store again after its launches, so it
 //! finds that place there.
@@ -40,7 +40,7 @@ pub const FLUME: &str = "flume";
 /// launch of a flume that hangs.
 pub const LAUNCH_FOR: Duration = Duration::from_secs(60 * 60);
 
-/// The most that the ask for a bolt's merge may take. It runs no setup, and
+/// The most that the ask for a bolt's merge, or its cancel, may take. It runs no setup, and
 /// flume waits up to 60 seconds for each line of the merge queue's answer.
 pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
 
@@ -100,6 +100,9 @@ pub struct Launch {
     /// The head of the branch that flume kept of an earlier try, for the
     /// place to take that branch up, or none to cut a new one.
     pub take_up: Option<String>,
+    /// The id that Rollway gives the launch, by which a request to merge its
+    /// place names it, or none. flume starts a launch once for its id.
+    pub id: Option<String>,
 }
 
 /// Why flume started nothing.
@@ -130,12 +133,21 @@ pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
 }
 
+/// Whether flume refused a launch in `words` because it takes no id of its
+/// caller's: it knows no such option, or it gives the launches of the drive
+/// their ids itself. It then made nothing.
+fn takes_no_id(words: &str) -> bool {
+    words.contains("unexpected argument '--id'")
+        || words.contains("whose launches with an id come as its offers")
+}
+
 /// The reads of flume, each of which has a limit, as their calls name them.
-const READS: [&str; 4] = [LAUNCHES, CLONE, STATUS, LIST];
+const READS: [&str; 5] = [LAUNCHES, CLONE, STATUS, LIST, STORE];
 const LAUNCHES: &str = "flume launches";
 const CLONE: &str = "flume clone";
 const STATUS: &str = "flume status";
 const LIST: &str = "flume list";
+const STORE: &str = "flume store";
 
 /// What flume runs on, as the words of a call that was stopped name it.
 const HOST: &str = "the host";
@@ -189,6 +201,8 @@ pub struct Made {
 #[serde(default)]
 pub struct Place {
     pub store_id: Option<String>,
+    /// The id that its launch was given, or none where it was given none.
+    pub launch_id: Option<String>,
     /// Its location, the folder of its tree.
     #[serde(deserialize_with = "or_none")]
     pub place: Option<PathBuf>,
@@ -619,20 +633,119 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
     asked(run, Call::new("flume retry", command, SUBMIT_FOR)).map(|_| ())
 }
 
+/// A request to merge the branch of a base place, as flume's store holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct MergeRequest {
+    /// The id of the place's launch.
+    pub launch: String,
+    /// Its number, from 1, which its caller counts for the launch.
+    #[serde(rename = "request_number")]
+    pub number: i64,
+    /// Whether its caller took it back. It can merge first all the same.
+    pub canceled: bool,
+    /// Each status that it had, the last of which stands.
+    statuses: Vec<MergeStatus>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct MergeStatus {
+    status: String,
+    reason: Option<String>,
+}
+
+impl MergeRequest {
+    /// The word of its newest status, or none where flume has not done it
+    /// yet.
+    pub fn status(&self) -> Option<&str> {
+        self.statuses.last().map(|newest| &*newest.status)
+    }
+
+    /// Whether flume still works for it: it did not merge, end or fail, and
+    /// was not canceled. A new try after that takes the next number.
+    pub fn stands(&self) -> bool {
+        matches!(self.status(), None | Some("queued" | "blocked"))
+    }
+
+    /// Why nothing merges by it, in flume's words, or none where the merge
+    /// queue has it, it merged or flume does it later.
+    pub fn refusal(&self) -> Option<&str> {
+        let newest = self.statuses.last()?;
+        let is_taken = matches!(&*newest.status, "queued" | "merged");
+        (!is_taken).then(|| newest.reason.as_deref().unwrap_or(&newest.status))
+    }
+}
+
+/// Each request to merge that flume's store of `drive` holds, or none from a
+/// flume that knows no `flume merge`.
+pub fn merge_requests(run: &dyn Run, drive: &str) -> Result<Option<Vec<MergeRequest>>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        stores: Vec<Store>,
+    }
+    #[derive(Deserialize)]
+    struct Store {
+        drive: String,
+        merge_requests: Option<Vec<MergeRequest>>,
+    }
+    let mut command = Command::new(FLUME);
+    command.args(["store", "--json"]);
+    let answer = asked(run, Call::new(STORE, command, TRY_FOR))?;
+    let stores = read::<Answer>(STORE, answer)?.stores;
+    let store = stores.into_iter().find(|store| store.drive == drive);
+    let store = store.ok_or_else(|| format!("flume gives no open store of the drive {drive}"))?;
+    Ok(store.merge_requests)
+}
+
+/// Asks flume, by the request `number`, to merge the base place of `launch`
+/// at the commit `head`, or takes that request back where `head` is none,
+/// and gives the request as flume's store then holds it. The same number
+/// asked again is the same request.
+pub fn merge(
+    run: &dyn Run,
+    drive: &str,
+    launch: &str,
+    number: i64,
+    head: Option<&str>,
+) -> Result<MergeRequest, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        merge: Merge,
+    }
+    #[derive(Deserialize)]
+    struct Merge {
+        request: MergeRequest,
+    }
+    const MERGE: &str = "flume merge";
+    let mut command = Command::new(FLUME);
+    command
+        .args(["merge", launch, "--number"])
+        .arg(number.to_string());
+    match head {
+        Some(head) => command.args(["--head", head]),
+        None => command.arg("--cancel"),
+    };
+    command.args(["--drive", drive, "--json"]);
+    let answer = asked(run, Call::new(MERGE, command, SUBMIT_FOR))?;
+    read::<Answer>(MERGE, answer).map(|answer| answer.merge.request)
+}
+
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
+/// Where flume takes no id of the launch, it is asked again with none.
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
-    match launched(run, launch) {
-        Err(why) if launch.recipient.is_none() && finds_no_recipient(&why.words) => launched(
-            run,
-            &Launch {
-                recipient: Some(RECIPIENT.to_owned()),
-                ..launch.clone()
-            },
-        ),
-        answer => answer,
+    let mut launch = launch.clone();
+    loop {
+        match launched(run, &launch) {
+            Err(why) if launch.recipient.is_none() && finds_no_recipient(&why.words) => {
+                launch.recipient = Some(RECIPIENT.to_owned());
+            }
+            Err(why) if launch.id.is_some() && takes_no_id(&why.words) => launch.id = None,
+            answer => return answer,
+        }
     }
 }
 
@@ -661,7 +774,17 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     if let Some(head) = &launch.take_up {
         command.args(["--take-up", head]);
     }
+    if let Some(id) = &launch.id {
+        command.args(["--id", id]);
+    }
     let answer = answered(run, Call::new("flume launch", command, LAUNCH_FOR))?;
+    // An earlier ask of the same launch got no answer, and made the place.
+    if let Some(place) = answer["already_launched"]["place"].as_str() {
+        return Ok(Made {
+            place: place.to_owned(),
+            store_id: Some(place.to_owned()),
+        });
+    }
     serde_json::from_value(answer["launched"]["place"].clone()).map_err(|_| {
         let words = "flume launched the place, and its answer does not name it";
         format!("{words}: {answer}").into()
@@ -762,7 +885,88 @@ mod tests {
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
             take_up: Some("a".repeat(40)),
+            id: None,
         }
+    }
+
+    /// The asks for a merge by a number, and what flume's store holds of
+    /// them; none from a flume whose store gives no request.
+    #[test]
+    fn the_requests_to_merge() {
+        let head = "a".repeat(40);
+        let request = |status: Value| {
+            json!({
+                "launch": "lch-1", "request_number": 2, "head": head, "at": "2026-12-27T10:00:00Z",
+                "canceled": false, "open": false, "statuses": [status],
+            })
+        };
+        let rejected = request(json!({"status": "rejected", "reason": "its work is over"}));
+        let script = Scripted::default();
+        let merge_of = ["merge", "lch-1", "--number", "2"];
+        let asked = [&merge_of[..], &["--head", &head, "--drive", "d1", "--json"]].concat();
+        let answer = json!({"merge": {"drive": "d1", "request": rejected}});
+        script.script(FLUME, &asked, Answer::code(0).stdout(answer.to_string()));
+        let given = merge(&script, "d1", "lch-1", 2, Some(&head)).unwrap();
+        assert_eq!(given.number, 2);
+        assert_eq!(given.refusal(), Some("its work is over"));
+        assert!(!given.stands());
+
+        let canceled = request(json!({"status": "canceled", "reason": null}));
+        let asked = [&merge_of[..], &["--cancel", "--drive", "d1", "--json"]].concat();
+        let answer = json!({"merge": {"drive": "d1", "request": canceled}});
+        script.script(FLUME, &asked, Answer::code(0).stdout(answer.to_string()));
+        let given = merge(&script, "d1", "lch-1", 2, None).unwrap();
+        assert_eq!(given.status(), Some("canceled"));
+
+        let queued = request(json!({"status": "queued", "reason": null}));
+        for (requests, count) in [(Some(json!([queued])), Some(1)), (None, None)] {
+            let mut store = json!({"store": "flume_d1", "drive": "d1", "places": []});
+            if let Some(requests) = requests {
+                store["merge_requests"] = requests;
+            }
+            let answer = json!({"stores": [store], "closed": []}).to_string();
+            let run = answering(Answer::code(0).stdout(answer));
+            let held = merge_requests(&run, "d1").unwrap();
+            assert_eq!(held.as_ref().map(Vec::len), count);
+            assert!(held.iter().flatten().all(MergeRequest::stands));
+            assert!(merge_requests(&run, "d2").is_err());
+        }
+    }
+
+    /// A launch names the id that it is given. A flume that takes none is
+    /// asked again without it, and one that made the place already names it.
+    #[test]
+    fn the_id_of_a_launch() {
+        let named = Launch {
+            id: Some("lch-1".into()),
+            ..a_launch()
+        };
+        let refusal = |reason: &str| {
+            let answer = json!({"refused": {"refusal": {"reason": reason}}});
+            Answer::code(1).stdout(answer.to_string())
+        };
+        for why in [
+            "unexpected argument '--id' found",
+            "the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive",
+        ] {
+            struct Refusing(Mutex<Vec<bool>>, Answer);
+            impl Run for Refusing {
+                fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                    self.0.lock().unwrap().push(call.command().get_args().any(|each| each == "--id"));
+                    answering(self.1.clone()).output(call, halt)
+                }
+            }
+            let run = Refusing(Mutex::default(), refusal(why));
+            launch(&run, &named).unwrap_err();
+            assert_eq!(*run.0.lock().unwrap(), [true, false]);
+        }
+        let answer =
+            json!({"already_launched": {"launch_id": "lch-1", "place": PLACE, "end": null}});
+        let run = answering(Answer::code(0).stdout(answer.to_string()));
+        assert_eq!(
+            launch(&run, &named).unwrap().store_id.as_deref(),
+            Some(PLACE)
+        );
     }
 
     /// The arguments of each call, as flume's command line takes them: a
@@ -1058,8 +1262,8 @@ mod tests {
         }
     }
 
-    /// Each read has the family's limit, the launch an hour and the ask for a
-    /// merge five minutes; and a read and a launch that are stopped at their
+    /// Each read has the family's limit, the launch an hour, and the ask for a
+    /// merge and its cancel five minutes; and a read and a launch that are stopped at their
     /// limits each name the call and its limit.
     #[test]
     fn the_limit_of_each_call() {
@@ -1092,12 +1296,14 @@ mod tests {
             "{why:?}"
         );
         submit(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
+        merge(&run, "d1", "lch-1", 1, None).unwrap_err();
+        merge_requests(&run, "d1").unwrap_err();
         list(&run).unwrap_err();
         done(&run, Path::new("/clones/rollway"), "plan--ask-1").unwrap_err();
         let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
         assert_eq!(
             *run.0.lock().unwrap(),
-            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, TRY_FOR, TRY_FOR]
+            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, minutes, TRY_FOR, TRY_FOR, TRY_FOR]
         );
     }
 }

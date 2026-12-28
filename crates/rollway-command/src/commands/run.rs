@@ -194,7 +194,12 @@ pub(super) async fn pass(
         .collect();
     for (bolt, close) in closes {
         let closed = match plan.closed(close) {
-            Ok(event) => host.store.write(&event).await.map(|_| event).map_err(words),
+            Ok(event) => host
+                .store
+                .write(&event)
+                .await
+                .map(|_| event)
+                .map_err(words_of),
             Err(why) => Err(why),
         };
         match closed {
@@ -250,7 +255,7 @@ pub(super) async fn pass(
     let taken = plan.refused(asked.refused, &moment((host.clock)()));
     match host.store.write_all(&taken.events).await {
         Ok(_) => pass.wrote(taken),
-        Err(error) => pass.lost(taken, &words(error)),
+        Err(error) => pass.lost(taken, &words_of(error)),
     }
     for next in next {
         let Due::RequestMerge(id) = next else {
@@ -261,15 +266,41 @@ pub(super) async fn pass(
         };
         let head = places.iter().find(|place| place.bolt == id);
         let head = head.and_then(|place| place.head_commit.as_deref());
+        // A drop or a policy since this pass read the plan has the bolt land
+        // no more, or not yet, so the next pass reads it again.
+        match host.store.reading(|reading| reading.standing()).await {
+            Ok(now) => {
+                let now = now.plan.bolt(&id);
+                if !now.is_some_and(|now| now.is_open() && now.policy == bolt.policy) {
+                    continue;
+                }
+            }
+            Err(why) => {
+                bolts.not_recorded(bolt, &why);
+                continue;
+            }
+        }
+        let numbered = match bolts.numbered(&*host.run, (&drive, bolt)) {
+            Ok(numbered) => numbered,
+            Err(why) => {
+                bolts.not_known(bolt, &why);
+                continue;
+            }
+        };
+        let numbered = numbered.as_ref();
         let ask = plan.runs.merge_asks.get(&id);
         let at = moment((host.clock)());
         let head = head.ok_or_else(|| "flume's records give no head of it".to_owned());
-        let ask = head.and_then(|head| next_ask((&drive, bolt), ask, head, &at));
+        let ask = head.and_then(|head| next_ask((&drive, bolt), ask, numbered, head, &at));
         if let Err(why) = put(host, &id, ask, &mut plan.runs, &mut pass).await {
             bolts.not_recorded(bolt, &why);
             continue;
         }
-        if let Some(change) = bolts.request_merge(&*host.run, bolt, &drive, clones) {
+        let Some(ask) = plan.runs.merge_asks.get(&id) else {
+            continue;
+        };
+        let of = (drive.as_str(), bolt);
+        if let Some(change) = bolts.request_merge(&*host.run, of, ask, numbered, clones) {
             pass.of_bolt(&id, change);
             let place = places.iter_mut().find(|place| place.bolt == id);
             place
@@ -285,7 +316,7 @@ pub(super) async fn pass(
                 let taken = plan.take(&second.records);
                 match host.store.write_all(&taken.events).await {
                     Ok(_) => pass.wrote(taken),
-                    Err(error) => pass.lost(taken, &words(error)),
+                    Err(error) => pass.lost(taken, &words_of(error)),
                 }
                 pass.unread(&asked.launched, "flume's store gives no launch of it");
             }
@@ -323,15 +354,16 @@ async fn put(
     let Some((ask, event)) = ask? else {
         return Ok(false);
     };
-    host.store.write_all(&[event]).await.map_err(words)?;
+    host.store.write_all(&[event]).await.map_err(words_of)?;
     pass.events += 1;
     runs.merge_asks.insert(bolt.to_owned(), ask);
     Ok(true)
 }
 
 /// Takes back the ask for the merge of the bolt `id`, which a unit joined
-/// after it: first in Rollway's store, then at the merge queue once flume
-/// names the submission. Once flume's store shows that it is out, the bolt's
+/// after it: first in Rollway's store, then in flume by the ask's number, or
+/// at the merge queue where flume holds it by none and names the submission.
+/// Once flume's store shows that it is out, the bolt's
 /// units have their turn again. A merge that comes first lands the bolt, and
 /// its end is the next record of flume's store
 /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
@@ -347,19 +379,26 @@ async fn take_back(
     let Some(bolt) = plan.standing.plan.bolt(id) else {
         return;
     };
-    if !bolts.is_submitted(bolt) {
+    let drive = host.store.drive().as_str();
+    let numbered = match bolts.numbered(&*host.run, (drive, bolt)) {
+        Ok(numbered) => numbered,
+        Err(why) => return bolts.not_known(bolt, &why),
+    };
+    let numbered = numbered.as_ref();
+    let has_request = numbered.is_some_and(|numbered| numbered.standing().is_some());
+    if !has_request && !bolts.is_submitted(bolt) {
         return;
     }
-    let drive = host.store.drive().as_str();
     let ask = plan.runs.merge_asks.get(id);
-    let cancel = cancel_of((drive, bolt), ask, &moment((host.clock)()));
+    let at = moment((host.clock)());
+    let cancel = cancel_of((drive, bolt), ask, numbered, &at);
     match put(host, id, cancel, &mut plan.runs, pass).await {
         Ok(true) => pass.of_bolt(id, taken_back(bolt)),
         Ok(false) => {}
         Err(why) => return bolts.not_recorded(bolt, &why),
     }
     let ask = plan.runs.merge_asks.get(id);
-    match bolts.take_back(&*host.run, (drive, bolt), ask, clones) {
+    match bolts.take_back(&*host.run, (drive, bolt), ask, numbered, clones) {
         Ok(true) => {
             let place = places.iter_mut().find(|place| place.bolt == id);
             place
@@ -396,7 +435,7 @@ impl Clones {
 }
 
 /// Why a write took nothing, in words.
-fn words(error: WriteError) -> String {
+pub(super) fn words_of(error: WriteError) -> String {
     match error {
         WriteError::Refused { refusal, .. } => refusal.words,
         WriteError::Failed(words) => words,
@@ -875,6 +914,7 @@ fn launch_of(
         brief: unit_brief(standing, unit, drive, serves),
         recipient: recipient.map(str::to_owned),
         take_up: None,
+        id: None,
     }
 }
 

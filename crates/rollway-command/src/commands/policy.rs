@@ -4,6 +4,9 @@
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! a-stores-gate-records-use-the-gates-words).
 //!
+//! On a drive with no cloud, `manual` takes back an ask for the bolt's merge
+//! that stands, and says whether that came in time.
+//!
 //! The command reads the store and shuts it, names the bolt, and judges the
 //! policy against the standing. Its `by` is the place of `--place`, else the
 //! member whom the host's copy of the account's ledger holds the key of
@@ -18,6 +21,7 @@ use rollway_rules::act::SetPolicy;
 use rollway_rules::{judge, Act, Policy};
 use serde_json::json;
 
+use super::bolts::{self, TakenBack};
 use super::{bolt_named, moment, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
 use crate::events::{v2, Event};
@@ -79,7 +83,7 @@ pub async fn policy(
             WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
-    Ok(Answer {
+    let mut answer = Answer {
         text: format!(
             "bolt {} of {}: policy {word}, set by {by}\n",
             bolt.name, bolt.repository
@@ -92,7 +96,17 @@ pub async fn policy(
             "by": by,
             "at": args["at"],
         }),
-    })
+    };
+    if policy == Policy::Manual && host.store.syncing().is_none() {
+        let taken = bolts::take_ask_back(host, &bolt).await;
+        // The policy stands whatever flume answers.
+        let taken = taken.unwrap_or_else(|why| Some(TakenBack::Cannot(why)));
+        if let Some(taken) = taken {
+            answer.text.push_str(&format!("{}\n", taken.words()));
+            answer.json["merge"] = taken.json();
+        }
+    }
+    Ok(answer)
 }
 
 /// The member who sets a policy with no place: the member whom the host's
@@ -137,6 +151,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::follow::world::{under_test, withdrawn};
     use crate::commands::support::{self, id, made_bolt, unit, PLACE, ROLLWAY};
     use crate::commands::Vars;
     use crate::sign::soft::{Made, SoftKeys};
@@ -205,6 +220,27 @@ mod tests {
             xdg_config_home: None,
         };
         host
+    }
+
+    /// A bolt whose merge is asked for and that a member sets manual has the
+    /// ask taken back by its number, and the merge waits for an approval.
+    #[test]
+    fn a_manual_policy_takes_the_ask_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            world.0.lock().unwrap().withdrawn = vec![withdrawn()];
+            let set = policy(&mut host, "the-bolt", Policy::Manual, Some(PLACE), None);
+            let answer = set.await.unwrap();
+            assert_eq!(answer.json["merge"]["taken_back"], true, "{}", answer.text);
+            assert!(answer.text.contains("taken back in time"));
+            let made = crate::commands::run::run(&mut host, None).await.unwrap();
+            assert!(
+                made.text.contains("rollway approve --bolt"),
+                "{}",
+                made.text
+            );
+            assert_eq!(world.calls("merge").len(), 2, "one ask and one cancel");
+        });
     }
 
     /// The arguments of each `v2.BoltPolicySet` of the store's log.

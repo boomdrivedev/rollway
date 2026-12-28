@@ -10,9 +10,15 @@
 //! It holds each ask for its merge by a number, `v5.BoltMergeRequested`, and
 //! the cancel of one, `v5.BoltMergeCancelRequested`, each before flume or the
 //! merge queue is asked. Where the merge stands is flume's to say, so a pass
-//! that stops at any point asks for nothing twice.
+//! that stops at any point asks for nothing twice. The number of an ask is
+//! the one past the newest that flume's store holds for the bolt's launch, or
+//! that Rollway's store wrote before flume was asked.
+//!
+//! A drop of a bolt, and a policy that has it wait for an approval, take the
+//! ask back too, and say whether that came in time ([`take_ask_back`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::records::{bolt_launch, branch, has, Newest, Places};
@@ -21,15 +27,24 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::follow::{changes, quoted, waits, Change, Followed, Told, What};
-use super::run::Clones;
-use super::{command_on, next_command, Host};
+use super::run::{words_of, Clones};
+use super::{command_on, moment, next_command, Host};
 use crate::events::{v5, Event};
-use crate::flume::{self, Launch, Place, Queued};
+use crate::flume::{self, Launch, MergeRequest, Place, Queued};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Runs};
 
 /// The kind of a bolt's base place, which Rollway's own plugin holds.
 const KIND: &str = "rollway/bolt";
+
+/// Why an ask is flume's to do and no command's to take back.
+const NO_NUMBER: &str =
+    "flume holds the ask by no number, so no command of Rollway's takes it back";
+
+/// How many times flume is asked to take an ask back until it says whether
+/// that came in time, and how long lies between two.
+const TRIES: u32 = 5;
+const TRIES_EVERY: Duration = Duration::from_secs(2);
 
 /// What Rollway knows of the bolts' places.
 #[derive(Default)]
@@ -46,6 +61,50 @@ pub(super) struct Bolts {
     /// The submission of each bolt whose merge is asked for, by the bolt's
     /// id: its number in the merge queue, and the branch that it lands on.
     submissions: BTreeMap<String, (String, Option<String>)>,
+    /// The id that flume's store holds of the launch of each bolt's place, by
+    /// the bolt's id, where it holds one.
+    launches: BTreeMap<String, String>,
+}
+
+/// The requests to merge that flume's store holds for a bolt's launch, each
+/// by its number.
+pub(super) struct Numbered {
+    launch: String,
+    held: Vec<MergeRequest>,
+}
+
+impl Numbered {
+    /// Those of the launch `launch`, or none where flume holds no ask of it
+    /// by a number: the launch has no id, or flume knows no `flume merge`.
+    fn of(run: &dyn Run, drive: &str, launch: Option<&str>) -> Result<Option<Numbered>, String> {
+        let Some(launch) = launch else {
+            return Ok(None);
+        };
+        let held = flume::merge_requests(run, drive)?;
+        Ok(held.map(|mut held| {
+            held.retain(|request| request.launch == launch);
+            let launch = launch.to_owned();
+            Numbered { launch, held }
+        }))
+    }
+
+    fn newest(&self) -> Option<&MergeRequest> {
+        self.held.iter().max_by_key(|request| request.number)
+    }
+
+    /// The newest, where flume still works for it.
+    pub(super) fn standing(&self) -> Option<&MergeRequest> {
+        self.newest().filter(|request| request.stands())
+    }
+
+    /// Whether the number of `ask` can be asked by no more: flume ended or
+    /// canceled that request, or holds a newer one.
+    fn is_spent(&self, ask: &MergeAsk) -> bool {
+        self.newest().is_some_and(|newest| {
+            newest.number > ask.number
+                || newest.number == ask.number && (newest.canceled || !newest.stands())
+        })
+    }
 }
 
 /// The record that `bolt` changed by `change`.
@@ -86,7 +145,8 @@ pub(super) fn followed(
 /// ask that the merge queue has not taken yet is not made twice. A
 /// submission that is withdrawn leaves the bolt unasked where `ask`, the
 /// newest ask that Rollway's store holds, was taken back or never reached
-/// flume. One that a person withdrew waits for the person.
+/// flume, which a count of submissions says only of a launch with no id. One
+/// that a person withdrew waits for the person.
 fn stage(place: &Place, ask: Option<&MergeAsk>) -> BoltStage {
     if place.is_unsubmitted() {
         return BoltStage::BranchCreated;
@@ -94,7 +154,8 @@ fn stage(place: &Place, ask: Option<&MergeAsk>) -> BoltStage {
     let withdrawn = place.submission.as_ref();
     let withdrawn = withdrawn.filter(|given| given.is_withdrawn());
     if let Some((given, ask)) = withdrawn.zip(ask) {
-        if ask.is_canceled || given.submits < ask.number {
+        let is_unknown = place.launch_id.is_none() && given.submits < ask.number;
+        if ask.is_canceled || is_unknown {
             return BoltStage::BranchCreated;
         }
     }
@@ -118,18 +179,20 @@ pub(super) fn as_told(mut place: Place, ask: Option<&MergeAsk>) -> Place {
 }
 
 /// The event `name` of the ask numbered `number` for the merge of `bolt` of
-/// `drive`, with the fields `more`. A drive with no cloud counts no attempts
-/// at a bolt's place, so its launch is that of its first.
+/// `drive`, with the fields `more`. Where `numbered` gives no launch, flume
+/// holds no id of it, and the event names the first.
 fn of_ask(
     name: &str,
     (drive, bolt): (&str, &Bolt),
+    numbered: Option<&Numbered>,
     number: i64,
     at: &str,
     more: Value,
 ) -> Result<Event, String> {
+    let launch = numbered.map(|numbered| numbered.launch.clone());
     let mut args = json!({
         "bolt": bolt.bolt,
-        "launch": bolt_launch(drive, &bolt.bolt, 1),
+        "launch": launch.unwrap_or_else(|| bolt_launch(drive, &bolt.bolt, 1)),
         "request_number": number,
         "at": at,
     });
@@ -142,44 +205,57 @@ fn of_ask(
 /// The ask for the merge of `bolt` of `drive` at `head`, where `ask` is the
 /// newest that the store holds, as the store holds it from then on and as
 /// its event; none where `ask` asks for that head already, and so is made
-/// again under its number.
+/// again under its number. One that flume ended, by a failure or a cancel,
+/// is made by the next number, past each that either store holds.
 pub(super) fn next_ask(
     of: (&str, &Bolt),
     ask: Option<&MergeAsk>,
+    numbered: Option<&Numbered>,
     head: &str,
     at: &str,
 ) -> Result<Option<(MergeAsk, Event)>, String> {
-    if ask.is_some_and(|ask| !ask.is_canceled && ask.head.as_deref() == Some(head)) {
+    let is_open = |ask: &MergeAsk| {
+        !ask.is_canceled && !numbered.is_some_and(|numbered| numbered.is_spent(ask))
+    };
+    if ask.is_some_and(|ask| is_open(ask) && ask.head.as_deref() == Some(head)) {
         return Ok(None);
     }
+    let held = numbered.and_then(Numbered::newest);
+    let last = held.map(|held| held.number).max(ask.map(|ask| ask.number));
     let next = MergeAsk {
-        number: ask.map_or(1, |ask| ask.number + 1),
+        number: last.unwrap_or(0) + 1,
         head: Some(head.to_owned()),
         is_canceled: false,
     };
     let name = v5::BoltMergeRequested::NAME;
-    let event = of_ask(name, of, next.number, at, json!({ "head": head }))?;
+    let event = of_ask(name, of, numbered, next.number, at, json!({ "head": head }))?;
     Ok(Some((next, event)))
 }
 
 /// The cancel of `ask`, the newest ask for the merge of `bolt` of `drive`, as
 /// the store holds the ask from then on and as its event; none where it was
-/// taken back already. An ask that the store does not hold is the first.
+/// taken back already. It is of the request that stands in flume, where one
+/// does. An ask that neither store holds is the first.
 pub(super) fn cancel_of(
     of: (&str, &Bolt),
     ask: Option<&MergeAsk>,
+    numbered: Option<&Numbered>,
     at: &str,
 ) -> Result<Option<(MergeAsk, Event)>, String> {
+    let standing = numbered.and_then(Numbered::standing);
+    let last = standing.map(|standing| standing.number);
+    let number = last.max(ask.map(|ask| ask.number)).unwrap_or(1);
+    let ask = ask.filter(|ask| ask.number == number);
     if ask.is_some_and(|ask| ask.is_canceled) {
         return Ok(None);
     }
     let canceled = MergeAsk {
-        number: ask.map_or(1, |ask| ask.number),
+        number,
         head: ask.and_then(|ask| ask.head.clone()),
         is_canceled: true,
     };
     let name = v5::BoltMergeCancelRequested::NAME;
-    let event = of_ask(name, of, canceled.number, at, json!({}))?;
+    let event = of_ask(name, of, numbered, canceled.number, at, json!({}))?;
     Ok(Some((canceled, event)))
 }
 
@@ -194,6 +270,19 @@ impl Bolts {
     pub(super) fn begin(&mut self) {
         self.refused.clear();
         self.submissions.clear();
+        self.launches.clear();
+    }
+
+    /// The requests to merge that flume's store holds for the launch of
+    /// `bolt`, as this pass knows the launch, or none where flume holds none
+    /// by a number.
+    pub(super) fn numbered(
+        &self,
+        run: &dyn Run,
+        (drive, bolt): (&str, &Bolt),
+    ) -> Result<Option<Numbered>, String> {
+        let launch = self.launches.get(&bolt.bolt).map(String::as_str);
+        Numbered::of(run, drive, launch)
     }
 
     /// What is known of the place of each open bolt of `standing`. flume is
@@ -252,14 +341,23 @@ impl Bolts {
                                 let submission = (id.to_owned(), target);
                                 self.submissions.insert(bolt.bolt.clone(), submission);
                             }
-                            stage(&place, runs.merge_asks.get(&bolt.bolt))
+                            if let Some(launch) = &place.launch_id {
+                                self.launches.insert(bolt.bolt.clone(), launch.clone());
+                            }
+                            let ask = runs.merge_asks.get(&bolt.bolt);
+                            match self.is_unknown(run, (drive, bolt), &place, ask) {
+                                Ok(true) => BoltStage::BranchCreated,
+                                Ok(false) => stage(&place, ask),
+                                Err(why) => {
+                                    self.not_known(bolt, &why);
+                                    stage(&place, ask)
+                                }
+                            }
                         }
                         // Its end is the next record of flume's store.
                         Ok(None) => BoltStage::MergeRequested,
                         Err(why) => {
-                            let why = format!("flume does not say where its merge stands: {why}");
-                            let change = change_of(bolt, What::NotRecorded).with_words(why);
-                            self.refused.insert(bolt.bolt.clone(), change);
+                            self.not_known(bolt, &why);
                             BoltStage::MergeRequested
                         }
                     }
@@ -274,8 +372,38 @@ impl Bolts {
         known
     }
 
+    /// Does nothing more of `bolt` in this pass, as flume does not say where
+    /// its merge stands because of `why`.
+    pub(super) fn not_known(&mut self, bolt: &Bolt, why: &str) {
+        let why = format!("flume does not say where its merge stands: {why}");
+        let change = change_of(bolt, What::NotRecorded).with_words(why);
+        self.refused.insert(bolt.bolt.clone(), change);
+    }
+
+    /// Whether `ask`, the newest for the merge of `bolt`, never reached
+    /// flume, whose place `place` shows an earlier submission withdrawn.
+    fn is_unknown(
+        &self,
+        run: &dyn Run,
+        of: (&str, &Bolt),
+        place: &Place,
+        ask: Option<&MergeAsk>,
+    ) -> Result<bool, String> {
+        let given = place.submission.as_ref();
+        let is_withdrawn = given.is_some_and(|given| given.is_withdrawn());
+        let Some(ask) = ask.filter(|ask| is_withdrawn && !ask.is_canceled) else {
+            return Ok(false);
+        };
+        let numbered = self.numbered(run, of)?;
+        Ok(numbered.is_some_and(|numbered| {
+            let newest = numbered.newest();
+            newest.is_none_or(|newest| newest.number < ask.number)
+        }))
+    }
+
     /// Asks flume for the place of `bolt`, which makes its branch or takes
-    /// the one that stands.
+    /// the one that stands. The launch has an id of its own, so that flume
+    /// takes each ask for the merge by a number.
     pub(super) fn start(
         &mut self,
         run: &dyn Run,
@@ -291,6 +419,7 @@ impl Bolts {
                 kind: KIND.to_owned(),
                 name: bolt.name.clone(),
                 recipient: recipient.map(str::to_owned),
+                id: Some(self.next_launch(drive, bolt)),
                 ..Launch::default()
             };
             flume::launch(run, &launch).map_err(|why| why.words)
@@ -311,21 +440,40 @@ impl Bolts {
         }
     }
 
-    /// Asks flume for the merge of `bolt`, whose ask Rollway's store holds.
+    /// The id of the next launch of the place of `bolt`: flume starts one
+    /// once for its id, so each that its records hold had another.
+    fn next_launch(&self, drive: &str, bolt: &Bolt) -> String {
+        let attempts = self.places.attempts(bolt, "");
+        let next = u32::try_from(attempts).unwrap_or(u32::MAX);
+        bolt_launch(drive, &bolt.bolt, next.saturating_add(1))
+    }
+
+    /// Asks flume for the merge of `bolt` by `ask`, which Rollway's store
+    /// holds: by its number and at its head, or, where flume takes no ask by
+    /// a number, by a retry of the submission.
     pub(super) fn request_merge(
         &mut self,
         run: &dyn Run,
-        bolt: &Bolt,
-        drive: &str,
+        (drive, bolt): (&str, &Bolt),
+        ask: &MergeAsk,
+        numbered: Option<&Numbered>,
         clones: &mut Clones,
     ) -> Option<Change> {
-        let asked = followed(bolt, drive, run, clones)
-            .and_then(|unit| flume::submit(run, &unit.folder, &unit.place));
-        match asked {
-            Ok(()) => {
-                let words = "each unit has ended, so Sluice is asked to merge it";
-                Some(change_of(bolt, What::MergeRequested).with_words(words))
+        let words = "each unit has ended, so Sluice is asked to merge it";
+        let asked = match numbered {
+            Some(Numbered { launch, .. }) => {
+                let asked = flume::merge(run, drive, launch, ask.number, ask.head.as_deref());
+                asked.and_then(|request| match request.refusal() {
+                    None => Ok(words.to_owned()),
+                    Some(why) => Err(why.to_owned()),
+                })
             }
+            None => followed(bolt, drive, run, clones)
+                .and_then(|unit| flume::submit(run, &unit.folder, &unit.place))
+                .map(|()| format!("{words}; {NO_NUMBER}")),
+        };
+        match asked {
+            Ok(words) => Some(change_of(bolt, What::MergeRequested).with_words(words)),
             Err(why) => {
                 let why = format!("flume did not take the ask for its merge: {why}");
                 let change = change_of(bolt, What::Waits).with_words(why);
@@ -349,22 +497,28 @@ impl Bolts {
         self.submissions.contains_key(&bolt.bolt)
     }
 
-    /// Asks the merge queue to take the submission of `bolt` out, whose
+    /// Has the submission of `bolt` taken out of the merge queue, whose
     /// newest ask `ask` was taken back in Rollway's store, and gives whether
     /// flume's store shows that it is out. Until it does, flume takes no
-    /// launch on the bolt's branch.
+    /// launch on the bolt's branch. flume takes it out where a request by a
+    /// number stands, and else the merge queue itself is asked.
     pub(super) fn take_back(
         &self,
         run: &dyn Run,
         (drive, bolt): (&str, &Bolt),
         ask: Option<&MergeAsk>,
+        numbered: Option<&Numbered>,
         clones: &mut Clones,
     ) -> Result<bool, String> {
-        let Some((id, target)) = self.submissions.get(&bolt.bolt) else {
-            return Ok(false);
-        };
         let unit = followed(bolt, drive, run, clones)?;
-        sluice::withdraw(run, &unit.folder, id, target.as_deref())?;
+        let standing = numbered.and_then(|each| Some((&each.launch, each.standing()?)));
+        if let Some((launch, standing)) = standing {
+            flume::merge(run, drive, launch, standing.number, None)?;
+        } else if let Some((id, target)) = self.submissions.get(&bolt.bolt) {
+            sluice::withdraw(run, &unit.folder, id, target.as_deref())?;
+        } else {
+            return Ok(false);
+        }
         let place = flume::status(run, &unit.folder, &unit.place)?;
         Ok(place.is_some_and(|place| stage(&place, ask) == BoltStage::BranchCreated))
     }
@@ -397,6 +551,123 @@ impl Bolts {
                 (bolt, close)
             })
             .collect()
+    }
+}
+
+/// What became of an ask for a bolt's merge that a command takes back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum TakenBack {
+    InTime,
+    /// The bolt merged first.
+    TooLate,
+    /// flume does not say yet which of the two it is.
+    Unsure,
+    /// The ask stands, for these words.
+    Cannot(String),
+}
+
+impl TakenBack {
+    /// What it means for the bolt, as a sentence with no end.
+    pub(super) fn words(&self) -> String {
+        match self {
+            TakenBack::InTime => {
+                "the ask for its merge was taken back in time, so it does not land by that ask"
+                    .to_owned()
+            }
+            TakenBack::TooLate => {
+                "its merge came before the ask for it was taken back, so it has landed".to_owned()
+            }
+            TakenBack::Unsure => "the ask for its merge is being taken back, and flume does not say yet whether that came in time".to_owned(),
+            TakenBack::Cannot(why) => {
+                format!("the ask for its merge stands, so it can still land: {why}")
+            }
+        }
+    }
+
+    /// The same as the field of a command's JSON.
+    pub(super) fn json(&self) -> Value {
+        let is_in_time = match self {
+            TakenBack::InTime => Some(true),
+            TakenBack::TooLate | TakenBack::Cannot(_) => Some(false),
+            TakenBack::Unsure => None,
+        };
+        json!({"taken_back": is_in_time, "words": self.words()})
+    }
+}
+
+/// Takes back the ask for the merge of `bolt`, for a command that has the
+/// bolt land no more, or not yet, on a drive with no cloud: first in
+/// Rollway's store and then in flume, which says whether it came in time.
+/// None where no ask stands.
+pub(super) async fn take_ask_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, String> {
+    let read = host.store.reading(|reading| {
+        let asks = reading.merge_asks()?;
+        Ok((reading.standing()?, reading.entered()?, asks))
+    });
+    let (standing, entered, asks) = read.await?;
+    let Some(ask) = asks.get(&bolt.bolt) else {
+        return Ok(None);
+    };
+    let (run, drive) = (&*host.run, host.store.drive().as_str());
+    let mut places = Places::default();
+    places.take(&flume::launches(run, drive, 0)?.records);
+    match places.newest(&standing, &entered, bolt) {
+        Newest::None | Newest::Dropped => return Ok(None),
+        Newest::Merged(..) => return Ok(Some(TakenBack::TooLate)),
+        Newest::Live(_) => {}
+    }
+    let unit = followed(bolt, drive, run, &mut Clones::default())?;
+    let Some(place) = flume::status(run, &unit.folder, &unit.place)? else {
+        // It ended since the read of the records, which say how at the next.
+        return Ok(Some(TakenBack::Unsure));
+    };
+    let numbered = Numbered::of(run, drive, place.launch_id.as_deref())?;
+    let numbered = numbered.as_ref();
+    let standing = numbered.and_then(|each| Some((&each.launch, each.standing()?)));
+    let Some((launch, standing)) = standing else {
+        let queued = place.submission.as_ref().and_then(|given| given.queued());
+        let is_queued = matches!(queued, Some((_, Queued::UnderTest | Queued::Other)));
+        let is_asked = is_queued && stage(&place, Some(ask)) == BoltStage::MergeRequested;
+        let is_asked = is_asked && !place.submission.is_some_and(|given| given.is_withdrawn());
+        return Ok(is_asked.then(|| TakenBack::Cannot(NO_NUMBER.to_owned())));
+    };
+    let at = moment((host.clock)());
+    if let Some((_, event)) = cancel_of((drive, bolt), Some(ask), numbered, &at)? {
+        host.store.write_all(&[event]).await.map_err(words_of)?;
+    }
+    for tries in 0..TRIES {
+        if tries > 0 {
+            tokio::time::sleep(TRIES_EVERY).await;
+        }
+        let request = flume::merge(run, drive, launch, standing.number, None)?;
+        match request.status() {
+            Some("canceled") => return Ok(Some(TakenBack::InTime)),
+            Some("merged") => return Ok(Some(TakenBack::TooLate)),
+            _ => {}
+        }
+    }
+    Ok(Some(TakenBack::Unsure))
+}
+
+/// What became of the ask for the merge of `bolt`, which was `taken` back
+/// before the bolt left the plan: a pass that read the plan before can have
+/// asked once more meanwhile, and that ask is taken back too.
+pub(super) async fn take_later_ask_back(
+    host: &Host,
+    bolt: &Bolt,
+    taken: Option<TakenBack>,
+) -> Option<TakenBack> {
+    let asks = host.store.reading(|reading| reading.merge_asks()).await;
+    let has_later = match &asks {
+        Ok(asks) => asks.get(&bolt.bolt).is_some_and(|ask| !ask.is_canceled),
+        Err(_) => false,
+    };
+    if taken != Some(TakenBack::InTime) || !has_later {
+        return taken;
+    }
+    match take_ask_back(host, bolt).await {
+        Ok(later) => later.or(taken),
+        Err(why) => Some(TakenBack::Cannot(why)),
     }
 }
 
@@ -558,5 +829,87 @@ mod tests {
         assert!(is_unasked(1, Some(ask(2, false))));
         assert!(!is_unasked(2, Some(ask(2, false))));
         assert!(!is_unasked(1, None));
+        // A launch with an id has its asks by number, which counts no
+        // submission.
+        let mut named = place(1);
+        named.launch_id = Some("lch-1".into());
+        assert_eq!(
+            stage(&named, Some(&ask(2, false))),
+            BoltStage::MergeRequested
+        );
+    }
+
+    /// The next ask goes by a number past each that either store holds,
+    /// unless the newest still stands for the same head; and a cancel is of
+    /// the request that stands.
+    #[test]
+    fn the_number_of_an_ask() {
+        const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const NEXT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let bolt = crate::commands::run::tests::bolt(1, "the-bolt");
+        let of = ("local", &bolt);
+        let numbered = |held: &[(i64, &str)]| Numbered {
+            launch: "lch-1".into(),
+            held: serde_json::from_value(json!(held
+                .iter()
+                .map(|(number, status)| json!({
+                    "launch": "lch-1", "request_number": number,
+                    "canceled": *status == "canceled", "statuses": [{"status": status}],
+                }))
+                .collect::<Vec<_>>()))
+            .unwrap(),
+        };
+        let ask = |number, is_canceled| MergeAsk {
+            number,
+            head: Some(HEAD.into()),
+            is_canceled,
+        };
+        let next = |ask: Option<MergeAsk>, held: &[(i64, &str)], head: &str| {
+            let next = next_ask(
+                of,
+                ask.as_ref(),
+                Some(&numbered(held)),
+                head,
+                "2026-12-12T10:00:00Z",
+            );
+            next.unwrap().map(|(next, event)| {
+                assert_eq!(event.args()["request_number"], next.number);
+                assert_eq!(event.args()["launch"], "lch-1");
+                next.number
+            })
+        };
+        assert_eq!(next(None, &[], HEAD), Some(1));
+        // Written, and flume was not asked, or has it.
+        assert_eq!(next(Some(ask(1, false)), &[], HEAD), None);
+        assert_eq!(next(Some(ask(1, false)), &[(1, "queued")], HEAD), None);
+        assert_eq!(next(Some(ask(1, false)), &[(1, "blocked")], HEAD), None);
+        assert_eq!(next(Some(ask(1, false)), &[(1, "queued")], NEXT), Some(2));
+        for over in ["failed", "rejected", "head-changed", "canceled"] {
+            assert_eq!(
+                next(Some(ask(1, false)), &[(1, over)], HEAD),
+                Some(2),
+                "{over}"
+            );
+        }
+        assert_eq!(next(Some(ask(1, true)), &[], HEAD), Some(2));
+        // A person asked by flume's own command.
+        assert_eq!(
+            next(Some(ask(1, false)), &[(1, "failed"), (4, "failed")], HEAD),
+            Some(5)
+        );
+        assert_eq!(next(None, &[(3, "canceled")], HEAD), Some(4));
+
+        let cancel = |ask: Option<MergeAsk>, held: &[(i64, &str)]| {
+            let cancel = cancel_of(
+                of,
+                ask.as_ref(),
+                Some(&numbered(held)),
+                "2026-12-12T10:00:00Z",
+            );
+            cancel.unwrap().map(|(canceled, _)| canceled.number)
+        };
+        assert_eq!(cancel(Some(ask(1, false)), &[(1, "queued")]), Some(1));
+        assert_eq!(cancel(Some(ask(1, true)), &[(1, "queued")]), None);
+        assert_eq!(cancel(Some(ask(1, true)), &[(2, "queued")]), Some(2));
     }
 }
