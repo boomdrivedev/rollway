@@ -404,7 +404,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 25] = [
+    let refusals: [(&str, Breaks); 26] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -463,6 +463,10 @@ fn each_refusal() {
         ("the unit show-the-tax waits for name-the-reader, which is of the bolt greetings and has not landed", |plan| {
             plan["work"]["units"][2]["waits"] = json!(["name-the-reader"]);
         }),
+        ("the unit greet-in-a-language waits for show-the-tax, which stands in no bolt and has not merged", |plan| {
+            plan["work"]["units"][0]["waits"] = json!(["show-the-tax"]);
+            plan["plan"]["places"][2]["bolt"] = json!(null);
+        }),
         ("the unit show-the-tax waits for nothing-at-all, which is no new unit", |plan| {
             plan["work"]["units"][2]["waits"] = json!(["nothing-at-all"]);
         }),
@@ -507,6 +511,45 @@ fn each_refusal() {
         }]);
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// A new chore that waits for another new chore: the file passes, and the
+/// proposal holds the two in no bolt, the one waiting for the other.
+#[test]
+fn a_chore_that_waits_for_a_chore() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut run = over_a_plan(&kit, &[RETRIES, PRICES]).await;
+        run.finds().await;
+        let chore = |name: &str, rule: &str, path: &str, waits: &[&str]| {
+            let mut unit = unit(name, &[rule], &[path], waits);
+            unit["kind"] = json!("chore");
+            unit
+        };
+        let plan = json!({
+            "work": {
+                "units": [
+                    chore("send-again", RETRIES, "src/send.rs", &["show-the-tax"]),
+                    chore("show-the-tax", PRICES, "src/price.rs", &[]),
+                ],
+                "made": [], "none": [], "missing": [],
+            },
+            "plan": {
+                "new_bolts": [],
+                "places": [place("send-again", None), place("show-the-tax", None)],
+                "bolts": [answer("mails", "keep")],
+                "beside": [],
+            },
+        });
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let (standing, _) = support::store(&kit).read().await.unwrap();
+        let units = standing.proposals.iter().flat_map(|made| &made.units);
+        let units: Vec<_> = units.collect();
+        let by = |name: &str| units.iter().find(|unit| unit.name == name).unwrap();
+        let (waits, waited) = (by("send-again"), by("show-the-tax"));
+        assert_eq!((&waits.bolt, &waited.bolt), (&None, &None));
+        assert_eq!(waits.waits, std::slice::from_ref(&waited.id));
     });
 }
 

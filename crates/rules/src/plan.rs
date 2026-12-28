@@ -258,11 +258,6 @@ impl Unit {
     pub fn beside(&self, other: &Unit) -> bool {
         self.bolt == other.bolt && self.repository == other.repository
     }
-
-    /// Whether this unit has a bolt, and `other` is in it.
-    pub fn shares_bolt(&self, other: &Unit) -> bool {
-        self.bolt.is_some() && self.beside(other)
-    }
 }
 
 impl Elaboration {
@@ -344,11 +339,12 @@ impl Plan {
         unit.state == UnitState::Merged && unit.bolt.as_ref().is_none_or(landed)
     }
 
-    /// Whether `unit` may wait for `waited`: a unit of its own bolt, or one
-    /// whose work has landed
+    /// Whether `unit` may wait for `waited`: a unit of its own bolt, a chore
+    /// where it is a chore of the same repository, whose merge is a landing,
+    /// or one whose work has landed
     /// (a-unit-can-wait-for-where-another-units-work-runs).
     pub fn may_wait(&self, unit: &Unit, waited: &Unit) -> bool {
-        unit.shares_bolt(waited) || self.has_landed(waited)
+        unit.beside(waited) || self.has_landed(waited)
     }
 
     /// Whether the base that `unit` starts on holds the work of `waited`,

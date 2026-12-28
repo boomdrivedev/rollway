@@ -627,8 +627,9 @@ impl<'a> One<'a> {
         }
     }
 
-    /// Each wait is on a unit of the same bolt. The plan of the run holds a
-    /// merged unit only while its bolt is open, so its work has not landed.
+    /// Each wait is on a unit of the same bolt, or of a chore on a chore. The
+    /// plan of the run holds a merged unit only while its bolt is open, so its
+    /// work has not landed.
     fn waits(&mut self) {
         for unit in self.units.clone() {
             let name = unit.unit.as_str();
@@ -654,15 +655,17 @@ impl<'a> One<'a> {
                     ));
                     continue;
                 };
-                if of.is_none() || of.as_deref() != bolt {
-                    let stands = of.map_or_else(
-                        || "stands in no bolt".to_owned(),
-                        |of| format!("is of the bolt {of}"),
-                    );
-                    self.say(format!(
-                        "the unit {name} waits for {wait}, which {stands} and has not landed: a unit waits only for one of its own bolt, so put {name} into that bolt"
-                    ));
+                if of.as_deref() == bolt {
+                    continue;
                 }
+                self.say(of.map_or_else(
+                    || format!(
+                        "the unit {name} waits for {wait}, which stands in no bolt and has not merged: a unit of a bolt waits only for one of its own bolt, so put both into one bolt or into none"
+                    ),
+                    |of| format!(
+                        "the unit {name} waits for {wait}, which is of the bolt {of} and has not landed: outside its own bolt, a unit waits only for work that has landed, so put {name} into that bolt"
+                    ),
+                ));
             }
         }
     }

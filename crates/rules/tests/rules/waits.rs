@@ -1,5 +1,6 @@
-//! What a unit may wait for: a unit of its own bolt, or one whose work has
-//! landed (a-unit-can-wait-for-where-another-units-work-runs). Each test is
+//! What a unit may wait for: a unit of its own bolt, a chore where it is a
+//! chore of the same repository, or one whose work has landed
+//! (a-unit-can-wait-for-where-another-units-work-runs). Each test is
 //! over `base`, a unit that merged into the open bolt `the-first`, beside
 //! `the-next`, an open bolt of the same repository with the unit `other`.
 
@@ -16,6 +17,7 @@ const NEXT: u8 = 0xb2;
 const BASE: u8 = 0xc1;
 const OTHER: u8 = 0xc2;
 const WAITS: u8 = 0xc3;
+const CHORE: u8 = 0xc4;
 
 fn id(n: u8) -> String {
     format!("{n:032x}")
@@ -39,6 +41,11 @@ fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Value {
 fn in_state(mut unit: Value, state: &str) -> Value {
     unit["state"] = json!(state);
     unit
+}
+
+/// A chore of the repository, in `state`.
+fn chore(state: &str) -> Value {
+    in_state(unit(CHORE, None, "chore", &[]), state)
 }
 
 /// The plan, with `more` beside its two units.
@@ -170,21 +177,58 @@ fn a_change_that_leaves_a_wait_on_an_open_bolt() {
     }
 }
 
-/// A chore has landed once it merged. One that is queued is waited for by
-/// none, another chore neither.
+/// A chore has landed once it merged, so a unit of a bolt and a chore of
+/// another repository wait for it only then.
 #[test]
 fn a_wait_on_a_chore() {
-    const CHORE: u8 = 0xc4;
-    let chore = |state| in_state(unit(CHORE, None, "chore", &[]), state);
-    for bolt in [Some(NEXT), None] {
-        let waits = proposed(unit(WAITS, bolt, "waits", &[CHORE]));
+    let in_bolt = unit(WAITS, Some(NEXT), "waits", &[CHORE]);
+    let mut elsewhere = unit(WAITS, None, "waits", &[CHORE]);
+    elsewhere["repository"] = json!(ELSEWHERE);
+    for (waits, ways) in [
+        (
+            in_bolt,
+            "which has not merged: put both into one bolt, or plan",
+        ),
+        (elsewhere, "which has not merged: plan"),
+    ] {
+        let waits = proposed(waits);
         let merged = &mut planned(&[chore("merged")]);
         takes(merged, "v1.ProposalMade", waits.clone());
-        let refusal = refuses(&planned(&[chore("queued")]), "v1.ProposalMade", waits);
-        assert_eq!(refusal.rule, Rule::WaitAcrossBolts);
-        let ways = "which has not merged: put both into one bolt, or plan";
-        assert!(refusal.words.contains(ways), "{}", refusal.words);
+        for state in ["queued", "started"] {
+            let refusal = refuses(&planned(&[chore(state)]), "v1.ProposalMade", waits.clone());
+            assert_eq!(refusal.rule, Rule::WaitAcrossBolts, "{state}");
+            assert!(refusal.words.contains(ways), "{}", refusal.words);
+        }
     }
+}
+
+/// A chore waits for a chore of its repository that is queued or runs, and
+/// its turn comes as that one merges, which is a landing. It waits for a unit
+/// of a bolt only once that bolt has landed.
+#[test]
+fn a_chore_that_waits() {
+    let waits = |on: u8| proposed(unit(WAITS, None, "waits", &[on]));
+    for state in ["queued", "started"] {
+        let standing = &mut planned(&[chore(state)]);
+        takes(standing, "v1.ProposalMade", waits(CHORE));
+    }
+
+    let held = in_state(unit(WAITS, None, "waits", &[CHORE]), "queued");
+    let mut standing = planned(&[chore("started"), held]);
+    let refusal = refuses(&standing, "v2.UnitStarted", start(WAITS));
+    assert_eq!(refusal.rule, Rule::WaitNotMerged);
+    let merged = json!({
+        "unit": id(CHORE), "branch": "main", "revision": "a".repeat(40), "at": AT,
+    });
+    takes(&mut standing, "v1.UnitMerged", merged);
+    takes(&mut standing, "v2.UnitStarted", start(WAITS));
+
+    let mut standing = planned(&[]);
+    let refusal = refuses(&standing, "v1.ProposalMade", waits(BASE));
+    assert_eq!(refusal.rule, Rule::WaitAcrossBolts);
+    assert_eq!(refusal.words, ways_on());
+    closes(&mut standing, FIRST);
+    takes(&mut standing, "v1.ProposalMade", waits(BASE));
 }
 
 /// A standing of an older build that holds such a wait gives its unit no turn

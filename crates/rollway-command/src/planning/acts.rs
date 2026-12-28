@@ -925,8 +925,7 @@ fn left_apart(standing: &Standing, work: &Work, units: &[ProposedUnit], act: &st
         for other in waits.iter().filter_map(waited) {
             let moves = unit.moved.into_iter().chain(other.moved);
             let mut questions: Vec<u32> = moves.collect();
-            let is_one_bolt = unit.bolt == other.bolt && unit.bolt != Placement::NoBolt;
-            if questions.is_empty() || is_one_bolt {
+            if questions.is_empty() || unit.bolt == other.bolt {
                 continue;
             }
             questions.extend(&asked);
