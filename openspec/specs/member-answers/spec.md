@@ -190,6 +190,15 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 - **WHEN** any field of a signed answer is changed and the answer is checked
 - **THEN** it does not count
 
+### Requirement: Only an act that follows its member's last act becomes the last
+
+An act SHALL become its member's last act only where it names this drive and names the member's last act before it, whether or not it then counts. A copy of an older act, and an act on another drive, SHALL change nothing of what the member's next act names.
+
+#### Scenario: A copy of an older act
+
+- **WHEN** a member answers one proposal and then sends a part of another back, and the store's order then holds a copy of the first answer and a yes to the part that names it
+- **THEN** each is passed over under `act-not-counted`, the part stays sent back, and the member's last act is the send back
+
 ### Requirement: An answer counts only by its member's own signature
 
 An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash as it stands, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
@@ -224,7 +233,7 @@ A key SHALL count for an act where it stood when the first head that holds the a
 
 #### Scenario: An act after its key was revoked
 
-- **WHEN** the ledger revoked a key after it held a head of the store's first 4 events, and the event numbered 5 is an answer by that key
+- **WHEN** the ledger revoked a key after it held a head of the store's first 4 events, and the event numbered 5 is an answer by that key that names its member's last act
 - **THEN** the answer does not count, and it is its member's last act still
 
 ### Requirement: The sheet gives the key of each answer that it gives

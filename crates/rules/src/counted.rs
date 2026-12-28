@@ -195,7 +195,11 @@ pub struct Checked {
     /// verify or the ledger never held the key.
     pub member: Option<String>,
     /// The act's hash where it is its member's last act from here on, by any
-    /// key that the ledger ever held for them, whether or not it counts.
+    /// key that the ledger ever held for them: only where it names this drive
+    /// and names the member's last act before it. So a copy of an older act,
+    /// or of an act on another drive, moves nothing. One that follows is the
+    /// last whether or not it counts, since the ledger can revoke the key of
+    /// an act that later ones already name.
     pub last_act: Option<String>,
     /// That it counts, or why not.
     pub counts: Result<(), String>,
@@ -308,7 +312,10 @@ fn signed_by(
         holder.ok_or_else(|| format!("the drive's ledger holds the key {by} for no member"))?;
     checked.member = Some(holder.member.clone());
     let is_of_the_form = args["format"] == signed::FORMAT;
-    if is_of_the_form {
+    let last = place.last_acts.get(&holder.member);
+    let follows = args["drive"] == place.drive.as_str()
+        && args["signers_last_act"].as_str() == last.map(String::as_str);
+    if is_of_the_form && follows {
         checked.last_act = Some(signed::act_hash(args));
     }
     holder
@@ -319,7 +326,7 @@ fn signed_by(
             drive: place.drive.clone(),
             before: place.number.saturating_sub(1),
             head: place.head.clone(),
-            signers_last_act: place.last_acts.get(&holder.member).cloned(),
+            signers_last_act: last.cloned(),
         };
         return signed::check(standing, name, args, &log);
     }

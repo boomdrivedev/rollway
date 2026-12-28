@@ -142,16 +142,50 @@ impl Store {
             "notes": "",
             "at": "2026-12-10T10:00:00Z",
         });
-        let maker = Maker {
+        let yes = made(
+            &self.standing,
+            "ProposalAnswered",
+            own,
+            &self.maker(drive, last),
+        );
+        signed(key, yes.unwrap())
+    }
+
+    /// The answer `answer` to the part of `owner` of the proposal `n`, which
+    /// names `last` as its member's last act, signed by `key`.
+    fn of_part(
+        &self,
+        n: u8,
+        owner: &str,
+        answer: &str,
+        last: Option<String>,
+        key: &SoftKey,
+    ) -> Value {
+        let units = self.standing.part_yes_units(&id(n), Some(owner), 0);
+        let units = units.filter(|_| answer == "approved").unwrap_or_default();
+        let own = json!({
+            "proposal": id(n),
+            "owner": owner,
+            "answer": answer,
+            "changes": 0,
+            "units": units,
+            "notes": "",
+            "at": "2026-12-10T10:00:00Z",
+        });
+        let maker = self.maker(DRIVE, last);
+        let args = made(&self.standing, "ProposalPartAnswered", own, &maker);
+        signed(key, args.unwrap())
+    }
+
+    fn maker(&self, drive: &str, last: Option<String>) -> Maker {
+        Maker {
             drive: drive.to_owned(),
             read_up_to: ReadUpTo {
                 number: self.number,
                 head: head(self.number),
             },
             signers_last_act: last,
-        };
-        let yes = made(&self.standing, "ProposalAnswered", own, &maker).unwrap();
-        signed(key, yes)
+        }
     }
 }
 
@@ -161,11 +195,13 @@ fn signed(key: &SoftKey, mut args: Value) -> Value {
 }
 
 const YES: &str = "v5.ProposalAnswered";
+const PART: &str = "v5.ProposalPartAnswered";
 
 /// Ada signs with her first key and then with her second: the second act
-/// counts where it names the first by its hash, and not where it names none.
-/// Her first key counts for no act that the ledger did not hold before it
-/// was revoked, though such an act is her last act still.
+/// counts where it names the first by its hash, and not where it names none,
+/// and then it is not her last act either. Her first key counts for no act
+/// that the ledger did not hold before it was revoked, though such an act that
+/// names her last act is her last act still.
 #[test]
 fn one_member_with_two_keys() {
     let [first, second, sams] = keys();
@@ -175,7 +211,8 @@ fn one_member_with_two_keys() {
 
     let forgets = store.yes(2, DRIVE, None, &second);
     store.passes_over(YES, &forgets, "the act does not count");
-    let after = store.yes(2, DRIVE, Some(act_hash(&forgets)), &first);
+    assert_eq!(store.last_acts[ADA], act_hash(&yes));
+    let after = store.yes(2, DRIVE, Some(act_hash(&yes)), &first);
     store.passes_over(YES, &after, "revoked the key");
     assert_eq!(store.last_acts[ADA], act_hash(&after));
 
@@ -195,15 +232,15 @@ fn one_member_with_two_keys() {
 fn a_yes_that_is_not_the_members_own() {
     let [_, key, _] = keys();
     let mut store = Store::new();
-    // Each yes whose signature verifies is Ada's last act from then on.
+    // A yes of another drive is not Ada's last act on this one.
     let elsewhere = store.yes(1, "d1", None, &key);
     store.passes_over(YES, &elsewhere, "signed for the drive");
-    let last = Some(act_hash(&elsewhere));
+    assert_eq!(store.last_acts.get(ADA), None);
 
-    let mut other_words = store.yes(1, DRIVE, last.clone(), &key);
+    let mut other_words = store.yes(1, DRIVE, None, &key);
     other_words["notes"] = json!("Another's.");
     store.passes_over(YES, &other_words, "signature does not verify");
-    let mut other_proposal = store.yes(1, DRIVE, last.clone(), &key);
+    let mut other_proposal = store.yes(1, DRIVE, None, &key);
     other_proposal["proposal"] = json!(id(2));
     store.passes_over(YES, &other_proposal, "signature does not verify");
 
@@ -212,7 +249,7 @@ fn a_yes_that_is_not_the_members_own() {
     store.passes_over(YES, &of_no_member, "for no member");
     let no_touch = store.yes(1, DRIVE, None, &SoftKey::new(Made::Plain, 2));
     store.passes_over(YES, &no_touch, "its person present");
-    let mut unread = store.yes(1, DRIVE, last.clone(), &key);
+    let mut unread = store.yes(1, DRIVE, None, &key);
     unread["signature"] = json!("yes");
     store.passes_over(YES, &unread, "not an SSH signature");
 
@@ -227,8 +264,45 @@ fn a_yes_that_is_not_the_members_own() {
         "no act of the form",
     );
 
-    let yes = store.yes(1, DRIVE, last, &key);
+    let yes = store.yes(1, DRIVE, None, &key);
     assert_eq!(store.takes(YES, &yes), Ok(()));
+}
+
+/// Ada answers one proposal, approves a part of another and sends that part
+/// back. A copy of her first answer and then one of her yes, which anybody can
+/// put into the log again, move nothing: the part stays sent back, and her
+/// next act names her send back.
+#[test]
+fn a_copy_of_an_older_act() {
+    let [_, key, sams] = keys();
+    let mut store = Store::new();
+    let parts = json!({
+        "proposal": id(2), "change": 0,
+        "parts": [{
+            "owner": ADA, "intents": [], "bolts": [id(0xb2)], "units": [id(0xc2)],
+        }],
+        "at": "2026-12-10T09:10:00Z",
+    });
+    assert_eq!(store.takes("v5.ProposalPartsSet", &parts), Ok(()));
+    let first = store.yes(1, DRIVE, None, &key);
+    assert_eq!(store.takes(YES, &first), Ok(()));
+    let back = store.of_part(2, ADA, "sent-back", Some(act_hash(&first)), &key);
+    assert_eq!(store.takes(PART, &back), Ok(()));
+    let sent_back = store.standing.clone();
+
+    // The yes that she took back named her first answer too.
+    let yes = store.of_part(2, ADA, "approved", Some(act_hash(&first)), &key);
+    for (name, copy) in [(YES, &first), (PART, &yes), (YES, &first), (PART, &yes)] {
+        store.passes_over(name, copy, "the act does not count");
+        assert_eq!(store.last_acts[ADA], act_hash(&back));
+    }
+    assert_eq!(store.standing, sent_back);
+
+    // Another member's act stands beside hers, and hers goes on from her own.
+    let sams_back = store.of_part(2, ADA, "sent-back", None, &sams);
+    assert_eq!(store.takes(PART, &sams_back), Ok(()));
+    let again = store.of_part(2, ADA, "approved", Some(act_hash(&back)), &key);
+    assert_eq!(store.takes(PART, &again), Ok(()));
 }
 
 /// A proposal that changed after its member read it takes no yes to what it

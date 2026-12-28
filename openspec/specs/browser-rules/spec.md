@@ -72,7 +72,7 @@ The caller of `judge_event` SHALL give the standing before the event, the drive,
 
 #### Scenario: A revoked key
 
-- **WHEN** the ledger revoked a key after it held a head of the store of size 4, and an act numbered 5 that the key signed is judged
+- **WHEN** the ledger revoked a key after it held a head of the store of size 4, and an act numbered 5 that the key signed and that names its member's last act is judged
 - **THEN** the verdict refuses it under `act-not-counted`, and names the act's hash as its member's last act
 
 ### Requirement: Text that the rules cannot read is refused with its reason
