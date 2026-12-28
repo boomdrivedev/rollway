@@ -53,6 +53,12 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `accepted`, `rejected`, `withdrawn` or `superseded`. A host that gives none
 /// of them has no rule `later`.
 ///
+/// A drive's broker gives `older_than_broker` as `true` for each rule whose yes
+/// is older than itself, and for each `sent-back` entry of `units` whose send
+/// back is. Such a rule starts nothing by itself, whatever its intents, and is
+/// `later` until `a-member-asks`. So is a rule that only such send backs name.
+/// A host that does not give it is read as one that says `false`.
+///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
 /// }], "rules": [{ "rule", "repository", "is" }] }`: `start` is what a
 /// planning run is started for now, empty while one goes on, and `is` is
@@ -62,10 +68,10 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `a-waiting-proposal-has-ended` or `a-member-asks`, or as
 /// `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each rule of
 /// the same elaboration that still waits for its answer. A send back starts its
-/// run also while its rules are `later`. The host gives a
-/// brief the `boom_point` of a repository only where no rule is `later`
-/// there. Throws an `Error` whose words say why where the
-/// text cannot be read.
+/// run also while its rules are `later`, unless it is older than the broker.
+/// The host gives a brief the `boom_point` of a repository only where no rule
+/// is `later` there. Throws an `Error` whose words say why where the text
+/// cannot be read.
 #[wasm_bindgen]
 pub fn waiting(given: &str) -> Result<String, JsError> {
     crate::waiting::waiting_json(given).map_err(|words| JsError::new(&words))
