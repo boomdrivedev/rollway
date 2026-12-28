@@ -858,12 +858,20 @@ fn launch_of(
     folder: PathBuf,
     recipient: Option<&str>,
 ) -> Launch {
+    let mut rules: Vec<String> = Vec::new();
+    for claim in &unit.claims {
+        // flume refuses a launch that names one rule twice.
+        if !rules.contains(claim) {
+            rules.push(claim.clone());
+        }
+    }
     Launch {
         drive: drive.to_owned(),
         repository: folder,
         kind: unit.kind.clone(),
         name: unit.name.clone(),
         base: base(standing, unit),
+        rules,
         brief: unit_brief(standing, unit, drive, serves),
         recipient: recipient.map(str::to_owned),
         take_up: None,
@@ -1167,7 +1175,7 @@ pub(super) mod tests {
 mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
-    use crate::commands::support::id;
+    use crate::commands::support::{id, CLAIM};
 
     fn launch(plan: &Plan, unit: &Unit) -> Launch {
         let folder = PathBuf::from("/clones/rollway");
@@ -1201,9 +1209,34 @@ mod launches {
                 repository: "/clones/rollway".into(),
                 kind: "change".into(),
                 name: "first".into(),
+                rules: vec![CLAIM.into()],
                 ..Launch::default()
             }
         );
+    }
+
+    /// The launch of a unit names each claim of that unit once, in the
+    /// unit's order, and no claim of another unit of its bolt.
+    #[test]
+    fn the_rules_of_a_units_launch() {
+        const B: &str = "b-rule@0123456789ab";
+        const A: &str = "a-rule@ba9876543210";
+        let of = |claims: &[&str]| {
+            let mut held = unit(1, Some(1), "first", &[]);
+            held.claims = claims.iter().map(|&claim| claim.to_owned()).collect();
+            let other = unit(2, Some(1), "second", &[]);
+            let plan = plan(vec![bolt(1, "the-bolt")], vec![held, other]);
+            launch(&plan, &plan.standing.plan.units[0])
+        };
+        let two = of(&[B, A]);
+        assert_eq!(two.rules, [B, A]);
+        assert!(
+            two.brief.contains(B) && two.brief.contains(A),
+            "{}",
+            two.brief
+        );
+        assert_eq!(of(&[B, A, B]).rules, [B, A]);
+        assert_eq!(of(&[]).rules, [""; 0]);
     }
 
     /// The launch of a unit with no bolt names no base.
@@ -1568,12 +1601,13 @@ mod scripts {
         }
 
         /// Scripts `answer` to the launch of the unit named `name` of `kind`
-        /// from `base`, with `brief`.
+        /// from `base`, with `rules` and `brief`.
         pub(super) fn launch(
             &self,
             name: &str,
             kind: &str,
             base: Option<&str>,
+            rules: &[&str],
             brief: &str,
             answer: Said,
         ) {
@@ -1582,6 +1616,9 @@ mod scripts {
             asked.extend(["--repository", CLONE, "--kind", kind, "--name", name]);
             if let Some(base) = base {
                 asked.extend(["--base", base]);
+            }
+            for rule in rules {
+                asked.extend(["--rule", rule]);
             }
             asked.push(&brief);
             self.0.script("flume", &asked, answer);
@@ -1627,7 +1664,7 @@ mod pass {
     };
     use super::*;
     use crate::commands::support::{
-        self, approved, id, logged, made_bolt, no_bolt, unit, write, PLACE, ROLLWAY,
+        self, approved, id, logged, made_bolt, no_bolt, unit, write, CLAIM, PLACE, ROLLWAY,
     };
 
     const OTHER_PLACE: &str = "5e884898da28047151d0e56f8dc62927";
@@ -1655,7 +1692,14 @@ mod pass {
     /// `name`, a change of `the-bolt`, in the place `place`.
     fn takes(flume: &Flume, n: u8, name: &str, place: &str) {
         let brief = brief_of(n, name, "the-bolt");
-        flume.launch(name, "change", Some("bolt/the-bolt"), &brief, took(place));
+        flume.launch(
+            name,
+            "change",
+            Some("bolt/the-bolt"),
+            &[CLAIM],
+            &brief,
+            took(place),
+        );
     }
 
     /// The events that the store logged past the plan's two, a proposal's
@@ -1854,7 +1898,7 @@ mod pass {
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
             let brief = brief_of_no_bolt(1, "tidy");
-            flume.launch("tidy", "chore", None, &brief, took(PLACE));
+            flume.launch("tidy", "chore", None, &[], &brief, took(PLACE));
             let start = launched(20, PLACE, "tidy", "flume/chore@2", "trunk");
             flume.holds(5, 20, &[start]);
             let answer = run(&mut host, None).await.unwrap();
@@ -1933,7 +1977,7 @@ mod pass {
             let why = "no branch bolt/new-bolt stands";
             let brief = brief_of(2, "branchless", "new-bolt");
             let base = Some("bolt/new-bolt");
-            flume.launch("branchless", "change", base, &brief, refused(why));
+            flume.launch("branchless", "change", base, &[CLAIM], &brief, refused(why));
             let start = launched(20, PLACE, "first", CHANGE, "bolt/the-bolt");
             flume.holds(5, 20, &[start]);
 
@@ -1975,7 +2019,7 @@ mod pass {
             takes(&flume, 2, "second", OTHER_PLACE);
             let why = "no recipient is found";
             let brief = brief_of_no_bolt(3, "tidy");
-            flume.launch("tidy", "chore", None, &brief, refused(why));
+            flume.launch("tidy", "chore", None, &[], &brief, refused(why));
             let start = launched(40, OTHER_PLACE, "second", CHANGE, "bolt/the-bolt");
             flume.holds(31, 40, &[start]);
 
@@ -2015,7 +2059,7 @@ mod fails {
     use super::scripts::{based, brief_of, host, launched, refused, took, CLONE};
     use super::*;
     use crate::commands::printed;
-    use crate::commands::support::{approved, id, logged, made_bolt, unit, PLACE};
+    use crate::commands::support::{approved, id, logged, made_bolt, unit, CLAIM, PLACE};
     use crate::drive::local;
     use crate::store::open::tests::{
         accounts, attach, attach_as_written, build, folders, ROLLWAYS, UNLISTED,
@@ -2114,11 +2158,7 @@ mod fails {
                 "subject": "Each act has a maker.", "state": "in_progress",
             }]});
             let gives = kit::Answer::code(0).stdout(gives.to_string());
-            flume.0.script(
-                "boom",
-                &["show", crate::commands::support::CLAIM, "--json"],
-                gives,
-            );
+            flume.0.script("boom", &["show", CLAIM, "--json"], gives);
             let _ = run(&mut host, None).await;
             let calls = flume.0.calls();
             let launch = calls
@@ -2144,7 +2184,7 @@ mod fails {
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
-            flume.launch("first", "change", base, &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
             flume.read(5, refused("the store is held"));
             let answer = run(&mut host, None).await.unwrap();
             let [lost] = &answer.json["unrecorded"].as_array().unwrap()[..] else {
@@ -2162,7 +2202,7 @@ mod fails {
             let flume = super::scripts::Flume(unheld);
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
-            flume.launch("first", "change", base, &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
             flume.holds(5, 6, &[]);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["unrecorded"][0]["name"], "first");
@@ -2217,7 +2257,7 @@ mod fails {
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
-            flume.launch("first", "change", base, &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
             let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");
             flume.holds(5, 20, &[start]);
             let read = Arc::new(Mutex::new(Vec::new()));

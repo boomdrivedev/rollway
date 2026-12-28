@@ -2467,6 +2467,49 @@ mod tests {
         });
     }
 
+    /// The launch of a bolt names no rule, and the launch of each of its
+    /// units names that unit's claim alone, once.
+    #[test]
+    fn the_rules_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let mut first = unit(&id(0xc1), Some(&bolt), "first", &[]);
+            first["claims"] = json!(["b-rule@0123456789ab"]);
+            let mut second = unit(&id(0xc2), Some(&bolt), "second", &[]);
+            second["claims"] = json!(["a-rule@ba9876543210"]);
+            let bolts = [made_bolt(&bolt, "the-bolt")];
+            approved(&host, id(0xa1), &bolts, &[first, second]).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("change--second", &[Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            done(followed(&mut host).await.1);
+
+            let calls = world.calls("launch");
+            let after = |call: &[String], option: &str| -> Vec<String> {
+                let pairs = call.windows(2).filter(|pair| pair[0] == option);
+                pairs.map(|pair| pair[1].clone()).collect()
+            };
+            let mut rules: Vec<_> = calls
+                .iter()
+                .map(|call| (after(call, "--name").concat(), after(call, "--rule")))
+                .collect();
+            rules.sort();
+            let of = |name: &str, rules: &[&str]| {
+                let rules = rules.iter().map(|&rule| rule.to_owned());
+                (name.to_owned(), rules.collect::<Vec<_>>())
+            };
+            assert_eq!(
+                rules,
+                [
+                    of("first", &["b-rule@0123456789ab"]),
+                    of("second", &["a-rule@ba9876543210"]),
+                    of("the-bolt", &[]),
+                ]
+            );
+        });
+    }
+
     /// A unit whose first submission fails is sent back with Sluice's
     /// words, and lands on its second.
     #[test]

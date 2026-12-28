@@ -89,6 +89,10 @@ pub struct Launch {
     /// The branch to start from, or none for the repository's default
     /// branch.
     pub base: Option<String>,
+    /// The rules that the work must keep, each as `<name>@<version>`: flume
+    /// gives their text to the stages that ask for it, and reads none from
+    /// the brief.
+    pub rules: Vec<String>,
     pub brief: String,
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
@@ -643,6 +647,9 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     if let Some(base) = &launch.base {
         command.args(["--base", base]);
     }
+    for rule in &launch.rules {
+        command.args(["--rule", rule]);
+    }
     // In one argument, so that a brief that begins with a hyphen is no
     // option.
     if !launch.brief.is_empty() {
@@ -751,6 +758,7 @@ mod tests {
             kind: "change".into(),
             name: "the-unit".into(),
             base: Some("bolt/the-bolt".into()),
+            rules: vec!["b-rule@0123456789ab".into(), "a-rule@ba9876543210".into()],
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
             take_up: Some("a".repeat(40)),
@@ -758,7 +766,8 @@ mod tests {
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base and no recipient.
+    /// launch with every field, and one with no base, no rule and no
+    /// recipient.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -768,6 +777,7 @@ mod tests {
         launch(&script, &a_launch()).unwrap_err();
         let plain = Launch {
             base: None,
+            rules: Vec::new(),
             recipient: None,
             take_up: None,
             ..a_launch()
@@ -795,6 +805,10 @@ mod tests {
         let whole = [
             "--base",
             "bolt/the-bolt",
+            "--rule",
+            "b-rule@0123456789ab",
+            "--rule",
+            "a-rule@ba9876543210",
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
