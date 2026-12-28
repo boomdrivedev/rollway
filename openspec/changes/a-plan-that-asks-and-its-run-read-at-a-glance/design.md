@@ -63,6 +63,8 @@ nothing is asked. In the plan the unit stands after those at work, with the hold
 as its note and two lines at most of the reason under it; `rollway show` gives
 the reason whole and, where a question is held, the question with no command.
 Where Flume was slow, the hold is not known, and the words of a slow Flume stand.
+Where only the place's one line came, which names neither who holds it nor until
+when, it reads `on hold`.
 
 `Line::waits` counts the state `held`, so a follow reads the whole status of a
 place that is held, by the rule that it has for a place that waits.
@@ -160,7 +162,9 @@ A length reads `40 s`, `3 min 40 s` or `1 h 5 min`.
 
 **The title** is `sheet::title_of` of the unit's words, and the bolt's goal for a
 bolt and its fix. `Followed` holds it from the plan, so no read is added. A title
-line stands where the unit differs from that of the last record.
+line stands where the unit differs from that of the last record. The time is the
+host's time of day on a clock of 12 hours with no half of the day, since a person
+reads it beside the others.
 
 **What an agent does** follows its stage: `propose` and `plan` read `plans`,
 `code` and `apply` read `writes`, any other `works`. The start of a stage gives
@@ -170,7 +174,9 @@ submission before it, its number being Flume's `submits` plus one, as a word up
 to `tenth` and then a figure; and else `a Claude goes on`.
 
 **The heading** is the run's own, printed once before its first record in a
-terminal with color, from the units of the plan that have not ended.
+terminal with color, from the units of the plan that have not ended. The record
+of a submission that failed comes before that of the agent that mends it, where
+one look finds both.
 
 **The live line** counts places by what the last look gave of them: `3 at work
 for 13 min, 1 asks you, 1 asks an agent, 1 on hold`. A count of none is left out. Where none works,
@@ -188,7 +194,7 @@ each submission that Flume says failed.
 - `not_run`: `check-openspec failed: could not run, <words>`.
 - `failed_by`: `check-fast failed: cli:test failed, which it needs`.
 - neither: `check-static failed`, and under it `why:` with the `sluice wait <id>`
-  that shows it.
+  that shows it, once for a submission, under the last such check.
 
 The reason of a check that ran is in its output, and to pick a line of it would
 be a guess (`a-figure-a-tool-cannot-measure-is-absent-with-its-reason`). Once
@@ -201,7 +207,8 @@ do in the JSON.
 A run writes `Change` with `shown` beside its fields. `watch.rs` takes `shown`
 out before it prints a line as JSON, and draws the text from both. A line of an
 older run has none, and its unit is named by its name. The live line of a window
-is counted from the same lines.
+is counted from the same lines. The heading's counts lie in a line that has an
+empty `doing` too, which a window of an older version passes over.
 
 ### 7. The proof
 
