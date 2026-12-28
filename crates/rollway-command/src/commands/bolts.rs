@@ -23,10 +23,12 @@ use weir_resident::children::Run;
 
 use super::follow::{changes, quoted, waits, Change, Followed, Told, What};
 use super::places::Endings;
+use super::record::Asks;
 use super::run::Clones;
 use super::{next_command, Host};
 use crate::events::{v5, Event};
-use crate::flume::{self, Launch, Place, Queued};
+use crate::flume::{self, Hold, Launch, Place, Queued};
+use crate::sheet::title_of;
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Runs};
 
@@ -60,9 +62,14 @@ pub(super) struct Bolts {
     pub(super) endings: Option<Endings>,
 }
 
+/// What a person calls `bolt`: its goal.
+pub(super) fn goal_of(bolt: &Bolt) -> String {
+    bolt.goal.trim().trim_end_matches('.').to_owned()
+}
+
 /// The record that `bolt` changed by `change`.
 pub(super) fn change_of(bolt: &Bolt, change: What) -> Change {
-    Change::of(&bolt.repository, &branch(&bolt.name), change)
+    Change::of(&bolt.repository, &branch(&bolt.name), change).titled(goal_of(bolt))
 }
 
 /// The place of `bolt` in its repository's clone.
@@ -74,6 +81,8 @@ pub(super) fn followed(
     Ok(Followed {
         repository: bolt.repository.clone(),
         name: branch(&bolt.name),
+        title: goal_of(bolt),
+        heading: None,
         place: flume::place_name(KIND, &bolt.name),
         id: None,
         folder: clones.folder(run, &bolt.repository)?,
@@ -480,8 +489,17 @@ pub(super) struct Stands {
     pub(super) said: Vec<Change>,
     /// The head of its branch, where flume gives it.
     pub(super) head: Option<String>,
-    /// Whether its own place waits for the person.
+    /// Whether its own place waits for the person: not where it is on hold,
+    /// nor where its agent asks a role.
     pub(super) is_for_a_person: bool,
+    /// The hold that covers the next move of its own place.
+    pub(super) hold: Option<Hold>,
+    /// The role that its own agent asks.
+    pub(super) role: Option<String>,
+    /// The hold of a fix of it.
+    pub(super) fix_hold: Option<Hold>,
+    /// The role that the agent of a fix of it asks.
+    pub(super) fix_role: Option<String>,
     pub(super) is_under_test: bool,
     /// Whether the merge queue sent it back.
     pub(super) is_sent_back: bool,
@@ -496,10 +514,18 @@ impl Stands {
     fn of(unit: &Followed, place: &Place) -> Stands {
         let queued = place.submission.as_ref().and_then(|given| given.queued());
         let queued = queued.map(|(_, queued)| queued);
+        let waits = waits(unit, place).map(|waits| waits.shown);
+        let hold = waits.as_ref().and_then(|waits| waits.hold.clone());
+        let role = match waits.as_ref().and_then(|waits| waits.asks.as_ref()) {
+            Some(Asks::Role(role)) => Some(role.clone()),
+            _ => None,
+        };
         Stands {
             said: Vec::new(),
             head: place.head.clone(),
-            is_for_a_person: waits(unit, place).is_some(),
+            is_for_a_person: waits.is_some() && hold.is_none() && role.is_none(),
+            hold,
+            role,
             is_under_test: queued == Some(Queued::UnderTest),
             is_sent_back: matches!(queued, Some(Queued::Failed(_))) && !place.is_unsubmitted(),
             ..Stands::default()
@@ -559,6 +585,8 @@ pub(super) fn unit_stands(
     let unit = Followed {
         repository: unit.repository.clone(),
         name: unit.name.clone(),
+        title: title_of(&unit.words, &unit.name),
+        heading: None,
         place: flume::place_name(&unit.kind, &unit.name),
         id: None,
         folder,
@@ -595,7 +623,10 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
         match flume::status(run, folder, place) {
             Ok(Some(place)) => {
                 return Some(Stands {
-                    said: waits(unit, &place).into_iter().collect(),
+                    said: waits(unit, &place)
+                        .into_iter()
+                        .filter(|waits| waits.shown.hold.is_none())
+                        .collect(),
                     ..Stands::of(unit, &place)
                 })
             }
@@ -603,6 +634,13 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
             Err(why) if flume::is_slow(&why) => unanswered.status = true,
             Err(why) => return refused(why),
         }
+    }
+    if line.is_held() {
+        // The line says neither who holds it nor until when.
+        return Some(Stands {
+            hold: Some(Hold::default()),
+            ..Stands::default()
+        });
     }
     line.waits().then(|| Stands {
         said: vec![Change {
@@ -645,11 +683,14 @@ pub(super) fn merge_stands(
     };
     let mut stands = Stands::of(&unit, &place);
     stands.said = changes(&mut Told::default(), &unit, &place, &[], (host.clock)());
+    stands.said.retain(|change| change.shown.hold.is_none());
     for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
         stands.is_mended = true;
         if let Some(fix) = place_stands(run, &unit.fix(fix), unanswered) {
             stands.is_fix_asking |= fix.is_for_a_person;
             stands.said.extend(fix.said);
+            stands.fix_hold = stands.fix_hold.or(fix.hold);
+            stands.fix_role = stands.fix_role.or(fix.role);
         }
     }
     Some(stands)

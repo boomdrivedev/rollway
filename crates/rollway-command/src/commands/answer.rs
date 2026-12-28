@@ -354,11 +354,9 @@ pub async fn answer(
     } else {
         Statements::default()
     };
-    let look = Look {
-        answering: Some((answering.given(), judged.owner.as_deref())),
-        ..Look::of(host, &id, full)
-    };
-    let sheet = sheet::drawn(
+    let given_by = Some((answering.given(), judged.owner.as_deref()));
+    let look = Look::of(host, standing, &id, full, given_by);
+    let mut sheet = sheet::drawn(
         standing,
         &id,
         &columns,
@@ -393,19 +391,24 @@ pub async fn answer(
         // The sheet's first line asks it.
         String::new()
     } else {
-        format!("{} ", outcome_words(after, &id, changes))
+        outcome_words(after, &id, changes)
     };
-    let key_words = if full {
-        format!("The key {fingerprint} signs it now.")
+    let does = if full {
+        format!("{does}The key {fingerprint} signs it now.")
     } else {
-        "Your key signs it now.".to_owned()
+        does
     };
     let mut also = Page::new();
     starts.ask(&mut also);
-    let mut signs = Page::new();
-    signs.blank();
-    signs.push(Words::new(Weight::Plain, format!("{does}{key_words}")));
-    let told: Vec<Page> = std::iter::once(also).chain(sheet).chain([signs]).collect();
+    if !does.is_empty() {
+        let mut signs = Page::new();
+        signs.blank();
+        signs.push(Words::new(Weight::Plain, does));
+        // The sheet's end, which says what the touch of the key gives, stays
+        // the last.
+        sheet.insert(sheet.len().saturating_sub(1), signs);
+    }
+    let told: Vec<Page> = std::iter::once(also).chain(sheet).collect();
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
     let event = judged.signed(host, &head, &[], signer.as_ref(), given, &told)?;
@@ -424,6 +427,7 @@ pub async fn answer(
         answer: Answer {
             pages: Vec::new(),
             json: args,
+            record: None,
         },
         run: None,
         see: None,
@@ -694,10 +698,12 @@ mod tests {
             assert_eq!(keys.signatures(), 1);
             let told = flat(&keys.told());
             assert!(told.starts_with(&flat("Build these 2 units?\n")), "{told}");
-            assert!(
-                told.ends_with(&flat(&format!("\n{proposal}\n\nYour key signs it now.\n"))),
-                "{told}"
-            );
+            let end = "waits for you  Touch your key to approve.\n\
+                       \x20 Ctrl-C leaves, and nothing changes.\n\
+                       \x20 Every word that the agents get: rollway show --full\n\
+                       \x20 Not like this: rollway send-back, or rollway drop\n";
+            assert!(told.ends_with(&flat(end)), "{told}");
+            assert!(!told.contains(&proposal), "{told}");
             assert_eq!(
                 answer.text(),
                 flat("Yes, signed at 3:51 PM. 2 units start now.\nSee it: rollway run --follow\n")
@@ -803,9 +809,9 @@ mod tests {
     #[test]
     fn a_yes_names_the_earlier_units_that_it_starts() {
         for (own, runs, asked, words) in [
-            (3, "nothing", "Your yes also starts 2 units that you approved before: Mend the gate, sweep up.\nBuild these 3 units?\n", "5 units start now, 2 of them from before."),
-            (1, "run", "Build this unit?\n", "1 unit starts now."),
-            (1, "cloud", "Build this unit?\n", "The cloud starts 1 unit."),
+            (3, "nothing", "Your yes also starts 2 units that you approved before: Mend the gate, sweep up.\nBuild these 3 units?   3 points, because you asked\n", "5 units start now, 2 of them from before."),
+            (1, "run", "Build this unit?   1 point, because you asked\n", "1 unit starts now."),
+            (1, "cloud", "Build this unit?   1 point, because you asked\n", "The cloud starts 1 unit."),
         ] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, keys, path) = host_with_key(&kit);
@@ -1138,7 +1144,7 @@ mod tests {
             assert_eq!(answer.json["starts"], 0);
             assert_eq!(answer.json["next"], json!(["rollway show"]));
             assert!(flat(&keys.told()).contains(&flat(&format!(
-                "Build this unit?\nyou answer the part of {ADA}: first\n"
+                "Build this unit?   3 points, because you asked\nyou answer the part of {ADA}: first\n"
             ))));
             assert!(flat(&keys.told()).contains(&flat(&format!(
                 "The plan does not change with it, and the proposal then waits on the part of {SAM}."
@@ -1161,7 +1167,9 @@ mod tests {
             .returned();
             assert_eq!(second.json["state"], "approved");
             let told = flat(&keys.told());
-            let opens = format!("Build this unit?\nyou answer the part of {SAM}: second\n");
+            let opens = format!(
+                "Build this unit?   3 points, because you asked\nyou answer the part of {SAM}: second\n"
+            );
             let told = &told[told.find(&flat(&opens)).unwrap()..];
             let first = format!(
                 "  the part of {ADA}   approved\n    units: first\n    notes: Keep it small.\n  the part of {SAM}   waiting\n    units: second\n"

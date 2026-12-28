@@ -35,6 +35,8 @@ pub mod ask;
 mod bolts;
 pub mod follow;
 mod idle;
+#[cfg(test)]
+mod made_up;
 mod places;
 pub mod plan;
 mod planned;
@@ -42,6 +44,7 @@ pub mod planning;
 pub mod policy;
 pub mod proposals;
 pub mod propose;
+pub mod record;
 pub mod run;
 pub mod show;
 pub mod signing;
@@ -130,6 +133,9 @@ impl Vars {
 pub struct Answer {
     pub pages: Vec<Page>,
     pub json: Value,
+    /// The record that it is of a run, which a terminal with color draws in
+    /// the place of the pages, or none of another answer.
+    pub record: Option<Box<follow::Change>>,
 }
 
 impl Answer {
@@ -137,6 +143,7 @@ impl Answer {
         Answer {
             pages: vec![page],
             json,
+            record: None,
         }
     }
 

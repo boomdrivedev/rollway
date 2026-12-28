@@ -185,6 +185,8 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
         repository: asked.repository.clone(),
         place: flume::place_name(KIND, &name),
         name: "planning".to_owned(),
+        title: String::new(),
+        heading: Some(HEADING.to_owned()),
         id: Some(place.store_id),
         folder,
         given: Some(Given {
@@ -194,6 +196,9 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
     };
     Ok((answer, run))
 }
+
+/// What stands above the records of a planning run in a terminal.
+const HEADING: &str = "Your plan is being made";
 
 /// Waits until the proposal of the planning run `run` stands, says each
 /// stage of the run, what its agent does and what it asks of the person on
@@ -245,11 +250,11 @@ pub async fn wait(host: &mut Host, screen: &mut Screen, run: &Followed) -> Outco
             }
             Err(_) => {}
         }
-        say(screen, &said);
+        say(screen, &host.clock, &said);
         look = next_look(look, !said.is_empty() || look.is_zero());
         let line = || {
             let told = failed.is_none().then_some(&told);
-            told.and_then(|told| told.last_line((host.clock)(), begun.elapsed()))
+            told.and_then(|told| told.now().line((host.clock)(), begun.elapsed()))
         };
         if screen.stopped_within(look, &line).await {
             return Ok(stopped(host));
@@ -1714,7 +1719,8 @@ mod tests {
         use weir_resident::kit::Setup;
 
         use super::*;
-        use crate::commands::support::{id, no_bolt, records, PLACE};
+        use crate::commands::record::Scroll;
+        use crate::commands::support::{id, no_bolt, records, tagged, PLACE};
 
         const RUN: &str = "plan--ask-1";
 
@@ -1722,6 +1728,8 @@ mod tests {
             Followed {
                 repository: REPOSITORY.to_owned(),
                 name: "planning".to_owned(),
+                title: String::new(),
+                heading: Some(HEADING.to_owned()),
                 place: RUN.to_owned(),
                 id: Some(PLACE.to_owned()),
                 folder: "/clones/trial-repo".into(),
@@ -1787,13 +1795,67 @@ mod tests {
                     said,
                     "walk      planning  Rollway works\n\
                      answer    planning  a Claude plans, with the rule the-greeting-names-its-reader\n\
-                     answer    planning  a Claude wrote: docs: answer the questions\n\
-                     answer    planning  a Claude is done, 1 commit in 0s\n\
+                     answer    planning  wrote: docs: answer the questions\n\
+                     answer    planning  done, 1 commit in 0 s\n\
                      propose   planning  Rollway works\n"
                 );
                 assert!(answer.text().starts_with(&flat("the plan is here:\n\n")));
-                let next = "approve it with your key: rollway approve\n";
+                let next = "Approve it with your key: rollway approve\n\
+                            Not like this: rollway send-back, or rollway drop\n";
                 assert!(answer.text().ends_with(&flat(next)), "{}", answer.text());
+            });
+        }
+
+        /// A terminal with color gives the wait under one line, with the time
+        /// and what is done, and names no stage of the run.
+        #[test]
+        fn an_ask_in_a_terminal() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                world.0.lock().unwrap().branch = vec![(WROTE, "docs: answer the questions")];
+                let walked = ("main.walk#1/1", "delivered", Some("base"));
+                let answers = ("main.answer#1/1", "begun", None);
+                let answered = ("main.answer#1/1", "delivered", Some(WROTE));
+                let proposes = ("main.propose#1/1", "begun", None);
+                let steps = [
+                    stages(&[("main.walk#1/1", "begun", None)], "rollway", "base"),
+                    stages(&[walked, answers], "claude", "base"),
+                    stages(&[walked, answered, proposes], "rollway", WROTE),
+                    Step::Is(json!({"statechart": {"over": true}})),
+                ];
+                world.goes(RUN, &steps);
+                host.run = Box::new(world);
+                support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let (mut screen, told) = screen(pending());
+                wait(&mut host, &mut screen, &run()).await.unwrap();
+                let mut scroll = Scroll::at(None);
+                let told = told.lock().unwrap();
+                let records = told.iter().filter_map(|answer| answer.record.as_ref());
+                let pages: Vec<_> = records.map(|record| scroll.page(record)).collect();
+                let shown = tagged(&pages, 80);
+                let (first, rest) = shown.trim_start().split_once('\n').unwrap();
+                assert!(first.starts_with("<dim>"), "{shown}");
+                assert!(
+                    first.ends_with("</>  <bold>Your plan is being made</>"),
+                    "{shown}"
+                );
+                assert_eq!(
+                    shown.matches("Your plan is being made").count(),
+                    1,
+                    "{shown}"
+                );
+                for says in [
+                    "Rollway works",
+                    "a Claude plans",
+                    "wrote: docs:",
+                    "done, 1 commit",
+                ] {
+                    assert!(rest.contains(says), "{says}: {shown}");
+                }
+                for stage in ["walk", "propose", "planning", "main."] {
+                    assert!(!shown.contains(stage), "{stage}: {shown}");
+                }
             });
         }
 

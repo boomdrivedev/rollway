@@ -11,20 +11,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
-use super::super::bolts::Stands;
+use super::super::bolts::{goal_of, Stands};
 use super::super::follow::SLOW_WORK;
 use super::super::unit::word_for;
 use super::super::PLAN;
 use super::{left_in, line, units_of, with_no_bolt};
+use crate::flume::Hold;
 use crate::pages;
 use crate::passed;
-use crate::sheet::{asked_of, title_of};
+use crate::sheet::{asked_of, first_two, short, start_of, title_of, with_no_empty_line};
 use crate::store::acts::Acts;
 use crate::store::drive_store::{MergedBolt, MergedUnit};
 use crate::store::tables::PassedOver;
 
 /// How many columns the words of what waits take before its command.
 const LABEL: usize = 32;
+
+/// How many columns stand before the reason of a hold, which is under its
+/// unit's title.
+const REASON: usize = 4;
 
 /// What the facts are found from.
 pub(super) struct Given<'a> {
@@ -78,6 +83,8 @@ struct Line {
     state: State,
     title: String,
     note: String,
+    /// Why it is on hold, whole.
+    reason: Option<String>,
     need: Need,
 }
 
@@ -86,6 +93,8 @@ struct Line {
 enum Need {
     Person,
     Nothing,
+    /// The end of a hold, or the answer of a role.
+    Another,
     Turn,
     Later,
 }
@@ -101,6 +110,7 @@ impl Line {
             state,
             title: title.to_owned(),
             note: note.into(),
+            reason: None,
             need,
         }
     }
@@ -110,6 +120,23 @@ impl Line {
         Line {
             need: Need::Turn,
             ..Line::new(State::Next, title, note)
+        }
+    }
+
+    /// The line of one on hold.
+    fn held(title: &str, hold: &Hold) -> Line {
+        Line {
+            need: Need::Another,
+            reason: hold.reason.clone(),
+            ..Line::new(State::Next, title, hold.line())
+        }
+    }
+
+    /// The line of one whose agent asks `role`.
+    fn asks(title: &str, role: &str) -> Line {
+        Line {
+            need: Need::Another,
+            ..Line::new(State::Next, title, format!("asks {role}"))
         }
     }
 }
@@ -122,11 +149,6 @@ struct Waits {
     merges: Vec<(String, String)>,
     unverified: Vec<(String, String)>,
     left: Vec<(String, String)>,
-}
-
-/// The name of `repository`, `<owner>/<name>`, with no owner.
-fn short(repository: &str) -> &str {
-    repository.rsplit('/').next().unwrap_or(repository)
 }
 
 /// The title of `unit`.
@@ -199,7 +221,11 @@ impl Given<'_> {
                 let Some(stands) = self.stands.get(&unit.id) else {
                     return Some(Line::new(State::AtWork, &title, "at work"));
                 };
-                if stands.is_sent_back && stands.is_for_a_person {
+                if let Some(hold) = &stands.hold {
+                    Line::held(&title, hold)
+                } else if let Some(role) = &stands.role {
+                    Line::asks(&title, role)
+                } else if stands.is_sent_back && stands.is_for_a_person {
                     let words = "A merge came back".to_owned();
                     waits.merges.push((words, self.show(unit)));
                     Line::new(State::Failed, &title, "came back")
@@ -243,7 +269,7 @@ impl Given<'_> {
         if !plan.has_ended_units(&bolt.bolt) {
             return None;
         }
-        let goal = bolt.goal.trim().trim_end_matches('.');
+        let goal = &goal_of(bolt);
         let stands = self.stands.get(&bolt.bolt);
         let of = |is: fn(&Stands) -> bool| stands.is_some_and(is);
         let first = units_of(plan, &bolt.bolt).into_iter().next()?;
@@ -259,10 +285,19 @@ impl Given<'_> {
             let words = format!("Send this to main? {goal}");
             waits.yeses.push((words, self.yes(bolt, head)));
             Line::new(State::Waits, goal, "asks for your yes")
+        } else if let Some(hold) = stands.and_then(|stands| stands.hold.as_ref()) {
+            Line::held(goal, hold)
         } else if of(|stands| stands.is_fix_asking) {
             let words = "An agent asks a question".to_owned();
             waits.questions.push((words, self.show(first)));
             Line::new(State::Waits, goal, "asks you")
+        } else if let Some(hold) = stands.and_then(|stands| stands.fix_hold.as_ref()) {
+            Line::held(goal, hold)
+        } else if let Some(role) = stands.and_then(|stands| {
+            let own = stands.role.as_ref();
+            stands.fix_role.as_ref().or(own)
+        }) {
+            Line::asks(goal, role)
         } else if of(|stands| stands.is_mended) {
             Line::new(State::AtWork, goal, "came back, and an agent mends it")
         } else if of(|stands| stands.is_sent_back || stands.is_for_a_person) {
@@ -307,19 +342,12 @@ impl Given<'_> {
     /// command that approves it.
     fn proposals(&self) -> Vec<(String, String)> {
         let proposals = &self.standing.proposals;
-        let waiting: Vec<_> = proposals.iter().filter(|each| each.waits()).collect();
-        let yes = |id: &str| {
-            if waiting.len() == 1 {
-                return "rollway approve".to_owned();
-            }
-            let names_it = |start: &&str| {
-                let mut named = proposals.iter();
-                !named.any(|other| other.proposal != id && other.proposal.starts_with(start))
-            };
-            let mut starts = (4..id.len()).filter_map(|end| id.get(..end));
-            format!("rollway approve {}", starts.find(names_it).unwrap_or(id))
+        let yes = |id: &str| match start_of(self.standing, id) {
+            Some(start) => format!("rollway approve {start}"),
+            None => "rollway approve".to_owned(),
         };
-        let asked = waiting.iter().map(|each| {
+        let waiting = proposals.iter().filter(|each| each.waits());
+        let asked = waiting.map(|each| {
             let question = asked_of(self.standing, each);
             (question, (self.on_drive)(&yes(&each.proposal)))
         });
@@ -438,15 +466,8 @@ impl Glance {
             }
             add(&mut lines, with_no_bolt(plan, Some(repository)), &mut waits);
             lines.sort_by_key(|line| line.need);
-            let same = named
-                .iter()
-                .filter(|other| short(other) == short(repository));
             repositories.push(Repository {
-                name: if same.count() > 1 {
-                    (*repository).to_owned()
-                } else {
-                    short(repository).to_owned()
-                },
+                name: short(repository, &named).to_owned(),
                 lines,
                 done: given.done(repository),
             });
@@ -509,8 +530,8 @@ impl Glance {
         !self.waits.is_empty() || repositories.any(|each| !each.lines.is_empty())
     }
 
-    /// The plan's page.
-    pub(super) fn page(&self) -> Page {
+    /// The plan's page, for `look`, by which it finds what two lines hold.
+    pub(super) fn page(&self, look: &weir_terminal::Look) -> Page {
         let mut page = self.begun();
         if !self.is_left() {
             page.blank();
@@ -537,6 +558,10 @@ impl Glance {
             page.push(repository.heading());
             for line in &repository.lines {
                 page.push(Item::new(line.state, &line.title).note(&line.note).inset(2));
+                let reason = line.reason.as_deref().unwrap_or_default();
+                let two = first_two(reason, REASON, look);
+                let reason = two.unwrap_or_else(|| with_no_empty_line(reason));
+                pages::add(&mut page, Weight::Plain, REASON, &reason);
             }
         }
         if !self.over.is_empty() {

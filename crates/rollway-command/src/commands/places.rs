@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,8 +28,9 @@ use super::follow::{Change, Followed};
 use super::planned::Answered;
 use super::Host;
 use crate::commits;
-use crate::flume::{self, Line, Place, STATUS_FOR};
+use crate::flume::{self, FailedChecks, Line, Place, Queued, STATUS_FOR};
 use crate::programs::Programs;
+use crate::sluice;
 
 /// How long a look waits for a read that it began: a flume that is not busy
 /// answers within it, and the look then says what the read gave.
@@ -267,7 +269,9 @@ impl Reading {
         let known = known
             .filter(|(line, at)| line.goes_on() || at.elapsed() < AGAIN)
             .map(|(line, _)| line);
-        let read = tokio::task::spawn_blocking(move || read(&*run, &until, &unit, known.as_ref()));
+        let failed = self.place.as_ref().and_then(|place| place.failed.clone());
+        let read =
+            tokio::task::spawn_blocking(move || read(&*run, &until, &unit, known.as_ref(), failed));
         #[cfg(test)]
         let read = {
             let late = super::follow::world::late();
@@ -310,12 +314,15 @@ impl Reading {
 }
 
 /// Reads the place of `unit`, whose last status was read at the line
-/// `known`; none where flume holds none.
+/// `known`; none where flume holds none. `failed` holds the checks of the
+/// failed submission that sluice was asked for last, which it is asked for
+/// once.
 fn read(
     run: &dyn Run,
     halt: &Halt,
     unit: &Followed,
     known: Option<&Line>,
+    failed: Option<FailedChecks>,
 ) -> Result<Option<Given>, String> {
     let (folder, place) = (&unit.folder, &unit.place);
     let Some(line) = flume::line(run, halt, STATUS_FOR, folder, place)? else {
@@ -329,12 +336,42 @@ fn read(
             place: None,
         }));
     }
-    let place = flume::status_within(run, halt, STATUS_FOR, folder, place)?;
+    let mut place = flume::status_within(run, halt, STATUS_FOR, folder, place)?;
+    if let Some(place) = &mut place {
+        place.failed = failed_of(run, halt, folder, place, failed);
+    }
     Ok(place.map(|place| Given {
         line,
         head: None,
         place: Some(place),
     }))
+}
+
+/// The checks that failed the submission of `place`, or none where none
+/// failed: those of `known`, where it is of that submission, else as sluice
+/// gives them. It is of no check where sluice does not give any.
+fn failed_of(
+    run: &dyn Run,
+    halt: &Halt,
+    folder: &Path,
+    place: &Place,
+    known: Option<FailedChecks>,
+) -> Option<FailedChecks> {
+    let given = place.submission.as_ref()?;
+    let (submission, queued) = given.queued()?;
+    if !matches!(queued, Queued::Failed(_)) {
+        return None;
+    }
+    if known
+        .as_ref()
+        .is_some_and(|known| known.submission == submission)
+    {
+        return known;
+    }
+    Some(FailedChecks {
+        submission: submission.to_owned(),
+        checks: sluice::failed(run, halt, folder, submission, given.target()),
+    })
 }
 
 /// The branch of the place `place`, its name `<kind>--<name>` or its

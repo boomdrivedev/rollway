@@ -15,7 +15,9 @@
 //!
 //! On a drive with no cloud, flume says where the merge of a bolt whose units
 //! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person. flume's record of a
+//! the agent of each started unit waits for from a person. A place that a role
+//! holds back asks nothing, and the plan says who holds it, until when and why
+//! (each-wait-names-whom-or-what-it-waits-on). flume's record of a
 //! unit's launch gives the priority that the unit was launched with. Where
 //! approved work is left there and nothing runs it, that is the first of what
 //! waits for the person ([`super::idle`]).
@@ -99,7 +101,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let page = if is_done {
         glance.done_page()
     } else {
-        glance.page()
+        glance.page(&host.look)
     };
     let mut json = as_json(&standing, &approvals, &merged, &stands, &over, &client);
     if unanswered.is_any() {
