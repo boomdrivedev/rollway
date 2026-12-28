@@ -323,19 +323,20 @@ function partStates(entry) {
 // Each answer of the table of cases, judged by the module, leaves its
 // proposal in the state that the module's `proposed` gives of the standing
 // it leaves, with its parts as `part_standings` gives them. A part sent
-// back leaves its proposal waiting, since it waits on the planner and its
-// repositories stay in a waiting proposal
+// back takes the other part's yes away, so that part waits again, and leaves
+// its proposal waiting, since it waits on the planner and its repositories
+// stay in a waiting proposal
 // (a-proposal-takes-a-yes-for-each-owners-part;
 // a-repository-is-in-at-most-one-waiting-proposal).
 const answers = [
   ["the-first-of-two-yeses.json", ["waiting", "waiting"], "waiting", ["approved", "waiting"]],
   ["the-last-yes.json", ["approved", "waiting"], "approved", ["approved", "approved"]],
-  ["one-part-sent-back.json", ["approved", "waiting"], "waiting", ["approved", "sent-back"]],
+  ["one-part-sent-back.json", ["approved", "waiting"], "waiting", ["waiting", "sent-back"]],
   ["each-part-dropped.json", ["dropped", "waiting"], "dropped", ["dropped", "dropped"]],
   ["a-proposal-sent-back.json", ["waiting"], "sent-back", ["waiting"]],
 ];
 
-describe("the module's proposed reading gives the state that each answer leaves", () => {
+describe("the module's readings give the state that each answer leaves, and a no takes every yes away", () => {
   for (const [file, partsBefore, state, partsAfter] of answers) {
     test(file, () => {
       const { standing, act } = read(file);

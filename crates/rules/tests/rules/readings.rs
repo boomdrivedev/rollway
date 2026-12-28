@@ -76,7 +76,8 @@ fn part_states(entry: &Value) -> Vec<&str> {
 /// with its parts as `part_standings` gives them: a proposal whose parts
 /// wait, one with a yes and a part that waits, each part approved, one
 /// part sent back, each part dropped, and a proposal sent back whole. A
-/// part sent back leaves its proposal waiting, since it waits on the
+/// part sent back takes the other part's yes away, so that part waits again,
+/// and leaves its proposal waiting, since it waits on the
 /// planner and its repositories stay in a waiting proposal
 /// (a-proposal-takes-a-yes-for-each-owners-part;
 /// a-repository-is-in-at-most-one-waiting-proposal).

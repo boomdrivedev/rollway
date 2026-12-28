@@ -282,7 +282,7 @@ Each entry of the module's `proposed` SHALL hold as `repositories` the repositor
 #### Scenario: A part sent back
 
 - **WHEN** a JavaScript host gives the module's `proposed` the standing that the module's `judge` leaves at a send back of one part of a proposal beside a part with a yes
-- **THEN** the entry's `state` is `waiting`, as the rules leave the proposal, and the module's `part_standings` gives that part as `sent-back`
+- **THEN** the entry's `state` is `waiting`, as the rules leave the proposal, and the module's `part_standings` gives that part as `sent-back` and the other part as `waiting`, its yes taken away
 
 ### Requirement: The module reads where each part of each proposal stands
 
