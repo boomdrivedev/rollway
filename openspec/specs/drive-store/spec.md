@@ -176,12 +176,12 @@ Each opening of a store SHALL read the drive's ledger first. A drive that an acc
 
 ### Requirement: A drive that no account names counts by its computer's own ledger
 
-A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. Until Rollway reads that ledger, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive and that the computer's own ledger is not read yet. A yes there counts once it is.
+A drive that no account names SHALL have its own host's ledger, and no key of Rollway's settings SHALL stand in for it. `timber init` makes that ledger. Until Rollway reads it, no act of a member counts on such a drive, and each refusal SHALL say that no account names the drive, name `timber init`, and say that the computer's own ledger is not read yet (`timbers-key-store-decides-which-key-signs@3c79a1fb881d`). A yes there counts once it is.
 
 #### Scenario: A yes on the drive local
 
 - **WHEN** a member approves a proposal of the drive `local`, which no account names, with the key that Rollway's settings name
-- **THEN** the command is refused before a touch, saying that no account names the drive and that the computer's own ledger is not read yet
+- **THEN** the command is refused before a touch, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
 
 ### Requirement: A ledger whose head is refused is not read
 
@@ -222,7 +222,7 @@ Where the drive's ledger does not read, no act of a member SHALL count, each SHA
 #### Scenario: A host with no copy of the ledger
 
 - **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a host whose own ledger Rollway does not read, and Rollway's settings name the key
-- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that no account names the drive and that the computer's own ledger is not read yet
+- **THEN** the store opens, the proposal waits, and the yes is passed over under `act-not-counted`, saying that no account names the drive, that `timber init` makes the computer's own ledger, and that Rollway does not read it yet
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 

@@ -45,7 +45,7 @@ use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 
 /// Why the ledger of a drive that no account names holds no key.
-pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, and Rollway does not read that one yet";
+pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, which `timber init` makes, and Rollway does not read that one yet";
 
 /// The domain of the origin of each head that the cloud signs.
 const HEADS_DOMAIN: &str = "boomdrive.dev";
