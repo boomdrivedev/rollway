@@ -106,12 +106,21 @@ In versions 3 to 5, `plan` SHALL be a stage of one agent whose `model` is `opus`
 
 ### Requirement: Version 5 asks its open questions once, before the plan
 
-In version 5, the prompt of `plan` SHALL have its agent read first, and then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), before it writes the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. Each answer SHALL stand in the outcome of each unit that needs it, in the person's own words, and a question that the person left open SHALL go into `missing`. The statechart SHALL be that of version 4, since a stop for an answer moves no state and counts against no bound of it.
+In version 5, the prompt of `plan` SHALL have its agent read first, then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), and then write the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. The statechart SHALL be that of version 4, since a stop for an answer moves no state and counts against no bound of it.
 
 #### Scenario: The statechart of version 5
 
 - **WHEN** the statecharts of `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** they are the same, state for state
+
+### Requirement: In version 5 an answer stands in the plan
+
+In version 5, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, in the person's own words, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome.
+
+#### Scenario: One answer given and one question left open
+
+- **WHEN** the person answers one question of the set and leaves another open
+- **THEN** the outcome of each unit that needs the answer holds it in the person's words, and `missing` names the open question with each unit that needs it
 
 ### Requirement: Versions 3 to 5 answer changed work with a small model
 
