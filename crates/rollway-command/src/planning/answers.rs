@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use super::change::over;
 use super::commit::{path, ANSWERS, SETTLED};
+use super::kinds::why_left_out;
 use super::walk::{record_name, Ask, Question, Questions};
 
 /// An answer to a question that asks where a claim's unit goes.
@@ -119,7 +120,7 @@ pub enum Kind {
     UnitDiffers,
     /// A new bolt that two answers give two goals.
     BoltDiffers,
-    /// A kind that the brief does not name.
+    /// A kind that the question does not give.
     KindUnknown,
     /// A bolt with no goal that names no open bolt, or a wait or a unit
     /// that names no unit.
@@ -632,14 +633,18 @@ fn draft(
     let number = question.question;
     let repository = question.repository.as_str();
     let known_kind = |kind: &str, unit: &str, clashes: &mut Vec<Clash>| {
-        let known = brief.kinds.iter().any(|named| named == kind);
+        let known = question.kinds.iter().any(|named| named == kind);
         if !known {
+            let why = why_left_out(&question.left_out, kind).map_or_else(
+                || "which the brief does not name: it names".to_owned(),
+                |why| format!("and {why}; the kinds are"),
+            );
             clashes.push(Clash::new(
                 Kind::KindUnknown,
                 [number],
                 format!(
-                    "the answer to question {number} gives the unit {unit} of {repository} the kind {kind:?}, which the brief does not name: it names {}",
-                    brief.kinds.join(", ")
+                    "the answer to question {number} gives the unit {unit} of {repository} the kind {kind:?}, {why} {}",
+                    question.kinds.join(", ")
                 ),
             ));
         }

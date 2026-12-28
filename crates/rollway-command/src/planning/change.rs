@@ -19,6 +19,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::answers::{Checked, Named, NewBolt, NewUnit, Placement, Wait, Work};
 use super::find::{Found, Is};
 use super::given::unit_name;
+use super::kinds::why_left_out;
 use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
 use super::paths::shares;
 use crate::sheet::{title_of, MISSING_FOR};
@@ -467,11 +468,16 @@ impl<'a> One<'a> {
                     "the outcome of {name} has {count} characters: a unit's words are at most {LONGEST}, so say only what is so once it is done"
                 ));
             }
-            if !self.against.brief.kinds.contains(&unit.kind) {
+            let runs = self.against.found.runs(&self.plan.repository);
+            let kinds = runs.map_or(&self.against.brief.kinds, |runs| &runs.kinds);
+            if !kinds.contains(&unit.kind) {
+                let left_out = runs.map_or(&[][..], |runs| &runs.left_out);
+                let why = why_left_out(left_out, &unit.kind);
+                let why = why.map_or_else(String::new, |why| format!("{why}; "));
                 self.say(format!(
-                    "{what} has the kind {:?}: the kinds are {}",
+                    "{what} has the kind {:?}: {why}the kinds are {}",
                     unit.kind,
-                    self.against.brief.kinds.join(", ")
+                    kinds.join(", ")
                 ));
             }
             if !rollway_rules::plan::on_scale(unit.points) {

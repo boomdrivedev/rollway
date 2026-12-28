@@ -108,7 +108,35 @@ async fn over_a_plan(kit: &Kit, rules: &[&str]) -> Run3 {
     run_on(kit, folder, rules, boom(&[], "none@000000000000"))
 }
 
+/// The kinds that flume holds for a repository, each with why it would not
+/// run there.
+type Holds<'a> = &'a [(&'a str, Option<&'a str>)];
+
+/// A flume that runs both kinds of the tests' briefs.
+const RUNS: Holds<'static> = &[("flume/change@14", None), ("flume/chore@2", None)];
+
+/// A flume beside `programs` that holds `kinds` for the clone of `folder`.
+fn holds(programs: &Scripted, folder: &Path, kinds: Holds<'_>) {
+    let kinds = kinds
+        .iter()
+        .map(|(kind, refused)| json!({"kind": kind, "lands": true, "refused": refused}));
+    let bound = json!({"status": {"repositories": [{"kinds": kinds.collect::<Vec<_>>()}]}});
+    programs.script("flume", &asks_kinds(folder), gives(&bound));
+}
+
+/// The arguments by which a run asks flume for the kinds of `folder`.
+fn asks_kinds(folder: &Path) -> [&str; 5] {
+    let folder = folder.to_str().unwrap();
+    ["status", "--binding", "--json", "--repository", folder]
+}
+
 fn run_on(kit: &Kit, folder: PathBuf, rules: &[&str], boom: Scripted) -> Run3 {
+    holds(&boom, &folder, RUNS);
+    run_with(kit, folder, rules, boom)
+}
+
+/// A run whose `boom` is the caller's whole script, flume's answer in it.
+fn run_with(kit: &Kit, folder: PathBuf, rules: &[&str], boom: Scripted) -> Run3 {
     let mut host = planning(kit, &folder, Rc::new(Cell::new(0)));
     host.run = Box::new(boom);
     let file = params(kit, &brief_of(vec![due(ROLLWAY, rules)], vec![]));
@@ -543,6 +571,7 @@ fn a_change_across_a_contexts_edge() {
     kit::run(Setup::default(), |kit| async move {
         let mut run = over_a_plan(&kit, &[NAMES]).await;
         let both = boom(&["mail", "greeting"], "none@000000000000");
+        holds(&both, &run.folder, RUNS);
         run.host.run = Box::new(both);
         assert_eq!(run.finds().await.exit, 5);
         let keeps = json!({"question": 1, "answer": "keep"});
@@ -928,4 +957,123 @@ fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
         let waiting = standing.proposals.iter().filter(|each| each.waits());
         assert_eq!(waiting.count(), 1);
     });
+}
+
+/// Why flume would not run a `change` in a repository with no change
+/// profile.
+const NO_PROFILE: &str = "the kind flume/change@14 reads a change, and it binds no change profile";
+
+/// The brief of `rules` that offers `change`, `fix` and `chore`.
+fn of_three_kinds(kit: &Kit, rules: &[&str]) -> PathBuf {
+    let mut brief = brief_of(vec![due(ROLLWAY, rules)], vec![]);
+    brief["kinds"] = json!(["change", "fix", "chore"]);
+    params(kit, &brief)
+}
+
+/// A repository whose `change` flume refuses: the session is given `fix` and
+/// `chore`, with why `change` is left out, and a plan that names `change` is
+/// refused with that reason. One that names `fix` is proposed.
+#[test]
+fn a_kind_that_the_repository_cant_take() {
+    kit::run(Setup::default(), |kit| async move {
+        let folder = worktree(&kit);
+        let programs = boom(&[], "none@000000000000");
+        let kinds = [
+            ("flume/change@14", Some(NO_PROFILE)),
+            ("flume/chore@2", None),
+            ("flume/fix@2", None),
+        ];
+        holds(&programs, &folder, &kinds);
+        let mut run = run_with(&kit, folder, &[LANGUAGE], programs);
+        run.file = of_three_kinds(&kit, &[LANGUAGE]);
+        let shown = run.finds().await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let given = std::fs::read_to_string(run.folder.join(".rollway-planning/given.md")).unwrap();
+        let says = format!(
+            "The kinds that a unit of {ROLLWAY} may have: fix, chore.\n\
+             - the kind change is left out: flume/change@14: {NO_PROFILE}\n\
+             - new behaviour is a fix there\n"
+        );
+        assert!(given.contains(&says), "{given}");
+
+        let mut plan = json!({
+            "work": {"units": [unit("greet-in-a-language", &[LANGUAGE], &["src/greet.rs"], &[])]},
+            "plan": {
+                "new_bolts": [{
+                    "repository": ROLLWAY, "bolt": "greetings", "goal": "A reader is greeted.",
+                    "why": "No bolt is of greetings.",
+                }],
+                "places": [place("greet-in-a-language", Some("greetings"))],
+            },
+        });
+        let refused = run.refuses(&kit, &plan).await;
+        assert!(refused.contains(NO_PROFILE), "{refused}");
+        assert!(refused.contains("the kinds are fix, chore"), "{refused}");
+        plan["work"]["units"][0]["kind"] = json!("fix");
+        let shown = run.changes(Some(&plan)).await;
+        assert_eq!(shown.exit, 0, "{shown:?}");
+    });
+}
+
+/// The same of a packet: its question gives the kinds that are left, and an
+/// answer that names `change` clashes with the reason.
+#[test]
+fn a_packets_kind_that_the_repository_cant_take() {
+    kit::run(Setup::default(), |kit| async move {
+        planned(&kit).await;
+        let folder = worktree(&kit);
+        let programs = boom(&[], "none@000000000000");
+        let kinds = [
+            ("flume/change@14", Some(NO_PROFILE)),
+            ("flume/fix@2", None),
+            ("flume/chore@2", None),
+        ];
+        holds(&programs, &folder, &kinds);
+        let mut run = run_with(&kit, folder, &[NAMES], programs);
+        run.file = of_three_kinds(&kit, &[NAMES]);
+        assert_eq!(run.finds().await.exit, 5);
+        let asked = run_file(&run.folder, "questions.json");
+        assert_eq!(asked["questions"][0]["kinds"], json!(["fix", "chore"]));
+        let part = json!({
+            "unit": "name-each-reader", "kind": "change", "words": "Name each reader.",
+            "points": 2, "waits": [],
+        });
+        let split = json!({"question": 1, "answer": "split", "units": [part]});
+        answered(&run.folder, vec![split]);
+        let shown = run.changes(None).await;
+        assert_eq!(shown.exit, 3, "{shown:?}");
+        let clashes = run_file(&run.folder, "clashes.json");
+        assert_eq!(clashes["clashes"][0]["clash"], "kind-unknown");
+        let words = clashes["clashes"][0]["words"].as_str().unwrap();
+        assert!(words.contains(NO_PROFILE), "{words}");
+    });
+}
+
+/// No kind that is left, and a flume that gives no answer: each ends the run
+/// with why, and commits nothing.
+#[test]
+fn no_kind_that_can_run() {
+    for (answers, says) in [
+        (true, [NO_PROFILE, ".config/flume.toml"]),
+        (false, ["does not say which kinds", "flume is broken"]),
+    ] {
+        kit::run(Setup::default(), move |kit| async move {
+            let folder = worktree(&kit);
+            let programs = boom(&[], "none@000000000000");
+            if answers {
+                let refused = [("flume/change@14", Some(NO_PROFILE))];
+                holds(&programs, &folder, &refused);
+            } else {
+                let broken = Gives::code(1).stderr("flume is broken\n");
+                programs.script("flume", &asks_kinds(&folder), broken);
+            }
+            let mut run = run_with(&kit, folder, &[LANGUAGE], programs);
+            let shown = run.finds().await;
+            assert_eq!(shown.exit, 1, "{shown:?}");
+            for says in says {
+                assert!(shown.stderr.contains(says), "{says}: {}", shown.stderr);
+            }
+            assert_eq!(commits(&run.folder), 1);
+        });
+    }
 }

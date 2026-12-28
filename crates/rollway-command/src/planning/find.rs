@@ -12,6 +12,7 @@ use rollway_brief::Brief;
 use rollway_rules::Standing;
 use serde::{Deserialize, Serialize};
 
+use super::kinds::Runs;
 use super::open::{BoltStands, OpenPlan, UnitStands};
 use super::paths::shares;
 use super::walk::{self, record_name, Ask, DueElaboration, Question, Questions, Unplanned};
@@ -36,6 +37,18 @@ pub struct Found {
     pub held: Vec<Held>,
     pub elaborations: Vec<DueElaboration>,
     pub unplanned: Vec<Unplanned>,
+    /// The kinds of the brief that can run in each repository whose due
+    /// rules a model plans.
+    #[serde(default)]
+    pub kinds: Vec<Runs>,
+}
+
+impl Found {
+    /// The kinds that can run in `repository`, or none where the find asked
+    /// for none there.
+    pub fn runs(&self, repository: &str) -> Option<&Runs> {
+        self.kinds.iter().find(|one| one.repository == repository)
+    }
 }
 
 /// A due rule of one repository.
@@ -233,6 +246,33 @@ pub fn packets(
         question.crosses = crosses(question, due, read);
     }
     walked
+}
+
+/// Each due repository whose rules a model plans, in the order of `due`: one
+/// with a new rule, or with a question of `packets`.
+pub fn planned_in<'a>(due: &'a [Due], packets: &Questions) -> Vec<&'a str> {
+    let mut named: Vec<&str> = Vec::new();
+    for due in due {
+        let repository = due.repository.as_str();
+        let mut questions = packets.questions.iter();
+        let mut is_asked = || questions.any(|question| question.repository == repository);
+        if !named.contains(&repository) && (due.is == Is::New || is_asked()) {
+            named.push(repository);
+        }
+    }
+    named
+}
+
+/// Gives each question of `packets` the kinds that can run in its
+/// repository, and those that are left out.
+pub fn narrow(packets: &mut Questions, kinds: &[Runs]) {
+    for question in &mut packets.questions {
+        let mut all = kinds.iter();
+        if let Some(runs) = all.find(|one| one.repository == question.repository) {
+            question.kinds.clone_from(&runs.kinds);
+            question.left_out.clone_from(&runs.left_out);
+        }
+    }
 }
 
 /// Why the change that `question` asks of crosses a context's edge, or
