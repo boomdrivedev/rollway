@@ -294,6 +294,7 @@ mod tests {
     use std::time::Duration;
 
     use rollway_rules::{Rule, Unit, UnitState};
+    use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
 
@@ -816,8 +817,31 @@ mod tests {
         });
     }
 
+    /// A cloud that takes the start: the command says that the cloud starts it,
+    /// and starts nothing here.
     #[test]
     fn a_drive_with_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let (store, _cloud) = support::synced(&kit).await;
+            host.store = store;
+            let starting = starting(&kit, "chore", WORDS);
+            let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
+            assert_eq!(said, []);
+            let answer = outcome.unwrap();
+            assert!(answer.text.contains("The cloud starts it"), "{answer:?}");
+            assert_eq!(answer.json["change"], "signed");
+            assert_eq!(answer.json["starts"], "cloud");
+            assert_eq!(answer.json["next"], json!(["rollway plan"]));
+            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(units(&host).await[0].state, UnitState::Queued);
+        });
+    }
+
+    /// A cloud that takes no push within the wait: the command says that the
+    /// start waits, and nowhere that it is signed or that anything starts.
+    #[test]
+    fn a_drive_whose_cloud_does_not_answer() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
             let store = |attached| {
@@ -833,7 +857,15 @@ mod tests {
             let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert_eq!(said, []);
             let answer = outcome.unwrap();
-            assert!(answer.text.contains("The cloud starts it"), "{answer:?}");
+            let waits = "waits to reach the cloud, which can still pass it over";
+            assert!(answer.text.contains(waits), "{answer:?}");
+            let words = answer.text.to_lowercase();
+            for not in ["signed", "the cloud starts"] {
+                assert!(!words.contains(not), "{words}");
+            }
+            assert_eq!(answer.json["change"], "waits");
+            assert_eq!(answer.json["waits_for_cloud"], true);
+            assert_eq!(answer.json["starts"], Value::Null);
             assert_eq!(answer.json["next"], json!(["rollway plan --drive d1"]));
             assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
 

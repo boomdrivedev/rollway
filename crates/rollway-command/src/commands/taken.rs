@@ -423,7 +423,7 @@ mod tests {
     }
 
     /// An earlier run of this host by what it came to: it found nothing to
-    /// build, it wrote a plan, it goes on, it failed or left the claim for
+    /// build, it wrote a plan in which no unit names the claim, it goes on, it failed or left the claim for
     /// later, of which the ask says nothing, and it found that a started unit
     /// makes the claim hold.
     #[test]
@@ -451,7 +451,7 @@ mod tests {
             (
                 vec![(PROPOSED, wrote.clone())],
                 over.clone(),
-                format!("{CLAIM} is planned already in {ROLLWAY}\n"),
+                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
             ),
             (
                 vec![],

@@ -94,11 +94,11 @@ Rollway SHALL write `v5.ProposalChanged`, `v5.ProposalAnswered`, `v5.ProposalPar
 - **WHEN** the rules read a store's older events, and the same acts as the newer events
 - **THEN** the two standings are equal
 
-### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
+### Requirement: The store speaks versions 1 to 5, and a bolt's hold and release name their maker
 
-Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store and the event, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking versions 1, 2, 3, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event that none of them has, naming the store and the event, and SHALL hold nothing of that commit.
 
-#### Scenario: A commit of another version
+#### Scenario: A commit of an event that no version has
 
 - **WHEN** the store `rollway_local` is given `v1.BoltHeld` and `v3.BoltHeld` in one commit
 - **THEN** the commit is refused naming `rollway_local` and `v3.BoltHeld`, as a name that the cloud does not speak, and the store holds neither event
@@ -106,7 +106,7 @@ Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `ma
 #### Scenario: The makers of the store's events
 
 - **WHEN** the makers that Rollway gives at the opening of its store are read
-- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned` and each event of version 5 among them
+- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker, `v2.BoltPolicySet`, `v2.BoltApproved`, `v3.RepositoriesPlanned`, `v4.BoltOwned` and each event of version 5 among them
 
 #### Scenario: A policy and an approval in one commit
 
