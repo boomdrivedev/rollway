@@ -304,7 +304,7 @@ The text of a sheet SHALL hold no control character but the end of a line and th
 
 ### Requirement: A moved unit shows the bolt that it came from
 
-Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the units with no bolt, with the name in plain words of the bolt that it was in before the proposal.
+Where the proposal, as its changes leave it, puts a queued unit of the plan in another bolt, or in no bolt, the sheet SHALL show the unit under its new bolt or among the units with no bolt, with the name in plain words of the bolt that it was in before the proposal. Where the sheet draws that bolt too, one line under it SHALL say how many of its units move to which bolt.
 
 #### Scenario: A unit moved by a change
 

@@ -83,7 +83,8 @@ input_file: crates/rules/tests/readings/a-bolt-in-work-gets-more-less-and-other-
             "words": "The guide prints on one sheet.",
             "points": 1
           }
-        ]
+        ],
+        "moves": []
       }
     ],
     "unit_changes": [

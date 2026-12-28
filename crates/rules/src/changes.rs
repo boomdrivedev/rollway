@@ -85,13 +85,26 @@ pub struct BoltChange {
     pub is: BoltIs,
     /// Its name and goal before the proposal, or none where it is new.
     pub was: Option<BoltWas>,
-    /// The points that the proposal adds to it: those of its new units, and
-    /// what its changed units gained. A dropped unit takes nothing off, and a
-    /// moved one brings only what it gained.
-    pub more_points: u32,
+    /// The points that the proposal adds to it: those of its new units and of
+    /// the units that move to it, and what its other changed units gained. A
+    /// unit dropped or moved away takes nothing off. None where it adds none,
+    /// or where nothing says how many a changed unit had.
+    pub more_points: Option<u32>,
     /// Its units in work that the proposal leaves as they are, in the order of
-    /// their ids.
-    pub stays: Vec<Stays>,
+    /// their ids, or none where that is not known.
+    pub stays: Option<Vec<Stays>>,
+    /// Where its units move to, each bolt once.
+    pub moves: Vec<MovesTo>,
+}
+
+/// The units of a bolt that a proposal moves to one other bolt, by its id and
+/// its name as the proposal leaves it, or both none where they get no bolt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovesTo {
+    pub bolt: Option<String>,
+    pub name: Option<String>,
+    /// The units, by their ids. Each stands in the bolt that it moves to.
+    pub units: Vec<String>,
 }
 
 /// A bolt's name and goal before a proposal.
@@ -303,6 +316,16 @@ fn touched_bolts<'a>(view: &'a View, changes: &'a [UnitChange]) -> Vec<(&'a str,
         .collect()
 }
 
+/// The name of the bolt `id` as the proposal leaves it, or its id where nothing
+/// holds it.
+fn name_after(view: &View, before: Option<&Plan>, plan: &Plan, id: &str) -> String {
+    let proposed = view.bolts.iter().find(|bolt| bolt.bolt == id);
+    proposed
+        .map(|bolt| &bolt.name)
+        .or_else(|| held(before, plan, id).map(|bolt| &bolt.name))
+        .map_or_else(|| id.to_owned(), Clone::clone)
+}
+
 fn bolt_change(
     view: &View,
     id: &str,
@@ -320,11 +343,12 @@ fn bolt_change(
             name: bolt.name.clone(),
             goal: bolt.goal.clone(),
         });
-    let (name, goal) = match (proposed, held(before, plan, id)) {
-        (Some(bolt), _) => (bolt.name.clone(), bolt.goal.clone()),
-        (None, Some(bolt)) => (bolt.name.clone(), bolt.goal.clone()),
-        (None, None) => (id.to_owned(), String::new()),
-    };
+    let name = name_after(view, before, plan, id);
+    let goal = proposed
+        .map(|bolt| &bolt.goal)
+        .or_else(|| held(before, plan, id).map(|bolt| &bolt.goal))
+        .cloned()
+        .unwrap_or_default();
     let is_in = |bolt: &Option<String>| bolt.as_deref() == Some(id);
     // The units and what changes of them come in one order, that of their ids.
     let units = || view.units.values().zip(changes);
@@ -334,26 +358,52 @@ fn bolt_change(
     let is_reworded = was
         .as_ref()
         .is_some_and(|was| was.name != name || was.goal != goal);
-    let more_points = units()
+    let more_points: Option<u32> = units()
         .filter(|(unit, _)| is_in(&unit.bolt))
         .map(|(unit, change)| match (change.is, &change.was) {
-            (UnitIs::New, _) => unit.points,
-            (UnitIs::Changed, Some(was)) => unit.points.saturating_sub(was.points),
-            _ => 0,
+            (UnitIs::Dropped, _) => Some(0),
+            (UnitIs::New, _) => Some(unit.points),
+            (UnitIs::Changed, _) if change.from.is_some() => Some(unit.points),
+            (UnitIs::Changed, Some(was)) => Some(unit.points.saturating_sub(was.points)),
+            // Of a moved unit that nothing says more of, all of it is new here.
+            (UnitIs::Changed, None) => (unit.does == Does::Move).then_some(unit.points),
         })
         .sum();
-    let mut stays: Vec<Stays> = before
-        .map_or(&[][..], |before| &before.units)
-        .iter()
-        .filter(|unit| unit.in_work() && is_in(&unit.bolt) && !view.units.contains_key(&unit.id))
-        .map(|unit| Stays {
-            id: unit.id.clone(),
-            name: unit.name.clone(),
-            words: unit.words.clone(),
-            points: unit.points,
-        })
-        .collect();
-    stays.sort_by(|a, b| a.id.cmp(&b.id));
+    let known = before.map(|before| &before.units[..]);
+    let stays = known.or(is_new.then_some(&[])).map(|units| {
+        let mut stays: Vec<Stays> = units
+            .iter()
+            .filter(|unit| unit.in_work() && is_in(&unit.bolt))
+            .filter(|unit| !view.units.contains_key(&unit.id))
+            .map(|unit| Stays {
+                id: unit.id.clone(),
+                name: unit.name.clone(),
+                words: unit.words.clone(),
+                points: unit.points,
+            })
+            .collect();
+        stays.sort_by(|a, b| a.id.cmp(&b.id));
+        stays
+    });
+    let mut moves: Vec<MovesTo> = Vec::new();
+    for (unit, change) in units() {
+        if !change.from.as_ref().is_some_and(|from| is_in(&from.bolt)) {
+            continue;
+        }
+        if let Some(to) = moves.iter_mut().find(|to| to.bolt == unit.bolt) {
+            to.units.push(unit.id.clone());
+        } else {
+            let name = unit
+                .bolt
+                .as_deref()
+                .map(|id| name_after(view, before, plan, id));
+            moves.push(MovesTo {
+                bolt: unit.bolt.clone(),
+                name,
+                units: vec![unit.id.clone()],
+            });
+        }
+    }
     BoltChange {
         bolt: id.to_owned(),
         repository: repository.to_owned(),
@@ -367,7 +417,8 @@ fn bolt_change(
             BoltIs::Named
         },
         was,
-        more_points,
+        more_points: more_points.filter(|points| *points > 0),
         stays,
+        moves,
     }
 }

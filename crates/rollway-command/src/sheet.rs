@@ -454,6 +454,15 @@ pub fn drawn(
             for unit in &units {
                 text.push_str(&drawing.unit("    ", unit));
             }
+            for to in &shown.moves {
+                let moves = if to.units.len() == 1 { "moves" } else { "move" };
+                let to_bolt = to
+                    .name
+                    .as_deref()
+                    .map_or_else(|| "no bolt".to_owned(), title);
+                let line = format!("{} {moves} to {to_bolt}", counted(to.units.len(), "unit"));
+                text.push_str(&under("    ", &line, look.width));
+            }
             bolts.push(json!({
                 "bolt": shown.bolt,
                 "name": shown.name,

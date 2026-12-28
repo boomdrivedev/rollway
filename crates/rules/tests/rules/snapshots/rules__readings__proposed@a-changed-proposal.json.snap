@@ -59,7 +59,8 @@ input_file: crates/rules/tests/readings/a-changed-proposal.json
         "is": "new",
         "was": null,
         "more_points": 3,
-        "stays": []
+        "stays": [],
+        "moves": []
       },
       {
         "bolt": "b0000000000000000000000000000002",
@@ -71,8 +72,9 @@ input_file: crates/rules/tests/readings/a-changed-proposal.json
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands."
         },
-        "more_points": 0,
-        "stays": []
+        "more_points": null,
+        "stays": [],
+        "moves": []
       }
     ],
     "unit_changes": [

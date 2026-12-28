@@ -222,7 +222,7 @@ Each entry of the module's `proposed` SHALL hold, beside its `bolts` and `units`
 #### Scenario: A moved unit
 
 - **WHEN** a waiting proposal's change moves a unit from one open bolt to another
-- **THEN** the unit is changed and names the bolt that it came from, both bolts are changed, and the second gets no points by it
+- **THEN** the unit is changed and names the bolt that it came from, both bolts are changed, the unit's points count in the second alone, and the first names the second as where one unit moves to
 
 ### Requirement: The module says how each changed unit was
 
@@ -235,12 +235,21 @@ A unit's entry of `unit_changes` SHALL say whether the unit is new, changed or d
 
 ### Requirement: The module says what each touched bolt gets
 
-A bolt's entry of `bolt_changes` SHALL say whether the bolt is new, changed or only named. It SHALL give its name and goal before, the points of its new units with those that its changed units gained, and each of its units in work that the proposal leaves as it is.
+A bolt's entry of `bolt_changes` SHALL say whether the bolt is new, changed or only named. It SHALL give its name and goal before, the points that it gets, each of its units in work that the proposal leaves as it is, null where that is not known, and each bolt that units of it move to, with those units.
 
 #### Scenario: A bolt that the proposal only names
 
 - **WHEN** a JavaScript host gives the module's `proposed` a proposal that names an open bolt and changes neither it nor a unit of it
 - **THEN** the bolt's entry is only named, with no more points
+
+### Requirement: The module gives a bolt's points only where it gets some
+
+The points that a bolt gets SHALL be those of its new units and of the units that move to it, with what its other changed units gained. A unit dropped or moved away SHALL take nothing off. Where the bolt gets none, or nothing says how many a changed unit had, its entry SHALL give null and never 0.
+
+#### Scenario: A bolt with only dropped work
+
+- **WHEN** a JavaScript host gives the module's `proposed` a proposal that only drops a unit of an open bolt
+- **THEN** the bolt's `more_points` is null
 
 ### Requirement: The module says why a unit is dropped only where it is known
 

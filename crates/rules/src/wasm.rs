@@ -86,9 +86,12 @@ pub fn judge_event(
 ///   the one that replaced that;
 /// - each of `bolt_changes`, one for each bolt that the proposal touches, is
 ///   `{ "bolt", "repository", "name", "goal", "is", "was", "more_points",
-///   "stays" }`: `new`, `changed` or `named`; its `{ "name", "goal" }` before;
-///   the points that the proposal adds to it; and `{ "id", "name", "words",
-///   "points" }` of each unit in work that stays as it is.
+///   "stays", "moves" }`: `new`, `changed` or `named`; its `{ "name", "goal" }`
+///   before; the points that the proposal adds to it, never 0; `{ "id",
+///   "name", "words", "points" }` of each unit in work that stays as it is,
+///   null where that is not known; and `{ "bolt", "name", "units" }` of each
+///   bolt that units of it move to, with their ids. A moved unit stands, with
+///   its points, in the bolt that it moves to alone.
 ///
 /// Each of these is null where there is none. `replaced`, which a host can
 /// leave out, is the JSON text of what Boom says of replaced rules, a list of

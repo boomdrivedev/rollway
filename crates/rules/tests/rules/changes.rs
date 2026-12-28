@@ -98,9 +98,10 @@ fn a_bolt_in_work_gets_more_less_and_other_work() {
         panic!("{:?}", proposed.bolt_changes);
     };
     assert_eq!(guide.is, BoltIs::Changed);
-    assert_eq!(guide.more_points, 4);
+    assert_eq!(guide.more_points, Some(4));
     assert_eq!(guide.was.as_ref().unwrap().goal, guide.goal);
-    let stays: Vec<_> = guide.stays.iter().map(|unit| unit.id.as_str()).collect();
+    let stays = guide.stays.as_ref().unwrap();
+    let stays: Vec<_> = stays.iter().map(|unit| unit.id.as_str()).collect();
     assert_eq!(stays, [OPENS, PRINTS]);
 
     let lists = unit(&proposed, LISTS);
@@ -137,7 +138,7 @@ fn a_yes_leaves_what_the_plan_changed_as_it_was() {
 
 /// An answered proposal of a standing written before the rules kept what it
 /// found: the reading says how no unit was, and never gives the plan of now as
-/// the plan before.
+/// the plan before, nor a part of the points as all of them.
 #[test]
 fn an_old_answered_proposal_says_nothing_of_before() {
     let mut standing = standing();
@@ -146,13 +147,14 @@ fn an_old_answered_proposal_says_nothing_of_before() {
     let proposed = read(&standing);
     assert!(proposed.unit_changes.iter().all(|unit| unit.was.is_none()));
     let guide = bolt(&proposed, GUIDE);
-    assert_eq!((guide.more_points, &guide.was), (3, &None));
-    assert_eq!(guide.stays, []);
+    assert_eq!((guide.more_points, &guide.was), (None, &None));
+    assert_eq!(guide.stays, None);
 }
 
 /// A unit moved to another bolt is changed, and gives the bolt that it came
-/// from by its name before a new name; both bolts are changed, and the bolt
-/// that it goes to gets no points by it. After the yes it is the same.
+/// from by its name before a new name; both bolts are changed. Its points count
+/// in the bolt that it goes to, and the one that it left names that bolt. After
+/// the yes it is the same.
 #[test]
 fn a_moved_unit_is_changed_and_says_where_it_came_from() {
     let mut standing = with_a_gate(standing());
@@ -174,8 +176,18 @@ fn a_moved_unit_is_changed_and_says_where_it_came_from() {
     let (guide, gate) = (bolt(&proposed, GUIDE), bolt(&proposed, GATE));
     assert_eq!(guide.name, "the-garden-has-a-book");
     assert_eq!(guide.was.as_ref().unwrap().name, "the-garden-has-a-guide");
-    assert_eq!(guide.stays.len(), 1);
-    assert_eq!((gate.is, gate.more_points), (BoltIs::Changed, 0));
+    assert_eq!(guide.stays.as_ref().unwrap().len(), 1);
+    assert_eq!(guide.more_points, Some(4));
+    let [to] = &guide.moves[..] else {
+        panic!("{:?}", guide.moves);
+    };
+    assert_eq!(to.name.as_deref(), Some("the-gate-is-open"));
+    assert_eq!(
+        (to.bolt.as_deref(), &to.units[..]),
+        (Some(GATE), &[PRINTS.to_owned()][..])
+    );
+    assert_eq!((gate.is, gate.more_points), (BoltIs::Changed, Some(1)));
+    assert_eq!(gate.moves, []);
     approve(&mut standing);
     assert_eq!(read(&standing), proposed);
 }
@@ -196,8 +208,21 @@ fn a_bolt_left_by_a_unit_is_changed_and_one_only_named_is_not() {
     };
     change(&mut standing, [moved, same]);
     let proposed = read(&standing);
-    assert_eq!(bolt(&proposed, GUIDE).is, BoltIs::Changed);
+    let guide = bolt(&proposed, GUIDE);
+    assert_eq!((guide.is, guide.more_points), (BoltIs::Changed, None));
+    assert_eq!((&guide.moves[0].bolt, &guide.moves[0].name), (&None, &None));
     assert_eq!(bolt(&proposed, GATE).is, BoltIs::Named);
+}
+
+/// A bolt whose units are only dropped, or changed with no more points, gets
+/// none: the reading gives no number, and never 0.
+#[test]
+fn a_bolt_that_gets_no_points_says_none() {
+    let mut standing = standing();
+    let units = &mut standing.proposals[0].units;
+    units.retain(|unit| unit.id != PAGE);
+    units.iter_mut().for_each(|unit| unit.points = 1);
+    assert_eq!(bolt(&read(&standing), GUIDE).more_points, None);
 }
 
 /// Why a unit is dropped: nothing where nothing says it; the rule that

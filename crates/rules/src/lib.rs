@@ -50,7 +50,9 @@ mod wasm;
 
 pub use act::{Act, Unreadable};
 pub use brief::{unit_brief, Serves};
-pub use changes::{BoltChange, BoltIs, BoltWas, CameFrom, Replaced, Stays, UnitChange, UnitIs};
+pub use changes::{
+    BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
+};
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
     check_act_json, due_json, judge_event_json, judge_json, made_act_json, part_standings_json,
