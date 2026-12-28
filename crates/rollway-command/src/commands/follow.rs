@@ -297,7 +297,7 @@ pub struct GivenOf {
 pub struct Hold {
     /// Who placed it, or none where flume does not give it.
     pub by: Option<String>,
-    pub since: Option<String>,
+    pub since_at: Option<String>,
     /// What ends it.
     pub until: String,
     /// What the place waited for before the hold, such as the question of its
@@ -314,7 +314,7 @@ impl Hold {
             Some(by) => format!("by {by}"),
             None => "flume does not say by whom".to_owned(),
         };
-        let since = self.since.as_deref();
+        let since = self.since_at.as_deref();
         let since = since.and_then(|since| OffsetDateTime::parse(since, &Rfc3339).ok());
         let since = since.map_or_else(String::new, |since| {
             let (time, day) = (time_of_day(since, None), since.date());
@@ -1137,7 +1137,7 @@ fn holds(unit: &Followed, waiting: &Waiting, held: Held) -> Change {
         words: held.words,
         hold: Some(Hold {
             by: held.by,
-            since: held.since.map(moment),
+            since_at: held.since.map(moment),
             until: until.to_owned(),
             before,
             let_go: moves(unit, waiting),
@@ -4491,7 +4491,8 @@ mod tests {
     fn whole(fields: Value) -> Value {
         let mut whole = json!({
             "repository": "acme/atlas", "unit": "greeting", "change": null, "stage": null,
-            "words": null, "branch": null, "commit": null, "command": null, "drop_command": null, "agent": null,
+            "words": null, "branch": null, "commit": null, "command": null, "drop_command": null,
+            "hold": null, "agent": null,
             "given": null, "subject": null, "tasks": null, "commits": null,
             "started_at": null, "finished_at": null, "asks_again_at": null,
         });
@@ -4502,6 +4503,8 @@ mod tests {
     }
 
     /// A change as `--json` gives it: one object, with each of its members.
+    /// A window reads the records of a run of another build, so one that
+    /// lacks a member, or has one that the window does not know, reads too.
     #[test]
     fn a_change_as_json() {
         let change = Change {
@@ -4513,6 +4516,10 @@ mod tests {
             change.answer().json,
             whole(json!({"unit": "tidy", "change": "landed", "branch": "main", "commit": A}))
         );
+        let mut other = change.answer().json;
+        other.as_object_mut().unwrap().remove("hold");
+        other["of_a_later_build"] = json!({"a": 1});
+        assert_eq!(Change::deserialize(&other).unwrap(), change);
     }
 
     /// The records of an agent as `--json` gives them: its start, a commit,

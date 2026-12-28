@@ -884,16 +884,17 @@ mod tests {
     /// the request that stands.
     #[test]
     fn the_number_of_an_ask() {
+        const LAUNCH: &str = "lch-6791e0ed211b1408b6d9da87523872c6";
         const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         const NEXT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
         let bolt = crate::commands::run::tests::bolt(1, "the-bolt");
         let of = ("local", &bolt);
         let numbered = |held: &[(i64, &str)]| Numbered {
-            launch: "lch-1".into(),
+            launch: LAUNCH.into(),
             held: serde_json::from_value(json!(held
                 .iter()
                 .map(|(number, status)| json!({
-                    "launch": "lch-1", "request_number": number,
+                    "launch": LAUNCH, "request_number": number,
                     "canceled": *status == "canceled", "statuses": [{"status": status}],
                 }))
                 .collect::<Vec<_>>()))
@@ -914,7 +915,7 @@ mod tests {
             );
             next.unwrap().map(|(next, event)| {
                 assert_eq!(event.args()["request_number"], next.number);
-                assert_eq!(event.args()["launch"], "lch-1");
+                assert_eq!(event.args()["launch"], LAUNCH);
                 next.number
             })
         };

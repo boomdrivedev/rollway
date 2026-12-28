@@ -1300,7 +1300,7 @@ mod tests {
             assert_eq!(units[0]["hold"]["command"], Value::Null);
             assert_eq!(units[0]["hold"]["words"], "Not before Monday.");
             assert_eq!(units[0]["hold"]["hold"]["by"], "example/planner");
-            assert_eq!(units[0]["hold"]["hold"]["since"], "2026-12-26T21:41:50Z");
+            assert_eq!(units[0]["hold"]["hold"]["since_at"], "2026-12-26T21:41:50Z");
             assert_eq!(units[0]["hold"]["hold"]["before"], "Which color?");
             assert_eq!(units[1]["asks"][0]["words"], "Which color?");
             assert_eq!(units[1]["hold"], Value::Null);

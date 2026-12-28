@@ -132,7 +132,9 @@ gives the bolt as merged with its commit. A bolt whose policy is `manual` waits 
 `rollway approve --bolt`, which starts the run again. Where flume opens no
 terminal, the ask and the run's lines give the command that starts each
 agent. With `--json`, `rollway run --follow` prints one object on a line for
-each change.
+each change. Each object has every member, null where the change has no such
+fact. The member `hold` says who holds the work, since when and until what. A
+later version can add a member, so ignore one that you don't know.
 
 The run belongs to the drive, and to no window. A question of one of its
 agents goes to no pane: `rollway plan` gives it, with the command that
