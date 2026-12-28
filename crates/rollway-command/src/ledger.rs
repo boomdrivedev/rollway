@@ -803,9 +803,10 @@ fn of_computer(
     let value = match (timber.ask(Question::Ledger), &known) {
         (Answer::Given(value), _) => value,
         (Answer::Absent(_), Known::Nothing) => return Err(NO_LEDGER.to_owned()),
-        (Answer::Absent(why), Known::Domain(domain) | Known::Last { domain, .. }) => {
+        // timber's own words say to make a ledger, which is wrong for a lost one.
+        (Answer::Absent(_), Known::Domain(domain) | Known::Last { domain, .. }) => {
             return Err(format!(
-                "this computer's own ledger, {domain}, by which the drive's acts count, is lost: timber finds none now ({why}); {RESTORE}"
+                "this computer's own ledger, {domain}, by which the drive's acts count, is lost: timber finds none now; {RESTORE}"
             ))
         }
         (Answer::Unread(why), _) => {
@@ -1417,6 +1418,23 @@ mod tests {
         });
     }
 
+    /// timber's words for a computer with no ledger.
+    const TIMBERS_ABSENT: &str =
+        "a ledger of keys on this computer: it has none; make one with timber init --key <file>";
+
+    /// An entry that registers a key with the signature of a key that does not
+    /// stand for the owner: Rollway refuses the whole ledger, naming the entry,
+    /// though timber gave it, and keeps nothing of it.
+    #[test]
+    fn a_key_entry_that_no_owner_signed() {
+        let data = tempfile::tempdir().unwrap();
+        let log = Log::made(&plain(1)).with_machine(&plain(3), &plain(2));
+        let refused = read_own(data.path(), log.given()).err().unwrap();
+        assert!(refused.contains("does not read"), "{refused}");
+        assert!(refused.contains("entry `2`"), "{refused}");
+        assert!(!data.path().join(DOMAINS).exists());
+    }
+
     /// The read of the computer's own ledger for the drive `local`, which
     /// timber answers with `answer`, by what the data folder `data` keeps.
     fn read_own(data: &Path, answer: Answer) -> Result<AsRead, String> {
@@ -1480,7 +1498,7 @@ mod tests {
             (shorter.given(), "was cut: it has 2 entries"),
             (changed.given(), "was changed, among the first 3"),
             (another.given(), "another ledger stands in the place"),
-            (Answer::Absent("it has none".to_owned()), "is lost"),
+            (Answer::Absent(TIMBERS_ABSENT.to_owned()), "is lost"),
             (
                 Answer::Unread("timber is gone".to_owned()),
                 "timber is gone",

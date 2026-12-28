@@ -249,14 +249,14 @@ pub struct SigningKey {
     pub key: String,
 }
 
-/// The key that `timber` names, or why it names none, ending in what the
-/// person does.
+/// The key that `timber` names, or why it names none. The words of timber's
+/// `absent` say what the person does.
 pub fn signing_key(timber: &dyn Ask) -> Result<SigningKey, String> {
     match timber.ask(Question::SigningKey) {
         Answer::Given(value) => serde_json::from_value(value)
             .map_err(|error| format!("timber's answer on which key signs does not read: {error}")),
         Answer::Absent(why) => Err(format!(
-            "timber names no key that signs for you on this computer ({why}): name yours with `timber init --key <file>`"
+            "timber names no key that signs for you on this computer: {why}"
         )),
         Answer::Unread(why) => Err(format!(
             "which key signs for you on this computer is not known: {why}"
@@ -280,7 +280,9 @@ pub(crate) mod script {
     impl Default for Script {
         /// A computer with no ledger and no key.
         fn default() -> Script {
-            let none = || Answer::Absent("there is none".to_owned());
+            let none = || {
+                Answer::Absent("there is none; name yours with timber init --key <file>".to_owned())
+            };
             Script(Arc::new(Mutex::new((none(), none(), 0))))
         }
     }
