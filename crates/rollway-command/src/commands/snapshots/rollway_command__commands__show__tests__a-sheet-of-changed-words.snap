@@ -3,78 +3,78 @@ source: crates/rollway-command/src/commands/show.rs
 expression: sheets
 ---
 == full: false
-Change your plan like this?
-why: it was asked for, the move of the drive from crew
+ Change your plan like this?
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  ~ late            chore, 1 point   changed
+ boomdrivedev/rollway
+   1  late                                                              changed, chore, 1 point
       One. Two. Four.
       The change is further on in its words.
       changed: its words are new
       Goes to main by itself once its checks pass.
-  ~ A title         chore, 1 point   changed
+   2  A title                                                           changed, chore, 1 point
       was: One
-           and more. Two.
+      and more. Two.
       now: One
-           and less! 2.5 is two.
+      and less! 2.5 is two.
       changed: its words are new
       Goes to main by itself once its checks pass.
-  ~ The new title   chore, 1 point   changed
+   3  The new title                                                     changed, chore, 1 point
       was: The old title
       now: The new title
       changed: its words are new
       Goes to main by itself once its checks pass.
 
-The agents get more words than are shown here. To read them all:
-  rollway show 000000000000000000000000000000a2 --full
+ The agents get more words than are shown here. To read them all:
+   rollway show 000000000000000000000000000000a2 --full
 
-000000000000000000000000000000a2
+ 000000000000000000000000000000a2
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve
 
 == full: true
-Change your plan like this?
-made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
-why: it was asked for, the move of the drive from crew
+ Change your plan like this?
+ made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  ~ late            chore, 1 point   changed
+ boomdrivedev/rollway
+   1  late                                                              changed, chore, 1 point
       unit: late, 000000000000000000000000000000c1
       was: late
 
-           One. Two. Three.
+      One. Two. Three.
       now: late
 
-           One. Two. Four.
+      One. Two. Four.
       changed: its words are new
       Goes to main by itself once its checks pass.
-  ~ A title         chore, 1 point   changed
+   2  A title                                                           changed, chore, 1 point
       unit: second, 000000000000000000000000000000c2
       was: A title
 
-           One
-           and more. Two.
+      One
+      and more. Two.
 
-           Three.
+      Three.
       now: A title
 
-           One
-           and less! 2.5 is two.
+      One
+      and less! 2.5 is two.
 
-           Three.
+      Three.
       changed: its words are new
       Goes to main by itself once its checks pass.
-  ~ The new title   chore, 1 point   changed
+   3  The new title                                                     changed, chore, 1 point
       unit: titled, 000000000000000000000000000000c3
       was: The old title
 
-           One.
+      One.
       now: The new title
 
-           One.
+      One.
       changed: its words are new
       Goes to main by itself once its checks pass.
 
-000000000000000000000000000000a2
+ 000000000000000000000000000000a2
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve

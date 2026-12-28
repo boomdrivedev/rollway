@@ -19,6 +19,7 @@ pub mod drive;
 pub mod flume;
 pub mod intents;
 pub mod ledger;
+mod pages;
 pub mod passed;
 pub mod planning;
 pub mod programs;

@@ -36,6 +36,9 @@ weir-attach.workspace = true
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds.
 weir-bounded.workspace = true
+# The one way to print: each text is a page that weir's screen lays out for the
+# terminal, or plain where there is none.
+weir-terminal.workspace = true
 # The runtime of each read and each write, and the tasks that a store's
 # opening runs on and their stop.
 tokio.workspace = true
@@ -53,8 +56,7 @@ toml.workspace = true
 # `local-offset` gives the host's clock, on which an approval says when it
 # was signed.
 time = { workspace = true, features = ["formatting", "local-offset"] }
-# The session of its own of a run that a yes starts in the background, and
-# the width of the terminal that shows a proposal's sheet.
+# The session of its own of a run that a yes starts in the background.
 rustix.workspace = true
 # The random bytes of each id that a proposal gives.
 getrandom.workspace = true

@@ -14,9 +14,11 @@ use std::collections::BTreeSet;
 
 use rollway_rules::Standing;
 use serde_json::json;
+use weir_terminal::Page;
 
 use super::proposals::own;
 use super::{next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
+use crate::pages;
 use crate::passed;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::PassedOver;
@@ -76,9 +78,10 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             _ => format!("rollway approve {id}"),
         };
         let yes = next_command(host, &yes);
-        sheet
-            .text
-            .push_str(&format!("\napprove it with your key: {yes}\n"));
+        let mut approve = Page::new();
+        approve.blank();
+        approve.push(pages::command("approve it with your key: ", &yes));
+        sheet.then(approve);
         sheet.json["next"] = json!([yes]);
     }
     Ok(sheet)
@@ -112,7 +115,9 @@ mod tests {
     use super::*;
     use crate::commands::answer::{answer, Answering};
     use crate::commands::printed;
-    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
+    use crate::commands::support::{
+        self, flat, id, made_bolt, no_bolt, plain, unit, AT, OTHER, PLACE, ROLLWAY,
+    };
     use crate::sign::{
         self,
         soft::{Made, SoftKey, SoftKeys},
@@ -162,10 +167,10 @@ mod tests {
             );
             host.run = Box::new(boom.clone());
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
-            insta::assert_snapshot!("the-full-sheet-of-a-proposal", sheet.text);
+            insta::assert_snapshot!("the-full-sheet-of-a-proposal", plain(&sheet.pages));
             assert_eq!(boom.calls().len(), 1, "a claim is asked for once");
             let short = show(&mut host, Some(&made), false).await.unwrap();
-            insta::assert_snapshot!("the-sheet-of-a-proposal", short.text);
+            insta::assert_snapshot!("the-sheet-of-a-proposal", plain(&short.pages));
             assert_eq!(short.json, sheet.json);
             assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
@@ -187,7 +192,7 @@ mod tests {
     /// A unit whose words are longer than two lines: the sheet gives two,
     /// the second ending with `...`, and at its end the command that prints
     /// every word, which the full sheet does. Each line breaks between words
-    /// at 100 columns, or at the 60 of a narrow terminal.
+    /// at the 96 columns of the look, or at the 60 of a narrow terminal.
     #[test]
     fn a_sheet_of_words_longer_than_a_line() {
         kit::run(Setup::default(), |kit| async move {
@@ -202,9 +207,11 @@ mod tests {
             let units = [no_bolt(&first, long), no_bolt(&second, other), waiting];
             support::made(&host, &id(0xa1), &[], &units).await;
             let mut sheets = String::new();
-            for (width, full) in [(100, false), (100, true), (60, false)] {
-                host.width = width;
-                let text = show(&mut host, None, full).await.unwrap().text;
+            for (width, full) in [(96, false), (96, true), (60, false)] {
+                host.look = weir_terminal::Look::plain(width);
+                let sheet = show(&mut host, None, full).await.unwrap();
+                let pages = sheet.pages.iter();
+                let text: String = pages.map(|page| page.render(&host.look)).collect();
                 assert!(text.lines().all(|line| line.len() <= width), "{text}");
                 sheets.push_str(&format!("== {width} columns, full: {full}\n{text}\n"));
             }
@@ -264,7 +271,7 @@ mod tests {
             ]);
             support::write(&host, "v1.ProposalMade", proposal).await;
             let sheet = show(&mut host, None, false).await.unwrap();
-            insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", sheet.text);
+            insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", plain(&sheet.pages));
         });
     }
 
@@ -307,11 +314,11 @@ mod tests {
                 let sheet = show(&mut host, None, full).await.unwrap();
                 let was = &sheet.json["sections"][0]["no_bolt"][0]["was"];
                 assert_eq!(was, &json!({"name": "late", "words": "One. Two. Three."}));
-                sheets.push_str(&format!("== full: {full}\n{}\n", sheet.text));
+                sheets.push_str(&format!("== full: {full}\n{}\n", plain(&sheet.pages)));
             }
             insta::assert_snapshot!("a-sheet-of-changed-words", sheets);
             let first = show(&mut host, Some(&id(0xa1)), false).await.unwrap();
-            assert!(!first.text.contains("was:"), "{}", first.text);
+            assert!(!first.text().contains(&flat("was:")), "{}", first.text());
         });
     }
 
@@ -339,23 +346,30 @@ mod tests {
             support::made(&host, &id(0xa2), &[], &[changed, added]).await;
 
             let short = show(&mut host, None, false).await.unwrap();
-            let lines: Vec<&str> = short.text.lines().map(str::trim).collect();
-            assert!(lines.join(" ").contains(long.trim()), "{}", short.text);
+            assert!(short.text().contains(long.trim()), "{}", short.text());
             for says in [
-                "  ! missing: Who pays.\n  + added ",
+                "waits for you  missing: Who pays.\n  2  added chore, 1 point",
                 "      One.\n      Two...\n",
                 "      The price.\n      changed: less is missing\n",
                 " --full\n",
             ] {
-                assert!(short.text.contains(says), "{says}: {}", short.text);
+                assert!(
+                    short.text().contains(&flat(says)),
+                    "{says}: {}",
+                    short.text()
+                );
             }
             for says in ["Three.", "was:", "further on"] {
-                assert!(!short.text.contains(says), "{says}: {}", short.text);
+                assert!(
+                    !short.text().contains(&flat(says)),
+                    "{says}: {}",
+                    short.text()
+                );
             }
-            let full = show(&mut host, None, true).await.unwrap().text;
+            let full = show(&mut host, None, true).await.unwrap().text();
             for says in [
-                "      was: Missing: Which tax.\n",
-                "      now: held\n",
+                "was: Missing: Which tax. held The price.",
+                "now: held The price.",
                 "Three.",
             ] {
                 assert!(full.contains(says), "{says}: {full}");
@@ -377,8 +391,8 @@ mod tests {
             let second = [unit(&id(0xc2), Some(&bolt), "second", &[])];
             support::made(&host, &id(0xa2), &[], &second).await;
             for full in [false, true] {
-                let text = show(&mut host, None, full).await.unwrap().text;
-                assert!(text.contains("\n    Waits for your send.\n"), "{text}");
+                let text = show(&mut host, None, full).await.unwrap().text();
+                assert!(text.contains("Waits for your send. 1 second"), "{text}");
                 assert!(!text.contains(sheet::BY_ITSELF), "{text}");
             }
         });
@@ -398,17 +412,14 @@ mod tests {
             for full in [false, true] {
                 let sheet = show(&mut host, None, full).await.unwrap();
                 let words = "      Drop the store.[2KTidy up.1A\n      \tThen test.\n";
-                assert!(sheet.text.contains(words), "{:?}", sheet.text);
+                assert!(sheet.text().contains(&flat(words)), "{:?}", sheet.text());
             }
             // So does each text that a command prints, an error's too.
             let words = "Drop.\u{1b}[2K\rTidy.\n".to_owned();
-            let answer = crate::commands::Answer {
-                text: words.clone(),
-                json: json!({}),
-            };
-            assert_eq!(printed(&Ok(answer), false).stdout, "Drop.[2KTidy.\n");
+            let answer = crate::commands::Answer::new(pages::plain(&words), json!({}));
+            assert_eq!(printed(&Ok(answer), false).stdout(), " Drop. Tidy.\n");
             let error = printed(&Err(Refused::Words(words)), false).stderr;
-            assert!(error.contains("Drop.[2KTidy.\n"), "{error:?}");
+            assert!(error.contains("Drop. Tidy.\n"), "{error:?}");
         });
     }
 
@@ -459,15 +470,19 @@ mod tests {
                  \x20 The goal of bolt-b.\n\
                  \x20   bolt: bolt-b, new, {b}\n\
                  \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   > the moved unit   change, 3 points   moved\n\
+                 \x20   1  the moved unit   moved, change, 3 points\n\
                  \x20       unit: the-moved-unit, {moved}\n\
                  \x20       The words of the-moved-unit.\n\
                  \x20       from: bolt a\n\
                  \x20       rule: {}\n",
                 support::CLAIM
             );
-            assert!(sheet.text.contains(&rollway), "{}", sheet.text);
-            assert!(sheet.text.contains("changes:\n  1   {"), "{}", sheet.text);
+            assert!(sheet.text().contains(&flat(&rollway)), "{}", sheet.text());
+            assert!(
+                sheet.text().contains(&flat("changes:\n  1   {")),
+                "{}",
+                sheet.text()
+            );
             let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
             assert_eq!(unit["does"], "move");
             assert_eq!(unit["moved_from"], json!({"bolt": a, "name": "bolt-a"}));
@@ -521,14 +536,14 @@ mod tests {
                  \x20   bolt: the-new-bolt, new, {made_id}\n\
                  \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
                  \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   + second   change, 3 points\n\
+                 \x20   1  second   change, 3 points\n\
                  \x20       unit: second, {}\n\
                  \x20       The words of second.\n\
                  \x20       rule: {claim}\n\
                  \x20 The goal of the-open-bolt.\n\
                  \x20   bolt: the-open-bolt, open, {open}\n\
                  \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   + third    change, 3 points\n\
+                 \x20   2  third    change, 3 points\n\
                  \x20       unit: third, {}\n\
                  \x20       The words of third.\n\
                  \x20       rule: {claim}\n",
@@ -536,7 +551,7 @@ mod tests {
                 id(0xc3),
                 claim = support::CLAIM
             );
-            assert!(sheet.text.contains(&rollway), "{}", sheet.text);
+            assert!(sheet.text().contains(&flat(&rollway)), "{}", sheet.text());
             let bolts = &sheet.json["sections"][0]["bolts"];
             assert_eq!(bolts[0]["bolt"], json!(made_id));
             assert_eq!(
@@ -584,22 +599,22 @@ mod tests {
             let fingerprint = sign::fingerprint(&key);
             assert!(
                 sheet
-                    .text
-                    .starts_with("Approved: 1 unit in 1 repository.\n"),
+                    .text()
+                    .starts_with(&flat("Approved: 1 unit in 1 repository.\n")),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of no owner   approved\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, stands\n\
                      \x20   notes: Yes.\n\
                      \x20   signed by {fingerprint}: the signature verifies\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["answer"], Value::Null);
             assert_eq!(
@@ -649,12 +664,12 @@ mod tests {
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "    answer: dropped, reading its changes up to 0, stands\n\
                      \x20   signed by {fingerprint}: the signature is refused: its signature does not verify: cryptographic error\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             let answer = &sheet.json["parts"][0]["answer"];
             assert_eq!(answer["verifies"], false);
@@ -712,7 +727,7 @@ mod tests {
             let words = over[0]["words"].as_str().unwrap();
             assert!(words.contains(&made), "{words}");
             assert!(
-                sheet.text.ends_with(&format!(
+                sheet.text().ends_with(&flat(&format!(
                     "changes:\n  1   {{\"act\":\"points\",\"unit\":\"{first}\",\"points\":5}}\n\
                      \n\
                      passed over\n\
@@ -722,9 +737,9 @@ mod tests {
                      {made}\n\
                      \n\
                      approve it with your key: rollway approve\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["changes"].as_array().unwrap().len(), 1);
             assert_eq!(over[0]["number"], 3);
@@ -760,7 +775,7 @@ mod tests {
 
             let printed = printed(&show(&mut host, Some(&made), true).await, true);
             assert_eq!(printed.exit, 0);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             let over = value["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
             let fingerprint = sign::fingerprint(&member.public_key());
@@ -771,11 +786,11 @@ mod tests {
             assert_eq!(over[0]["member"], Value::Null);
             assert_eq!(over[0]["this_host"], true);
             assert_eq!(over[0]["rule"], "change-out-of-order");
-            let text = show(&mut host, Some(&made), true).await.unwrap().text;
+            let text = show(&mut host, Some(&made), true).await.unwrap().text();
             assert!(
-                text.contains(&format!(
+                text.contains(&flat(&format!(
                     "  3   v1.ProposalChanged   proposal {made}   by key {fingerprint}   on this host\n"
-                )),
+                ))),
                 "{text}"
             );
         });
@@ -805,7 +820,7 @@ mod tests {
             assert_eq!(text.exit, 0);
             assert_eq!(text.stderr, "");
             assert_eq!(
-                text.stdout,
+                text.stdout(),
                 format!(
                     "proposal {second}   passed over, never taken\n\
                      \n\
@@ -816,7 +831,7 @@ mod tests {
             );
             let as_json = printed(&outcome, true);
             assert_eq!(as_json.exit, 0);
-            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            let value: Value = serde_json::from_str(&as_json.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({
@@ -903,13 +918,13 @@ mod tests {
             });
             support::commit(&kit, "v1.ProposalAnswered", dropped).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
-            assert!(!sheet.text.contains("parts:"), "{}", sheet.text);
+            assert!(!sheet.text().contains(&flat("parts:")), "{}", sheet.text());
             assert!(
                 sheet
-                    .text
-                    .contains("\n\nanswer: dropped, reading its changes up to 0\n"),
+                    .text()
+                    .contains(&flat("\n\nanswer: dropped, reading its changes up to 0\n")),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["answer"]["answer"], "dropped");
             assert_eq!(sheet.json.get("parts"), None);
@@ -969,43 +984,43 @@ mod tests {
             support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "parts:\n\
                      \x20 the part of {ADA}   approved\n\
                      \x20   intents: {INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, stands\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of {SAM}   waiting\n\
                      \x20   intents: {OTHER_INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: second\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             let short = show(&mut host, Some(&made), false).await.unwrap();
             assert!(
-                short.text.contains(&format!(
+                short.text().contains(&flat(&format!(
                     "parts:\n\
                      \x20 the part of {ADA}   approved\n\
                      \x20   units: first\n"
-                )),
+                ))),
                 "{}",
-                short.text
+                short.text()
             );
             assert!(
-                short.text.contains(&format!(
+                short.text().contains(&flat(&format!(
                     "  the part of {SAM}   waiting\n    units: second\n"
-                )),
+                ))),
                 "{}",
-                short.text
+                short.text()
             );
             let parts = &sheet.json["parts"];
             assert_eq!(parts[0]["owner"], ADA);
@@ -1056,11 +1071,11 @@ mod tests {
             assert_eq!(over[0]["rule"], "answer-units-differ");
             assert_eq!(over[0]["client"], OTHER);
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "\npassed over\n  3   v5.PartAnswered   proposal {made}   by a signature that names no key   on host {OTHER}\n      answer-units-differ: "
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
         });
     }
@@ -1097,15 +1112,15 @@ mod tests {
             support::write(&host, "v1.ProposalChanged", points).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of {ADA}   waiting\n\
                      \x20   intents: {INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, no longer stands\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"]["stands"], false);

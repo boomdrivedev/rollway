@@ -22,6 +22,7 @@ use std::path::PathBuf;
 
 use rollway_rules::{Bolt, Standing};
 use serde_json::json;
+use weir_terminal::{Page, Weight, Words};
 
 use super::answer::{Answering, Judged};
 use super::follow::Screen;
@@ -31,7 +32,8 @@ use super::watch::Written;
 use super::{
     bolt_named, last_digits, moment, next_command, signing, Answer, Host, Outcome, Refused, PLAN,
 };
-use crate::sheet::{shown, BY_ITSELF};
+use crate::pages;
+use crate::sheet::BY_ITSELF;
 use crate::sign;
 
 /// The variable that names the folder of the place that a session of
@@ -152,12 +154,14 @@ pub async fn start(
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
     let starts = Starts::of(host, (standing, &yes.after), &head.acts, Some(&proposal));
-    let mut told = format!("{}{}\n", starts.asked(host.width), one_line(&told));
+    let mut page = Page::new();
+    starts.ask(&mut page);
+    page.push(Words::new(Weight::Plain, one_line(&told)));
     if bolt.is_none() {
-        told.push_str(&format!("{BY_ITSELF}\n"));
+        page.push(Words::new(Weight::Plain, BY_ITSELF));
     }
     let at = moment((host.clock)());
-    let signed = yes.signed(&head, &events, signer.as_ref(), ("", &at), &told)?;
+    let signed = yes.signed(host, &head, &events, signer.as_ref(), ("", &at), &[page])?;
     events.push(signed);
     host.store.write_all(&events).await?;
     drop(signer);
@@ -166,12 +170,10 @@ pub async fn start(
         .proposal(&proposal)
         .and_then(|made| made.units.first())
         .map(|unit| unit.id.clone());
-    let mut signed = Answer {
-        text: format!(
-            "{}\n",
-            one_line(&format!("signed {name} {kind} in {repository}, {of_bolt}"))
-        ),
-        json: json!({
+    let words = one_line(&format!("signed {name} {kind} in {repository}, {of_bolt}"));
+    let mut signed = Answer::new(
+        pages::plain(&words),
+        json!({
             "repository": repository,
             "name": name,
             "change": "signed",
@@ -182,12 +184,11 @@ pub async fn start(
             "key": fingerprint,
             "from_before": starts.json(),
         }),
-    };
+    );
     if host.store.syncing().is_some() {
         let next = next_command(host, PLAN);
-        signed
-            .text
-            .push_str(&format!("The cloud starts it. See it with: {next}\n"));
+        let see = pages::command("The cloud starts it. See it with: ", &next);
+        signed.then(pages::one(see));
         signed.json["starts"] = json!("cloud");
         signed.json["next"] = json!([next]);
         return Ok(signed);
@@ -203,9 +204,13 @@ pub async fn start(
 async fn proposed(host: &Host, made: &Made) -> Outcome {
     let mut answer = propose::written(host, made).await?;
     let approve = next_command(host, &format!("rollway approve {}", made.proposal));
-    answer.text.push_str(&format!(
-        "\nIt waits for a person, who approves it with: {approve}\n"
+    let mut waits = Page::new();
+    waits.blank();
+    waits.push(pages::command(
+        "It waits for a person, who approves it with: ",
+        &approve,
     ));
+    answer.then(waits);
     answer.json["next"] = json!([approve]);
     Ok(answer)
 }
@@ -252,10 +257,10 @@ fn name_of(words: &str, id: &str) -> String {
     format!("{}-{digits}", name.to_ascii_lowercase())
 }
 
-/// `text` on one line, with no character that a terminal obeys.
+/// `text` on one line.
 fn one_line(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
-    shown(&words.join(" "))
+    words.join(" ")
 }
 
 #[cfg(test)]
@@ -274,7 +279,9 @@ mod tests {
     use super::super::follow::world::{screen, works, Step, World};
     use super::*;
     use crate::commands::printed;
-    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit, PLACE, ROLLWAY};
+    use crate::commands::support::{
+        self, approved, flat, id, made_bolt, no_bolt, records, unit, PLACE, ROLLWAY,
+    };
     use crate::sign::soft::{Made as Key, SoftKeys};
     use crate::sign::{Keys, PublicKey, SignError, Signer};
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
@@ -387,7 +394,7 @@ mod tests {
     }
 
     fn text(said: &[Answer]) -> String {
-        said.iter().map(|each| each.text.as_str()).collect()
+        records(said)
     }
 
     async fn units(host: &Host) -> Vec<Unit> {
@@ -442,7 +449,11 @@ mod tests {
                 let base = launch_option(&world, "--base");
                 assert_eq!(base.as_deref(), Some("bolt/the-bolt"), "{given}");
             }
-            assert!(!keys.told().contains(BY_ITSELF), "{}", keys.told());
+            assert!(
+                !flat(&keys.told()).contains(BY_ITSELF),
+                "{}",
+                flat(&keys.told())
+            );
         });
     }
 
@@ -537,10 +548,10 @@ mod tests {
             assert_eq!(keys.signatures(), 1);
             assert_eq!(counted.get(), Some(0), "nothing is written before");
             assert_eq!(
-                keys.told(),
+                flat(&keys.told()),
                 format!(
-                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo[2K in the README\n\
-                     Goes to main by itself once its checks pass.\n"
+                    "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo in the README \
+                     Goes to main by itself once its checks pass."
                 )
             );
             let logged = support::logged(&kit).await;
@@ -587,7 +598,7 @@ mod tests {
                     ..given.clone()
                 };
                 let refused = started(&kit, &world, &mut host, &starting).await;
-                let words = printed(&refused, false).stderr;
+                let words = flat(&printed(&refused, false).stderr);
                 assert!(
                     words.contains(named) && words.contains(repository),
                     "{words}"
@@ -622,7 +633,7 @@ mod tests {
             for (words, why) in support::refused_words() {
                 let starting = starting(&kit, "chore", &words);
                 let refused = started(&kit, &world, &mut host, &starting).await;
-                let said = printed(&refused, false).stderr;
+                let said = flat(&printed(&refused, false).stderr);
                 assert!(said.contains(why) && !said.contains(&words), "{said}");
                 assert_eq!((keys.signatures(), &*keys.told()), (0, ""), "{why}");
             }
@@ -695,8 +706,8 @@ mod tests {
                 )
             );
             assert_eq!(
-                outcome.unwrap().text,
-                "done: nothing of the plan is left to run\n"
+                outcome.unwrap().text(),
+                flat("done: nothing of the plan is left to run\n")
             );
             for (answer, change) in said.iter().zip(["signed", "started", "stage", "landed"]) {
                 assert_eq!(answer.json["name"], TYPO);
@@ -724,7 +735,7 @@ mod tests {
             world.0.lock().unwrap().unknown = Some("acme/polsh");
             let starting = starting(&kit, "acme/polsh", WORDS);
             let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
-            assert!(said[0].text.contains(TYPO), "{said:?}");
+            assert!(said[0].text().contains(&flat(TYPO)), "{said:?}");
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 1);
             let words = "flume knows no kind acme/polsh";
@@ -743,7 +754,11 @@ mod tests {
             let starting = starting(&kit, "chore", WORDS);
             let answer = started(&kit, &world, &mut host, &starting).await.unwrap();
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
-            assert!(answer.text.contains("the work goes on"), "{}", answer.text);
+            assert!(
+                answer.text().contains(&flat("the work goes on")),
+                "{}",
+                answer.text()
+            );
             assert_eq!(world.launched().len(), 1);
             assert_eq!(units(&host).await[0].state, UnitState::Started);
         });
@@ -760,10 +775,10 @@ mod tests {
             let starting = starting(&kit, "chore", WORDS);
             let (mut screen, _) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
-            let told = keys.told();
+            let told = flat(&keys.told());
             let also = "Your yes also starts 1 unit that you approved before: sweep up.\n";
             assert!(
-                told.starts_with(&format!("{also}your key starts chore")),
+                told.starts_with(&flat(&format!("{also}your key starts chore"))),
                 "{told}"
             );
             assert_eq!(answer.unwrap().json["from_before"], json!([]));
@@ -782,8 +797,8 @@ mod tests {
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let answer = answer.unwrap();
             let end = "Nothing started: no program.\nStart it: rollway run --follow\n";
-            assert!(answer.text.contains(TYPO), "{}", answer.text);
-            assert!(answer.text.ends_with(end), "{}", answer.text);
+            assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
+            assert!(answer.text().ends_with(&flat(end)), "{}", answer.text());
             assert_eq!(answer.json["not_begun"], "no program");
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
             assert_eq!(told.lock().unwrap().len(), 0);
@@ -809,9 +824,12 @@ mod tests {
             host.store = store(Some(accounts));
             let starting = starting(&kit, "chore", WORDS);
             let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
-            assert_eq!(said, []);
+            assert!(said.is_empty(), "{said:?}");
             let answer = outcome.unwrap();
-            assert!(answer.text.contains("The cloud starts it"), "{answer:?}");
+            assert!(
+                answer.text().contains(&flat("The cloud starts it")),
+                "{answer:?}"
+            );
             assert_eq!(answer.json["next"], json!(["rollway plan --drive d1"]));
             assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
 
@@ -847,8 +865,8 @@ mod tests {
                 let proposal = answer.json["proposal"].as_str().unwrap();
                 let approve = format!("rollway approve {proposal}");
                 assert_eq!(answer.json["next"], json!([approve]));
-                assert!(answer.text.contains(&approve), "{}", answer.text);
-                assert!(answer.text.contains(WORDS), "{}", answer.text);
+                assert!(answer.text().contains(&flat(&approve)), "{}", answer.text());
+                assert!(answer.text().contains(&flat(WORDS)), "{}", answer.text());
                 assert_eq!(answer.json["sheet"]["place"], json!(place));
 
                 let read = host.store.reading(|reading| reading.proposals()).await;

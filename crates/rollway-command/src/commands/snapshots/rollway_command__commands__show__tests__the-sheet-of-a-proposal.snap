@@ -1,30 +1,30 @@
 ---
 source: crates/rollway-command/src/commands/show.rs
-expression: short.text
+expression: plain(&short.pages)
 ---
-Build these 3 units?
-why: it was asked for, the move of the drive from crew
+ Build these 3 units?
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/flume
-  + move to the next parser   chore, 1 point
+ boomdrivedev/flume
+   1  move to the next parser                                                    chore, 1 point
       The words of move-to-the-next-parser.
       Goes to main by itself once its checks pass.
 
-boomdrivedev/rollway
-  The goal of a-drive-plans-in-rollway.
-    new
-    Goes to main by itself once its checks pass.
-    + rollways commands       change, 3 points
+ boomdrivedev/rollway
+   The goal of a-drive-plans-in-rollway.
+     new
+     Goes to main by itself once its checks pass.
+     2  rollways commands                                                      change, 3 points
         The words of rollways-commands.
         rules: rollway-keeps-the-plan
-    + signed answers          change, 3 points
+     3  signed answers                                                         change, 3 points
         The words of signed-answers.
         after: rollways commands
         rules: rollway-keeps-the-plan
 
-The agents get more words than are shown here. To read them all:
-  rollway show 000000000000000000000000000000a1 --full
+ The agents get more words than are shown here. To read them all:
+   rollway show 000000000000000000000000000000a1 --full
 
-000000000000000000000000000000a1
+ 000000000000000000000000000000a1
 
-approve it with your key: rollway approve
+ approve it with your key: rollway approve

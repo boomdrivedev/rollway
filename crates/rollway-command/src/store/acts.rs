@@ -266,6 +266,39 @@ impl Signed {
 }
 
 #[cfg(test)]
+impl Acts {
+    /// Acts of which the approval of each of `units` verifies.
+    pub(crate) fn verified<'a>(units: impl IntoIterator<Item = &'a str>) -> Acts {
+        let units = units.into_iter().map(|unit| (unit.to_owned(), None));
+        Acts {
+            units: units.collect(),
+            ..Acts::default()
+        }
+    }
+
+    /// These, where no approval that changed the units of `bolt` verifies.
+    pub(crate) fn with_forged_bolt(mut self, bolt: &str) -> Acts {
+        self.bolts.insert(bolt.to_owned(), Some("no key".into()));
+        self
+    }
+
+    /// These, with an approval of `bolt` at `artifact` by `approver` that
+    /// verifies.
+    pub(crate) fn with_yes(mut self, bolt: &str, artifact: &str, approver: &str) -> Acts {
+        self.signed.push(Signed {
+            name: v2::BoltApproved::NAME.to_owned(),
+            args: serde_json::json!({"bolt": bolt, "artifact": artifact, "approver": approver}),
+            taken: true,
+            check: Check {
+                key: None,
+                verifies: Ok(()),
+            },
+        });
+        self
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use rollway_rules::signed::made;
     use serde_json::json;

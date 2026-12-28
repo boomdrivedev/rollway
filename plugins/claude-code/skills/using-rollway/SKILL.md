@@ -31,14 +31,18 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 
 | To read | Run |
 |---|---|
-| Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its units with no bolt | `rollway plan` |
+| The plan whole: each repository's line of open bolts, each with its owner, its policy, its approved head, where its merge stands and its units, its units with no bolt, and the bolts that merged last | `rollway --json plan` |
+| The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands | `rollway plan` |
+| The done units, each with where it landed | `rollway plan --done` |
 | The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
-| What one unit is part of: its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt and its goal, the units beside it, what merged before it and what waits for it | `rollway show <unit>` |
+| One unit whole: what its agent asks or why its merge came back, with the command that answers it, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
 
 Add `--json` to any command for one JSON object that a program reads.
+Read the plan with `--json`. Its text is for a member at a glance, so it
+leaves out the names, the ids, the owners and the claims that you need.
 The JSON of `rollway plan` and `rollway show` gives a repository's units
 with no bolt as `no_bolt`.
 Add `--drive <drive>` to read a drive that is not your session's.
@@ -243,8 +247,8 @@ rollway bolt policy <bolt> manual --place <place id>
   bolt under `policy-unchanged`, and a policy for a closed bolt under
   `bolt-not-open`.
 
-`rollway plan` gives each open bolt's policy: `auto`, `manual`, or
-`the branch's policy`.
+`rollway --json plan` gives each open bolt's `policy`: `auto`, `manual`, or
+null, under which the bolt takes its branch's policy.
 
 Claims:
 `a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed`,
@@ -329,7 +333,8 @@ An agent never runs `rollway approve`, `rollway send-back` or
 member its id, its parts' owners, and that `rollway show <id>` gives
 its sheet. When a
 manual bolt waits for an approval, tell the member the bolt's name and
-its head, and that `rollway plan` gives the head that is approved.
+its head, and that `rollway show <unit>` of a unit of the bolt gives the head
+that is approved.
 
 Claims:
 `a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key`,
@@ -385,17 +390,18 @@ While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.
 
-`rollway plan`, `rollway proposals` and `rollway approve` say first where
-approved work is left and nothing runs it, and since when, with
-`rollway run --follow` as what to do. The JSON of the first two gives
+`rollway proposals` and `rollway approve` say first where approved work is
+left and nothing runs it, and since when, with `rollway run --follow` as
+what to do, and `rollway plan` says it first of what waits for the member. The JSON of the plan and the proposals gives
 `run`: whether a run is `at_work`, since when none is (`since_at`), how
 many units are `with_turn` and `started`, how many bolts are to merge
 (`merges`), and `next`. Run that command in the background then, or tell
 the member.
 
 The run belongs to the drive, so a question of one of its agents goes to no
-window. `rollway plan` gives each, with the command that answers it, and its
-JSON gives them as a unit's `asks`.
+window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the
+question whole with the command that answers it, and `rollway --json plan`
+gives both as a unit's `asks`.
 
 The answer names each unit started, merged and dropped. It names each
 unit that flume did not start, with flume's words, and the next pass asks

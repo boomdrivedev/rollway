@@ -46,6 +46,7 @@ use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLO
 use crate::events::{v1, v2, Event};
 use crate::flume::{self, Launch};
 use crate::intents::Intents;
+use crate::pages;
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
 
 /// Why nothing starts a queued unit whose bolt has landed, and what a person
@@ -70,14 +71,15 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
         let mut json = Pass::default().answer().json;
         json["at_work"] = json!(true);
         json["next"] = json!([next]);
-        let mut text =
-            format!("a run is at work on the plan, so this made no pass\nSee it: {next}\n");
+        let mut page = pages::plain("a run is at work on the plan, so this made no pass");
+        page.push(pages::command("See it: ", &next));
+        let mut answer = Answer::new(page, json);
         if let Some(priority) = host.priority {
             let change = not_given(priority, AT_WORK).answer();
-            text.push_str(&change.text);
-            json["bolts"] = json!([change.json]);
+            answer.pages.extend(change.pages);
+            answer.json["bolts"] = json!([change.json]);
         }
-        return Ok(Answer { text, json });
+        return Ok(answer);
     };
     let made = pass(
         host,
@@ -967,28 +969,34 @@ impl Pass {
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
-        let bolts = self.bolts.iter().map(|(_, _, change)| change.answer());
-        let bolts: Vec<Answer> = bolts.collect();
-        let slow = |bolt: &&(usize, String, Change)| {
-            let words = bolt.2.words.as_deref();
-            bolt.2.change == What::NotRead && words.is_some_and(flume::is_slow)
+        let slow = |change: &Change| {
+            let words = change.words.as_deref();
+            change.change == What::NotRead && words.is_some_and(flume::is_slow)
         };
-        let is_slow = self.bolts.iter().any(|bolt| slow(&bolt));
-        if is_slow {
+        if self.bolts.iter().any(|(_, _, change)| slow(change)) {
             text.push_str(&format!("{SLOW_WORK}\n"));
         }
-        for (told, bolt) in self.bolts.iter().zip(&bolts) {
-            if !slow(&told) {
-                text.push_str(&flume::plainly(&bolt.text));
-            }
-        }
-        json["bolts"] = bolts.into_iter().map(|bolt| bolt.json).collect();
-        if text.is_empty() {
+        if text.is_empty() && self.bolts.is_empty() {
             text.push_str(
-                "nothing to do: no unit's turn has come, and flume's store holds nothing new of the plan\n",
+                "nothing to do: no unit's turn has come, and flume's store holds nothing new of the plan",
             );
         }
-        Answer { text, json }
+        let mut answer = Answer::new(pages::plain(&text), json!(null));
+        let mut listed = Vec::new();
+        for (_, _, change) in &self.bolts {
+            listed.push(json!(change));
+            if !slow(change) {
+                let words = change.words.as_deref().map(flume::plainly);
+                let change = Change {
+                    words,
+                    ..change.clone()
+                };
+                answer.pages.extend(change.answer().pages);
+            }
+        }
+        json["bolts"] = Value::Array(listed);
+        answer.json = json;
+        answer
     }
 }
 
@@ -1544,7 +1552,7 @@ mod pass {
     };
     use super::*;
     use crate::commands::support::{
-        self, approved, id, logged, made_bolt, no_bolt, unit, write, PLACE, ROLLWAY,
+        self, approved, flat, id, logged, made_bolt, no_bolt, unit, write, PLACE, ROLLWAY,
     };
 
     const OTHER_PLACE: &str = "5e884898da28047151d0e56f8dc62927";
@@ -1605,8 +1613,10 @@ mod pass {
 
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(
-                answer.text,
-                format!("started {ROLLWAY} first, from flume's record 20\n")
+                answer.text(),
+                flat(&format!(
+                    "started {ROLLWAY} first, from flume's record 20\n"
+                ))
             );
             assert_eq!(
                 flume.asked(),
@@ -1652,7 +1662,11 @@ mod pass {
             let (mut host, flume) = host(&kit);
             flume.holds(0, 9, &[landed(9, PLACE)]);
             let answer = run(&mut host, None).await.unwrap();
-            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+            assert!(
+                answer.text().starts_with(&flat("nothing to do")),
+                "{}",
+                answer.text()
+            );
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(logged(&kit).await, Vec::<String>::new());
         });
@@ -1676,7 +1690,7 @@ mod pass {
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(names(&answer, "not_started"), ["first"]);
             for words in ["does not verify", "under another name: rollway ", &proposal] {
-                assert!(answer.text.contains(words), "{}", answer.text);
+                assert!(answer.text().contains(&flat(words)), "{}", answer.text());
             }
             assert_eq!(state(&host, &first).await, UnitState::Queued);
         });
@@ -1757,8 +1771,10 @@ mod pass {
             flume.clones(None);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(
-                answer.text,
-                format!("not started {ROLLWAY} first: the host keeps no clone of {ROLLWAY}\n")
+                answer.text(),
+                flat(&format!(
+                    "not started {ROLLWAY} first: the host keeps no clone of {ROLLWAY}\n"
+                ))
             );
             assert_eq!(flume.asked(), ["launches 0", "clone"]);
             assert_eq!(state(&host, &id(0xc1)).await, UnitState::Queued);
@@ -1790,7 +1806,11 @@ mod pass {
             flume.holds(0, 35, &[start, landed(31, PLACE)]);
             run(&mut host, None).await.unwrap();
             let answer = run(&mut host, None).await.unwrap();
-            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+            assert!(
+                answer.text().starts_with(&flat("nothing to do")),
+                "{}",
+                answer.text()
+            );
             assert_eq!(flume.asked(), ["launches 0", "launches 0"]);
             assert_eq!(runs(&kit).await, ["v2.UnitStarted", "v2.UnitMerged"]);
         });
@@ -1963,7 +1983,7 @@ mod fails {
             flume.read(0, refused(why));
             let shown = printed(&run(&mut host, None).await, true);
             assert_eq!((shown.exit, shown.stderr.as_str()), (1, ""));
-            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            let value: Value = serde_json::from_str(&shown.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({"error": {"kind": "failed", "message": why, "next": []}})

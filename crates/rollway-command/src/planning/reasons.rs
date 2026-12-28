@@ -7,12 +7,14 @@
 
 use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
+use weir_terminal::{Page, Weight};
 
 use super::change::{Becomes, PlanFile};
 use super::find::Held;
 use super::open::OpenPlan;
 use super::walk::record_name;
-use crate::sheet::{title, title_of, under};
+use crate::pages;
+use crate::sheet::{title, title_of};
 
 /// What `planned.json` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,17 +200,15 @@ impl Planned {
         sections
     }
 
-    /// The reasons in words within `width` columns, a heading and then a
-    /// line for each, or nothing where the run has none.
-    pub fn words(&self, width: usize) -> String {
-        let (mut why, mut decide) = (String::new(), String::new());
+    /// The reasons as a page, each heading with a line for each under it, or
+    /// none where the run has none.
+    pub fn page(&self) -> Option<Page> {
+        let (mut why, mut decide) = (Lines::new(), Lines::new());
         let quoted = |goal: String| format!("\"{}\"", goal.trim_end_matches('.'));
         if let Some(file) = &self.new {
             for (heading, lines) in self.of_bolts(file) {
-                why.push_str(&under("  ", &heading, width));
-                for line in lines {
-                    why.push_str(&under("    ", &line, width));
-                }
+                why.push((2, heading));
+                why.extend(lines.into_iter().map(|line| (4, line)));
             }
             for beside in &file.plan.beside {
                 let bolt = |name: &String| {
@@ -229,7 +229,7 @@ impl Planned {
                     bolts.join(" and "),
                     beside.why.trim()
                 );
-                why.push_str(&under("  ", &line, width));
+                why.push((2, line));
             }
             for bolt in &file.plan.bolts {
                 let does = match bolt.answer {
@@ -238,44 +238,46 @@ impl Planned {
                     Becomes::Keep | Becomes::Amend => continue,
                 };
                 let goal = quoted(self.bolt(&bolt.repository, &bolt.bolt));
-                let line = format!("{goal} {does}: {}", bolt.why.trim());
-                decide.push_str(&under("  ", &line, width));
+                decide.push((2, format!("{goal} {does}: {}", bolt.why.trim())));
             }
         }
         for held in &self.held {
-            let line = format!("{}: {}", record_name(&held.rule), held.why);
-            why.push_str(&under("  ", &line, width));
+            why.push((2, format!("{}: {}", record_name(&held.rule), held.why)));
         }
-        let mut untold = String::new();
-        for one in &self.untold {
+        let untold = self.untold.iter().map(|one| {
             let unit = self.unit(&one.repository, &one.name);
-            untold.push_str(&under("  ", &format!("{unit}: {}", one.says), width));
-        }
-        let mut words = String::new();
+            (2, format!("{unit}: {}", one.says))
+        });
+        let mut page = None;
+        let mut add = |weight: Weight, inset: usize, text: &str| {
+            pages::add(page.get_or_insert_default(), weight, inset, text);
+        };
         for none in &self.nothing_to_build {
-            words.push_str(&under(
-                "",
-                &format!("Nothing to build: {}", none.why),
-                width,
-            ));
-            words.push_str(&under("  ", &format!("the rule {}", none.rule), width));
+            add(Weight::Bold, 0, &format!("Nothing to build: {}", none.why));
+            add(Weight::Plain, 2, &format!("the rule {}", none.rule));
             if !none.intents.is_empty() {
                 let intents = format!("for {}", none.intents.join(" and "));
-                words.push_str(&under("  ", &intents, width));
+                add(Weight::Plain, 2, &intents);
             }
         }
         for (heading, lines) in [
-            ("Why the plan is so", why),
-            ("For you to decide", decide),
+            ("Why the plan is so:", why),
+            ("For you to decide:", decide),
             (
-                "Missing for work that has begun, whose agent is not told",
-                untold,
+                "Missing for work that has begun, whose agent is not told:",
+                untold.collect(),
             ),
         ] {
             if !lines.is_empty() {
-                words.push_str(&format!("{heading}:\n{lines}"));
+                add(Weight::Bold, 0, heading);
+            }
+            for (inset, line) in lines {
+                add(Weight::Plain, inset, &line);
             }
         }
-        words
+        page
     }
 }
+
+/// Lines of a page, each with its inset.
+type Lines = Vec<(usize, String)>;

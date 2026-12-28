@@ -2,8 +2,8 @@
 //! the host, a [`Host`], so that a unit test runs it on weir-resident's kit
 //! with a fixed clock, fixed ids and a signer in software, and starts no
 //! process (logic-is-tested-as-units-and-few-tests-run-the-binary). Each
-//! gives an [`Answer`], printed on standard output as text for a person or
-//! as JSON with `--json`, with exit 0; or it is [`Refused`], writes
+//! gives an [`Answer`], printed on standard output as pages in the family's
+//! look for a person or as JSON with `--json`, with exit 0; or it is [`Refused`], writes
 //! nothing, and prints why on standard error, or as
 //! `{"error": {"kind", "message", "next"}}` on standard output with
 //! `--json`, the one form of the family's tools
@@ -21,9 +21,10 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
+use weir_terminal::{Look, Page};
 
 use crate::ledger::Ledger;
-use crate::sheet;
+use crate::pages;
 use crate::sign::Keys;
 use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
@@ -81,25 +82,21 @@ pub struct Host {
     /// The priority that each launch of the command's run gives flume, or
     /// none where the person named none.
     pub priority: Option<i64>,
-    /// Tells a person one line at once, before the command's answer: that
+    /// Tells a person one page at once, before the command's answer: that
     /// something is wrong with the drive. It says nothing with `--json`.
-    pub warn: Box<dyn Fn(&str)>,
-    /// How many columns wide a sheet's words are.
-    pub width: usize,
+    pub warn: Box<dyn Fn(&Page)>,
+    /// The look of what the command prints, by which a sheet finds what two
+    /// lines hold.
+    pub look: Look,
+    /// The look of what a key's holder reads before their key signs, which
+    /// goes to the standard error.
+    pub tells: Look,
 }
 
-/// The columns of a sheet where no terminal shows it.
-pub const WIDTH: usize = 100;
-
-/// The columns of the terminal that shows an answer, or [`WIDTH`] where
-/// there is none.
-pub fn width() -> usize {
-    rustix::termios::tcgetwinsize(std::io::stdout())
-        .or_else(|_| rustix::termios::tcgetwinsize(std::io::stderr()))
-        .ok()
-        .map(|size| usize::from(size.ws_col))
-        .filter(|columns| *columns > 0)
-        .unwrap_or(WIDTH)
+/// The plain look of what goes to no terminal, or to one that may be a file:
+/// the look takes the widest that it lays out.
+pub fn plain_look() -> Look {
+    Look::plain(usize::MAX)
 }
 
 /// The variables that a command reads, each none where it is unset or
@@ -127,11 +124,31 @@ impl Vars {
     }
 }
 
-/// A command's answer: its text for a person, and its JSON for a program.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A command's answer: its pages for a person, one below the other, and its
+/// JSON for a program.
+#[derive(Clone, Debug)]
 pub struct Answer {
-    pub text: String,
+    pub pages: Vec<Page>,
     pub json: Value,
+}
+
+impl Answer {
+    pub fn new(page: Page, json: Value) -> Answer {
+        Answer {
+            pages: vec![page],
+            json,
+        }
+    }
+
+    /// Puts `page` above the others.
+    pub(crate) fn first(&mut self, page: Page) {
+        self.pages.insert(0, page);
+    }
+
+    /// Puts `page` below the others.
+    pub(crate) fn then(&mut self, page: Page) {
+        self.pages.push(page);
+    }
 }
 
 /// Why a command did nothing. Each is an error of its own kind, which says
@@ -155,11 +172,15 @@ pub enum Refused {
     /// words: the kind `failed`.
     Words(String),
     /// A planning run's answers clash: it committed the clashes, which
-    /// this answer names, for the larger model: the kind `conflict`.
-    Clashes(Answer),
+    /// its words name, for the larger model: the kind `conflict`.
+    Clashes { words: String, json: Value },
     /// A planning run's command committed what it found or refused, and its
-    /// exit, the number, says which stage runs next.
-    Goes(Answer, u8),
+    /// exit says which stage runs next.
+    Goes {
+        words: String,
+        json: Value,
+        exit: u8,
+    },
 }
 
 impl From<Refusal> for Refused {
@@ -199,7 +220,7 @@ pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
     );
     let mut refused = match outcome {
         Ok(mut answer) => {
-            answer.text.insert_str(0, &format!("{line}\n"));
+            answer.first(pages::plain(&line));
             if let Some(members) = answer.json.as_object_mut() {
                 let read = json!({"since": behind.since, "why": behind.why});
                 members.insert("as_last_read".to_owned(), read);
@@ -221,11 +242,20 @@ pub(crate) fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
 }
 
 /// What a command prints, and its exit.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Printed {
-    pub stdout: String,
+    pub stdout: Stdout,
     pub stderr: String,
     pub exit: u8,
+}
+
+/// What a command prints on standard output.
+#[derive(Clone, Debug)]
+pub enum Stdout {
+    /// JSON, which goes there as it is: a page would break it.
+    Json(String),
+    /// Pages, which the screen lays out.
+    Pages(Vec<Page>),
 }
 
 /// What `outcome` prints, as JSON where `json` holds, for a command that
@@ -237,45 +267,50 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
 /// What `outcome` prints, as JSON where `json` holds: an answer on
 /// standard output with exit 0; and an error on standard error, or on
 /// standard output as the JSON of [`error`], with exit 3 where a planning
-/// run's answers clash and 1 for any other. Text holds no character that a
-/// terminal obeys, for an agent wrote some of it. `drive` is what `--drive` gave
-/// the command, an empty one taken as none, which each command of Rollway's
+/// run's answers clash and 1 for any other. An error's text is a page in the
+/// plain look, so a file that takes the errors holds no code. `drive` is what
+/// `--drive` gave the command, an empty one taken as none, which each command of Rollway's
 /// that helps then names.
 pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed {
     let refused = match outcome {
         Ok(answer) => {
             return Printed {
                 stdout: if json {
-                    pretty(&answer.json)
+                    Stdout::Json(pretty(&answer.json))
                 } else {
-                    sheet::shown(&answer.text)
+                    Stdout::Pages(answer.pages.clone())
                 },
                 stderr: String::new(),
                 exit: 0,
             }
         }
-        Err(Refused::Goes(answer, exit)) => {
+        Err(Refused::Goes {
+            words,
+            json: value,
+            exit,
+        }) => {
+            let answer = Answer::new(pages::plain(words), value.clone());
             return Printed {
                 exit: *exit,
-                ..printed_on(&Ok(answer.clone()), json, drive)
-            }
+                ..printed_on(&Ok(answer), json, drive)
+            };
         }
         Err(refused) => refused,
     };
     let exit = match refused {
-        Refused::Clashes(_) => 3,
+        Refused::Clashes { .. } => 3,
         _ => 1,
     };
     if json {
         Printed {
-            stdout: pretty(&json!({"error": error(refused, drive)})),
+            stdout: Stdout::Json(pretty(&json!({"error": error(refused, drive)}))),
             stderr: String::new(),
             exit,
         }
     } else {
         Printed {
-            stdout: String::new(),
-            stderr: sheet::shown(&text(refused)),
+            stdout: Stdout::Pages(Vec::new()),
+            stderr: pages::plain(&text(refused)).render(&plain_look()),
             exit,
         }
     }
@@ -302,7 +337,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
-        Refused::Clashes(answer) | Refused::Goes(answer, _) => answer.text.clone(),
+        Refused::Clashes { words, .. } | Refused::Goes { words, .. } => words.clone(),
     }
 }
 
@@ -325,16 +360,15 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
         Refused::NotFound { words, next } => ("not_found", words.as_str(), next.clone()),
         Refused::Ambiguous { words, next } => ("ambiguous", words.as_str(), next.clone()),
         Refused::Words(words) => ("failed", words.as_str(), Vec::new()),
-        Refused::Clashes(answer) => {
-            let text = answer.text.as_str();
-            let text = text.strip_prefix("rollway: ").unwrap_or(text);
+        Refused::Clashes { words, .. } => {
+            let text = words.strip_prefix("rollway: ").unwrap_or(words);
             (
                 "conflict",
                 text.strip_suffix('\n').unwrap_or(text),
                 Vec::new(),
             )
         }
-        Refused::Goes(answer, _) => ("failed", answer.text.trim(), Vec::new()),
+        Refused::Goes { words, .. } => ("failed", words.trim(), Vec::new()),
     };
     let next: Vec<String> = next
         .into_iter()
@@ -346,8 +380,8 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
             error["rule"] = json!(refusal.rule);
             error["offer"] = json!(refusal.offer);
         }
-        Refused::Clashes(answer) => {
-            for (member, value) in answer.json.as_object().into_iter().flatten() {
+        Refused::Clashes { json, .. } => {
+            for (member, value) in json.as_object().into_iter().flatten() {
                 error[member.as_str()] = value.clone();
             }
         }
@@ -676,11 +710,12 @@ mod tests {
     fn a_refusal_printed_as_text() {
         let printed = printed(&Err(refusal()), false);
         assert_eq!(printed.exit, 1);
-        assert_eq!(printed.stdout, "");
+        assert_eq!(printed.stdout(), "");
         assert_eq!(
             printed.stderr,
-            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged\n\
-             it offers these changes, in this order:\n  \
+            " rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b), which is neither\n \
+             in bolt 0a nor merged\n \
+             it offers these changes, in this order:\n   \
              {\"act\":\"move\",\"unit\":\"02\",\"bolt\":\"0a\"}\n"
         );
     }
@@ -693,7 +728,7 @@ mod tests {
         let printed = printed(&Err(refusal()), true);
         assert_eq!(printed.exit, 1);
         assert_eq!(printed.stderr, "");
-        let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+        let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
         assert_eq!(
             value,
             json!({"error": {
@@ -713,12 +748,12 @@ mod tests {
         let refused = Err(Refused::Words("the store does not open".into()));
         let text = printed(&refused, false);
         assert_eq!(
-            (text.stdout.as_str(), text.stderr.as_str(), text.exit),
+            (text.stdout().as_str(), text.stderr.as_str(), text.exit),
             ("", "rollway: refused: the store does not open\n", 1)
         );
         let as_json = printed(&refused, true);
         assert_eq!(as_json.exit, 1);
-        let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+        let value: Value = serde_json::from_str(&as_json.stdout()).unwrap();
         assert_eq!(
             value,
             json!({"error": {"kind": "failed", "message": "the store does not open", "next": []}})
@@ -772,12 +807,12 @@ mod tests {
             let outcome = Err(refused);
             let text = printed(&outcome, false);
             assert_eq!(
-                (text.stdout.as_str(), text.stderr.as_str(), text.exit),
-                ("", stderr, 1)
+                (text.stdout().as_str(), text.stderr.as_str(), text.exit),
+                ("", format!(" {stderr}").as_str(), 1)
             );
             let as_json = printed(&outcome, true);
             assert_eq!((as_json.stderr.as_str(), as_json.exit), ("", 1));
-            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            let value: Value = serde_json::from_str(&as_json.stdout()).unwrap();
             assert_eq!(value, json!({"error": error}));
         }
     }
@@ -865,7 +900,7 @@ mod tests {
         });
         let next = |drive: Option<&str>| {
             let printed = printed_on(&refused, true, drive);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             value["error"]["next"].clone()
         };
         assert_eq!(
@@ -880,18 +915,16 @@ mod tests {
     /// An answer is its text, or its JSON, on standard output, with exit 0.
     #[test]
     fn an_answer_printed_both_ways() {
-        let answer = Ok(Answer {
-            text: "the plan holds no bolt\n".into(),
-            json: json!({"repositories": []}),
-        });
+        let page = pages::plain("the plan holds no bolt");
+        let answer = Ok(Answer::new(page, json!({"repositories": []})));
         let text = printed(&answer, false);
         assert_eq!(
-            (text.stdout.as_str(), text.stderr.as_str(), text.exit),
-            ("the plan holds no bolt\n", "", 0)
+            (text.stdout().as_str(), text.stderr.as_str(), text.exit),
+            (" the plan holds no bolt\n", "", 0)
         );
         let as_json = printed(&answer, true);
         assert_eq!(as_json.exit, 0);
-        assert_eq!(as_json.stdout, "{\n  \"repositories\": []\n}\n");
+        assert_eq!(as_json.stdout(), "{\n  \"repositories\": []\n}\n");
     }
 
     /// A proposal and a bolt named by what nothing has and by what several

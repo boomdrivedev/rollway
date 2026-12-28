@@ -22,6 +22,7 @@ use super::{bolt_named, moment, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
 use crate::events::{v2, Event};
 use crate::ledger;
+use crate::pages;
 use crate::settings;
 use crate::store::drive_store::WriteError;
 
@@ -78,12 +79,13 @@ pub async fn policy(
             WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
-    Ok(Answer {
-        text: format!(
-            "bolt {} of {}: policy {word}, set by {by}\n",
-            bolt.name, bolt.repository
-        ),
-        json: json!({
+    let words = format!(
+        "bolt {} of {}: policy {word}, set by {by}",
+        bolt.name, bolt.repository
+    );
+    Ok(Answer::new(
+        pages::plain(&words),
+        json!({
             "bolt": bolt.bolt,
             "name": bolt.name,
             "repository": bolt.repository,
@@ -91,7 +93,7 @@ pub async fn policy(
             "by": by,
             "at": args["at"],
         }),
-    })
+    ))
 }
 
 /// The member who sets a policy with no place: the member whom the host's
@@ -131,6 +133,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, PLACE, ROLLWAY};
     use crate::commands::Vars;
     use crate::sign::soft::{Made, SoftKeys};
@@ -245,8 +248,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(
-                answer.text,
-                format!("bolt the-bolt of {ROLLWAY}: policy manual, set by member-7f3a\n")
+                answer.text(),
+                flat(&format!(
+                    "bolt the-bolt of {ROLLWAY}: policy manual, set by member-7f3a\n"
+                ))
             );
             assert_eq!(answer.json["bolt"], json!(bolt));
             assert_eq!(
