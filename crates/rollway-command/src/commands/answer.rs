@@ -310,7 +310,7 @@ pub async fn answer(
     }
     let read = host
         .store
-        .reading(|reading| {
+        .reading_to_sign(|reading| {
             let head = reading.head()?;
             let id = match one_waiting(&head.standing, given, &[]) {
                 Ok(id) => id,
@@ -811,9 +811,11 @@ mod tests {
                     "run" => folder.take().await.unwrap(),
                     _ => None,
                 };
-                if runs == "cloud" {
-                    support::with_the_cloud(&kit, &mut host);
-                }
+                let _cloud = if runs == "cloud" {
+                    Some(support::with_the_cloud(&kit, &mut host).await)
+                } else {
+                    None
+                };
                 let yes = Answering::Approve;
                 let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
                 let answer = answer.unwrap();
@@ -922,7 +924,7 @@ mod tests {
                 &[support::no_bolt(&id(0xc1), "tidy")],
             )
             .await;
-            support::with_the_cloud(&kit, &mut host);
+            let _cloud = support::with_the_cloud(&kit, &mut host).await;
             let yes = Answering::Approve;
             let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
@@ -935,6 +937,26 @@ mod tests {
             assert_eq!(answer.json["starts"], 1);
             assert_eq!(answer.json["next"], Value::Null);
             assert!(begun.take().is_empty());
+        });
+    }
+
+    /// A proposal waits to reach a cloud that does not answer, which can put
+    /// other events before it: a yes to it is refused before a touch, and
+    /// writes nothing.
+    #[test]
+    fn a_yes_while_an_event_waits_for_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            support::with_a_silent_cloud(&kit, &mut host);
+            let before = support::logged(&kit).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let words = format!("{refused:?}");
+            assert!(words.contains("1 event of rollway_local waits"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
         });
     }
 

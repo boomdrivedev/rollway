@@ -156,6 +156,15 @@ Before a write commits an answer, a unit added, an approval of a bolt or another
 - **WHEN** an act names a head that the store's log did not have at that number
 - **THEN** it does not count, though its signature verifies
 
+### Requirement: No key signs while the store's events wait to reach the cloud
+
+Of a store that syncs, a command that has a member sign SHALL wait for the store's own events to reach the cloud, where the cloud answers. While one still waits, no key SHALL be asked to sign, no signed act SHALL be written, and the refusal SHALL say how many events wait. The cloud can order other events before one that waits, and the head that the act names is then no head of the store.
+
+#### Scenario: A yes while the cloud does not answer
+
+- **WHEN** a proposal that this host made waits to reach a cloud that does not answer, and a member approves it
+- **THEN** the command is refused saying that 1 event waits, no key is asked for a touch, and the store holds the events that it held before
+
 ### Requirement: The store counts each member's act by the drive's ledger
 
 Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none. A drive that no account names SHALL have its own host's ledger.

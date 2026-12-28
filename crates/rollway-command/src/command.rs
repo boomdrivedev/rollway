@@ -847,7 +847,7 @@ mod tests {
     fn a_first_read_while_the_cloud_does_not_answer() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            support::with_the_cloud(&kit, &mut host);
+            support::with_a_silent_cloud(&kit, &mut host);
             let plan = looked(&mut host, None).await;
             let line = plan.text.lines().next().unwrap_or_default();
             assert!(line.contains("within 10 seconds"), "{line}");

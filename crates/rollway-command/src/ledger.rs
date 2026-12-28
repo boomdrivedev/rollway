@@ -76,6 +76,12 @@ pub trait Ledger: Send + Sync {
     /// it for a member, or why the ledger does not read.
     fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String>;
 
+    /// What a member is told first where no act that they sign now counts,
+    /// since the ledger does not read or not to its end; none where it does.
+    fn unread(&self) -> Option<String> {
+        None
+    }
+
     /// The sizes of the store's heads on which this read's answers turn, each
     /// of which the caller proves by the store's own tree.
     fn turns_on(&self) -> Vec<u64> {
@@ -113,6 +119,13 @@ impl Ledger for Unread {
 
     fn holder(&self, _: &PublicKey) -> Result<Option<Holder>, String> {
         Err(self.0.clone())
+    }
+
+    fn unread(&self) -> Option<String> {
+        Some(format!(
+            "No answer counts on this drive now, as its ledger does not read: {}.",
+            self.0
+        ))
     }
 }
 
@@ -196,6 +209,13 @@ struct OfAccount {
 impl Ledger for OfAccount {
     fn named(&self) -> String {
         format!("{}{}", self.named, self.heads.named())
+    }
+
+    fn unread(&self) -> Option<String> {
+        let stop = self.ledger.stop()?;
+        Some(format!(
+            "No new answer counts on this drive now, as its ledger is not read to its end: {stop}."
+        ))
     }
 
     fn turns_on(&self) -> Vec<u64> {

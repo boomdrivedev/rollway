@@ -1068,7 +1068,7 @@ mod tests {
                 );
                 assert_eq!(run["since_at"], "2026-12-11T08:51:00Z");
 
-                support::with_the_cloud(&kit, &mut host);
+                support::with_a_silent_cloud(&kit, &mut host);
                 assert_eq!(first(&mut host).await, (String::new(), Value::Null));
             });
         }

@@ -102,7 +102,7 @@ pub async fn start(
     }
     let (head, count) = host
         .store
-        .reading(|reading| Ok((reading.head()?, reading.count()?)))
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.count()?)))
         .await
         .map_err(Refused::Words)?;
     let standing = &head.standing;

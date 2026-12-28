@@ -691,6 +691,17 @@ fn answer_word(answer: Given) -> (&'static str, &'static str) {
     }
 }
 
+/// `sheet` with `unread` as its first line, why no answer of a member counts
+/// on the drive now, and in its JSON as `unread_ledger`; as it is where the
+/// drive's ledger reads.
+pub fn with_unread_ledger(mut sheet: Answer, unread: Option<&str>, width: usize) -> Answer {
+    if let Some(why) = unread {
+        sheet.text.insert_str(0, &under("! ", &shown(why), width));
+        sheet.json["unread_ledger"] = json!(why);
+    }
+    sheet
+}
+
 /// The sheet of the proposal `id` that the store never took: its id marked
 /// passed over, and the acts passed over that name it, `over`, as read by
 /// the copy whose client id is `client`

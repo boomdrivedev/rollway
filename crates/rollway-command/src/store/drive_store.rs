@@ -249,6 +249,22 @@ fn signed_held(
     Ok(())
 }
 
+/// That none of the events of `store` waits to reach the cloud, of which
+/// `waiting` do. The cloud can put other events before one that waits, and
+/// the head that a signed act names is then no head of the store.
+fn has_settled(store: &str, waiting: usize) -> Result<(), WriteError> {
+    if waiting == 0 {
+        return Ok(());
+    }
+    let (events, wait) = match waiting {
+        1 => ("event", "waits"),
+        _ => ("events", "wait"),
+    };
+    Err(WriteError::Failed(format!(
+        "{waiting} {events} of {store} {wait} to reach the cloud, which can still order others before them, so no key signs now: run the command again once the cloud answers"
+    )))
+}
+
 /// Whether `event` carries a signature.
 fn has_signature(event: &Event) -> bool {
     event.args()["signature"].is_string()
@@ -264,6 +280,8 @@ pub struct Head {
     client: String,
     pub standing: Standing,
     pub acts: Acts,
+    /// How many of the store's events wait to reach the cloud.
+    waiting: usize,
 }
 
 impl Head {
@@ -272,7 +290,9 @@ impl Head {
     /// the form of a signed act, and by weir's check of each event at a
     /// commit, which refuses what the event's schema refuses, a secret and a
     /// path of the computer.
+    /// None is taken while the store's own events wait to reach the cloud.
     pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
+        has_settled(&self.store, self.waiting)?;
         judged(&mut self.standing.clone(), &acts_of(events)?)?;
         signed_held(&mut self.acts.clone(), events, |acts, name, args| {
             let is_signed = args["signature"].is_string();
@@ -380,7 +400,14 @@ impl Reading<'_> {
             client: self.client().to_owned(),
             standing: self.standing()?,
             acts: self.acts()?,
+            waiting: waiting(self.store),
         })
+    }
+
+    /// What a member is told first where the drive's ledger does not read;
+    /// none where it does.
+    pub fn unread_ledger(&self) -> Option<String> {
+        self.ledger.unread()
     }
 
     /// Each proposal's own columns, in the order of their ids.
@@ -833,6 +860,17 @@ impl DriveStore {
         ))
     }
 
+    /// Opens the store as [`DriveStore::opened`] does, for an act that a
+    /// member signs: it waits for the store's own events to reach the cloud,
+    /// where the cloud answers.
+    async fn opened_to_sign(&self) -> Result<Holding, String> {
+        let holding = self.opened().await?;
+        if self.behind().is_none() {
+            self.wait_for_push(&holding.store).await;
+        }
+        Ok(holding)
+    }
+
     /// Opens the store on the current runtime, with its build, trying
     /// again while another process holds it, for up to `held_for`, and
     /// waits for its copy to catch up with the cloud; why where it does not
@@ -975,13 +1013,22 @@ impl DriveStore {
             return Ok(());
         }
         let acts = acts_of(events)?;
-        let holding = self.opened().await.map_err(WriteError::Failed)?;
+        let is_signed = events.iter().any(has_signature);
+        let holding = if is_signed {
+            self.opened_to_sign().await
+        } else {
+            self.opened().await
+        };
+        let holding = holding.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
+            if is_signed {
+                has_settled(store.id(), waiting(store))?;
+            }
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
             judged(&mut standing, &acts)?;
-            if acts.iter().flatten().any(takes_a_member) || events.iter().any(has_signature) {
+            if acts.iter().flatten().any(takes_a_member) || is_signed {
                 let mut acts = holding.reading(&self.drive).acts();
                 let acts = acts
                     .as_mut()
@@ -1022,6 +1069,18 @@ impl DriveStore {
         read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let holding = self.opened().await?;
+        let read = read(&holding.reading(&self.drive));
+        holding.shut().await;
+        read
+    }
+
+    /// Reads the store as [`DriveStore::reading`] does, for an act that a
+    /// member then signs at the [`Head`] that it reads.
+    pub async fn reading_to_sign<T>(
+        &self,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let holding = self.opened_to_sign().await?;
         let read = read(&holding.reading(&self.drive));
         holding.shut().await;
         read

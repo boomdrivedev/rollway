@@ -52,7 +52,7 @@ pub async fn approve(
     }
     let read = host
         .store
-        .reading(|reading| {
+        .reading_to_sign(|reading| {
             let head = reading.head()?;
             let standing = &head.standing;
             let bolt = match bolt_named(standing, given, repository) {
@@ -333,9 +333,11 @@ mod tests {
                     }
                     Ok(())
                 });
-                if has_cloud {
-                    support::with_the_cloud(&kit, &mut host);
-                }
+                let _cloud = if has_cloud {
+                    Some(support::with_the_cloud(&kit, &mut host).await)
+                } else {
+                    None
+                };
                 let written = super::approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
                 let written = written.await.unwrap();
                 assert_eq!(

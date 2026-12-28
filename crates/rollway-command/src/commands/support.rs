@@ -123,7 +123,7 @@ pub(crate) fn last_ran(host: &Host, at: &str) {
 }
 
 /// Attaches the drive `local` of `host` to a cloud that does not answer.
-pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
+pub(crate) fn with_a_silent_cloud(kit: &Kit, host: &mut Host) {
     let accounts = open::tests::accounts(&kit.state().join("accounts"));
     open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
     host.store = DriveStore::new(
@@ -134,6 +134,14 @@ pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
         build(),
     )
     .by_ledger(Arc::new(Given::members()));
+}
+
+/// Attaches the drive `local` of `host` to a stand-in for the cloud that
+/// answers, as [`synced`] does, and gives the stand-in.
+pub(crate) async fn with_the_cloud(kit: &Kit, host: &mut Host) -> Cloud {
+    let (store, cloud) = synced(kit).await;
+    host.store = store;
+    cloud
 }
 
 /// The drive `local`'s store, attached to a stand-in for the cloud that
