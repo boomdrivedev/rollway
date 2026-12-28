@@ -148,7 +148,8 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
 /// The rule `rule` as [`waiting`] is given it for `repository`: the states of
 /// its intents as `claim`, the brief's, gives them, and how Boom's store on this
 /// computer says that it was judged. With no `claim` its intents are not known,
-/// so neither is given.
+/// so neither is given. A terminal has no broker, and an ask is the member's own
+/// start, so nothing is given as older than one.
 fn accepted(
     rule: &str,
     repository: &str,
@@ -177,6 +178,7 @@ fn accepted(
             .into_iter()
             .collect(),
         judged: judged.into_iter().collect(),
+        older_than_broker: false,
     }
 }
 
@@ -205,6 +207,7 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
         repository: repository.to_owned(),
         rules: rules.to_vec(),
         state: Some(state),
+        older_than_broker: false,
     };
     let of_plan = || {
         let units = standing.plan.units.iter();

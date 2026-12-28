@@ -1,0 +1,34 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "intents": ["in-progress"],
+        "older_than_broker": true
+      }
+    ],
+    "repositories": ["trial/greeter"],
+    "units": [
+      {
+        "repository": "trial/greeter",
+        "rules": ["the-greeting-names-its-reader@3a91c0d2e8f4"],
+        "state": "queued"
+      }
+    ],
+    "runs": []
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "planned"
+      }
+    ]
+  }
+}

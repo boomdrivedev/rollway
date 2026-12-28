@@ -273,6 +273,53 @@ A rule from no intent that was not judged in a repository, and that is not known
 - **WHEN** a member asks for that rule, and the run of the ask goes on
 - **THEN** the rule is given as `planning`, and as `failed` once that run failed
 
+### Requirement: A rule older than the drive's broker waits for a member's ask
+
+A caller SHALL be able to give, for each rule, `older_than_broker`: whether its yes is older than the drive's broker (`a-drives-broker-starts-by-itself-only-work-whose-yes-is-newer-than-the-broker`). Such a rule that nothing took SHALL be later until `a-member-asks`, also where an intent of it is in progress or it held before. Nothing SHALL be started by itself for it, and the run of a member's ask plans it.
+
+#### Scenario: An old rule and a new one of one elaboration
+
+- **WHEN** two rules of an elaboration are accepted, each with an intent in progress, and the yes of one is older than the broker
+- **THEN** a run is started for the newer one alone, and the older one is later until a member asks
+
+#### Scenario: The ask of an old rule
+
+- **WHEN** a member asks for a rule older than the broker, and the run of the ask goes on
+- **THEN** the rule is given as `planning`, and as `failed` once that run failed
+
+#### Scenario: A caller that gives no age
+
+- **WHEN** a caller does not give `older_than_broker`, as the command line, whose run is a member's own ask
+- **THEN** the rule is read as one that is newer than the broker
+
+### Requirement: What else keeps an old rule back is said first
+
+Where an intent, a unit or a proposal keeps a run from planning a rule older than the drive's broker, `until` SHALL say that first. It SHALL say `a-member-asks` before the rest of the rule's elaboration, whose last answer starts nothing for it.
+
+#### Scenario: An old rule whose elaboration waits
+
+- **WHEN** a rule is older than the broker, and another rule of its elaboration waits for its answer
+- **THEN** the rule is later until a member asks
+
+#### Scenario: An old rule whose intent is done
+
+- **WHEN** a rule is older than the broker, its intent is done, and it did not hold before
+- **THEN** the rule is later until an intent of it is in progress
+
+### Requirement: A send back older than the drive's broker starts no run by itself
+
+A caller SHALL be able to give `older_than_broker` for each unit that is `sent-back`: whether the send back of its part is older than the broker. A rule that only such send backs name SHALL be later until `a-member-asks`, whatever the age of its yes. Where a newer send back names the rule too, that one starts its run, and the rule SHALL be later until `a-waiting-proposal-has-ended`.
+
+#### Scenario: An old send back
+
+- **WHEN** a part that names a rule was sent back before the drive got its broker, and no other unit names the rule
+- **THEN** the rule is later until a member asks, and nothing is started for it
+
+#### Scenario: A new send back of an old rule
+
+- **WHEN** a part that names a rule older than the broker is sent back after the drive got its broker
+- **THEN** the rule is later until that proposal has ended, and the run that the send back starts is not kept back
+
 ### Requirement: A rule is later until the rest of its elaboration is answered
 
 The rules of one elaboration are planned together. A rule that nothing took SHALL be later while another rule of an elaboration of it is `proposed`, and nothing SHALL be started for it. `until` SHALL then be `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each such rule by its version, once (`each-wait-names-whom-or-what-it-waits-on`).
@@ -285,7 +332,7 @@ The rules of one elaboration are planned together. A rule that nothing took SHAL
 #### Scenario: The last answer
 
 - **WHEN** a person accepts or rejects that third rule
-- **THEN** one start holds each signed rule of the elaboration
+- **THEN** one start holds each signed rule of the elaboration that is not older than the drive's broker
 
 #### Scenario: An ask before the last answer
 
@@ -340,7 +387,7 @@ Where a proposal waits in the repository, a rule SHALL be later until `a-waiting
 
 ### Requirement: A rule that a part sent back names is later
 
-A rule that a unit names which a waiting proposal adds or changes in a part whose send back stands SHALL be later until `a-waiting-proposal-has-ended`, unless another unit names it too. That SHALL keep no run from starting that the send back itself starts.
+A rule that a unit names which a waiting proposal adds or changes in a part whose send back stands SHALL be later until `a-waiting-proposal-has-ended`, unless another unit names it too, or each such send back is older than the drive's broker. That SHALL keep no run from starting that the send back itself starts.
 
 #### Scenario: A part sent back that changes a unit
 

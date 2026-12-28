@@ -42,6 +42,7 @@ fn the_signed_rules_of_an_elaboration_start_together() {
             intents: Vec::new(),
             held_in: Vec::new(),
             judged: Vec::new(),
+            older_than_broker: false,
         });
         let given = Given {
             rules: rules.collect(),

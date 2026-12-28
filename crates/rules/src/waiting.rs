@@ -100,6 +100,11 @@ pub struct Accepted {
     /// does not name, the rule is taken as one that does not hold.
     #[serde(default)]
     pub judged: Vec<JudgedIn>,
+    /// Whether its yes is older than the drive's broker. Somebody may have
+    /// built it by hand since, so nothing starts for it by itself. A caller
+    /// with no broker does not say it.
+    #[serde(default)]
+    pub older_than_broker: bool,
 }
 
 /// How a rule was judged in one repository.
@@ -151,6 +156,11 @@ pub struct Named {
     /// units then take the rules that they name, and keep none for later.
     #[serde(default)]
     pub state: Option<UnitIs>,
+    /// Whether the send back of a unit that is [`UnitIs::SentBack`] is older
+    /// than the drive's broker, and so starts no run by itself. Of any other
+    /// unit it is not read.
+    #[serde(default)]
+    pub older_than_broker: bool,
 }
 
 /// Where a unit stands, in the words of Rollway's plan. A unit that a
@@ -168,7 +178,8 @@ pub enum UnitIs {
     /// that it named and that nothing took since waits again.
     DroppedByPlan,
     /// A waiting proposal adds or changes it in a part whose send back
-    /// stands: the send back starts the run that plans it again.
+    /// stands: the send back starts the run that plans it again, unless it is
+    /// older than the drive's broker.
     SentBack,
 }
 
@@ -261,8 +272,10 @@ pub enum Until {
     /// plan or of the proposal names another version of it, or a part that
     /// was sent back names it.
     AWaitingProposalHasEnded,
-    /// It came from no intent and was not judged in the repository, so nothing
-    /// says that it needs work there. A member's ask plans it.
+    /// Nothing starts for it by itself, and a member's ask plans it. Its yes is
+    /// older than the drive's broker, or so is the send back of each part that
+    /// names it. Or it came from no intent and was not judged in the
+    /// repository, so nothing says that it needs work there.
     AMemberAsks,
     /// Rules of the same elaboration, each `<name>@<version>`, still wait for
     /// their answer. A yes or a no to the last of them ends the wait, and a
@@ -289,6 +302,13 @@ pub enum Until {
 /// A rule of an elaboration of which another rule still waits for its answer is
 /// later too, so that the signed ones start together once the last is
 /// answered. A run that failed, and a part sent back, wait for no such answer.
+///
+/// A rule whose yes is older than the drive's broker is later until a member
+/// asks, also with an intent in progress, since somebody may have built it by
+/// hand. A newer rule of its elaboration starts without it. A part whose send
+/// back is older than the broker starts no run by itself, so its rules are
+/// later until a member asks too, unless a newer send back names them
+/// (a-drives-broker-starts-by-itself-only-work-whose-yes-is-newer-than-the-broker).
 ///
 /// A rule from no intent is planned where it does not hold. Where it was not
 /// judged, nothing says so, and it is later until a member asks. A rule with an
@@ -342,10 +362,10 @@ pub fn waiting(given: &Given) -> Waiting {
 fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     let names = |rules: &[String]| rules.contains(&accepted.rule);
     let units = given.units.iter();
-    let named: Vec<Option<UnitIs>> = units
+    let units: Vec<&Named> = units
         .filter(|unit| unit.repository == repository && names(&unit.rules))
-        .map(|unit| unit.state)
         .collect();
+    let named: Vec<Option<UnitIs>> = units.iter().map(|unit| unit.state).collect();
     let is_gone = |state: &Option<UnitIs>| {
         let gone = [UnitIs::Dropped, UnitIs::DroppedByPlan, UnitIs::SentBack];
         state.is_some_and(|state| gone.contains(&state))
@@ -371,8 +391,16 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
             (CameTo::Failed | CameTo::Dropped, taken) => taken,
         };
     }
-    if named.contains(&Some(UnitIs::SentBack)) {
-        let until = Until::AWaitingProposalHasEnded;
+    let mut back = units
+        .iter()
+        .filter(|unit| unit.state == Some(UnitIs::SentBack))
+        .peekable();
+    if back.peek().is_some() {
+        let until = if back.all(|unit| unit.older_than_broker) {
+            Until::AMemberAsks
+        } else {
+            Until::AWaitingProposalHasEnded
+        };
         return Is::Later { until };
     }
     let is_planned = accepted.accepted_in.is_some_and(|entry| {
@@ -407,6 +435,10 @@ fn judged(accepted: &Accepted, repository: &str) -> Option<Judged> {
 /// What `accepted` waits for in `repository` before a run starts for it by
 /// itself, though a member's ask could plan it now, or none.
 fn before_an_ask(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
+    // The last answer of its elaboration would start nothing for it either.
+    if accepted.older_than_broker {
+        return Some(Until::AMemberAsks);
+    }
     let unanswered = unanswered_beside(given, &accepted.rule);
     if !unanswered.is_empty() {
         return Some(Until::TheRestOfItsElaborationIsAnswered(unanswered));
