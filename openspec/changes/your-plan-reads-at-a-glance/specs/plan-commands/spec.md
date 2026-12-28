@@ -78,7 +78,7 @@ An open bolt that holds a merged unit and no queued or started one SHALL have a 
 
 ### Requirement: The units under a repository stand by what they need
 
-Under a repository, the lines SHALL stand in this order: what waits for the person or failed, what is at work, what has its turn, and what comes later. Within each, the bolts stand in the order of the repository's line, then the pieces with no bolt.
+Under a repository, the lines SHALL stand in this order: what waits for the person or failed, what is at work, what has its turn, and what comes later. Within each, the bolts stand in the order of the repository's line, then the units with no bolt.
 
 #### Scenario: A question in the second bolt
 
@@ -119,7 +119,7 @@ Where the word that `rollway show` is given names no proposal and no unit by its
 
 ### Requirement: A unit's text gives its bolt whole
 
-The text of `rollway show` given a unit SHALL give of its bolt whether it is held, its policy, its newest approval with each approver, and its owner with where the owner came from, or that Rollway recorded none. Of a piece with no bolt it SHALL say that Rollway records no owner. The JSON SHALL keep its form.
+The text of `rollway show` given a unit SHALL give of its bolt whether it is held, its policy, its newest approval with each approver, and its owner with where the owner came from, or that Rollway recorded none. Of a unit with no bolt it SHALL say that Rollway records no owner. The JSON SHALL keep its form.
 
 #### Scenario: A unit of a manual bolt
 
@@ -153,12 +153,12 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 
 ### Requirement: The plan gives each repository's line of open bolts
 
-`rollway --json plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for. A policy SHALL be `auto`, `manual`, or null where none is set, with its newest approval's artifact and each approver of it. It SHALL give each piece of the repository with no bolt that is queued or started.
+`rollway --json plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for. A policy SHALL be `auto`, `manual`, or null where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
 
 #### Scenario: Two open bolts and a chore
 
-- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a piece of the repository with no bolt is queued
-- **THEN** the JSON gives A, then B marked held, each with its units, and the piece with no bolt under the repository's `no_bolt`; and the text gives each unit by its title, B's as `held`
+- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a unit of the repository with no bolt is queued
+- **THEN** the JSON gives A, then B marked held, each with its units, and the unit with no bolt under the repository's `no_bolt`; and the text gives each unit by its title, B's as `held`
 
 #### Scenario: A manual bolt approved at its head
 
@@ -167,7 +167,7 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 
 ### Requirement: The plan stands in the order in which it was made
 
-`rollway plan` SHALL give a bolt's units, and a repository's pieces with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
 
 #### Scenario: An approved draft in the plan
 
@@ -188,7 +188,7 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 - **WHEN** the merge queue failed a bolt's merge, and flume waits on the person to ask again
 - **THEN** the JSON gives, under the open bolt, the merge queue's words and the `flume retry` that answers, and the text says that it came back and gives `rollway show` with the name of its first unit
 
-### Requirement: The plan gives what a piece's agent asks
+### Requirement: The plan gives what a unit's agent asks
 
 On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
 
@@ -204,7 +204,7 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
-`rollway --json plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, its `owner` SHALL be null. Each unit of a bolt SHALL give its bolt's owner as its own. Each piece with no bolt SHALL give null. The plan's text SHALL give no owner, and a unit's read SHALL give it in words.
+`rollway --json plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, its `owner` SHALL be null. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give null. The plan's text SHALL give no owner, and a unit's read SHALL give it in words.
 
 #### Scenario: A bolt that a member owns
 
@@ -253,12 +253,12 @@ Where a read gives an act that the store passed over, it SHALL give, in the stor
 
 On a drive with no cloud, where no run is at work and approved work waits for one, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give the same as `run`.
 
-#### Scenario: Two pieces and a run that died
+#### Scenario: Two units and a run that died
 
 - **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
 - **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway run --follow`
 
-#### Scenario: Three pieces and no run ever
+#### Scenario: Three units and no run ever
 
 - **WHEN** three queued units have their turn, no run was ever at work, and `rollway --json plan` is run
 - **THEN** its `run` gives `at_work` false, `since_at` null, `with_turn` 3, `started` 0, `merges` 0 and the command in `next`
@@ -287,6 +287,24 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 - **WHEN** no run is at work, and the plan's queued units are one whose approval does not verify and one in a held bolt
 - **THEN** the plan gives no such line, and `with_turn` is 0
+
+### Requirement: The plan gives each unit that its bolt landed without
+
+`rollway plan` SHALL give each queued unit of a merged bolt, however many bolts merged after it, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it. The JSON SHALL give it under the merged bolt. The text SHALL give it under its repository with the mark of a failure, and among what waits for the person with `rollway show` and its name.
+
+#### Scenario: A merged bolt that landed without a unit
+
+- **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
+- **THEN** the text gives the unit by its title with the words that its bolt landed without it, and the JSON gives it under the merged bolt with the same reason
+
+### Requirement: Work waits for a run where a run would take it further
+
+A queued unit whose turn has come and whose approval verifies SHALL count as a unit that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
+
+#### Scenario: A bolt whose units have landed
+
+- **WHEN** the one unit of a bolt with the policy `auto` has landed, no run is at work, and `rollway plan` is run
+- **THEN** the first of what waits for the person says that 1 bolt waits for a run
 
 ## REMOVED Requirements
 

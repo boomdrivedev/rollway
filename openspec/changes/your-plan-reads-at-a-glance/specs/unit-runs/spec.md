@@ -32,8 +32,8 @@ Where flume gives no answer to a read within the read's limit, a follow SHALL sa
 
 #### Scenario: One slow status
 
-- **WHEN** flume gives no answer in time to one status of a piece, and answers the next
-- **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the piece lands
+- **WHEN** flume gives no answer in time to one status of a unit, and answers the next
+- **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the unit lands
 
 #### Scenario: A slow read after a launch
 
