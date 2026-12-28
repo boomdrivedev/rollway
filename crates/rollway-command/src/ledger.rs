@@ -1218,6 +1218,7 @@ pub(crate) mod given {
 pub(crate) mod own {
     use super::*;
     use crate::sign::soft::{Made, SoftKey};
+    use weir_resident::kit::cloud::head_note;
 
     /// The machine whose key a test's ledger holds.
     pub(crate) const MACHINE: &str = "deploy";
@@ -1335,6 +1336,27 @@ pub(crate) mod own {
             self
         }
 
+        /// The same ledger with the head of the first `size` events of
+        /// Rollway's store of `drive`, signed by the plain key of the seed
+        /// `seed` as the host's whose key it is.
+        pub(crate) fn with_head(mut self, drive: &str, size: u64, seed: u8) -> Log {
+            let public = plain(seed).public_key();
+            let host = weir_attach::host_id_of(&public.key_data().ed25519().unwrap().0);
+            let origin = match drive {
+                "local" => format!("{HEADS_DOMAIN}/{STORE}/{drive}/{host}"),
+                drive => format!("{HEADS_DOMAIN}/{STORE}/{drive}"),
+            };
+            let root = TreeHash([7; 32]);
+            let args = json!({
+                "store": STORE, "drive": drive, "host": host, "size": size,
+                "root": STANDARD.encode(root.0),
+                "checkpoint": head_note(&origin, size, root, [seed; 32]),
+                "at": "2026-12-14T12:00:00Z",
+            });
+            self.push("v1.HeadWritten", args);
+            self
+        }
+
         /// timber's answer with the ledger's entries.
         pub(crate) fn given(&self) -> Answer {
             Answer::Given(json!({"store": "ledger_local", "entries": self.entries}))
@@ -1402,6 +1424,31 @@ mod tests {
         }
         std::fs::remove_file(&file).unwrap();
         assert!(read_own(data.path(), log.given()).is_ok());
+    }
+
+    /// Where the file that keeps how far the ledger was taken is gone too, an
+    /// empty domain says nothing of another ledger, for the drive whose file it
+    /// is and for one that never read the ledger. Nothing is kept anew.
+    #[test]
+    fn an_empty_domain_with_no_file_of_how_far() {
+        let data = tempfile::tempdir().unwrap();
+        let log = Log::made(&plain(1));
+        assert!(read_own(data.path(), log.given()).is_ok());
+        let own = data.path().join("ledgers/own");
+        let (file, last) = (own.join(store_id(&local())), own.join(LAST));
+        std::fs::remove_file(&last).unwrap();
+        std::fs::write(&file, "").unwrap();
+        for drive in ["local", "7c9e6679-7425-40de-944b-e07fc1f90ae7"] {
+            let timber = Script::default();
+            timber.ledger(log.given());
+            let drive = DriveId::new(drive).unwrap();
+            let refused = of_computer(data.path(), &drive, &timber, &words());
+            let refused = refused.err().unwrap();
+            let says = format!("{} is empty", file.display());
+            assert!(refused.contains(&says), "{refused}");
+            assert!(!refused.contains("another ledger stands"), "{refused}");
+            assert!(!last.exists());
+        }
     }
 
     /// The heads of a store whose tree has the roots `roots`, at the entries 2
@@ -1603,6 +1650,31 @@ mod tests {
         assert_ne!(later.named(), ledger.named());
     }
 
+    /// The acts that a revoked key of the owner's signed count up to the
+    /// largest head of the drive's store that a machine's key wrote into the
+    /// ledger before the revocation. A head after it, one of another drive and
+    /// one that no machine's key signed keep none.
+    #[test]
+    fn a_head_before_the_revocation_of_an_owners_key() {
+        let (owner, second) = (plain(1), plain(2));
+        let made = Log::made(&owner)
+            .with_key(&second, &owner)
+            .with_machine(&plain(3), &owner);
+        let cases = [
+            (made.clone().with_head("local", 3, 3), 3),
+            (made.clone().with_head("d1", 3, 3), 0),
+            (made.clone().with_head("local", 3, 4), 0),
+            (made, 0),
+        ];
+        for (before, until) in cases {
+            let data = tempfile::tempdir().unwrap();
+            let log = before.without_key(&owner, &second).with_head("local", 9, 3);
+            let ledger = read_own(data.path(), log.given()).unwrap_or_else(|why| panic!("{why}"));
+            let held = ledger.holder(&owner.public_key()).unwrap().unwrap();
+            assert_eq!((held.after, held.until), (0, Some(until)));
+        }
+    }
+
     /// Once Rollway took this computer's own ledger, it takes one alone that
     /// goes on from there. Each other answer is refused in words that say what
     /// happened, and changes nothing that is kept. A drive that never read the
@@ -1745,6 +1817,60 @@ mod tests {
         assert_eq!(ledger.ledger.head().size, 2);
         let refused = read_own(data.path(), forked.given()).err().unwrap();
         assert!(refused.contains("was changed"), "{refused}");
+    }
+
+    /// timber, whose ledger another process takes with one more entry during
+    /// each read of it.
+    struct Growing<'a> {
+        data: &'a Path,
+        log: Mutex<Log>,
+        asked: Mutex<u8>,
+    }
+
+    impl Ask for Growing<'_> {
+        fn ask(&self, _: Question) -> Answer {
+            let mut asked = self.asked.lock().unwrap();
+            *asked += 1;
+            let mut log = self.log.lock().unwrap();
+            let given = log.given();
+            *log = log.clone().with_key(&plain(*asked + 1), &plain(1));
+            assert!(read_own(self.data, log.given()).is_ok());
+            given
+        }
+    }
+
+    /// Where another process takes more of the ledger during every read, the
+    /// reads end with a refusal, and what the other kept stays.
+    #[test]
+    fn a_ledger_that_grows_during_each_read() {
+        let data = tempfile::tempdir().unwrap();
+        let timber = Growing {
+            data: data.path(),
+            log: Mutex::new(Log::made(&plain(1))),
+            asked: Mutex::new(0),
+        };
+        let refused = of_computer(data.path(), &local(), &timber, &words());
+        let refused = refused.err().unwrap();
+        assert!(refused.contains("during each of 5 reads"), "{refused}");
+        assert_eq!(*timber.asked.lock().unwrap(), 5);
+        let taken = last_taken(&data.path().join("ledgers/own/last.json"));
+        assert_eq!(taken.unwrap().unwrap().size, 6);
+    }
+
+    /// Where Rollway can't look whether the drive's ledger was an account's,
+    /// the drive does not count by the computer's own, and timber is asked for
+    /// nothing.
+    #[test]
+    fn a_folder_of_ledgers_that_does_not_read() {
+        let data = tempfile::tempdir().unwrap();
+        std::fs::write(data.path().join(DOMAINS), "no folder").unwrap();
+        let timber = Script::default();
+        timber.ledger(Log::made(&plain(1)).given());
+        let refused = of_computer(data.path(), &local(), &timber, &words());
+        let refused = refused.err().unwrap();
+        let says = "nothing says whether the drive's ledger was an account's";
+        assert!(refused.contains(says), "{refused}");
+        assert_eq!(timber.asked(), 0);
     }
 
     /// A read that ends between the two files that it keeps leaves how far it
