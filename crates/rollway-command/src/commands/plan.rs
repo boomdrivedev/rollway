@@ -14,7 +14,8 @@
 //!
 //! On a drive with no cloud, flume says where the merge of a bolt whose units
 //! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person. Where approved
+//! the agent of each started unit waits for from a person, or who holds the
+//! unit back, which asks nothing of anyone. Where approved
 //! work is left there and nothing runs it, the plan says so first
 //! ([`super::idle`]).
 
@@ -83,32 +84,16 @@ pub async fn plan(host: &mut Host) -> Outcome {
 }
 
 /// What the agent of each started unit of `standing` waits for from a
-/// person, or why flume does not say it, by the unit's id. A run's places
+/// person, or the hold on it, or why flume does not say it, by the unit's id. A run's places
 /// belong to the drive, so no window is told of it. Once a read gets no
 /// answer in time, no other is made.
 fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<String, Vec<Change>> {
     let units = standing.plan.units.iter();
     let mut asks = BTreeMap::new();
     for unit in units.filter(|unit| unit.state == UnitState::Started) {
-        let asked = match clones.folder(run, &unit.repository) {
-            Ok(folder) => bolts::asked(
-                run,
-                &Followed {
-                    repository: unit.repository.clone(),
-                    name: unit.name.clone(),
-                    place: flume::place_name(&unit.kind, &unit.name),
-                    id: None,
-                    folder,
-                    given: None,
-                    drop_command: None,
-                },
-            ),
-            Err(why) => {
-                let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
-                Some(change.with_words(why))
-            }
+        let Some(asked) = asked(run, unit, clones) else {
+            continue;
         };
-        let Some(asked) = asked else { continue };
         let is_slow = asked.words.as_deref().is_some_and(flume::is_slow);
         asks.insert(unit.id.clone(), vec![asked]);
         if is_slow {
@@ -116,6 +101,36 @@ fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<Str
         }
     }
     asks
+}
+
+/// What the place of the started unit `unit` waits for, as [`bolts::asked`]
+/// gives it.
+pub(super) fn asked(run: &dyn Run, unit: &Unit, clones: &mut Clones) -> Option<Change> {
+    match clones.folder(run, &unit.repository) {
+        Ok(folder) => bolts::asked(
+            run,
+            &Followed {
+                repository: unit.repository.clone(),
+                name: unit.name.clone(),
+                place: flume::place_name(&unit.kind, &unit.name),
+                id: None,
+                folder,
+                given: None,
+                drop_command: None,
+            },
+        ),
+        Err(why) => {
+            let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
+            Some(change.with_words(why))
+        }
+    }
+}
+
+/// `said` of a unit as the two fields of its JSON: what its agent `asks`,
+/// and the `hold` on it or null, which is no question.
+pub(super) fn asks_and_hold<'a>(said: impl Iterator<Item = &'a Change>) -> (Value, Value) {
+    let (held, asks): (Vec<_>, Vec<_>) = said.partition(|change| change.change == What::Held);
+    (json!(asks), json!(held.first()))
 }
 
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
@@ -209,10 +224,8 @@ pub fn drawn(
             ordered.push(repository);
         }
     }
-    let said_of = |id: &str| -> Vec<Answer> {
-        let said = said.get(id).into_iter().flatten();
-        said.map(Change::answer).collect()
-    };
+    let changes_of = |id: &str| said.get(id).map(Vec::as_slice).unwrap_or_default();
+    let said_of = |id: &str| -> Vec<Answer> { changes_of(id).iter().map(Change::answer).collect() };
     let mut text = String::new();
     let mut listed = Vec::new();
     for repository in ordered {
@@ -248,7 +261,7 @@ pub fn drawn(
             let asked = units.iter().flat_map(|unit| said_of(&unit.id));
             let merge = said_of(&bolt.bolt);
             for change in asked.chain(merge.clone()) {
-                text.push_str(&format!("    {}", change.text));
+                text.push_str(&under(&change.text, "    "));
             }
             let owner = owner_json(standing, &bolt.bolt);
             bolts.push(json!({
@@ -268,7 +281,7 @@ pub fn drawn(
                 "merge": merge.into_iter().map(|change| change.json).collect::<Vec<_>>(),
                 "units": units
                     .iter()
-                    .map(|unit| unit_json(plan, unit, &owner, said_of(&unit.id)))
+                    .map(|unit| unit_json(plan, unit, &owner, changes_of(&unit.id)))
                     .collect::<Vec<_>>(),
             }));
         }
@@ -278,7 +291,7 @@ pub fn drawn(
             let rows: Vec<Vec<String>> = no_bolt.iter().map(|unit| unit_row(plan, unit)).collect();
             text.push_str(&columns(&rows, "    "));
             for change in no_bolt.iter().flat_map(|unit| said_of(&unit.id)) {
-                text.push_str(&format!("    {}", change.text));
+                text.push_str(&under(&change.text, "    "));
             }
         }
         let merged = merged_of(repository);
@@ -310,7 +323,7 @@ pub fn drawn(
                         .iter()
                         .map(|unit| {
                             let mut unit =
-                                unit_json(plan, unit, &owner_json(standing, &bolt.bolt), said_of(&unit.id));
+                                unit_json(plan, unit, &owner_json(standing, &bolt.bolt), changes_of(&unit.id));
                             unit["why"] = json!(LANDED);
                             unit
                         })
@@ -319,7 +332,7 @@ pub fn drawn(
                 .collect::<Vec<_>>(),
             "no_bolt": no_bolt
                 .iter()
-                .map(|unit| unit_json(plan, unit, &Value::Null, said_of(&unit.id)))
+                .map(|unit| unit_json(plan, unit, &Value::Null, changes_of(&unit.id)))
                 .collect::<Vec<_>>(),
         }));
     }
@@ -451,9 +464,10 @@ pub(crate) fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
 }
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
-/// name, with `owner`, its bolt's, or null where it has no bolt, and `asks`,
-/// what its agent waits for from a person.
-fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, asks: Vec<Answer>) -> Value {
+/// name, with `owner`, its bolt's, or null where it has no bolt, and what was
+/// `said` of it: `asks`, what its agent waits for from a person, and `hold`.
+fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value {
+    let (asks, hold) = asks_and_hold(said.iter());
     let waits: Vec<Value> = unit
         .waits
         .iter()
@@ -468,9 +482,16 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, asks: Vec<Answer>) -> Valu
         "state": state_words(unit.state),
         "claims": unit.claims,
         "waits": waits,
-        "asks": asks.into_iter().map(|change| change.json).collect::<Vec<_>>(),
+        "asks": asks,
+        "hold": hold,
         "owner": owner,
     })
+}
+
+/// Each line of `text` under `indent`.
+pub(super) fn under(text: &str, indent: &str) -> String {
+    let lines = text.lines().map(|line| format!("{indent}{line}\n"));
+    lines.collect()
 }
 
 /// `rows` as lines under `indent`, each column but a row's last padded to
@@ -515,6 +536,7 @@ mod tests {
     use super::*;
     use crate::commands::follow::world::{Step, World, FIX};
     use crate::commands::printed;
+    use crate::commands::show::show;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
     /// A member, by their id.
@@ -655,6 +677,7 @@ mod tests {
                             "claims": [support::CLAIM],
                             "waits": [],
                             "asks": [],
+                            "hold": null,
                             "owner": null,
                         }],
                     }],
@@ -1228,6 +1251,73 @@ mod tests {
             assert_eq!(world.calls("status").len(), before + 1);
             let unit = &answer.json["repositories"][0]["bolts"][0]["units"][0];
             assert_eq!(unit["asks"][0]["change"], "not_recorded");
+        });
+    }
+
+    /// A started unit that somebody holds back beside one whose agent asks:
+    /// the plan's text and JSON, and `rollway show`, give the hold as a hold,
+    /// among no asks and with no command that answers it, and the question as
+    /// a question. The unit's own read names the command that lets the hold
+    /// go, and that it starts the work.
+    #[test]
+    fn a_held_unit_beside_one_that_asks() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "sweep")];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            for unit in [id(0xc1), id(0xc2)] {
+                let started = json!({
+                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+            }
+            let asks = json!({
+                "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
+            });
+            let held = json!({
+                "waiting_on": asks,
+                "holds": [{
+                    "on": "waiting", "by": "example/planner", "since": 1_798_321_310,
+                    "words": "Not before Monday.",
+                }],
+            });
+            world.goes("chore--tidy", &[Step::Is(held)]);
+            world.goes("chore--sweep", &[Step::Is(json!({"waiting_on": asks}))]);
+
+            let line = "held      tidy  at code  by example/planner, since 9:41 PM UTC on \
+                        26 December, until its question is answered: Not before Monday.\n";
+            let before = "          before the hold: Which color?\n";
+            let answer = plan(&mut host).await.unwrap();
+            let lines = format!("    {line}    {before}");
+            assert!(answer.text.contains(&lines), "{}", answer.text);
+            assert!(!answer.text.contains("flume retry chore--tidy"));
+            assert!(answer.text.contains("flume retry chore--sweep"));
+            let units = &answer.json["repositories"][0]["no_bolt"];
+            assert_eq!(units[0]["asks"], json!([]));
+            assert_eq!(units[0]["hold"]["change"], "held");
+            assert_eq!(units[0]["hold"]["command"], Value::Null);
+            assert_eq!(units[0]["hold"]["words"], "Not before Monday.");
+            assert_eq!(units[0]["hold"]["hold"]["by"], "example/planner");
+            assert_eq!(units[0]["hold"]["hold"]["since"], "2026-12-26T21:41:50Z");
+            assert_eq!(units[0]["hold"]["hold"]["before"], "Which color?");
+            assert_eq!(units[1]["asks"][0]["words"], "Which color?");
+            assert_eq!(units[1]["hold"], Value::Null);
+
+            let shown = show(&mut host, Some("tidy"), false).await.unwrap();
+            let lines = format!(
+                "\non hold\n  {line}  {before}  let it go, which starts the work: \
+                 flume retry chore--tidy --stage code"
+            );
+            assert!(shown.text.contains(&lines), "{}", shown.text);
+            assert_eq!(shown.json["unit"]["asks"], json!([]));
+            assert_eq!(shown.json["unit"]["hold"], units[0]["hold"]);
+
+            let shown = show(&mut host, Some("sweep"), false).await.unwrap();
+            let lines = "\nwaits for you\n  waits     sweep  at code  Which color?: flume retry";
+            assert!(shown.text.contains(lines), "{}", shown.text);
+            assert_eq!(shown.json["unit"]["hold"], Value::Null);
         });
     }
 }

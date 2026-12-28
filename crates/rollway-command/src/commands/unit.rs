@@ -2,14 +2,16 @@
 //! that builds it and for a person: its outcome, the intents that it serves
 //! with how to read each whole, its claims, its bolt with
 //! the goal, the units beside it with their state, what merged before it
-//! and what waits for it, then the acts on it or on its bolt that the store
+//! and what waits for it, what its place waits for or who holds it back, then the acts on it or on its bolt that the store
 //! passed over
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
-use rollway_rules::{BoltState, Plan, Standing, Unit};
+use rollway_rules::{BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 
-use super::plan::{columns, name_in, state_words, unit_row};
+use super::follow::{Change, What};
+use super::plan::{asked, asks_and_hold, columns, name_in, state_words, under, unit_row};
+use super::run::Clones;
 use super::{Answer, Host, Refused, PLAN};
 use crate::boom;
 use crate::intents::{Intents, Purpose, Served};
@@ -68,10 +70,14 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         purpose: &purpose,
         drive: drive.as_str(),
     };
+    // With the cloud, a unit's place is on another host.
+    let is_here = unit.state == UnitState::Started && host.store.syncing().is_none();
+    let now = is_here.then(|| asked(&*host.run, unit, &mut Clones::default()));
     drawn(
         plan,
         unit,
         &serves,
+        now.flatten().as_ref(),
         &found.merges,
         &found.over,
         &found.client,
@@ -171,12 +177,13 @@ fn merged_before<'a>(
 }
 
 /// The answer of `unit` of `plan`, which `serves` its intents, whose units merged as `merges`, the
-/// newest last, with the acts of `over` on the unit or on its bolt, as read
+/// newest last, with what its place waits for `now`, and the acts of `over` on the unit or on its bolt, as read
 /// by the copy whose client id is `client`.
 fn drawn(
     plan: &Plan,
     unit: &Unit,
     serves: &Serves<'_>,
+    now: Option<&Change>,
     merges: &[MergedUnit],
     over: &[PassedOver],
     client: &str,
@@ -198,6 +205,19 @@ fn drawn(
             text.push_str(&format!("\n{heading}\n{lines}"));
         }
     };
+    if let Some(now) = now {
+        let heading = match now.change {
+            What::Held => "on hold",
+            What::Waits => "waits for you",
+            _ => "its place",
+        };
+        let mut lines = under(&now.answer().text, "  ");
+        if let Some(hold) = &now.hold {
+            let let_go = &hold.let_go;
+            lines.push_str(&format!("  let it go, which starts the work: {let_go}\n"));
+        }
+        section(heading, lines);
+    }
     let words: Vec<String> = unit.words.lines().map(|line| format!("  {line}")).collect();
     let words: Vec<&str> = words.iter().map(|line| line.trim_end()).collect();
     let rows = |units: &[&Unit]| units.iter().map(|unit| unit_row(plan, unit)).collect();
@@ -248,6 +268,7 @@ fn drawn(
     shown["repository"] = json!(unit.repository);
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
+    (shown["asks"], shown["hold"]) = asks_and_hold(now.into_iter());
     let intents = serves.purpose.intents.iter();
     shown["intents"] = intents.map(Served::json).collect();
     Answer {
@@ -298,7 +319,6 @@ fn short_json(plan: &Plan, unit: &Unit) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::UnitState;
     use weir_resident::kit::{self, Setup};
 
     use super::super::run::tests::{bolt, plan, unit};
@@ -353,7 +373,15 @@ mod tests {
     #[test]
     fn a_unit_of_a_bolt() {
         let plan = a_plan();
-        let answer = drawn(&plan, &plan.units[1], &nothing(), &merges(&[6, 1]), &[], "");
+        let answer = drawn(
+            &plan,
+            &plan.units[1],
+            &nothing(),
+            None,
+            &merges(&[6, 1]),
+            &[],
+            "",
+        );
         assert_eq!(
             answer.text,
             format!(
@@ -398,11 +426,27 @@ mod tests {
     fn a_merged_unit_and_a_unit_with_no_bolt() {
         let mut plan = a_plan();
         plan.units[1].state = UnitState::Merged;
-        let answer = drawn(&plan, &plan.units[0], &nothing(), &merges(&[1, 2]), &[], "");
+        let answer = drawn(
+            &plan,
+            &plan.units[0],
+            &nothing(),
+            None,
+            &merges(&[1, 2]),
+            &[],
+            "",
+        );
         assert_eq!(answer.json["merged_before"], json!([]));
         assert!(!answer.text.contains("merged before it"), "{}", answer.text);
 
-        let answer = drawn(&plan, &plan.units[4], &nothing(), &merges(&[6, 1]), &[], "");
+        let answer = drawn(
+            &plan,
+            &plan.units[4],
+            &nothing(),
+            None,
+            &merges(&[6, 1]),
+            &[],
+            "",
+        );
         assert_eq!(answer.json["bolt"], Value::Null);
         assert_eq!(answer.json["beside"], json!([]));
         assert_eq!(answer.json["merged_before"], json!([]));
@@ -427,7 +471,7 @@ mod tests {
             act(5, None, None),
         ];
         let numbers = |unit: &Unit| -> Vec<i64> {
-            let json = drawn(&plan, unit, &nothing(), &[], &over, "").json;
+            let json = drawn(&plan, unit, &nothing(), None, &[], &over, "").json;
             let acts = json["passed_over"].as_array().unwrap().iter();
             acts.map(|act| act["number"].as_i64().unwrap()).collect()
         };

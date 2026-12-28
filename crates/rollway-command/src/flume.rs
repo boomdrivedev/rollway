@@ -222,10 +222,32 @@ pub struct Place {
     pub submission: Option<Submission>,
     /// The move that the place waits on its caller for.
     pub waiting_on: Option<Waiting>,
+    /// What somebody holds of the place, whichever move it is on.
+    #[serde(deserialize_with = "or_none")]
+    pub holds: Vec<Held>,
     /// The run of a kind with a statechart.
     pub statechart: Option<Chart>,
     /// The fixes that flume launched for a base place, each live or ended.
     pub fixes: Vec<Fix>,
+}
+
+/// A hold as flume records it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    /// `stage`, `submission`, or `waiting` for the move that the place waits
+    /// on its caller for.
+    pub on: String,
+    /// The stage that it is on, `<region>.<stage>`.
+    #[serde(deserialize_with = "or_none")]
+    pub stage: Option<String>,
+    /// Who placed it, `<stream>/<role>`; flume does not know it of each.
+    #[serde(deserialize_with = "or_none")]
+    pub by: Option<String>,
+    #[serde(deserialize_with = "moment")]
+    pub since: Option<OffsetDateTime>,
+    #[serde(deserialize_with = "or_none")]
+    pub words: Option<String>,
 }
 
 /// A field that Rollway shows and does nothing by: one of another form is as
@@ -279,6 +301,34 @@ impl Place {
         waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
     }
 
+    /// The hold on the move that the place waits for now, or none. A hold on
+    /// a later stage, or on the submission while a stage asks, holds back
+    /// nothing yet. Where flume gives the wait as on hold and no hold of it,
+    /// the hold has the wait's own words and moment.
+    pub fn hold(&self) -> Option<Held> {
+        let waiting = self.waiting_on.as_ref()?;
+        if let Some(held) = self.holds.iter().find(|held| held.on == "waiting") {
+            return Some(held.clone());
+        }
+        if !waiting.is_on_hold() {
+            return None;
+        }
+        let is_of_it = |held: &&Held| match waiting.stage.as_deref() {
+            Some(stage) => {
+                let of = held.stage.as_deref().map(stage_name);
+                held.on == "stage" && of == Some(stage_name(stage))
+            }
+            None => held.on == "submission",
+        };
+        let held = self.holds.iter().find(is_of_it).cloned();
+        let held = held.unwrap_or_default();
+        Some(Held {
+            words: held.words.or_else(|| waiting.words.clone()),
+            since: held.since.or(waiting.since),
+            ..held
+        })
+    }
+
     /// When the agent of the current stage began, or none where flume does
     /// not give it, as for a kind with no statechart.
     pub fn began(&self) -> Option<OffsetDateTime> {
@@ -288,6 +338,12 @@ impl Place {
         let region = regions.find(|each| each.region == run && each.state == "working")?;
         region.since
     }
+}
+
+/// A stage's own name in its session's, `<region>.<stage>#<entry>/<session>`.
+pub fn stage_name(session: &str) -> &str {
+    let stage = session.split_once('#').map_or(session, |(stage, _)| stage);
+    stage.rsplit('.').next().unwrap_or(stage)
 }
 
 /// A stage of a place.
@@ -421,12 +477,24 @@ pub struct Waiting {
     /// Why, in one word of flume's.
     pub why: String,
     pub words: Option<String>,
+    #[serde(deserialize_with = "moment")]
+    pub since: Option<OffsetDateTime>,
 }
 
 impl Waiting {
     /// Whether a base place waits for the ask for its merge.
     pub fn is_for_a_request(&self) -> bool {
         self.why == "unsubmitted"
+    }
+
+    /// Whether the stage or the submission itself waits by a hold.
+    pub fn is_on_hold(&self) -> bool {
+        self.why == "on_hold"
+    }
+
+    /// Whether the place waits for an answer to its question.
+    pub fn is_question(&self) -> bool {
+        self.why == "answer" || matches!(self.act.as_str(), "answer" | "decide")
     }
 }
 
@@ -1240,6 +1308,86 @@ mod tests {
         let agent = place.agent.unwrap();
         assert_eq!(agent.program, "claude");
         assert!(!agent.waits_for_its_own() && agent.own_tasks.is_empty());
+    }
+
+    /// The hold on the move that a place waits for: on the wait itself, on
+    /// the next stage and on the submission, with who placed it where flume
+    /// gives that; and none for a hold on a later move, nor for a place that
+    /// waits for nothing.
+    #[test]
+    fn the_hold_of_a_place() {
+        let on = |on: &str, stage: Option<&str>, words: &str| {
+            json!({
+                "on": on, "stage": stage, "by": "example/planner", "since": 1_798_321_310,
+                "words": words,
+            })
+        };
+        let waits = |why: &str, stage: Option<&str>| {
+            json!({
+                "act": "retry", "why": why, "stage": stage, "since": 1_798_321_310,
+                "words": "The wait's own.",
+            })
+        };
+        let named = |words: &str| Some((Some("example/planner".to_owned()), words.to_owned()));
+        let apply = Some("main.apply#1/1");
+        let cases = [
+            (
+                json!({
+                    "holds": [on("submission", None, "Later."), on("waiting", None, "Not yet.")],
+                    "waiting_on": waits("answer", apply),
+                }),
+                named("Not yet."),
+            ),
+            (
+                json!({
+                    "holds": [
+                        on("stage", Some("main.propose"), "Over."),
+                        on("stage", Some("main.apply"), "After the first."),
+                    ],
+                    "waiting_on": waits("on_hold", apply),
+                }),
+                named("After the first."),
+            ),
+            (
+                json!({
+                    "holds": [on("submission", None, "Lands later.")],
+                    "waiting_on": waits("on_hold", None),
+                }),
+                named("Lands later."),
+            ),
+            (
+                json!({
+                    "holds": [{"on": "submission", "since": 1_798_321_310}],
+                    "waiting_on": waits("on_hold", None),
+                }),
+                Some((None, "The wait's own.".to_owned())),
+            ),
+            (
+                json!({"waiting_on": waits("on_hold", apply)}),
+                Some((None, "The wait's own.".to_owned())),
+            ),
+            (
+                json!({
+                    "holds": [on("submission", None, "Lands later.")],
+                    "waiting_on": waits("answer", apply),
+                }),
+                None,
+            ),
+            (
+                json!({"holds": [on("submission", None, "Lands later.")]}),
+                None,
+            ),
+        ];
+        for (given, hold) in cases {
+            let place: Place = serde_json::from_value(given.clone()).unwrap();
+            let found = place.hold();
+            if let Some(held) = &found {
+                let since = held.since.map(OffsetDateTime::unix_timestamp);
+                assert_eq!(since, Some(1_798_321_310), "{given}");
+            }
+            let found = found.map(|held| (held.by, held.words.unwrap()));
+            assert_eq!(found, hold, "{given}");
+        }
     }
 
     /// The words of each read of flume that was stopped at its limit, alone
