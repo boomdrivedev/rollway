@@ -218,7 +218,7 @@ A computer's own ledger holds one person, its owner. By it, an act of a person S
 
 ### Requirement: A computer's own ledger goes on from the one last taken
 
-Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read.
+Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read, and SHALL keep `last.json` before the drive's digest.
 
 #### Scenario: A ledger that grew
 
@@ -248,6 +248,15 @@ Rollway SHALL refuse a computer's own ledger that begins with another entry than
 
 - **WHEN** Rollway took this computer's own ledger, and timber then answers that there is none
 - **THEN** the ledger does not read, saying that it is lost, and the refusal does not name `timber init`
+
+### Requirement: A computer's own ledger is refused where how far it was taken is gone
+
+Where a drive's digest is kept in `ledgers/own/` and `last.json` is not, nothing shows that the ledger is whole. The ledger SHALL not read for any drive of the computer, and nothing SHALL be kept anew. The refusal SHALL name the file, and the folder that the person removes to have the ledger taken as it is.
+
+#### Scenario: The file is removed
+
+- **WHEN** Rollway took this computer's own ledger, `last.json` is then removed, and timber gives the ledger without its last entry
+- **THEN** no drive counts by it, and the refusal says that `last.json` is gone
 
 ### Requirement: A drive that lost its account does not count by the computer's own ledger
 

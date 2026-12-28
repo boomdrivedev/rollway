@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -781,8 +781,13 @@ fn as_read(
 ///
 /// What Rollway took of it before lies in the data folder `data`, and is read
 /// before timber is asked, so that an answer is never held to a later one. It
-/// is kept only of a read that is whole. Where anything is kept, "there is
-/// none" says that the ledger is lost, and never that there was none.
+/// is kept only of a read that is not refused. Where anything is kept, "there
+/// is none" says that the ledger is lost, and never that there was none.
+///
+/// How far the ledger was taken is kept before the drive's domain is, so a
+/// domain with no such file beside it says that the file is gone, and never
+/// that a read ended between the two. Nothing shows then that the ledger is
+/// whole, and it is refused until the person says that it is.
 fn of_computer(
     data: &Path,
     drive: &DriveId,
@@ -799,7 +804,7 @@ fn of_computer(
     }
     let own = ledgers.join(OWN);
     let (of_drive, last) = (own.join(store_id(drive)), own.join(LAST));
-    let known = known(&of_drive, &last)?;
+    let known = known(&own, &of_drive, &last)?;
     let value = match (timber.ask(Question::Ledger), &known) {
         (Answer::Given(value), _) => value,
         (Answer::Absent(_), Known::Nothing) => return Err(NO_LEDGER.to_owned()),
@@ -820,12 +825,19 @@ fn of_computer(
     let of_keys = entries.iter().filter(|entry| is_of_a_key(&entry.name));
     let of_keys: Vec<u64> = of_keys.map(|entry| entry.number).collect();
     let ledger = weir_ledger::Ledger::read_entries(entries, &known, words).map_err(refused)?;
+    if let Known::Domain(_) = known {
+        return Err(format!(
+            "{} is gone, which kept how far Rollway took this computer's own ledger, so nothing shows whether an entry was cut from the ledger since, such as a key's revocation: put the file back from a backup, or, where `timber ledger entries` shows each key that you added and each that you revoked, remove the folder {}, and Rollway takes the ledger as it is",
+            last.display(),
+            own.display()
+        ));
+    }
     let head = ledger.head();
     let domain = ledger.domain().unwrap_or_default().to_owned();
+    keep_last(&last, &domain, &head)?;
     hold_domain(&of_drive, Some(&domain), RESTORE).map_err(|why| {
         format!("another ledger stands in the place of this computer's own: {why}")
     })?;
-    keep_last(&last, &domain, &head)?;
     let last_key = of_keys.into_iter().filter(|number| *number <= head.size);
     let last_key = last_key.max().unwrap_or_default();
     // weir's reader counts a head only by the key of a machine that this
@@ -876,9 +888,10 @@ struct LastTaken {
 }
 
 /// What Rollway knows of this computer's own ledger before it reads it: how
-/// far it last took it, by the file `last`, else the domain that the drive's
-/// file `of_drive` keeps, else nothing.
-fn known(of_drive: &Path, last: &Path) -> Result<Known, String> {
+/// far it last took it, by the file `last`, else the domain alone that the
+/// drive's file `of_drive` keeps, or that of any other drive in the folder
+/// `own`, since each counts by the one ledger, else nothing.
+fn known(own: &Path, of_drive: &Path, last: &Path) -> Result<Known, String> {
     if let Some(taken) = last_taken(last)? {
         let root = TreeHash::parse(&taken.root)
             .map_err(|error| format!("{} does not read: {error}", last.display()))?;
@@ -890,11 +903,36 @@ fn known(of_drive: &Path, last: &Path) -> Result<Known, String> {
             },
         });
     }
-    match std::fs::read_to_string(of_drive) {
-        Ok(domain) => Ok(Known::Domain(domain.trim().to_owned())),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Known::Nothing),
-        Err(error) => Err(format!("{} does not read: {error}", of_drive.display())),
+    let of_drives =
+        of_drives(own).map_err(|error| format!("{} does not read: {error}", own.display()))?;
+    for file in std::iter::once(of_drive.to_path_buf()).chain(of_drives) {
+        match std::fs::read_to_string(&file) {
+            Ok(domain) => return Ok(Known::Domain(domain.trim().to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{} does not read: {error}", file.display())),
+        }
     }
+    Ok(Known::Nothing)
+}
+
+/// The files of the folder `own` that keep a drive's domain, in the order of
+/// their names; none where there is no such folder.
+fn of_drives(own: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(own) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&format!("{STORE}_")) {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 /// What the file `last` holds, or none where there is no file.
@@ -1523,6 +1561,54 @@ mod tests {
         assert!(refused.contains("another ledger stands"), "{refused}");
         let refused = read_own(data.path(), Answer::Absent(String::new()));
         assert!(refused.err().unwrap().contains("is lost"));
+    }
+
+    /// Where the file that keeps how far the ledger was taken is gone, nothing
+    /// shows that the ledger is whole. No drive counts by it then, one that
+    /// never read it neither, and nothing is kept anew, until the person
+    /// removes what is left.
+    #[test]
+    fn how_far_the_ledger_was_taken_is_gone() {
+        let data = tempfile::tempdir().unwrap();
+        let (owner, second) = (plain(1), plain(2));
+        let before = Log::made(&owner).with_key(&second, &owner);
+        let whole = before.clone().without_key(&second, &owner);
+        assert!(read_own(data.path(), whole.given()).is_ok());
+        let own = data.path().join("ledgers/own");
+        let last = own.join(LAST);
+        std::fs::remove_file(&last).unwrap();
+        for drive in ["7c9e6679-7425-40de-944b-e07fc1f90ae7", "local"] {
+            let timber = Script::default();
+            timber.ledger(before.given());
+            let drive = DriveId::new(drive).unwrap();
+            let refused = of_computer(data.path(), &drive, &timber, &words());
+            let refused = refused.err().unwrap();
+            let says = format!("{} is gone", last.display());
+            assert!(refused.contains(&says), "{refused}");
+            assert!(!last.exists());
+        }
+        std::fs::remove_dir_all(&own).unwrap();
+        assert!(read_own(data.path(), whole.given()).is_ok());
+    }
+
+    /// A read that ends between the two files that it keeps leaves how far it
+    /// took the ledger, and the next goes on from there.
+    #[test]
+    fn a_read_that_ends_between_its_two_files() {
+        let data = tempfile::tempdir().unwrap();
+        let log = Log::made(&plain(1)).with_machine(&plain(3), &plain(1));
+        let own = data.path().join("ledgers/own");
+        let of_drive = own.join(store_id(&local()));
+        assert!(read_own(data.path(), log.given()).is_ok());
+        std::fs::remove_file(&of_drive).unwrap();
+        // A folder in the place of the drive's file ends the read there.
+        std::fs::create_dir(&of_drive).unwrap();
+        let later = log.with_key(&plain(2), &plain(1));
+        assert!(read_own(data.path(), later.given()).is_err());
+        let taken = last_taken(&own.join(LAST)).unwrap().unwrap();
+        assert_eq!(taken.size, 3);
+        std::fs::remove_dir(&of_drive).unwrap();
+        assert!(read_own(data.path(), later.given()).is_ok());
     }
 
     /// Where Rollway took no ledger of this computer before, timber's `absent`
