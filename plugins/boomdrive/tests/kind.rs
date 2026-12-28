@@ -14,7 +14,7 @@ use weir_kinds::{read_package_dir, Identity};
 const VERSIONS: [u32; 2] = [1, 2];
 /// The versions that plan new work by reasoning and changed work by
 /// packets.
-const REASONS: [u32; 2] = [3, 4];
+const REASONS: [u32; 3] = [3, 4, 5];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -201,7 +201,7 @@ fn each_package_is_read() {
     assert_eq!(held, kinds);
 }
 
-/// Versions 3 and 4 read through weir's kinds crate: each one statechart kind
+/// Versions 3 to 5 read through weir's kinds crate: each one statechart kind
 /// at its version that does not land, with its seven states.
 #[test]
 fn the_versions_that_reason_read_as_flume_reads_them() {
@@ -233,7 +233,7 @@ fn the_versions_that_reason_read_as_flume_reads_them() {
     }
 }
 
-/// The two commands of versions 3 and 4: the walk's exit takes the run to the model
+/// The two commands of versions 3 to 5: the walk's exit takes the run to the model
 /// that what is due needs, and each refusal of `propose` to the session
 /// that wrote what it refuses. No transition reads another failure.
 #[test]
@@ -262,7 +262,7 @@ fn the_commands_of_the_versions_that_reason() {
     }
 }
 
-/// The agent stages of versions 3 and 4: each its model, its window, its prompt inside
+/// The agent stages of versions 3 to 5: each its model, its window, its prompt inside
 /// the package, its deliverable and where its pass goes.
 #[test]
 fn the_agents_of_the_versions_that_reason() {
@@ -294,6 +294,14 @@ fn the_agents_of_the_versions_that_reason() {
             );
         }
     }
+}
+
+/// Version 5 runs as version 4 does, state for state: its session stops
+/// short for an answer inside `plan`, which moves no state and counts
+/// against no bound.
+#[test]
+fn version_5_asks_with_no_change_of_the_chart() {
+    assert_eq!(states(5), states(4));
 }
 
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its

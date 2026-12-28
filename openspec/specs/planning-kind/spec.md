@@ -1,17 +1,17 @@
 # planning-kind Specification
 
 ## Purpose
-The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@4`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets.
+The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@5`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets.
 
 ## Requirements
 
 ### Requirement: The plugin holds a package for each version of the planning kind
 
-Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@4/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each from the plugin's kinds folder as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
+Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@5/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each from the plugin's kinds folder as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
 
 #### Scenario: Each package read as flume reads it
 
-- **WHEN** the packages `plan@1`, `plan@2`, `plan@3` and `plan@4` of `plugins/boomdrive/kinds/` are read through weir's kinds crate as `rollway/plan@1`, `rollway/plan@2`, `rollway/plan@3` and `rollway/plan@4`
+- **WHEN** the packages `plan@1`, `plan@2`, `plan@3`, `plan@4` and `plan@5` of `plugins/boomdrive/kinds/` are read through weir's kinds crate as `rollway/plan@1`, `rollway/plan@2`, `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5`
 - **THEN** each reads as one statechart kind `plan` at its version that does not land, and names no part outside its package
 
 ### Requirement: A version that a drive has taken never changes
@@ -86,56 +86,65 @@ Rollway's Boomdrive plugin SHALL hold the package `kinds/bolt@1/`, whose `kind.t
 - **WHEN** `plugins/boomdrive/kinds/bolt@1/` is read through weir's kinds crate as `rollway/bolt@1`
 - **THEN** it reads as a kind with no statechart, and declares that branch, that fix and that bound
 
-### Requirement: The walk of versions 3 and 4 says which stages run
+### Requirement: The walk of versions 3 to 5 says which stages run
 
-In versions 3 and 4, `main` SHALL start at the command stage `walk`, whose command is `rollway planning find {{params}}`. Its pass SHALL take the run to `plan`, its exit 5 to `answer`, its exit 6 to `answer-first` and its exit 7 to `propose`. No transition SHALL read any other failure of it.
+In versions 3 to 5, `main` SHALL start at the command stage `walk`, whose command is `rollway planning find {{params}}`. Its pass SHALL take the run to `plan`, its exit 5 to `answer`, its exit 6 to `answer-first` and its exit 7 to `propose`. No transition SHALL read any other failure of it.
 
 #### Scenario: The walk's ways
 
-- **WHEN** the statecharts of `rollway/plan@3` and `rollway/plan@4` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** `main.walk` runs that command, and its transitions are those four and no other
 
-### Requirement: Versions 3 and 4 plan new work in one session
+### Requirement: Versions 3 to 5 plan new work in one session
 
-In versions 3 and 4, `plan` SHALL be a stage of one agent whose `model` is `opus`, with the prompt `prompts/plan.md` and the deliverable `committed:.rollway-planning/plan.json`. Its pass SHALL go to `propose`.
+In versions 3 to 5, `plan` SHALL be a stage of one agent whose `model` is `opus`, with the prompt `prompts/plan.md` and the deliverable `committed:.rollway-planning/plan.json`. Its pass SHALL go to `propose`.
 
 #### Scenario: The plan stage
 
-- **WHEN** the statecharts of `rollway/plan@3` and `rollway/plan@4` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** `main.plan` has that agent, prompt and deliverable, and `opus` runs in no other stage but `settle`
 
-### Requirement: Versions 3 and 4 answer changed work with a small model
+### Requirement: Version 5 asks its open questions once, before the plan
 
-In versions 3 and 4, `answer` and `answer-first` SHALL each be a stage of one agent whose `model` is `haiku`, with the prompt `prompts/answer.md` and the deliverable `committed:.rollway-planning/answers.json`. The pass of `answer` SHALL go to `propose`, and that of `answer-first` to `plan`.
+In version 5, the prompt of `plan` SHALL have its agent read first, and then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), before it writes the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. Each answer SHALL stand in the outcome of each unit that needs it, in the person's own words, and a question that the person left open SHALL go into `missing`. The statechart SHALL be that of version 4, since a stop for an answer moves no state and counts against no bound of it.
+
+#### Scenario: The statechart of version 5
+
+- **WHEN** the statecharts of `rollway/plan@4` and `rollway/plan@5` are read
+- **THEN** they are the same, state for state
+
+### Requirement: Versions 3 to 5 answer changed work with a small model
+
+In versions 3 to 5, `answer` and `answer-first` SHALL each be a stage of one agent whose `model` is `haiku`, with the prompt `prompts/answer.md` and the deliverable `committed:.rollway-planning/answers.json`. The pass of `answer` SHALL go to `propose`, and that of `answer-first` to `plan`.
 
 #### Scenario: The packets' stages
 
-- **WHEN** the statecharts of `rollway/plan@3` and `rollway/plan@4` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** the two stages differ in where their pass goes, and in nothing else
 
-### Requirement: Versions 3 and 4 send each refusal to the session that wrote it
+### Requirement: Versions 3 to 5 send each refusal to the session that wrote it
 
-In versions 3 and 4, `propose` SHALL be a command stage whose command is `rollway planning change {{params}}` and whose `max_send_backs` is 2. Its pass SHALL go to `done`, its exit 4 to `plan` and its exit 3 to `settle`. No transition SHALL read any other failure of it. `settle` SHALL be a stage of one agent on `opus` with the deliverable `committed:.rollway-planning/settled.json`, whose pass goes to `propose`.
+In versions 3 to 5, `propose` SHALL be a command stage whose command is `rollway planning change {{params}}` and whose `max_send_backs` is 2. Its pass SHALL go to `done`, its exit 4 to `plan` and its exit 3 to `settle`. No transition SHALL read any other failure of it. `settle` SHALL be a stage of one agent on `opus` with the deliverable `committed:.rollway-planning/settled.json`, whose pass goes to `propose`.
 
-#### Scenario: The propose stage of versions 3 and 4
+#### Scenario: The propose stage of versions 3 to 5
 
-- **WHEN** the statecharts of `rollway/plan@3` and `rollway/plan@4` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** `main.propose` runs that command with those three transitions and that bound, and `main.settle` goes back to it
 
-### Requirement: The agents of versions 3 and 4 can run again
+### Requirement: The agents of versions 3 to 5 can run again
 
-In versions 3 and 4, each prompt SHALL give its agent a commit that is made also where the file stands committed as the agent would write it.
+In versions 3 to 5, each prompt SHALL give its agent a commit that is made also where the file stands committed as the agent would write it.
 
 #### Scenario: An agent stage that runs again
 
-- **WHEN** an agent of version 3 or 4 writes the file that its branch holds already and commits it as its prompt says
+- **WHEN** an agent of version 3, 4 or 5 writes the file that its branch holds already and commits it as its prompt says
 - **THEN** git makes the commit
 
-### Requirement: The agents of versions 3 and 4 set the window of a stage that judges
+### Requirement: The agents of versions 3 to 5 set the window of a stage that judges
 
-In versions 3 and 4, the agent of each stage SHALL set `autoCompactWindow` to 600000 in `programs.claude.settings`, and `done` SHALL be final.
+In versions 3 to 5, the agent of each stage SHALL set `autoCompactWindow` to 600000 in `programs.claude.settings`, and `done` SHALL be final.
 
-#### Scenario: The windows of versions 3 and 4
+#### Scenario: The windows of versions 3 to 5
 
-- **WHEN** the statecharts of `rollway/plan@3` and `rollway/plan@4` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** each of its agents gives `autoCompactWindow` as 600000, and `main.done` is final with no transition

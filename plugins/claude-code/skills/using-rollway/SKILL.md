@@ -190,6 +190,11 @@ over the whole plan: a unit goes into a bolt that waits, one in progress
 or a new one. Where only the rule of a planned unit changed, a small
 model says what becomes of the unit.
 
+That session asks the member what only they can say, once and all at one
+time, before it writes the plan. The run waits for the answers, which then
+stand in the outcomes of the units. What the member leaves open the sheet
+gives as missing.
+
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
   more. `boom query --repository <name>` gives them.
@@ -434,7 +439,7 @@ unit that nothing started for another reason, with why, and the next pass
 asks for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@4 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@5 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -447,7 +452,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@4`, as `walk` and
+are the command stages of the flume kind `rollway/plan@5`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
