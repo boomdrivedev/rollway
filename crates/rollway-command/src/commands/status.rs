@@ -55,7 +55,9 @@ pub async fn status(host: &mut Host) -> Outcome {
         let listed = units.map(|unit| {
             let waits = unit.waits.iter().filter(|id| {
                 let waited = plan.unit(id);
-                waited.is_none_or(|waited| waited.state != UnitState::Merged)
+                // A unit that has started waits for nothing.
+                state == UnitState::Queued
+                    && waited.is_none_or(|waited| !plan.base_holds(unit, waited))
             });
             let mut waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
             // Its bolt came back, so it waits for the bolt's answer first.

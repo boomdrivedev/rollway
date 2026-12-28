@@ -143,7 +143,7 @@ A move to a bolt that is no open bolt and no new one, or whose merge is asked fo
 
 ### Requirement: A move leaves no wait across two bolts
 
-The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two stand in different bolts and the second has not merged, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
+The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two do not stand in one bolt and the work of the second has not landed, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
 
 #### Scenario: A unit left behind
 

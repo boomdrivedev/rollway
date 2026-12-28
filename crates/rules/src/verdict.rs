@@ -116,13 +116,15 @@ pub enum Rule {
     PointsOffScale,
     /// A wait on no unit of the plan or the proposal.
     WaitUnknown,
-    /// A wait on a unit that is neither in the unit's bolt nor merged.
+    /// A wait on a unit that is not in the unit's own bolt and whose work
+    /// has not landed.
     WaitAcrossBolts,
     /// Waits that make a circle.
     WaitsCircle,
     /// A drop of a unit that a unit that stays waits for.
     UnitWaitedFor,
-    /// A start of a unit that waits for a unit that has not merged.
+    /// A start of a unit that waits for a unit that has not merged, or that
+    /// merged into another bolt that has not landed.
     WaitNotMerged,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,

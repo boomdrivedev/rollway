@@ -460,7 +460,7 @@ fn each_refusal() {
         ("a member decides whether the bolt mails is split or cancelled", |plan| {
             plan["plan"]["bolts"][1]["answer"] = json!("cancel");
         }),
-        ("the unit show-the-tax waits for name-the-reader, which is of the bolt greetings and has not merged", |plan| {
+        ("the unit show-the-tax waits for name-the-reader, which is of the bolt greetings and has not landed", |plan| {
             plan["work"]["units"][2]["waits"] = json!(["name-the-reader"]);
         }),
         ("the unit show-the-tax waits for nothing-at-all, which is no new unit", |plan| {

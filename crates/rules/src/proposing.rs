@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
 use crate::changes::{self, Replaced};
 use crate::judge::{
-    across, bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
-    waits_hold,
+    bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
+    waits_hold, waits_in_reach,
 };
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
@@ -482,13 +482,7 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
         if unit.state != UnitState::Queued || !touched {
             continue;
         }
-        for wait in &unit.waits {
-            if let Some(waited) = left.unit(wait) {
-                if waited.state != UnitState::Merged && !unit.beside(waited) {
-                    return Err(across(unit, waited));
-                }
-            }
-        }
+        waits_in_reach(&left, unit)?;
     }
     for dropped in view.units.values().filter(|unit| unit.does == Does::Drop) {
         if let Some(waiter) = waiter(&left, &dropped.id) {
@@ -721,8 +715,8 @@ fn touched_unit(
 }
 
 /// That the plan as `change` leaves it, `left`, holds the rules of the
-/// change's kind: a moved unit's waits are in its bolt or merged; a name
-/// is free; waits name units, make no circle and stay in one bolt; and no
+/// change's kind: a moved unit's waits are in its bolt or have landed; a
+/// name is free; waits name units, make no circle and stay in one bolt; and no
 /// unit that stays waits for a dropped one. `view` is the proposal before
 /// the change, over `plan` as it stands.
 fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), Refusal> {
@@ -731,14 +725,7 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             let Some(moved) = left.unit(unit) else {
                 return Ok(());
             };
-            for wait in &moved.waits {
-                if let Some(waited) = left.unit(wait) {
-                    if waited.state != UnitState::Merged && !moved.beside(waited) {
-                        return Err(across(moved, waited));
-                    }
-                }
-            }
-            Ok(())
+            waits_in_reach(left, moved)
         }
         Change::NewBolt { bolt, .. } | Change::RenameBolt { bolt, .. } => {
             let Some(named) = left.bolt(bolt) else {
@@ -794,7 +781,8 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
 
 /// The moves that take along each unit that the moved `unit` waits for,
 /// at any remove, and that is neither in the bolt `target` nor merged,
-/// the farthest wait first.
+/// the farthest wait first. A merged unit moves no more, so where its bolt
+/// has not landed no offer helps, and [`offered`] gives none.
 fn move_offer(left: &Plan, unit: &str, target: Option<&str>) -> Vec<Change> {
     fn visit(
         left: &Plan,

@@ -49,12 +49,17 @@ A unit that a proposal adds SHALL have an id that names no unit of the plan. A u
 
 ### Requirement: A proposal leaves the plan in shape
 
-The plan as a proposal leaves it SHALL hold no circle of waits, each unit that it leaves queued SHALL wait only for units in its own bolt or merged, and no unit that it leaves queued SHALL wait for a unit that it drops. Each name and each unit's points SHALL hold to the plan's rules of names and points.
+The plan as a proposal leaves it SHALL hold no circle of waits, each unit that it leaves queued SHALL wait only for units in its own bolt or whose work has landed, and no unit that it leaves queued SHALL wait for a unit that it drops. Each name and each unit's points SHALL hold to the plan's rules of names and points.
 
 #### Scenario: A unit that waits across bolts
 
 - **WHEN** a proposal is made whose unit in one bolt waits for a queued unit in another bolt
 - **THEN** the rules refuse it under the rule that a wait is across bolts
+
+#### Scenario: A unit that waits for a merge into another open bolt
+
+- **WHEN** a proposal is made whose unit in one bolt waits for a unit that merged into another bolt, which is open
+- **THEN** the rules refuse it under the rule that a wait is across bolts, and take it once that bolt has closed
 
 #### Scenario: Two units that wait for each other
 
@@ -86,7 +91,7 @@ A change SHALL act on a unit or a bolt that the proposal touches, or on a queued
 
 ### Requirement: A move keeps a unit in its repository and takes its waits along
 
-A move SHALL put a unit in a bolt of its own repository that the proposal makes or that is open, or in no bolt. Each unit that it waits for SHALL be in that bolt or merged, and the rules SHALL refuse the move otherwise. A unit that stays and waits for the moved unit SHALL not refuse the move.
+A move SHALL put a unit in a bolt of its own repository that the proposal makes or that is open, or in no bolt. Each unit that it waits for SHALL be in that bolt or its work SHALL have landed, and the rules SHALL refuse the move otherwise. A unit that stays and waits for the moved unit SHALL not refuse the move.
 
 #### Scenario: A move to a bolt of another repository
 
@@ -128,7 +133,7 @@ A new bolt SHALL take a repository that the proposal covers and an id that names
 
 ### Requirement: A change of waits makes no circle and stays in one bolt
 
-A change of a unit's waits SHALL name units of the plan or of the proposal. The waits SHALL make no circle, and each unit waited for SHALL be in the unit's bolt or merged. The rules SHALL refuse the change otherwise.
+A change of a unit's waits SHALL name units of the plan or of the proposal. The waits SHALL make no circle, and each unit waited for SHALL be in the unit's own bolt or its work SHALL have landed. The rules SHALL refuse the change otherwise.
 
 #### Scenario: A wait that closes a circle
 

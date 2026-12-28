@@ -251,7 +251,7 @@ family prints this form
 {
   "error": {
     "kind": "refused",
-    "message": "unit 01 (sign-in) waits for unit 02 (keys), which is neither in bolt 0a nor merged",
+    "message": "unit 01 (sign-in) waits for unit 02 (keys) of bolt 0b (accounts), which has not landed: put unit 01 (sign-in) into that bolt, or plan it once that bolt has landed",
     "next": ["rollway plan"],
     "rule": "wait-across-bolts",
     "offer": [{"act": "move", "unit": "02", "bolt": "0a"}]

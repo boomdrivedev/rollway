@@ -627,7 +627,8 @@ impl<'a> One<'a> {
         }
     }
 
-    /// Each wait is on a unit of the same bolt, or on one that has merged.
+    /// Each wait is on a unit of the same bolt. The plan of the run holds a
+    /// merged unit only while its bolt is open, so its work has not landed.
     fn waits(&mut self) {
         for unit in self.units.clone() {
             let name = unit.unit.as_str();
@@ -642,9 +643,6 @@ impl<'a> One<'a> {
                         .flatten()
                         .map(str::to_owned)
                 } else if let Some(held) = held.filter(|held| held.stands != UnitStands::SentBack) {
-                    if held.stands == UnitStands::Merged {
-                        continue;
-                    }
                     held.unit
                         .bolt
                         .as_ref()
@@ -662,7 +660,7 @@ impl<'a> One<'a> {
                         |of| format!("is of the bolt {of}"),
                     );
                     self.say(format!(
-                        "the unit {name} waits for {wait}, which {stands} and has not merged: a unit waits only for one of its own bolt, so put {name} into that bolt"
+                        "the unit {name} waits for {wait}, which {stands} and has not landed: a unit waits only for one of its own bolt, so put {name} into that bolt"
                     ));
                 }
             }

@@ -21,7 +21,7 @@ Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting 
 
 ### Requirement: The plan keeps its shape after each taken act
 
-After each act that the rules take, each unit in a bolt SHALL be of the bolt's repository, and no unit SHALL wait for itself through the units that it waits for. Each queued unit SHALL wait only for units in its own bolt or merged. Each open bolt SHALL stand once in its repository's line and a closed bolt in none. Each repository SHALL be in at most one waiting proposal.
+After each act that the rules take, each unit in a bolt SHALL be of the bolt's repository, and no unit SHALL wait for itself through the units that it waits for. Each queued unit SHALL wait only for units in its own bolt or whose work has landed. The work of a unit has landed once it merged and its bolt closed, or once it merged where it has no bolt. Each open bolt SHALL stand once in its repository's line and a closed bolt in none. Each repository SHALL be in at most one waiting proposal.
 
 #### Scenario: Any sequence of taken acts
 
@@ -30,12 +30,17 @@ After each act that the rules take, each unit in a bolt SHALL be of the bolt's r
 
 ### Requirement: A member adds a unit to an open bolt
 
-The rules SHALL take a unit that a member adds to a bolt only where the bolt is open in the plan and of the unit's repository, the unit's id names no unit of the plan, and each unit that it waits for is in that bolt or merged. The unit SHALL then stand queued in that bolt. The rules SHALL not ask whether a waiting proposal covers the bolt's repository.
+The rules SHALL take a unit that a member adds to a bolt only where the bolt is open in the plan and of the unit's repository, the unit's id names no unit of the plan, and each unit that it waits for is in that bolt or its work has landed. The unit SHALL then stand queued in that bolt. The rules SHALL not ask whether a waiting proposal covers the bolt's repository.
 
 #### Scenario: A unit added to an open bolt
 
 - **WHEN** a member adds a unit to an open bolt of its repository, while a waiting proposal covers that repository
 - **THEN** the rules take it, and the unit stands queued in the bolt
+
+#### Scenario: A unit that waits for a merge into another open bolt
+
+- **WHEN** a member adds a unit that waits for a unit that merged into another bolt, which is open
+- **THEN** the rules refuse it under the rule that a wait is across bolts, name the unit waited for and its bolt, and say to put the new unit into that bolt or to plan it once that bolt has landed
 
 #### Scenario: A unit added to a closed bolt
 
@@ -100,12 +105,17 @@ A unit that came back SHALL stay so when its bolt closes. The rules SHALL refuse
 
 ### Requirement: A unit starts once each unit it waits for has merged
 
-The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged.
+The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged in its own bolt or has landed. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged or that merged into another bolt that has not landed. A unit that has started SHALL go on, whatever it waited for (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`).
 
 #### Scenario: A unit whose wait has not merged
 
 - **WHEN** the start of a queued unit is judged, and a unit that it waits for is started
 - **THEN** the rules refuse it under the rule that a wait has not merged
+
+#### Scenario: A wait that an older build took
+
+- **WHEN** a standing holds a queued unit that waits for a unit merged into another bolt, and that bolt is open or dropped
+- **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the open bolt has closed
 
 ### Requirement: A started unit merges or comes back
 

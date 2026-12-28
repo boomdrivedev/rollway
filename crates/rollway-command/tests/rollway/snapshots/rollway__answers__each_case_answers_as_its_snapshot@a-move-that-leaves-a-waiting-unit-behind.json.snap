@@ -11,6 +11,6 @@ clashes: [
     ],
     "act": "v1.ProposalMade",
     "rule": "wait-across-bolts",
-    "words": "the unit use-a-key waits for trust-a-key, and the answers leave the two in different bolts: a unit waits only for one of its own bolt or one that has merged, so move both or neither"
+    "words": "the unit use-a-key waits for trust-a-key, and the answers do not leave the two in one bolt: outside its own bolt, a unit waits only for work that has landed, so move both or neither"
   }
 ]

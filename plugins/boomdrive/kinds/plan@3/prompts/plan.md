@@ -47,7 +47,7 @@ With the whole plan before you, say which bolt each unit goes into. A bolt is a 
 
 A unit fits a bolt where a person who reads the goal would look for it there. That it changes the same file is no fit by itself.
 
-A unit can wait only for a unit of its own bolt, or for one that has merged. So units that build on each other go into one bolt.
+A unit can wait only for a unit of its own bolt, or for one whose work has landed. A merge into another open bolt is no landing. So units that build on each other go into one bolt.
 
 ## What the plan is judged by
 

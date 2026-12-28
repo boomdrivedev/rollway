@@ -569,6 +569,11 @@ Where Rollway's rules refuse an event's act against what the events before it in
 - **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
 - **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
+#### Scenario: A wait on a merge into another open bolt, from an older build
+
+- **WHEN** the store's order holds a `v1.UnitAdded` or a `v1.ProposalMade`, and its yes, whose unit waits for a unit that merged into another bolt, which is then still open, and after them the start and the merge of that unit and an act on another bolt
+- **THEN** the store opens, `passed_over` holds the unit's event under `wait-across-bolts` and each later event that needs it, the tables hold no row of that unit, and the act on the other bolt is taken
+
 ### Requirement: The store's tree grows with every event
 
 The store's tree, by whose heads a signed act says how far its member read, SHALL grow with every event of the store's log, one that is no act and one that Rollway reads nowhere among them. An event whose name Rollway's build does not know SHALL stop no opening and no later event. The build's heads SHALL then end at the event before it, and an act that the build makes SHALL name that head as how far its member read.

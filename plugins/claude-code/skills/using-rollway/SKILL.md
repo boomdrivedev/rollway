@@ -83,7 +83,10 @@ The draft's fields:
     unit makes hold.
   - `waits` is a list of the names of the units that this unit waits
     for: a unit of the draft in the same repository, else a queued or
-    started unit of the plan there. The draft's name comes first.
+    started unit of the plan there. The draft's name comes first. Each is
+    in this unit's own bolt: outside it, a unit waits only for work that
+    has landed. So put this unit into that open bolt, or propose it once
+    that bolt has landed.
 
 Each name is in kebab case, such as `signed-answers`. No two bolts and
 no two units of one repository in a draft have one name. A new name
@@ -363,7 +366,8 @@ flume. One call is one pass:
 3. It asks flume for the place of each new bolt, which makes the bolt's
    branch, for each unit whose turn has come, and for the merge of each
    bolt whose units have ended. A unit's turn comes once each unit that it
-   waits for has merged, while its bolt has a branch and is not held.
+   waits for has merged into its own bolt or has landed, while its bolt
+   has a branch and is not held.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.
