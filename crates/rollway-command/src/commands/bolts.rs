@@ -22,17 +22,17 @@ use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::records::{bolt_launch, branch, has, Newest, Places};
-use rollway_rules::{Bolt, BoltPlace, BoltStage, Standing, UnitState};
+use rollway_rules::{Bolt, BoltPlace, BoltStage, BoltState, Standing, UnitState};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::follow::{changes, quoted, waits, Change, Followed, Told, What};
 use super::run::{words_of, Clones};
-use super::{command_on, moment, next_command, Host};
+use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
 use crate::events::{v5, Event};
 use crate::flume::{self, Launch, MergeRequest, Place, Queued};
 use crate::sluice;
-use crate::store::drive_store::{MergeAsk, Runs};
+use crate::store::drive_store::{MergeAsk, Reading, Runs};
 
 /// The kind of a bolt's base place, which Rollway's own plugin holds.
 const KIND: &str = "rollway/bolt";
@@ -647,6 +647,43 @@ pub(super) async fn take_ask_back(host: &Host, bolt: &Bolt) -> Result<Option<Tak
         }
     }
     Ok(Some(TakenBack::Unsure))
+}
+
+/// What holds of the merge of `bolt` once its drop is refused after the ask
+/// was `taken` back, by the plan as it stands now: where nothing has asked
+/// again and the bolt is open, with the command that does.
+pub(super) async fn after_refusal(host: &Host, bolt: &Bolt, taken: &TakenBack) -> String {
+    if *taken != TakenBack::InTime {
+        return taken.words();
+    }
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.merge_asks()?));
+    let (standing, asks) = match host.store.reading(read).await {
+        Ok(read) => read,
+        Err(why) => {
+            let words = taken.words();
+            return format!(
+                "{words}; whether it was asked for again since is not known: {why}; see: {}",
+                next_command(host, STATUS)
+            );
+        }
+    };
+    let is_asked = asks.get(&bolt.bolt).is_some_and(|ask| !ask.is_canceled);
+    match standing.plan.bolt(&bolt.bolt).map(|bolt| bolt.state) {
+        Some(BoltState::Closed) => {
+            "the ask for it was taken back, and the bolt has landed all the same".to_owned()
+        }
+        Some(BoltState::Open) if is_asked => format!(
+            "the ask for it was taken back, but it was asked for again since, so the bolt can still land; see: {}",
+            next_command(host, STATUS)
+        ),
+        Some(BoltState::Open) => format!(
+            "the ask for it was taken back, so the bolt stays in the plan and does not land by that ask; a run asks for it again once it is due, and where none is at work: {}",
+            next_command(host, FOLLOW)
+        ),
+        Some(BoltState::Dropped) | None => {
+            "the ask for it was taken back, and the bolt is out of the plan already, so nothing asks for it again".to_owned()
+        }
+    }
 }
 
 /// What became of the ask for the merge of `bolt`, which was `taken` back
