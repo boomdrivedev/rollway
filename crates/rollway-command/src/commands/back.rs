@@ -1,12 +1,12 @@
 //! Work that came back, and the two answers that it waits for: `rollway
-//! retry` tries a piece again with what is known, and `rollway drop --unit`
+//! retry` tries a unit again with what is known, and `rollway drop --unit`
 //! or `--bolt` takes work out of the plan
 //! (a-unit-that-came-back-is-tried-again-or-dropped).
 //!
 //! A retry changes nothing that a member approved, so it has no signature: a
 //! member asks for it, or an agent with its place. A drop is a member's act
 //! alone, signed on the host by their security key. It takes each queued
-//! piece that waits for the dropped one with it, and names each before the
+//! unit that waits for the dropped one with it, and names each before the
 //! key signs. On a drive with no cloud each then starts the drive's run in
 //! the background, as an approval does ([`super::watch`]).
 
@@ -31,14 +31,18 @@ use crate::ledger;
 use crate::sign;
 
 /// Each unit of `standing` that came back, by its id, with the record that
-/// says how its launch ended and the two commands that answer it.
+/// says how its launch ended and the commands that answer it.
 pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     let units = standing.plan.units.iter();
     let back = units.filter_map(|unit| Some((unit, standing.came_back(&unit.id)?)));
     back.map(|(unit, last)| {
         let named = named_as(standing, unit);
+        let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
+        // A bolt that landed has no branch for another try.
+        let takes_work = bolt.is_none_or(Bolt::is_open);
+        let again = takes_work.then(|| format!("rollway retry {named}"));
         let change = Change {
-            command: Some(next_command(host, &format!("rollway retry {named}"))),
+            command: again.map(|again| next_command(host, &again)),
             drop_command: Some(next_command(host, &format!("rollway drop --unit {named}"))),
             ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(last.said())
         };
@@ -76,7 +80,7 @@ fn unit_named<'a>(
     match named[..] {
         [one] => Ok(one),
         [] => Err(Refused::NotFound {
-            words: format!("{given:?} names no piece of the plan that is still in work"),
+            words: format!("{given:?} names no unit of the plan that is still in work"),
             next,
         }),
         _ => {
@@ -84,7 +88,7 @@ fn unit_named<'a>(
             let repositories: Vec<&str> = repositories.collect();
             Err(Refused::Ambiguous {
                 words: format!(
-                    "{given:?} names a piece of each of {}: give --repository",
+                    "{given:?} names a unit of each of {}: give --repository",
                     repositories.join(" and ")
                 ),
                 next,
@@ -155,14 +159,14 @@ pub async fn drop(
     repository: Option<&str>,
     key: Option<&Path>,
 ) -> Result<Written, Refused> {
-    let read = host.store.reading(|reading| {
-        let entered = reading.entered()?;
-        Ok((reading.standing()?, reading.acts()?, entered))
-    });
-    let (standing, acts, entered) = read.await.map_err(Refused::Words)?;
+    let read = host
+        .store
+        .reading(|reading| Ok((reading.head()?, reading.entered()?)));
+    let (head, entered) = read.await.map_err(Refused::Words)?;
+    let (standing, acts) = (&head.standing, &head.acts);
     let (work, named, launch, bolt) = match given {
         Dropping::Unit(given) => {
-            let unit = unit_named(&standing, given, repository)?;
+            let unit = unit_named(standing, given, repository)?;
             let last = standing.tries(&unit.id).last();
             let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
             (
@@ -170,13 +174,13 @@ pub async fn drop(
                     id: unit.id.clone(),
                     kind: WorkType::Unit,
                 },
-                format!("piece {} of {}", unit.name, unit.repository),
+                format!("unit {} of {}", unit.name, unit.repository),
                 last.map(|last| last.launch.clone()),
                 bolt.cloned(),
             )
         }
         Dropping::Bolt(given) => {
-            let bolt = bolt_named(&standing, given, repository)?;
+            let bolt = bolt_named(standing, given, repository)?;
             let units = standing.plan.units.iter();
             let units = units.filter(|unit| unit.bolt.as_ref() == Some(&bolt.bolt));
             let since = units.filter_map(|unit| entered.get(&unit.id)).min();
@@ -194,17 +198,16 @@ pub async fn drop(
     let own = |at: &str| json!({"work": work, "launch": launch, "at": at});
     let signed_at = moment((host.clock)());
     // The rules judge it before any key is asked.
-    let act = made(&standing, "WorkRemoved", own(&signed_at), &acts.maker(None));
+    let act = made(standing, "WorkRemoved", own(&signed_at), &acts.maker(None));
     let after = judged(
-        &standing,
+        standing,
         v5::WorkRemoved::NAME,
         &act.map_err(Refused::Words)?,
     )?;
 
     let signer = signing::signer(host, key, "the drop")?;
     let maker = acts.maker(Some(signer.public_key()));
-    let mut args =
-        made(&standing, "WorkRemoved", own(&signed_at), &maker).map_err(Refused::Words)?;
+    let args = made(standing, "WorkRemoved", own(&signed_at), &maker).map_err(Refused::Words)?;
     let dependents = standing.dependents(&work);
     let dependents = dependents.iter().filter_map(|id| standing.plan.unit(id));
     let dependents: Vec<&str> = dependents.map(|unit| unit.name.as_str()).collect();
@@ -213,7 +216,7 @@ pub async fn drop(
         (names, WorkType::Unit) => {
             format!("these wait for it and go with it: {}", names.join(", "))
         }
-        (names, WorkType::Bolt) => format!("these pieces of it go with it: {}", names.join(", ")),
+        (names, WorkType::Bolt) => format!("these units of it go with it: {}", names.join(", ")),
     };
     let ends = |bolt: &Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
@@ -227,12 +230,11 @@ pub async fn drop(
         )
     });
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.\n");
-    let signature = signing::signed(signer.as_ref(), &args, &words, "the drop")?;
-    args["signature"] = json!(signature);
-    let event = Event::write(v5::WorkRemoved::NAME, args.clone())
-        .map_err(|refused| Refused::Words(format!("the drop is refused: {refused}")))?;
+    let removal = (v5::WorkRemoved::NAME, args);
+    let event = signing::signed(signer.as_ref(), &head, &[], removal, &words, "the drop")?;
     host.store.write(&event).await?;
 
+    let mut args = event.args();
     args["key"] = json!(sign::fingerprint(signer.public_key()));
     let time = time_of_day((host.clock)(), host.offset);
     let mut text = format!("Dropped, signed at {time}: {named}; {with}.{last}\n");
@@ -282,6 +284,7 @@ async fn goes_on(host: &Host, answer: Answer) -> Written {
             answer,
             run: None,
             see: None,
+            unread: String::new(),
         };
     }
     Written::begun(host, answer).await
@@ -357,12 +360,12 @@ mod tests {
 
     const BACK: &str = "second  its place was dropped; try it again: rollway retry second, or drop it: rollway drop --unit second";
 
-    /// A bolt of which one piece merged and another came back does not go
+    /// A bolt of which one unit merged and another came back does not go
     /// to main: the follow ends and says what a person does, and the status
-    /// has it first. Once the member drops the piece, what waits for it goes
+    /// has it first. Once the member drops the unit, what waits for it goes
     /// with it, and the bolt lands with what merged.
     #[test]
-    fn a_bolt_with_a_piece_that_came_back() {
+    fn a_bolt_with_a_unit_that_came_back() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, key) = three_units(&kit).await;
             let (said, outcome) = followed(&mut host).await;
@@ -399,11 +402,11 @@ mod tests {
         });
     }
 
-    /// A piece tried again starts anew on the branch that flume kept, with
+    /// A unit tried again starts anew on the branch that flume kept, with
     /// what is known of its last try and the words of the retry; and its
     /// bolt lands once it has merged. Nothing tries it again by itself.
     #[test]
-    fn a_piece_tried_again() {
+    fn a_unit_tried_again() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = three_units(&kit).await;
             for _ in 0..2 {
@@ -459,7 +462,7 @@ mod tests {
         });
     }
 
-    /// A bolt dropped goes with each piece of it that is queued or came
+    /// A bolt dropped goes with each unit of it that is queued or came
     /// back, and the answer names the command that gives up its place.
     #[test]
     fn a_bolt_dropped() {

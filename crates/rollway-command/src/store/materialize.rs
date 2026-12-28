@@ -1,9 +1,10 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its thirty events, of versions 1, 2, 4 and 5. Each event, of the
+//! of its thirty-two events, of versions 1, 2, 4 and 5. Each act, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
-//! and its rows are what the rules leave
+//! and its rows are what the rules leave. The ask for a bolt's merge and its
+//! cancel are no acts and change no row: a pass reads them from the log
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 //!
 //! A materializer never fails on a refusal: a refused event is a fact of
@@ -70,6 +71,8 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v5::WorkAttemptFinished, _>(|_, context| judged(context))
         .materialize::<v5::WorkRetryRequested, _>(|_, context| judged(context))
         .materialize::<v5::WorkRemoved, _>(|_, context| judged(context))
+        .materialize::<v5::BoltMergeRequested, _>(|_, _| Ok(Vec::new()))
+        .materialize::<v5::BoltMergeCancelRequested, _>(|_, _| Ok(Vec::new()))
 }
 
 /// The statements of an event: a unit run's raise of the position, whatever

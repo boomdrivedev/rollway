@@ -20,7 +20,7 @@ use crate::act::{FinishTry, Outcome, Remove, Retry, Work, WorkType};
 use crate::judge::{
     bolt_open, bolt_words, known_unit, not_queued, turn_has_come, unit_state_words, unit_words,
 };
-use crate::plan::{BoltState, Plan, Standing, Unit, UnitState};
+use crate::plan::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposing::View;
 use crate::signed::{canonical, sha256};
 use crate::verdict::{Refusal, Rule};
@@ -230,7 +230,7 @@ pub(crate) fn merge(standing: &mut Standing, id: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A unit that came back queued again. A bolt's place starts again with no
+/// A unit that came back queued again, where its bolt still takes work. A bolt's place starts again with no
 /// change of the plan.
 pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
     let id = &retry.work.id;
@@ -249,6 +249,9 @@ pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusa
         ));
     }
     answers_last(standing, unit, Some(&retry.launch))?;
+    if let Some(bolt) = &unit.bolt {
+        bolt_open(&standing.plan, bolt)?;
+    }
     if let Some(last) = standing
         .tries
         .get_mut(id)
@@ -348,9 +351,12 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
     as_read(standing, &named, remove).map(|_| ())
 }
 
-/// Whether nothing of `bolt` is left to do and nothing of it merged, with no
-/// waiting proposal that puts work in it.
+/// Whether nothing of the open bolt `bolt` is left to do and nothing of it
+/// merged, with no waiting proposal that puts work in it.
 fn is_empty(standing: &Standing, bolt: &str) -> bool {
+    if !standing.plan.bolt(bolt).is_some_and(Bolt::is_open) {
+        return false;
+    }
     let mut units = standing.plan.units.iter();
     let mut waiting = standing
         .proposals

@@ -11,9 +11,10 @@
 //! approval at the head that it read before any key is asked. It then
 //! finds the key and checks its type, reads the member whom the host's
 //! copy of the account's ledger holds the key for, the approval's
-//! `approver`, and through the answer's own second step tells the key's
-//! holder the bolt, its repository, the artifact and the member, has the
-//! key sign, and checks the signature, with no store open meanwhile
+//! `approver`, and through the answer's own second step checks the whole
+//! event as the store does at the commit, tells the key's holder the
+//! bolt, its repository, the artifact and the member, has the key sign,
+//! and checks the signature, with no store open meanwhile
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
 //! rollway-keeps-the-members-key-in-its-own-settings). It writes
 //! `v2.BoltApproved`, which the rules judge again at the head. On a drive
@@ -27,12 +28,13 @@ use rollway_rules::act::Approve;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
+use super::idle::Idle;
+use super::starts::Starts;
 use super::watch::Written;
 use super::{bolt_named, moment, signing, time_of_day, Answer, Host, Refused};
-use crate::events::{v2, Event};
+use crate::events::v2;
 use crate::ledger;
 use crate::sign;
-use crate::store::drive_store::WriteError;
 
 /// Approves one head of the bolt that `given` names, of `repository` where
 /// one is given: the commit `artifact`, else the revision at which the
@@ -45,11 +47,15 @@ pub async fn approve(
     repository: Option<&str>,
     key: Option<&Path>,
 ) -> Result<Written, Refused> {
+    if let Some(idle) = Idle::read(host).await? {
+        idle.tell(host);
+    }
     let read = host
         .store
         .reading(|reading| {
-            let standing = reading.standing()?;
-            let bolt = match bolt_named(&standing, given, repository) {
+            let head = reading.head()?;
+            let standing = &head.standing;
+            let bolt = match bolt_named(standing, given, repository) {
                 Ok(bolt) => bolt,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -61,11 +67,12 @@ pub async fn approve(
                 .map(|unit| unit.id.as_str())
                 .collect();
             let landed = reading.landed(&units)?;
-            Ok(Ok((standing, bolt, landed)))
+            Ok(Ok((head, bolt, landed)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, bolt, landed) = read?;
+    let (head, bolt, landed) = read?;
+    let standing = &head.standing;
     let (artifact, from) = match (artifact, landed) {
         (Some(artifact), _) if is_commit(artifact) => (
             artifact.to_owned(),
@@ -103,29 +110,32 @@ pub async fn approve(
     let approver = ledger::member(&host.ledger, signer.public_key(), "no approval is signed")
         .map_err(Refused::Words)?;
     let now = (host.clock)();
-    let mut args = json!({
+    let args = json!({
         "bolt": bolt.bolt,
         "artifact": artifact,
         "approver": approver,
         "at": moment(now),
     });
     let fingerprint = sign::fingerprint(signer.public_key());
+    let starts = Starts::of(host, (standing, standing), &head.acts, None);
     let words = format!(
-        "This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
+        "{}This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
+        starts.asked(host.width),
         bolt.name, bolt.bolt, bolt.repository
     );
-    let signature = signing::signed(signer.as_ref(), &args, &words, "the approval")?;
-    args["signature"] = json!(signature);
-    let event = Event::write(v2::BoltApproved::NAME, args.clone())
-        .map_err(|refused| Refused::Words(format!("the approval is refused: {refused}")))?;
-    host.store
-        .write(&event)
-        .await
-        .map_err(|error| match error {
-            WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
-            WriteError::Failed(words) => Refused::Words(words),
-        })?;
+    let approved = (v2::BoltApproved::NAME, args);
+    let event = signing::signed(
+        signer.as_ref(),
+        &head,
+        &[],
+        approved,
+        &words,
+        "the approval",
+    )?;
+    host.store.write(&event).await?;
+    let mut args = event.args();
     args["key"] = json!(fingerprint);
+    args["from_before"] = starts.json();
     let answer = Answer {
         text: format!(
             "Yes, signed at {}. The bolt {} can land at {}.\n",
@@ -141,6 +151,7 @@ pub async fn approve(
             answer,
             run: None,
             see: None,
+            unread: String::new(),
         });
     }
     Ok(Written::begun(host, answer).await)
@@ -268,9 +279,15 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path, key) = host_with_key(&kit);
             let bolt = the_bolt(&host, Some("manual")).await;
+            let warned = support::warned(&mut host);
             let answer = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path))
                 .await
                 .unwrap();
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive, and 2 units wait for it. \
+                 Start it: rollway run --follow\n"
+            );
             assert_eq!(
                 answer.text,
                 "Yes, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
@@ -317,7 +334,10 @@ mod tests {
                 }
                 let written = super::approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
                 let written = written.await.unwrap();
-                assert_eq!(written.run, (!fails && !has_cloud).then_some(4));
+                assert_eq!(
+                    written.run.as_ref().map(|yes| yes.number),
+                    (!fails && !has_cloud).then_some(4)
+                );
                 assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
                 let text = written.returned().text;
                 assert_eq!(
@@ -328,6 +348,22 @@ mod tests {
                 assert_eq!(text.contains("rollway run --follow"), !has_cloud, "{text}");
             });
         }
+    }
+
+    /// The key's holder reads each unit that was approved before and never
+    /// started, as the run that the approval starts takes it up.
+    #[test]
+    fn an_approval_names_the_earlier_units_that_it_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            let approved = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
+            let approved = approved.await.unwrap();
+            let told = keys.told();
+            let also = "Your yes also starts 2 units that you approved before: first, second.\n";
+            assert!(told.starts_with(&format!("{also}This approves")), "{told}");
+            assert_eq!(approved.json["from_before"][0]["name"], "first");
+        });
     }
 
     /// No `--artifact`, and two units of the bolt merged one after the

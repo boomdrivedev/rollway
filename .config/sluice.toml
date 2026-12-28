@@ -36,15 +36,16 @@ setup = "proto"
 # While nobody uses Rollway, a merge checks format, lint, types and specs, and
 # the tests, tagged check-fast alone, run by hand.
 #
-# A bolt requires each output task that main requires, so a bolt's version
-# carries the files that a version of main does.
+# A bolt doesn't build the three archives: a merge into a bolt waits up to five
+# minutes for them, and main still asks for them. This departs from
+# a-bolts-merge-builds-the-same-files-as-a-merge-into-main.
 [branches."bolt/*"]
 require = [
   "#check-static",
   "#check-openspec",
-  "rollway:dist-x86_64-linux",
-  "rollway:dist-aarch64-linux",
-  "rollway:dist-aarch64-darwin",
+  # "rollway:dist-x86_64-linux",
+  # "rollway:dist-aarch64-linux",
+  # "rollway:dist-aarch64-darwin",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]

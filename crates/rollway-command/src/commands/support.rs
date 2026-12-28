@@ -4,12 +4,13 @@
 //! ledger that holds the keys that a test gives for their members, and the
 //! kit's scripted child call; and the events that set a test's plan up.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rollway_rules::signed;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
+use weir_resident::kit::cloud::Cloud;
 use weir_resident::kit::{Answer, Kit, Scripted};
 
 use super::{printed, Host, Refused, Vars, WIDTH};
@@ -31,6 +32,16 @@ pub(crate) use crate::store::tables::tests::{
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
+
+/// Words that the store refuses at a commit though the rules take them, each
+/// by what it holds, with a word of the refusal: a secret of a made-up value,
+/// and a path of a computer.
+pub(crate) fn refused_words() -> [(String, &'static str); 2] {
+    [
+        (format!("Use the token ghp_{}", "a1B2".repeat(9)), "secret"),
+        ("Fix /Users/ada/notes.md".to_owned(), "path"),
+    ]
+}
 
 /// The keys of a test that asks for none.
 pub(crate) struct NoKeys;
@@ -91,8 +102,29 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
+        warn: Box::new(|_| ()),
         width: WIDTH,
     }
+}
+
+/// What `host` warns a person of from now on, each line with its end.
+pub(crate) fn warned(host: &mut Host) -> Rc<RefCell<String>> {
+    let warned = Rc::new(RefCell::new(String::new()));
+    let kept = Rc::clone(&warned);
+    host.warn = Box::new(move |words| {
+        kept.borrow_mut().push_str(words);
+        kept.borrow_mut().push('\n');
+    });
+    warned
+}
+
+/// The last run of the drive of `host` was last at work at `at`.
+pub(crate) fn last_ran(host: &Host, at: &str) {
+    let folder = host.store.run().unwrap();
+    drop(folder.try_take().unwrap());
+    let at = OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339).unwrap();
+    let lock = std::fs::File::open(folder.path().join("lock")).unwrap();
+    lock.set_modified(at.into()).unwrap();
 }
 
 /// Attaches the drive `local` of `host` to a cloud that does not answer.
@@ -106,6 +138,33 @@ pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
         Some(accounts),
         build(),
     );
+}
+
+/// The drive `local`'s store, attached to a stand-in for the cloud that
+/// answers, and the stand-in, whose client is
+/// [`TOKEN`](weir_resident::kit::cloud::TOKEN). The two meet on a socket, so
+/// the test's clock runs from here on.
+pub(crate) async fn synced(kit: &Kit) -> (DriveStore, Cloud) {
+    tokio::time::resume();
+    let cloud = Cloud::serve().await;
+    let folder = kit.state().join("accounts");
+    open::tests::attach_at(
+        &cloud.origin,
+        &folder,
+        "a",
+        &[("local", open::tests::ROLLWAYS)],
+    );
+    let given = kit.state().join("given");
+    std::fs::create_dir_all(&given).unwrap();
+    let accounts = open::tests::accounts(&folder).given(cloud.attached(&given, "a").tokens);
+    let store = DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        Some(accounts),
+        build(),
+    );
+    (store, cloud)
 }
 
 /// A child call whose flume holds no launch, and nothing else scripted.
@@ -161,7 +220,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
     })
 }
 
-/// A piece of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
+/// A unit of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
 /// adds.
 pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     json!({

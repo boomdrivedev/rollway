@@ -79,8 +79,7 @@ pub enum Rule {
     BoltHeld,
     /// A release of a bolt that is not held.
     BoltNotHeld,
-    /// A close of a bolt with a unit in work, or a removal of one with a
-    /// started unit.
+    /// A close or a removal of a bolt with a started unit.
     BoltHasWork,
     /// A bolt moved after itself.
     LineAfterItself,

@@ -1,4 +1,4 @@
-//! Which record of flume's store belongs to which piece of the plan: the
+//! Which record of flume's store belongs to which unit or bolt of the plan: the
 //! unit that a launch starts, the unit that an end ends and how, and a
 //! bolt's places. It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
@@ -9,8 +9,9 @@ use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::act::WorkType;
 use crate::plan::{Bolt, Standing, Unit, UnitState};
-use crate::tries::TryEnd;
+use crate::tries::{launch_id, TryEnd};
 
 /// One launch or end, by its number in flume's store of the drive, with the
 /// place that it is of.
@@ -99,6 +100,12 @@ pub enum UnitEnd<'a> {
 /// The branch of the bolt named `name`.
 pub fn branch(name: &str) -> String {
     format!("bolt/{name}")
+}
+
+/// The id of the launch of the bolt `bolt` of `drive` at its attempt
+/// `attempt`, from 1, as the store's events name it.
+pub fn bolt_launch(drive: &str, bolt: &str, attempt: u32) -> String {
+    launch_id(drive, WorkType::Bolt, bolt, attempt as usize)
 }
 
 /// The branch that `unit` starts from, its bolt's, or none where it has

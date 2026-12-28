@@ -59,6 +59,7 @@ fn answer(case: &Case) -> String {
         text(&case.answers).as_deref(),
         text(&case.settled).as_deref(),
         &case.standing,
+        None,
     ) {
         Ok(checked) => checked,
         Err(clashes) => return clashed(&clashes),

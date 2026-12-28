@@ -10,35 +10,60 @@
 //! (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A write
 //! to a store with a backend waits, within its own bound, for its events
 //! to reach the cloud before it shuts the store; an event still waiting stays
-//! on the host's copy, and a read never waits for the cloud.
+//! on the host's copy.
+//!
+//! A read and a write of a store with a backend each begin from what the
+//! cloud holds: the opening waits, for up to [`PULL_FOR`], until the host's
+//! copy holds what its object held when the sync connected
+//! (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up). Where
+//! it does not in that time, the store goes on from the host's copy as it was
+//! last read, and [`DriveStore::behind`] says so, with since when. A planning
+//! run acts on what it reads, so its store is [`DriveStore::from_source`],
+//! and is refused there instead, as millpond's tick is.
 //!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::records::Started;
 use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_resident::health::SyncHealth;
-use weir_resident::store::{DriveId, OpenError, OpenStore};
+use weir_resident::check;
+use weir_resident::health::{CaughtUp, SyncHealth};
+use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
 use super::open::{self, Accounts, Build, Folders};
-use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use super::{fields, query, spoken};
 use crate::background::Folder;
+use crate::commands::{moment, now};
 use crate::events::{v1, v2, v5, Event};
+use crate::sign::{self, PublicKey};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
 pub const PUSH_FOR: Duration = Duration::from_secs(30);
+
+/// How long an opening of a store with a backend waits for the host's copy
+/// to hold what the cloud holds: long enough for a sync token, a connection
+/// and a pull, and short enough for a person whose cloud does not answer.
+pub const PULL_FOR: Duration = Duration::from_secs(10);
+
+/// The folder of Rollway's state that holds when each store was last read
+/// from its source, as timber's holds its own, beside weir's `stores/` and
+/// not in it.
+const READ: &str = "read";
 
 /// How often an opening of a held store, and a write's wait for its push,
 /// look again.
@@ -62,6 +87,25 @@ pub(crate) const RUNS: [&str; 4] = [
     v5::WorkAttemptFinished::NAME,
 ];
 
+/// The names of the ask for a bolt's merge and of its cancel, by their
+/// generated types. They are no acts, so a write judges neither.
+const MERGE_ASKS: [&str; 2] = [
+    v5::BoltMergeRequested::NAME,
+    v5::BoltMergeCancelRequested::NAME,
+];
+
+/// The newest ask for a bolt's merge that the store holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeAsk {
+    /// Its number, from 1.
+    pub number: i64,
+    /// The commit that it asks for, or none where the store holds its cancel
+    /// alone.
+    pub head: Option<String>,
+    /// Whether its cancel was requested.
+    pub is_canceled: bool,
+}
+
 /// What the store holds of the runs of the plan's units beside the
 /// standing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,6 +127,8 @@ pub struct Runs {
     pub unverified_bolts: BTreeMap<String, String>,
     /// The approvals of each bolt whose signatures do not verify, by its id.
     pub refused_approvals: BTreeMap<String, Vec<Approval>>,
+    /// The newest ask for the merge of each bolt, by its id.
+    pub merge_asks: BTreeMap<String, MergeAsk>,
 }
 
 /// Where a bolt merged, as its `v1.BoltClosed` gives it.
@@ -94,6 +140,14 @@ pub struct MergedBolt {
     /// The commit that it merged as.
     pub revision: String,
     pub at: String,
+}
+
+/// Where a unit merged, as its `v1.UnitMerged` or `v2.UnitMerged` gives it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct MergedUnit {
+    pub unit: String,
+    /// The commit that it merged as.
+    pub revision: String,
 }
 
 /// Why a write took no act.
@@ -109,6 +163,114 @@ pub enum WriteError {
     },
     /// The store did not open, did not read, or did not take the event.
     Failed(String),
+}
+
+/// The host's copy as last read: a copy that did not catch up with the cloud
+/// in the time that an opening waited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Behind {
+    /// How long the opening waited.
+    pub within: Duration,
+    /// When the copy last held what the cloud held, in RFC 3339, or none
+    /// where no opening on this host found that it did.
+    pub since: Option<String>,
+    /// Why it did not catch up, in weir's words.
+    pub why: String,
+}
+
+/// The act of each of `events`, none of an ask for a bolt's merge or of its
+/// cancel, or why another is no act that the rules judge.
+fn acts_of(events: &[Event]) -> Result<Vec<Option<Act>>, WriteError> {
+    let act = |event: &Event| {
+        if MERGE_ASKS.contains(&event.name()) {
+            return Ok(None);
+        }
+        let act = Act::from_event(event.name(), event.args());
+        act.map(Some).map_err(|unreadable| {
+            WriteError::Failed(match unreadable {
+                Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
+                Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
+            })
+        })
+    };
+    events.iter().map(act).collect()
+}
+
+/// Judges each of `acts`, those of one write in their order, against what
+/// the acts before it leave of `standing`: the first refusal of the rules,
+/// with the place of its event in the write.
+fn judged(standing: &mut Standing, acts: &[Option<Act>]) -> Result<(), WriteError> {
+    let acts = acts.iter().enumerate();
+    for (event, act) in acts.filter_map(|(event, act)| Some((event, act.as_ref()?))) {
+        judge(standing, act).map_err(|refusal| WriteError::Refused { event, refusal })?;
+    }
+    Ok(())
+}
+
+/// Holds each signed act of `events`, those of one write in their order, to
+/// `holds`, after the events before it are taken into `acts`.
+fn signed_held(
+    acts: &mut Acts,
+    events: &[Event],
+    holds: impl Fn(&mut Acts, &str, &Value) -> Result<(), String>,
+) -> Result<(), WriteError> {
+    for event in events {
+        let args = event.args();
+        if signed::is_signed(&args) {
+            holds(acts, event.name(), &args).map_err(|why| {
+                WriteError::Failed(format!(
+                    "{} is not written, so run the command again if the store changed meanwhile: {why}",
+                    event.name()
+                ))
+            })?;
+        }
+        acts.judge(event.name(), &args);
+    }
+    Ok(())
+}
+
+/// The head of the host's copy as one read reads it, by which a command
+/// checks what a key is to sign once the store is shut
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+pub struct Head {
+    /// The store's id.
+    store: String,
+    /// The client id of the copy.
+    client: String,
+    pub standing: Standing,
+    pub acts: Acts,
+}
+
+impl Head {
+    /// Checks `events`, whose signed acts `signer` is yet to sign, as a write
+    /// of them at this head does, all but the signature: by the rules, by
+    /// the form of a signed act, and by weir's check of each event at a
+    /// commit, which refuses what the event's schema refuses, a secret and a
+    /// path of the computer.
+    pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
+        judged(&mut self.standing.clone(), &acts_of(events)?)?;
+        signed_held(&mut self.acts.clone(), events, |acts, name, args| {
+            acts.follows(name, args, sign::fingerprint(signer))
+        })?;
+        let (spoken, fields) = (spoken(), fields());
+        for (at, event) in events.iter().enumerate() {
+            let (name, args) = (event.name(), event.args());
+            // No event that a key signs names its maker, so none is held to
+            // the principal that the store syncs as.
+            check::check(&spoken, &fields, None, &self.client, None, name, &args).map_err(
+                |why| {
+                    let unfit = CommitError::Unfit {
+                        store: self.store.clone(),
+                        at: at + 1,
+                        event: name.to_owned(),
+                        why,
+                    };
+                    WriteError::Failed(unfit.to_string())
+                },
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// The store of one drive: in Rollway's data folder or its state folder,
@@ -127,6 +289,13 @@ pub struct DriveStore {
     held_for: Duration,
     /// How long a write waits for its push.
     push_for: Duration,
+    /// How long an opening waits for the copy to catch up with the cloud.
+    pull_for: Duration,
+    /// Where an opening found that the copy did not catch up, which each
+    /// clone of the store shares: a command waits for that once.
+    behind: Arc<Mutex<Option<Behind>>>,
+    /// Whether an opening whose copy did not catch up is refused.
+    needs_source: bool,
 }
 
 /// An open store, with the tasks that its opening runs on and their stop.
@@ -165,6 +334,16 @@ impl Reading<'_> {
         tables::standing(|sql, binds| query(self.store, sql, binds))
     }
 
+    /// The head that a write is checked at before a key signs it.
+    pub fn head(&self) -> Result<Head, String> {
+        Ok(Head {
+            store: self.store.id().to_owned(),
+            client: self.client().to_owned(),
+            standing: self.standing()?,
+            acts: self.acts()?,
+        })
+    }
+
     /// Each proposal's own columns, in the order of their ids.
     pub fn proposals(&self) -> Result<Vec<ProposalColumns>, String> {
         tables::proposal_columns(|sql, binds| query(self.store, sql, binds))
@@ -194,10 +373,24 @@ impl Reading<'_> {
     /// The signed acts of the store's log, each checked, with what the next
     /// act names.
     pub fn acts(&self) -> Result<Acts, String> {
-        let sql = "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
-                   FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal";
-        let rows = self.log(sql)?.into_iter();
-        let log = rows.map(|row| {
+        Ok(Acts::of(self.drive.as_str(), self.leaves("")?))
+    }
+
+    /// What names the store among those that the drive had: the leaf of its
+    /// log's first event, or nothing where it holds none.
+    pub fn first(&self) -> Result<String, String> {
+        let first = self.leaves("LIMIT 1")?.next();
+        Ok(first.map_or_else(String::new, |first| weir_tree::leaf(&first).to_string()))
+    }
+
+    /// The events of the store's log as its tree takes them, in their order,
+    /// up to the `limit` of the query.
+    fn leaves(&self, limit: &str) -> Result<impl Iterator<Item = weir_tree::Event>, String> {
+        let rows = self.log(&format!(
+            "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
+             FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal {limit}"
+        ))?;
+        Ok(rows.into_iter().map(|row| {
             let number = |column: &str| row[column].as_i64().unwrap_or_default().unsigned_abs();
             let text = |column: &str| row[column].as_str().unwrap_or_default();
             weir_tree::Event {
@@ -208,8 +401,7 @@ impl Reading<'_> {
                 client: text("clientId").to_owned(),
                 session: text("sessionId").to_owned(),
             }
-        });
-        Ok(Acts::of(self.drive.as_str(), log))
+        }))
     }
 
     /// How many events the store's log holds.
@@ -261,23 +453,33 @@ impl Reading<'_> {
             .collect())
     }
 
+    /// Whether the store's log holds `event`: one of its name with its
+    /// arguments.
+    pub fn holds(&self, event: &Event) -> Result<bool, String> {
+        let written = self.store.events(&[event.name()]);
+        let written = written.map_err(|error| error.to_string())?;
+        let args = event.args();
+        Ok(written.iter().any(|written| written.args == args))
+    }
+
     /// The unit of `units` that landed last and the revision at which it
     /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
     /// `v2.UnitMerged`, the names of `MERGES`, of one of `units` in the
     /// store's order that the rules took, passing over each that they
     /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
-        let mut found = None;
-        for (_, args) in self.taken(&MERGES)? {
-            let unit = args.get("unit").and_then(Value::as_str);
-            let revision = args.get("revision").and_then(Value::as_str);
-            if let (Some(unit), Some(revision)) = (unit, revision) {
-                if units.contains(&unit) {
-                    found = Some((unit.to_owned(), revision.to_owned()));
-                }
-            }
-        }
-        Ok(found)
+        let merges = self.merged_units()?.into_iter().rev();
+        let mut of = merges.filter(|merge| units.contains(&merge.unit.as_str()));
+        Ok(of.next().map(|merge| (merge.unit, merge.revision)))
+    }
+
+    /// Each unit that merged, the newest last: each event of [`MERGES`] that
+    /// the rules took and that names its unit and its revision.
+    pub fn merged_units(&self) -> Result<Vec<MergedUnit>, String> {
+        let merges = self.taken(&MERGES)?.into_iter();
+        Ok(merges
+            .filter_map(|(_, args)| serde_json::from_value(args).ok())
+            .collect())
     }
 
     /// The position in flume's store of the drive that this store's runs
@@ -293,7 +495,10 @@ impl Reading<'_> {
     /// starts one whose approval does not verify, by the log's signed acts.
     pub fn runs(&self) -> Result<Runs, String> {
         let acts = self.acts()?;
-        let mut runs = Runs::default();
+        let mut runs = Runs {
+            merge_asks: self.merge_asks()?,
+            ..Runs::default()
+        };
         for bolt in self.standing()?.plan.bolts {
             let mut refused = bolt.approvals;
             refused.retain(|each| !acts.is_approved(&bolt.bolt, &each.artifact, &each.approver));
@@ -351,6 +556,36 @@ impl Reading<'_> {
             .into_iter()
             .map(|unit| Some((unit.unit, unit.entered?)));
         Ok(entered.flatten().collect())
+    }
+
+    /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
+    /// of an ask that the store does not hold stands for the ask.
+    pub fn merge_asks(&self) -> Result<BTreeMap<String, MergeAsk>, String> {
+        let written = self.store.events(&MERGE_ASKS);
+        let written = written.map_err(|error| error.to_string())?;
+        let mut asks: BTreeMap<String, MergeAsk> = BTreeMap::new();
+        for event in written {
+            let (Some(bolt), Some(number)) = (
+                event.args["bolt"].as_str(),
+                event.args["request_number"].as_i64(),
+            ) else {
+                continue;
+            };
+            let held = asks.get(bolt);
+            if held.is_some_and(|held| held.number > number) {
+                continue;
+            }
+            let held = held.filter(|held| held.number == number);
+            let head = event.args["head"].as_str().map(str::to_owned);
+            let ask = MergeAsk {
+                number,
+                head: head.or_else(|| held?.head.clone()),
+                is_canceled: event.name == v5::BoltMergeCancelRequested::NAME
+                    || held.is_some_and(|held| held.is_canceled),
+            };
+            asks.insert(bolt.to_owned(), ask);
+        }
+        Ok(asks)
     }
 
     /// Each bolt that merged, by its close, the newest last.
@@ -413,6 +648,9 @@ impl DriveStore {
             build,
             held_for: weir_bounded::TRY_FOR,
             push_for: PUSH_FOR,
+            pull_for: PULL_FOR,
+            behind: Arc::default(),
+            needs_source: false,
         }
     }
 
@@ -453,6 +691,31 @@ impl DriveStore {
         }
     }
 
+    /// The same store, whose openings wait `pull_for` for the copy to catch
+    /// up with the cloud: another wait for a test.
+    #[cfg(test)]
+    pub(crate) fn pulling(self, pull_for: Duration) -> DriveStore {
+        DriveStore { pull_for, ..self }
+    }
+
+    /// The same store, each read and write of which is refused where the copy
+    /// does not catch up with the cloud, for a command that acts on what it
+    /// reads (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+    pub fn from_source(self) -> DriveStore {
+        DriveStore {
+            needs_source: true,
+            ..self
+        }
+    }
+
+    /// The copy that this store's reads and writes went on from, where it
+    /// did not catch up with the cloud; none where each began from what the
+    /// cloud held, and where the drive has no cloud.
+    pub fn behind(&self) -> Option<Behind> {
+        let behind = self.behind.lock();
+        behind.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Rollway's state folder, or none where it or the data folder is
     /// unknown.
     pub fn state(&self) -> Option<&Path> {
@@ -483,8 +746,9 @@ impl DriveStore {
     }
 
     /// Opens the store on the current runtime, with its build, trying
-    /// again while another process holds it, for up to `held_for`; why
-    /// where it does not open.
+    /// again while another process holds it, for up to `held_for`, and
+    /// waits for its copy to catch up with the cloud; why where it does not
+    /// open, or where it needs its source and did not catch up.
     async fn opened(&self) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
@@ -521,7 +785,17 @@ impl DriveStore {
             }
         };
         match opened {
-            Ok(store) => Ok(Holding { store, tasks, stop }),
+            Ok(store) => {
+                self.catch_up(&store).await;
+                let holding = Holding { store, tasks, stop };
+                match self.behind().filter(|_| self.needs_source) {
+                    Some(behind) => {
+                        holding.shut().await;
+                        Err(behind.why)
+                    }
+                    None => Ok(holding),
+                }
+            }
             Err(why) => {
                 stop.cancel();
                 tasks.close();
@@ -531,61 +805,94 @@ impl DriveStore {
         }
     }
 
+    /// Waits up to `pull_for` for the host's copy to hold what the cloud
+    /// holds, and keeps when it did. Where it does not in time, the store is
+    /// [`DriveStore::behind`], and no later opening of it waits again. A
+    /// store with no backend is its own source and waits for nothing.
+    async fn catch_up(&self, store: &OpenStore) {
+        if self.behind().is_some() {
+            return;
+        }
+        match store.caught_up(self.pull_for).await {
+            Ok(CaughtUp::NoBackend) => {}
+            // A moment that is not kept leaves the one before it, so a later
+            // read says less than it could and nothing untrue.
+            Ok(CaughtUp::At(_)) => {
+                let _ = self.keep_read(now());
+            }
+            Err(not) => {
+                let mut behind = self.behind.lock().unwrap_or_else(PoisonError::into_inner);
+                *behind = Some(Behind {
+                    within: self.pull_for,
+                    since: self.last_read(),
+                    why: not.to_string(),
+                });
+            }
+        }
+    }
+
+    /// The file that holds when the copy last held what the cloud held.
+    fn read_at(&self) -> Option<PathBuf> {
+        Some(self.state()?.join(READ).join(self.id()))
+    }
+
+    /// When the copy last held what the cloud held, or none where no opening
+    /// kept it.
+    fn last_read(&self) -> Option<String> {
+        let kept = std::fs::read_to_string(self.read_at()?).ok()?;
+        let at = OffsetDateTime::parse(kept.trim(), &Rfc3339).ok()?;
+        Some(moment(at))
+    }
+
+    /// Keeps `at` as the moment at which the copy held what the cloud held,
+    /// written beside its file first and renamed, so that no reader sees half
+    /// of it.
+    fn keep_read(&self, at: OffsetDateTime) -> std::io::Result<()> {
+        let Some(file) = self.read_at() else {
+            return Ok(());
+        };
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let beside = file.with_extension("new");
+        std::fs::write(&beside, format!("{}\n", moment(at)))?;
+        std::fs::rename(&beside, &file)
+    }
+
     /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
     /// event.
     pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
         self.write_all(std::slice::from_ref(event)).await
     }
 
-    /// Writes `events` together: it opens the store, reads the plan and its
+    /// Writes `events` together: it opens the store, whose copy catches up
+    /// with the cloud first, reads the plan and its
     /// proposals at the head of the host's copy once, and judges each
     /// event's act in order against what the acts before it in the write
     /// leave. Where the rules refuse one, or a signed act does not verify
     /// at the head, it commits nothing and gives the
     /// first refusal; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
-    /// shuts the store. A write of no event opens no store.
+    /// shuts the store. The ask for a bolt's merge and its cancel are no
+    /// acts, and are committed as they are. A write of no event opens no store.
     pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
         if events.is_empty() {
             return Ok(());
         }
-        let mut acts = Vec::with_capacity(events.len());
-        for event in events {
-            acts.push(
-                Act::from_event(event.name(), event.args()).map_err(|unreadable| {
-                    WriteError::Failed(match unreadable {
-                        Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
-                        Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
-                    })
-                })?,
-            );
-        }
+        let acts = acts_of(events)?;
         let holding = self.opened().await.map_err(WriteError::Failed)?;
         let store = &holding.store;
         let written = async {
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
-            for (event, act) in acts.iter().enumerate() {
-                judge(&mut standing, act)
-                    .map_err(|refusal| WriteError::Refused { event, refusal })?;
-            }
+            judged(&mut standing, &acts)?;
             if events.iter().any(|event| signed::is_signed(&event.args())) {
                 let drive = &self.drive;
                 let acts = Reading { store, drive }.acts();
                 let mut acts = acts.map_err(WriteError::Failed)?;
-                for event in events {
-                    let args = event.args();
-                    if signed::is_signed(&args) {
-                        let checked = acts.check(event.name(), &args).verifies;
-                        checked.map_err(|why| {
-                            WriteError::Failed(format!(
-                                "{} is not written, so run the command again if the store changed meanwhile: {why}",
-                                event.name()
-                            ))
-                        })?;
-                    }
-                    acts.judge(event.name(), &args);
-                }
+                signed_held(&mut acts, events, |acts, name, args| {
+                    acts.check(name, args).verifies
+                })?;
             }
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store

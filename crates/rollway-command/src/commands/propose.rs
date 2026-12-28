@@ -186,7 +186,7 @@ mod tests {
     const FLUME: &str = "boomdrivedev/flume";
 
     /// A draft with a new bolt and its two units in `ROLLWAY`, the second
-    /// waiting for the first, and a piece with no bolt in `FLUME`.
+    /// waiting for the first, and a unit with no bolt in `FLUME`.
     fn draft() -> String {
         json!({
             "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
@@ -229,7 +229,7 @@ mod tests {
 
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
-    /// its two units in it and the last piece in no bolt, each added, then one
+    /// its two units in it and the last unit in no bolt, each added, then one
     /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
     /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
@@ -282,12 +282,13 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     Build these 3 pieces?\n\
+                     Build these 3 units?\n\
                      why: it was asked for, the move of the drive from crew\n\
                      \n\
                      {ROLLWAY}\n\
                      \x20 A drive plans with Rollway's commands.\n\
                      \x20   new\n\
+                     \x20   Goes to main by itself once its checks pass.\n\
                      \x20   + rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
                      \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
@@ -297,6 +298,10 @@ mod tests {
                      \n\
                      {FLUME}\n\
                      \x20 + move to the next parser   chore, 1 point\n\
+                     \x20     Goes to main by itself once its checks pass.\n\
+                     \n\
+                     The agents get more words than are shown here. To read them all:\n\
+                     \x20 rollway show {made} --full\n\
                      \n\
                      {made}\n"
                 )

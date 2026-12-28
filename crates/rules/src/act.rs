@@ -153,7 +153,7 @@ pub struct OnUnit {
     pub unit: String,
 }
 
-/// A piece of work of the plan, by its type and its id.
+/// A unit or a bolt of the plan, by its type and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Work {
     pub id: String,

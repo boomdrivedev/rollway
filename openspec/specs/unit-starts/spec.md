@@ -1,0 +1,109 @@
+# unit-starts Specification
+
+## Purpose
+How a person starts one unit of any Flume kind from words, with one command and one touch of their key, and how the same command only proposes in an agent's session.
+
+## Requirements
+
+### Requirement: One command starts a unit from words
+
+`rollway start <kind> <repository> "<words>"` SHALL bring one unit of that kind and those words into the plan of the command's drive, in the open bolt that `--bolt` names by its name or its id, else in no bolt. The store SHALL hold it as a proposal of one unit with its parts and its signed yes. Rollway SHALL name the unit from its words, with a part of a fresh id, so that the same words start a second unit.
+
+#### Scenario: A unit with no bolt
+
+- **WHEN** a person starts `flume/chore` in a repository with the words "Fix the typo in the README"
+- **THEN** the plan holds one unit of the kind `flume/chore` with those words, no bolt and a name that begins `fix-the-typo-in-the-readme-`, and its approval verifies
+
+#### Scenario: A unit in a bolt
+
+- **WHEN** a person starts `flume/fix` with `--bolt` naming an open bolt of the repository, once by its name and once by its id
+- **THEN** each unit is a unit of that bolt, and is launched from the bolt's branch
+
+#### Scenario: The same words twice
+
+- **WHEN** a person starts the same words twice, one start after the other
+- **THEN** the plan holds two units with two names
+
+### Requirement: A start passes the kind on as it was typed
+
+Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL hold no list of the kinds that a start takes. Where Flume refuses the launch, the command SHALL give Flume's words.
+
+#### Scenario: A kind that Rollway never heard of
+
+- **WHEN** a person starts a unit of the kind `acme/polish`
+- **THEN** Flume is asked to launch `acme/polish`
+
+#### Scenario: A kind that Flume does not know
+
+- **WHEN** Flume refuses the launch of the kind that the person typed
+- **THEN** the command gives Flume's words and exits 1, and the plan holds the unit queued with its signed yes
+
+### Requirement: One touch of the key is the whole yes
+
+A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. It SHALL write the proposal, its parts and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
+
+#### Scenario: One touch
+
+- **WHEN** a person starts a unit
+- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the unit goes to main by itself, and no sheet, and the store gains `v1.ProposalMade`, `v5.ProposalPartsSet` and `v5.ProposalPartAnswered` before the unit's start
+
+#### Scenario: No touch
+
+- **WHEN** the key does not sign
+- **THEN** the command is refused, the store holds what it held, and Flume is asked nothing
+
+### Requirement: A start says before the key signs what it starts
+
+Before the key signs, a start SHALL say in one line the kind, the repository, the bolt if any and the words. The line that names each earlier unit that starts with it, as an approval's does, SHALL come before that one. For a unit with no bolt, a line after it SHALL say that the unit goes to main by itself once its checks pass.
+
+#### Scenario: A start beside a unit from before
+
+- **WHEN** nothing runs the plan, which holds one approved unit that never started, and a person starts a unit with no bolt
+- **THEN** the words told are `Your yes also starts 1 unit that you approved before:` with its title, then the line of the unit, then `Goes to main by itself once its checks pass.`
+
+### Requirement: A start that cannot stand is refused before the key is asked
+
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its three events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
+
+#### Scenario: Each start that cannot stand
+
+- **WHEN** a person starts a unit with words of spaces alone, with a bolt that the repository does not have, and in a repository that a waiting proposal covers
+- **THEN** each is refused with words that say why, the last under `repository-waits` with `rollway proposals` as the command that helps, no key is asked, and the store holds what it held
+
+#### Scenario: Words that the store refuses
+
+- **WHEN** a person starts a unit whose words hold a secret, and one whose words hold a path of the computer
+- **THEN** each is refused with words that say which it is and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+
+### Requirement: A signed unit starts at once and is followed
+
+Once the yes is written, on a drive with no cloud, the command SHALL say the unit's name and start the drive's run in the background, as an approval does. It SHALL then print the run's lines and end as the run ends, as `rollway run --follow` does. Where the run cannot start, the yes SHALL stand, and it SHALL say why and give `rollway run --follow`. On a drive with the cloud, whose broker starts the unit, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
+
+#### Scenario: From words to the landing
+
+- **WHEN** a person starts a unit on a drive with no cloud and nothing else in its plan, and Flume lands it
+- **THEN** the command says the unit's name, that it started and that it landed, and exits 0, with no second command
+
+#### Scenario: The person stops the following
+
+- **WHEN** the person presses Ctrl-C while the command follows the unit
+- **THEN** the unit goes on, and the command gives `rollway run --follow`
+
+#### Scenario: A run that does not start
+
+- **WHEN** the run's program does not start after the yes of a start is written
+- **THEN** the command exits 0, says the unit's name and why nothing started, and gives `rollway run --follow`, and the plan holds the unit queued with its signed yes
+
+#### Scenario: A drive with the cloud
+
+- **WHEN** a person starts a unit on a drive that an account's `host.toml` attaches to the cloud
+- **THEN** the store holds the signed yes, Flume is asked nothing, and the command says that the cloud starts the unit
+
+### Requirement: In a session with a place a start only proposes
+
+Where `--place`, `FLUME_PLACE_ID` or `FLUME_PLACE` gives the session a place, `rollway start` SHALL write the proposal and its parts alone, ask no key and start nothing. The proposal SHALL name the place by the id of `--place`, else of `FLUME_PLACE_ID`, else none. The answer SHALL give the proposal's id and sheet, and the `rollway approve` with which a person answers it.
+
+#### Scenario: An agent types it
+
+- **WHEN** `rollway start` runs with `FLUME_PLACE` set, and again in another repository with `--place` and a place's id
+- **THEN** each exits 0 with a waiting proposal of the words and `rollway approve <id>`, the second names the place, no key is asked, and Flume is asked nothing

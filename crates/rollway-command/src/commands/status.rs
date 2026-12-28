@@ -1,39 +1,44 @@
-//! `rollway status`: first what waits for a person, each piece that came back
+//! `rollway status`: first what waits for a person, each unit that came back
 //! with how its launch ended and each bolt whose place was dropped or whose
 //! merge failed, with the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
-//! what is still to start. Rollway's store holds each end of a piece, and
+//! what is still to start. Rollway's store holds each end of a unit, and
 //! flume says where a bolt's place stands, on a drive with no cloud.
 
 use rollway_rules::UnitState;
 use serde_json::{json, Value};
 
-use super::plan::{name_in, stands_still, waits_words};
+use super::idle::Idle;
+use super::plan::{name_in, waits_words};
 use super::{back, bolts, Answer, Host, Outcome, Refused};
 
 /// What waits, runs and is still to start of the plan of the host's store.
 pub async fn status(host: &mut Host) -> Outcome {
-    let read = host.store.reading(|reading| {
-        let runs = reading.runs()?;
-        Ok((reading.standing()?, reading.acts()?, runs.entered))
-    });
-    let (standing, acts, entered) = read.await.map_err(Refused::Words)?;
-    let mut waiting: Vec<_> = back::units(host, &standing).into_iter().collect();
-    if host.store.syncing().is_none() {
-        let bolts = bolts::waiting(host, &standing, &entered);
-        waiting.extend(bolts.into_iter().map(|change| (String::new(), change)));
+    let read = host
+        .store
+        .reading(|reading| Ok((reading.standing()?, reading.acts()?, reading.runs()?)));
+    let (standing, acts, runs) = read.await.map_err(Refused::Words)?;
+    let idle = Idle::of(host, &standing, &acts);
+    if let Some(idle) = &idle {
+        idle.tell(host);
+    }
+    let mut waiting: Vec<_> = back::units(host, &standing)
+        .into_iter()
+        .map(|(_, change)| change)
+        .collect();
+    if idle.is_some() {
+        waiting.extend(bolts::waiting(host, &standing, &runs));
     }
     let mut text = String::new();
     let mut waits = Vec::new();
-    for answer in waiting.iter().map(|(_, change)| change.answer()) {
+    for answer in waiting.iter().map(|change| change.answer()) {
         text.push_str(&answer.text);
         waits.push(answer.json);
     }
     if waits.is_empty() {
         text.push_str("nothing came back\n");
     }
-    let (line, run) = stands_still(host, &standing, &acts);
-    text.push_str(&line);
+    let run = idle.map_or(Value::Null, |idle| idle.json(host));
     let mut json = json!({"waiting": waits, "run": run});
     let plan = &standing.plan;
     for (key, word, state) in [

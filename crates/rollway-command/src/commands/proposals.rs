@@ -1,13 +1,15 @@
 //! `rollway proposals`: the proposals that wait, or with `--all` every
 //! proposal, each answered one with its answer, and each with its parts,
 //! each with its owner and its state, then the acts on them that the store
-//! passed over
+//! passed over. It says first where approved work is left and nothing runs
+//! it ([`super::idle`])
 //! (a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
 use rollway_rules::Standing;
 use serde_json::json;
 
+use super::idle::Idle;
 use super::{Answer, Host, Outcome, Refused};
 use crate::passed;
 use crate::sheet;
@@ -20,11 +22,12 @@ use crate::store::tables::{PassedOver, ProposalColumns};
 /// proposal that the store passed over whose proposal waits, is none that
 /// the store took, or is none; or, where `all`, each act on a proposal.
 pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
-    let (standing, columns, over, client) = host
+    let (standing, acts, columns, over, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
+                reading.acts()?,
                 reading.proposals()?,
                 reading.passed_over()?,
                 reading.client().to_owned(),
@@ -32,6 +35,10 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
+    let idle = Idle::of(host, &standing, &acts);
+    if let Some(idle) = &idle {
+        idle.tell(host);
+    }
     let mut text = String::new();
     let mut listed = Vec::new();
     for proposal in &standing.proposals {
@@ -57,7 +64,11 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
     text.push_str(&section.text);
     Ok(Answer {
         text,
-        json: json!({ "proposals": listed, "passed_over": section.json }),
+        json: json!({
+            "proposals": listed,
+            "passed_over": section.json,
+            "run": idle.map(|idle| idle.json(host)),
+        }),
     })
 }
 
@@ -90,6 +101,30 @@ mod tests {
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, OTHER, ROLLWAY, SIGNATURE};
+
+    /// Approved work that nothing runs is said before the list, and not once
+    /// a run is at work.
+    #[test]
+    fn nothing_runs_what_was_approved() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&id(0xc1), "tidy")]).await;
+            support::last_ran(&host, "2026-12-11T08:51:00Z");
+            let warned = support::warned(&mut host);
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
+                 Start it: rollway run --follow\n"
+            );
+            assert_eq!(listed.json["run"]["next"], json!(["rollway run --follow"]));
+            assert_eq!(listed.json["run"]["since_at"], "2026-12-11T08:51:00Z");
+            let _held = host.store.run().unwrap().take().await.unwrap();
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert_eq!(warned.take(), "");
+            assert_eq!(listed.json["run"]["at_work"], true);
+        });
+    }
 
     /// The store holds an approved proposal and a waiting one: the list
     /// gives the waiting one alone, and the list of all gives both, the
@@ -128,7 +163,11 @@ mod tests {
             )
             .await;
 
+            let warned = support::warned(&mut host);
             let listed = proposals(&mut host, false).await.unwrap();
+            // The answer's signature does not verify, so no run starts its unit.
+            assert_eq!(warned.take(), "");
+            assert_eq!(listed.json["run"]["next"], json!([]));
             assert_eq!(
                 listed.text,
                 format!(

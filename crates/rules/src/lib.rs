@@ -32,6 +32,7 @@ pub mod events;
 pub mod generate;
 mod json;
 mod judge;
+mod missing;
 mod parts;
 pub mod plan;
 pub mod proposal;
@@ -45,13 +46,14 @@ pub mod verdict;
 mod wasm;
 
 pub use act::{Act, Unreadable};
-pub use brief::unit_brief;
+pub use brief::{unit_brief, Serves};
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
     check_act_json, due_json, judge_json, made_act_json, part_standings_json, proposed_json,
     unit_brief_json,
 };
 pub use judge::{judge, verdict};
+pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
     Policy, Standing, Unit, UnitState,

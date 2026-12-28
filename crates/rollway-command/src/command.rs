@@ -22,7 +22,7 @@ use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Dropping as Dropped;
-use crate::commands::follow::{Last, Piece, Screen};
+use crate::commands::follow::{Followed, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
@@ -58,7 +58,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Propose the bolts and pieces of a draft, from a file or
+    /// Propose the bolts and units of a draft, from a file or
     /// standard input
     Propose {
         /// The place that proposes, by its id
@@ -80,8 +80,8 @@ enum Command {
         /// flume knows
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// A kind that a unit may name, given again for each, else `change`
-        /// and `chore`
+        /// A kind that a unit may name, given again for each, else each that
+        /// flume can run in the repository and land
         #[arg(long = "kind")]
         kinds: Vec<String>,
         /// The recipient of the planning run's ends, a terminal's session or
@@ -92,17 +92,17 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Start one piece of work of any kind from words: one touch of your
+    /// Start one unit of any kind from words: one touch of your
     /// security key signs it, and the command follows it. In a session with
-    /// a place, an agent's, it only proposes the piece
+    /// a place, an agent's, it only proposes the unit
     Start {
         /// The kind, by the name that flume knows
         kind: String,
         /// The repository, as owner/name
         repository: String,
-        /// What the piece does, in one argument
+        /// What the unit does, in one argument
         words: String,
-        /// The open bolt of the repository that the piece is in, by its name
+        /// The open bolt of the repository that the unit is in, by its name
         /// or its id, else no bolt
         #[arg(long)]
         bolt: Option<String>,
@@ -110,7 +110,7 @@ enum Command {
         /// settings
         #[arg(long)]
         key: Option<PathBuf>,
-        /// The place that proposes the piece, by its id
+        /// The place that proposes the unit, by its id
         #[arg(long)]
         place: Option<String>,
     },
@@ -120,17 +120,19 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// The sheet of one proposal
+    /// The sheet of one proposal, or what one unit is part of
     Show {
-        /// The proposal, by its id or a prefix of it, else the one that
-        /// waits
-        proposal: Option<String>,
-        /// Every word, with each version, id, owner, part and change
+        /// The proposal, by its id or a prefix of it, or the unit, by its
+        /// id, its name or a prefix of its id, else the proposal that waits
+        #[arg(value_name = "PROPOSAL OR UNIT")]
+        named: Option<String>,
+        /// Every word of a proposal, with each version, id, owner, part and
+        /// change. A unit's answer always gives them
         #[arg(long)]
         full: bool,
     },
     /// Each repository's line of open bolts, with their units, and its
-    /// pieces with no bolt
+    /// units with no bolt
     Plan,
     /// Approve one part of a waiting proposal, or with --bolt one head of a
     /// bolt, signed by your security key
@@ -141,18 +143,18 @@ enum Command {
     /// Drop one part of a waiting proposal, or with --unit or --bolt work of
     /// the plan that came back or never started, signed by your security key
     Drop(Dropping),
-    /// What waits for you, each piece that came back with how it ended and
+    /// What waits for you, each unit that came back with how it ended and
     /// the commands that answer it, then what runs and what is to start
     Status,
-    /// Try a piece again that came back, with what is known of it. In a
+    /// Try a unit again that came back, with what is known of it. In a
     /// session with a place, an agent's, the place asks
     Retry {
-        /// The piece, by its name or its id
-        piece: String,
+        /// The unit, by its name or its id
+        unit: String,
         /// Words for the next try, which its brief then holds
         #[arg(long)]
         words: Option<String>,
-        /// The repository of the piece, as owner/name
+        /// The repository of the unit, as owner/name
         #[arg(long)]
         repository: Option<String>,
         /// The place that asks, by its id
@@ -171,7 +173,7 @@ enum Command {
         #[arg(long)]
         recipient: Option<String>,
         /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a piece,
+        /// branch and ask for its landing, and say each change of a unit,
         /// with --json as one object on a line
         #[arg(long)]
         follow: bool,
@@ -233,6 +235,18 @@ enum Step {
         /// The brief's file: the launch's parameters
         brief: PathBuf,
     },
+    /// Find what is due over the whole plan, write it for the run's models,
+    /// and say by the exit which stage runs next
+    Find {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
+    /// Check the session's new work and the answers to the packets, and
+    /// propose both
+    Change {
+        /// The brief's file: the launch's parameters
+        brief: PathBuf,
+    },
     /// Propose from the answers, or commit the answers that clash
     Propose {
         /// The brief's file: the launch's parameters
@@ -255,7 +269,8 @@ struct Approving {
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with every word, version and id, before the key
+    /// signs
     #[arg(long, conflicts_with = "bolt")]
     full: bool,
     /// The bolt, by its id or an open bolt's name, one head of which the
@@ -287,7 +302,8 @@ struct Answering {
     /// The answer's notes
     #[arg(long)]
     notes: Option<String>,
-    /// Print every word of the proposal before the key signs
+    /// Print the full sheet, with every word, version and id, before the key
+    /// signs
     #[arg(long)]
     full: bool,
     /// Your security key's private key file, else the key of Rollway's
@@ -303,15 +319,15 @@ struct Answering {
 struct Dropping {
     #[command(flatten)]
     answering: Answering,
-    /// The piece of the plan to drop, by its name or its id, with each queued
-    /// piece that waits for it
+    /// The unit of the plan to drop, by its name or its id, with each queued
+    /// unit that waits for it
     #[arg(long, conflicts_with_all = ["proposal", "part", "notes", "full"])]
     unit: Option<String>,
-    /// The bolt to drop, by its id or an open bolt's name, with each piece of
+    /// The bolt to drop, by its id or an open bolt's name, with each unit of
     /// it that is queued or came back
     #[arg(long, conflicts_with_all = ["proposal", "part", "notes", "full"])]
     bolt: Option<String>,
-    /// The repository of the piece or the bolt, as owner/name
+    /// The repository of the unit or the bolt, as owner/name
     #[arg(long, requires = "work")]
     repository: Option<String>,
 }
@@ -401,14 +417,19 @@ fn run(
                 return Ok(answer);
             }
             say(&mut std::io::stdout(), &answer, false);
-            let mut host = host(build, offset, drive);
+            let mut host = host(build, offset, drive, json);
             return runtime()?.block_on(async {
-                commands::ask::wait(&mut host, &mut screen(false), &planning).await
+                let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
+                commands::as_last_read(&host.store, outcome)
             });
         }
         command => command,
     };
-    runtime()?.block_on(dispatch(&mut host(build, offset, drive), json, command))
+    runtime()?.block_on(dispatch(
+        &mut host(build, offset, drive, json),
+        json,
+        command,
+    ))
 }
 
 /// Prints `answer` to `out` at once, as text or as one line of JSON.
@@ -450,7 +471,7 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
 }
 
 /// Whether a command draws a last line: where it prints text to a terminal
-/// that can draw a line in place.
+/// that obeys more than plain text.
 fn has_last_line(json: bool, is_terminal: bool, term: Option<&OsStr>) -> bool {
     !json && is_terminal && term != Some(OsStr::new("dumb"))
 }
@@ -497,8 +518,30 @@ fn runtime() -> Result<tokio::runtime::Runtime, Refused> {
         .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))
 }
 
-/// What a command reads of this host, with the store of `drive`.
-fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
+/// Prints `words` to standard output as one line, in yellow in a terminal
+/// that shows colors.
+fn warn(words: &str) {
+    let mut out = std::io::stdout();
+    let var = |name: &str| std::env::var_os(name);
+    let has_color = has_last_line(false, out.is_terminal(), var("TERM").as_deref())
+        && var("NO_COLOR").is_none_or(|value| value.is_empty());
+    let _ = out.write_all(warning(words, has_color).as_bytes());
+    let _ = out.flush();
+}
+
+/// The line of `words`, in yellow where `has_color` holds.
+fn warning(words: &str, has_color: bool) -> String {
+    let words = crate::sheet::shown(words);
+    if has_color {
+        format!("\u{1b}[33m{words}\u{1b}[0m\n")
+    } else {
+        format!("{words}\n")
+    }
+}
+
+/// What a command reads of this host, with the store of `drive`. With
+/// `json` it warns a person of nothing.
+fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId, json: bool) -> Host {
     let program = std::env::current_exe();
     let store = DriveStore::of_host(drive.clone(), build.of_store());
     let folder = store.run();
@@ -521,6 +564,11 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
             let program = program.as_ref().map_err(unknown)?;
             background::begin(program, &drive, folder.as_ref()?, yes)
         }),
+        warn: Box::new(move |words| {
+            if !json {
+                warn(words);
+            }
+        }),
         width: commands::width(),
     }
 }
@@ -528,7 +576,7 @@ fn host(build: Build, offset: Option<UtcOffset>, drive: DriveId) -> Host {
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
 /// the `flume` on `PATH`, each through the child call of [`Programs`]. It
 /// opens no store.
-fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
+fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
@@ -543,19 +591,24 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Piece), Refused> {
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
 fn planning(build: Build, step: Step) -> Outcome {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
         folder,
-        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store())),
+        stores: Box::new(move |drive| DriveStore::of_host(drive, build.of_store()).from_source()),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
+        run: Box::new(Programs::new(state)),
     };
     runtime()?.block_on(async {
         match step {
             Step::Walk { brief } => commands::planning::walk(&mut planning, &brief).await,
+            Step::Find { brief } => commands::planning::find(&mut planning, &brief).await,
+            Step::Change { brief } => commands::planning::change(&mut planning, &brief).await,
             Step::Propose { brief } => commands::planning::propose(&mut planning, &brief).await,
         }
     })
@@ -566,8 +619,15 @@ fn variable(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
-/// Runs `command` with `host`.
+/// Runs `command` with `host`, and says where it read the host's copy of the
+/// plan as last read.
 async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
+    let outcome = dispatched(host, json, command).await;
+    commands::as_last_read(&host.store, outcome)
+}
+
+/// Runs `command` with `host`.
+async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
@@ -591,9 +651,7 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
             commands::start::start(host, &session, &starting, &mut screen(json)).await
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
-        Command::Show { proposal, full } => {
-            commands::show::show(host, proposal.as_deref(), full).await
-        }
+        Command::Show { named, full } => commands::show::show(host, named.as_deref(), full).await,
         Command::Plan => commands::plan::plan(host).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
@@ -652,14 +710,14 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
         }
         Command::Status => commands::status::status(host).await,
         Command::Retry {
-            piece,
+            unit,
             words,
             repository,
             place,
         } => {
             let session = Session::of(place, variable(FLUME_PLACE_ID), variable(FLUME_PLACE));
             let (repository, words) = (repository.as_deref(), words.as_deref());
-            let asked = commands::back::retry(host, &session, &piece, repository, words);
+            let asked = commands::back::retry(host, &session, &unit, repository, words);
             asked.await.map(Written::returned)
         }
         Command::Bolt(OnBolt::Policy {
@@ -718,7 +776,136 @@ async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<W
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use serde_json::{json, Value};
+    use weir_resident::kit::cloud::TOKEN;
+    use weir_resident::kit::{self, Setup};
+
     use super::*;
+    use crate::commands::support::{self, id, no_bolt, AT, PLACE};
+    use crate::store::drive_store::PULL_FOR;
+
+    /// The `v2.UnitStarted` of the unit `unit`, as the cloud's broker writes
+    /// it.
+    fn started(unit: &str, seq: i64) -> Value {
+        json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
+    }
+
+    /// `rollway show <unit>`, or `rollway plan` where none is given, on the
+    /// store of `host`, as the program runs it.
+    async fn looked(host: &mut Host, unit: Option<&str>) -> Answer {
+        let command = unit.map_or(Command::Plan, |unit| Command::Show {
+            named: Some(unit.to_owned()),
+            full: false,
+        });
+        dispatch(host, false, command).await.unwrap()
+    }
+
+    /// The host's copy holds two queued units, and the cloud's broker starts
+    /// each after: `plan` shows the first as started at its first call, and
+    /// `show` the second at its own; neither is as last read (drive-store, "A
+    /// unit that the cloud started").
+    #[test]
+    fn a_read_begins_from_what_the_cloud_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (store, cloud) = support::synced(&kit).await;
+            host.store = store;
+            let (first, second) = (id(0xc1), id(0xc2));
+            let units = [no_bolt(&first, "tidy"), no_bolt(&second, "sweep")];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let before = looked(&mut host, None).await;
+            assert!(!before.text.contains("started"), "{}", before.text);
+
+            cloud.write("v2.UnitStarted", started(&first, 1));
+            let plan = looked(&mut host, None).await;
+            assert_eq!(plan.text.matches("started").count(), 1, "{}", plan.text);
+            assert_eq!(plan.json.get("as_last_read"), None);
+
+            cloud.write("v2.UnitStarted", started(&second, 2));
+            let shown = looked(&mut host, Some(&second)).await;
+            assert!(shown.text.contains("started"), "{}", shown.text);
+            assert_eq!(shown.json.get("as_last_read"), None);
+        });
+    }
+
+    /// A cloud that takes the connection and never answers a pull: each read
+    /// ends within its bound, answers from the host's copy, and says so in
+    /// its first line and its JSON, with since when; so does a refusal, and
+    /// a command waits once (drive-store, "A read while the cloud does not
+    /// answer").
+    #[test]
+    fn a_read_while_the_cloud_does_not_answer() {
+        assert_eq!(PULL_FOR, Duration::from_secs(10));
+        kit::run(Setup::default(), |kit| async move {
+            let bound = Duration::from_secs(1);
+            let mut host = support::host(&kit, "");
+            let (store, cloud) = support::synced(&kit).await;
+            host.store = store.clone();
+            let unit = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&unit, "tidy")]).await;
+            let since = std::fs::read_to_string(kit.state().join("read/rollway_local")).unwrap();
+            cloud.hold_pulls_of(TOKEN);
+            cloud.write("v2.UnitStarted", started(&unit, 1));
+
+            host.store = store.pulling(bound);
+            let begun = Instant::now();
+            let plan = looked(&mut host, None).await;
+            let took = begun.elapsed();
+            assert!(took >= bound && took < bound * 5, "{took:?}");
+            let line = format!(
+                "As last read: this host's copy of the plan did not catch up with the cloud \
+                 within 1 seconds. It last held all that the cloud holds at {}.",
+                since.trim()
+            );
+            assert_eq!(plan.text.lines().next(), Some(line.as_str()));
+            assert!(plan.text.contains("tidy"), "{}", plan.text);
+            let read = &plan.json["as_last_read"];
+            assert_eq!(read["since"], since.trim());
+            let why = read["why"].as_str().unwrap();
+            assert!(why.contains("rollway_local has not caught up"), "{why}");
+
+            let begun = Instant::now();
+            let named = Some("nothing-of-it".to_owned());
+            let command = Command::Show { named, full: false };
+            match dispatch(&mut host, false, command).await {
+                Err(Refused::NotFound { words, .. }) => {
+                    assert!(words.ends_with(&line), "{words}");
+                }
+                other => panic!("the show answered {other:?}"),
+            }
+            assert!(begun.elapsed() < bound, "{:?}", begun.elapsed());
+        });
+    }
+
+    /// A copy that never caught up on this host says that it did not.
+    #[test]
+    fn a_first_read_while_the_cloud_does_not_answer() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::with_the_cloud(&kit, &mut host);
+            let plan = looked(&mut host, None).await;
+            let line = plan.text.lines().next().unwrap_or_default();
+            assert!(line.contains("within 10 seconds"), "{line}");
+            assert!(line.ends_with("never read all that the cloud holds."));
+            assert_eq!(plan.json["as_last_read"]["since"], Value::Null);
+        });
+    }
+
+    /// A drive with no cloud waits for no pull, says nothing of one and keeps
+    /// no moment (drive-store, "A read of a drive with no cloud").
+    #[test]
+    fn a_read_of_a_drive_with_no_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let begun = tokio::time::Instant::now();
+            let plan = looked(&mut host, None).await;
+            assert!(begun.elapsed() < PULL_FOR, "{:?}", begun.elapsed());
+            assert_eq!(plan.json.get("as_last_read"), None);
+            assert!(!kit.state().join("read").exists());
+        });
+    }
 
     /// Whether `args`, after `rollway`, parse as a command line.
     fn parses(args: &[&str]) -> bool {
@@ -816,6 +1003,15 @@ mod tests {
         );
     }
 
+    /// A warning in yellow and in plain text, each with nothing of its own
+    /// words that a terminal obeys.
+    #[test]
+    fn a_warning_in_yellow() {
+        let words = "Nothing\u{1b}[2K runs";
+        assert_eq!(warning(words, true), "\u{1b}[33mNothing[2K runs\u{1b}[0m\n");
+        assert_eq!(warning(words, false), "Nothing[2K runs\n");
+    }
+
     /// The bytes of the last line in a terminal: a line, the next in its
     /// place, a record that takes its place, and a line that is gone once
     /// the screen is. `--json`, a pipe and a dumb terminal have none.
@@ -838,7 +1034,7 @@ mod tests {
         }
         let record = Answer {
             text: "landed    tidy\n".into(),
-            json: serde_json::json!({"piece": "tidy"}),
+            json: serde_json::json!({"unit": "tidy"}),
         };
         let kept = Kept::default();
         let stop = || Box::pin(std::future::pending());
@@ -864,7 +1060,7 @@ mod tests {
         assert!(plain.last.is_none());
         plain.says(&record);
         drop(plain);
-        assert_eq!(kept.taken(), "{\"piece\":\"tidy\"}\n");
+        assert_eq!(kept.taken(), "{\"unit\":\"tidy\"}\n");
 
         let xterm = Some(OsStr::new("xterm-256color"));
         assert!(has_last_line(false, true, xterm) && has_last_line(false, true, None));

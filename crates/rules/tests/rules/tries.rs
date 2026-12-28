@@ -172,11 +172,26 @@ fn comes_back(outcome: &str, as_try: TryEnd) {
     assert_eq!(last.outcome, as_try);
     assert_eq!(last.words, Some(format!("It ended {outcome}.")));
     assert_eq!(last.head.as_deref(), Some(HEAD));
-    let close = json!({"bolt": id(BOLT)});
+}
+
+/// A bolt that landed all the same closes with the unit that came back in
+/// it. No try of that unit has a branch to start from, and a member still
+/// drops it.
+#[test]
+fn a_unit_that_came_back_in_a_bolt_that_landed() {
+    let mut standing = ended("dropped");
+    takes(&mut standing, "v1.BoltClosed", json!({"bolt": id(BOLT)}));
+    assert_eq!(states(&standing)[0], UnitState::CameBack);
+    let again = retry(FIRST, 1, None);
     assert_eq!(
-        refuses(&standing, "v1.BoltClosed", close),
-        Rule::BoltHasWork
+        refuses(&standing, "v5.WorkRetryRequested", again),
+        Rule::BoltNotOpen
     );
+    let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+    let whole = removal(&standing, &unit(FIRST), Some(launch));
+    takes(&mut standing, "v5.WorkRemoved", whole);
+    assert_eq!(states(&standing), [UnitState::Dropped; 3]);
+    assert_eq!(standing.plan.bolts[0].state, BoltState::Closed);
 }
 
 #[test]
@@ -238,8 +253,8 @@ fn a_unit_tried_again() {
     assert_eq!(refuses(&standing, event, another), Rule::LaunchNotLast);
     takes(&mut standing, event, retry(FIRST, 1, Some("Read the log.")));
     assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
-    let brief = unit_brief(&standing, &standing.plan.units[0]);
-    for words in ["It ended dropped.", "Read the log."] {
+    let brief = unit_brief(&standing, &standing.plan.units[0], "local", None);
+    for words in ["its place was dropped", "Read the log."] {
         assert!(brief.contains(words), "{brief}");
     }
     let twice = retry(FIRST, 1, None);
