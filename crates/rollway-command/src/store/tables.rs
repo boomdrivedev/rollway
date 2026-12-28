@@ -1657,6 +1657,41 @@ pub(crate) mod tests {
         });
     }
 
+    /// Each event of the definition has a materializer, so the store's tree
+    /// grows with it: one that the store takes and Rollway reads nowhere is
+    /// followed by a proposal, which the store folds.
+    #[test]
+    fn a_proposal_after_an_event_that_rollway_reads_nowhere() {
+        let ledger = std::sync::Arc::new(crate::ledger::given::Given::members());
+        let schema = materialize::schema(&local(), ledger).build();
+        for name in events::NAMES {
+            let event = schema.event(name);
+            assert!(
+                event.is_some_and(|event| event.materializer.is_some()),
+                "{name}"
+            );
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let nowhere = [
+                "v5.BoltBranchCreated",
+                "v5.BoltMergeStatusChanged",
+                "v5.WorkAttemptStarted",
+                "v5.WorkAttemptFinished",
+                "v5.WorkRemoved",
+                "v5.WorkRetryRequested",
+            ];
+            for name in nowhere {
+                committed(&store, name, example(name)).await;
+            }
+            let bolt = id(0xb1);
+            let made = proposal_made(&id(0xa1), &bolt, &[unit(&id(0xc1), &bolt, "one", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            assert_eq!(held(&store).proposals.len(), 1);
+            assert_eq!(rows(&store, "store_tree").len(), nowhere.len() + 1);
+        });
+    }
+
     /// The arguments of `v4.BoltOwned` of `bolt` of `ROLLWAY` on `branch`
     /// at `at`: `owner`, from `from`, naming `intent`.
     pub(crate) fn bolt_owned(

@@ -1,10 +1,13 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its twenty-nine events, of versions 1, 2, 4 and 5. Each act, of the
+//! of its events, of versions 1 to 5. Each act, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
-//! cancel are no acts and change nothing of the plan: a pass reads them from the log
+//! cancel are no acts and change nothing of the plan: a pass reads them from the log.
+//! Nor is each event that Rollway reads nowhere yet. The store's tree grows
+//! with them all, and an event of a later version, which LiveStore passes
+//! over, stops nothing: the tables hold the tree up to it, and no head past it
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 //!
 //! A materializer never fails on a refusal: a refused event is a fact of
@@ -36,7 +39,7 @@ use weir_tree::RightEdge;
 
 use super::drive_store::RUNS;
 use super::tables;
-use crate::events::{v1, v2, v4, v5};
+use crate::events::{v1, v2, v3, v4, v5};
 use crate::ledger::Ledger;
 
 /// The store's LiveStore schema, not yet built: the tables of
@@ -86,8 +89,15 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v5::ProposalPartAnswered, _>(judging(&by))
         .materialize::<v5::BoltUnowned, _>(judging(&by))
         .materialize::<v5::BoltOwnerRemoved, _>(judging(&by))
-        .materialize::<v5::BoltMergeRequested, _>(|_, context| Ok(vec![grown(context)?]))
-        .materialize::<v5::BoltMergeCancelRequested, _>(|_, context| Ok(vec![grown(context)?]))
+        .materialize::<v5::BoltMergeRequested, _>(|_, context| grown(context))
+        .materialize::<v5::BoltMergeCancelRequested, _>(|_, context| grown(context))
+        .materialize::<v3::RepositoriesPlanned, _>(|_, context| grown(context))
+        .materialize::<v5::BoltBranchCreated, _>(|_, context| grown(context))
+        .materialize::<v5::BoltMergeStatusChanged, _>(|_, context| grown(context))
+        .materialize::<v5::WorkAttemptStarted, _>(|_, context| grown(context))
+        .materialize::<v5::WorkAttemptFinished, _>(|_, context| grown(context))
+        .materialize::<v5::WorkRemoved, _>(|_, context| grown(context))
+        .materialize::<v5::WorkRetryRequested, _>(|_, context| grown(context))
 }
 
 /// The statements of an event: a unit run's raise of the position, whatever
@@ -101,7 +111,7 @@ fn judged(
     let seq = seq.filter(|_| RUNS.contains(&event.name.as_str()));
     let mut statements: Vec<_> = seq.map(tables::raised).into_iter().collect();
     statements.extend(ruled(by, context)?);
-    statements.push(grown(context)?);
+    statements.extend(grown(context)?);
     Ok(statements)
 }
 
@@ -139,13 +149,18 @@ fn edge(
         .transpose()
 }
 
-/// The statement that keeps the store's tree with the context's event.
-fn grown(context: &MaterializeContext<'_>) -> Result<SqlStatement, MaterializeError> {
+/// The statement that keeps the store's tree with the context's event, or
+/// none where the tables hold no tree of the event before it. LiveStore
+/// gives a materializer no event whose name this build does not know, so the
+/// tables hold the tree up to the first such event, and no head past it. The
+/// store goes on, and a build that knows the event makes the tables again
+/// ([`super::acts`] reads the log's heads the same).
+fn grown(context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>, MaterializeError> {
     let event = context.event;
     let (number, parent) = (event.seq_num.global, event.parent_seq_num.global);
-    let mut edge = edge(context, unsigned(parent))?.ok_or_else(|| {
-        MaterializeError::Other(format!("the tables hold no tree of the event {parent}"))
-    })?;
+    let Some(mut edge) = edge(context, unsigned(parent))? else {
+        return Ok(Vec::new());
+    };
     edge.push(weir_tree::leaf(&weir_tree::Event {
         number: unsigned(number),
         parent: unsigned(parent),
@@ -154,7 +169,7 @@ fn grown(context: &MaterializeContext<'_>) -> Result<SqlStatement, MaterializeEr
         client: event.client_id.clone(),
         session: event.session_id.clone(),
     }));
-    Ok(tables::grown(number, edge.subtrees()))
+    Ok(vec![tables::grown(number, edge.subtrees())])
 }
 
 /// The context's event as its signature was checked, over the standing

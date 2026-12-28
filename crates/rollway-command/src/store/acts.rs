@@ -13,7 +13,7 @@ use rollway_rules::{Act, Standing};
 use serde_json::Value;
 use weir_tree::{leaf, RightEdge};
 
-use crate::events::{v1, v5};
+use crate::events::{self, v1, v5};
 use crate::ledger::Ledger;
 use crate::sign::PublicKey;
 
@@ -43,8 +43,13 @@ pub struct Acts {
     ledger: Arc<dyn Ledger>,
     /// The plan and its proposals as the events so far leave them.
     standing: Standing,
+    /// The number of the log's last event.
+    number: u64,
     edge: RightEdge,
-    /// The head of the store's tree at each event, by its number, from 0.
+    /// The head of the store's tree at each event, by its number, from 0 up
+    /// to the first event whose name this build does not know: the store's
+    /// tables hold no head past it, and an act says that its maker read no
+    /// further.
     heads: BTreeMap<u64, String>,
     /// The hash of each member's last act of the form, by the member's id,
     /// whichever of their keys signed it.
@@ -65,6 +70,7 @@ impl Acts {
             drive: drive.to_owned(),
             ledger,
             standing: Standing::default(),
+            number: 0,
             heads: BTreeMap::from([(0, edge.root().to_string())]),
             edge,
             last: BTreeMap::new(),
@@ -79,9 +85,13 @@ impl Acts {
     fn take(&mut self, event: weir_tree::Event) {
         let checked = self.check(&event.name, &event.args);
         let is_taken = self.judge(&event.name, &event.args, checked.as_ref());
+        let holds_each_head = self.heads.contains_key(&self.number);
+        self.number = event.number;
         self.edge.push(leaf(&event));
-        self.heads
-            .insert(event.number, self.edge.root().to_string());
+        if holds_each_head && events::NAMES.contains(&&*event.name) {
+            self.heads
+                .insert(event.number, self.edge.root().to_string());
+        }
         let is_answer =
             WHOLE_ANSWERS.contains(&&*event.name) || PART_ANSWERS.contains(&&*event.name);
         if is_taken && is_answer {
@@ -106,7 +116,7 @@ impl Acts {
         let head = read.and_then(|read| self.heads.get(&read));
         Place {
             drive: self.drive.clone(),
-            number: self.read_up_to().number + 1,
+            number: self.number + 1,
             head: head.cloned(),
             last_acts: self.last.clone(),
         }
@@ -139,8 +149,9 @@ impl Acts {
         self.last.extend(last);
     }
 
-    /// How far the log goes: the number of its last event and the head of
-    /// its tree there.
+    /// How far this build reads the log: the number of the last event before
+    /// the first that it does not know, else of the last, and the head of the
+    /// tree there.
     pub fn read_up_to(&self) -> ReadUpTo {
         let (number, head) = self.heads.last_key_value().unzip();
         ReadUpTo {
@@ -233,6 +244,24 @@ mod tests {
 
     fn counts(acts: &mut Acts, yes: &Value) -> Result<(), String> {
         acts.check("v5.ProposalAnswered", yes).unwrap().counts
+    }
+
+    /// An event that is no act and one of a later version stand between a
+    /// proposal and the yes to it. The yes counts: past the later one it says
+    /// that its member read up to the event before it.
+    #[test]
+    fn a_yes_after_an_event_that_rollway_does_not_read() {
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
+        for (name, read) in [("v5.WorkRemoved", 3), ("v9.Unknown", 1)] {
+            let (mut log, _) = proposed();
+            log.push(event(2, name, json!({"any": "thing"})));
+            log.push(event(3, "v5.BoltMergeRequested", json!({"bolt": id(1)})));
+            let mut acts = acts(&log);
+            assert_eq!(acts.read_up_to().number, read, "{name}");
+            let yes = approved(&acts, &key, &id(0xa1));
+            assert_eq!(acts.next(&yes).number, 4, "{name}");
+            assert_eq!(counts(&mut acts, &yes), Ok(()), "{name}");
+        }
     }
 
     /// Each field that the signature covers, changed after it: the act does

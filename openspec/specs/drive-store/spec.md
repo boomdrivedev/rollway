@@ -232,6 +232,20 @@ Where Rollway's rules refuse an event's act against what the events before it in
 - **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
 - **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
+### Requirement: The store's tree grows with every event
+
+The store's tree, by whose heads a signed act says how far its member read, SHALL grow with every event of the store's log, one that is no act and one that Rollway reads nowhere among them. An event whose name Rollway's build does not know SHALL stop no opening and no later event. The build's heads SHALL then end at the event before it, and an act that the build makes SHALL name that head as how far its member read.
+
+#### Scenario: An event that Rollway reads nowhere
+
+- **WHEN** the store's order holds a `v5.WorkRemoved` and then a `v1.ProposalMade`
+- **THEN** the tables hold the proposal, waiting, and a yes that reads up to the last of them counts
+
+#### Scenario: An event of a later version
+
+- **WHEN** the store's order holds a proposal and then an event of a version that the build does not know, and a member approves the proposal
+- **THEN** the yes names the head at the event before the unknown one, and it counts
+
 ### Requirement: A command holds the store only while it reads or writes it
 
 Rollway SHALL open a drive's store only to read it or to write one act, and SHALL shut it after. While another process holds the store, Rollway SHALL wait for it up to 30 seconds, then refuse, naming the store and that another process holds it.
