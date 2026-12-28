@@ -10,9 +10,11 @@
 //! new commits of its branch, the moment of the look and what was said of it
 //! before, on plain values, so that a page can take the same records. The
 //! loop beside it makes the calls: it reads flume's launches past the last
-//! one that it read, and the status of the places of the plan that run,
-//! those alone, after 2 seconds, and up to 10 where nothing changes, and
-//! from the host's clone the commits of a branch whose head moved
+//! one that it read, which give each start and each end, and what the places
+//! of the plan that run do, those alone, after 2 seconds, and up to 10 where
+//! nothing changes. Each place is read in a task of its own, in flume's
+//! short form where that says enough ([`super::places`]), so a slow place
+//! holds back no other and no launch. It reads from the host's clone the commits of a branch whose head moved
 //! ([`commits::new`]). At each look it reads how far Rollway's own store
 //! moved too, so that a yes that is given meanwhile starts its work. It
 //! needs nothing that it keeps: what it says comes from flume's store, the
@@ -27,9 +29,11 @@
 //!
 //! In a terminal the last line of a [`Screen`], the look's live line, counts
 //! how long an agent has been at work, or names what it waits for
-//! (each-wait-names-whom-or-what-it-waits-on). A read that flume does not
-//! answer in time is asked again after 30 seconds, and [`Silence`] says so
-//! and ends the waiting once flume answered nothing for 30 minutes.
+//! (each-wait-names-whom-or-what-it-waits-on). While flume is slow with a
+//! place, [`SLOW_WORK`] says so once. Where it does not answer a pass or the
+//! read of its launches in time, that is asked again after 30 seconds, and
+//! [`Silence`] says so and ends the waiting once flume answered nothing for
+//! 30 minutes.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -46,8 +50,9 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 use weir_terminal::{LiveLine, Page, Weight, Words};
 
-use super::bolts::{approval_awaited, as_told, change_of, Bolts};
+use super::bolts::{approval_awaited, as_told, change_of, is_unasked, Bolts};
 use super::idle::Idle;
+use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
 use super::watch::{self, Beside};
@@ -68,6 +73,9 @@ const LATE: Duration = Duration::from_secs(10);
 
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
+
+/// That flume is slow while nothing waits for it.
+pub(super) const SLOW_WORK: &str = "Flume is slow to answer; the work goes on";
 
 /// How long flume may answer nothing before the waiting ends.
 const SILENT: Duration = Duration::from_secs(30 * 60);
@@ -187,23 +195,51 @@ pub(super) enum Waited {
     Silent,
 }
 
-/// Since when flume answers nothing, and whether that was said.
+/// Since when flume answers nothing, and since when it was said to be slow.
 pub(super) struct Silence {
     answered: Instant,
-    is_said: bool,
+    said: Option<Instant>,
 }
 
 impl Silence {
     pub(super) fn new() -> Silence {
         Silence {
             answered: Instant::now(),
-            is_said: false,
+            said: None,
         }
     }
 
-    /// flume answered a read, in whatever words.
+    /// flume answered a read, in whatever words, and is slow no more.
     pub(super) fn is_broken(&mut self) {
         *self = Silence::new();
+    }
+
+    /// flume answered a read, and may still be slow with another.
+    fn is_answered(&mut self) {
+        self.answered = Instant::now();
+    }
+
+    /// How long ago it was said that flume is slow.
+    fn slow_for(&self) -> Duration {
+        self.said.map_or(Duration::ZERO, |said| said.elapsed())
+    }
+
+    /// Says on `screen` in `words`, once until flume is slow no more, that it
+    /// is slow. Where there is a last line, that says it.
+    fn says(&mut self, screen: &mut Screen, clock: &dyn Fn() -> OffsetDateTime, words: String) {
+        if self.said.is_some() {
+            return;
+        }
+        self.said = Some(Instant::now());
+        let slow = Change {
+            asks_again_at: Some(moment(clock() + SLOW)),
+            ..Change::of("", "flume", What::Slow).with_words(words)
+        };
+        let slow = slow.answer();
+        match &screen.last {
+            None => screen.says(&slow),
+            Some(_) => screen.keeps(&slow.json),
+        }
     }
 
     /// Says on `screen` that a read got no answer in time, and waits until
@@ -216,18 +252,7 @@ impl Silence {
         if self.answered.elapsed() >= SILENT {
             return Waited::Silent;
         }
-        if !self.is_said {
-            self.is_said = true;
-            let slow = Change {
-                asks_again_at: Some(moment(clock() + SLOW)),
-                ..Change::of("", "flume", What::Slow).with_words(slow_words(SLOW))
-            };
-            let slow = slow.answer();
-            match &screen.last {
-                None => screen.says(&slow),
-                Some(_) => screen.keeps(&slow.json),
-            }
-        }
+        self.says(screen, clock, slow_words(SLOW));
         let end = Instant::now() + SLOW;
         let line = || {
             let left = end.saturating_duration_since(Instant::now());
@@ -307,8 +332,15 @@ pub enum What {
     Waits,
     /// flume did not start it.
     NotStarted,
-    /// flume's store does not give what Rollway needs of it.
+    /// Its start or its end is in flume's store and not in the plan.
     NotRecorded,
+    /// flume, or a store, refused to say how it stands. Nothing of it is
+    /// lost.
+    NotRead,
+    /// Its place is still to be ended.
+    NotEnded,
+    /// The launches go without what the person named for them.
+    NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
 }
@@ -415,6 +447,9 @@ impl Change {
             What::Waits => "waits",
             What::NotStarted => "not started",
             What::NotRecorded => "not recorded",
+            What::NotRead => "not read",
+            What::NotEnded => "not ended",
+            What::NotGiven => "not given",
             What::Slow => "slow",
         };
         let mut text = columns(word, &self.unit);
@@ -439,6 +474,12 @@ impl Change {
             None => pages::one(Words::new(Weight::Plain, text)),
         }
     }
+}
+
+/// The record that launches go without the priority `priority` that the
+/// person named, because of `words`.
+pub(super) fn not_given(priority: i64, words: &str) -> Change {
+    Change::of("", &format!("priority {priority}"), What::NotGiven).with_words(words)
 }
 
 /// The first two columns of a line: `word`, and the name of its unit.
@@ -1237,7 +1278,7 @@ impl StoreRead {
             Ok(_) => false,
             Err(why) => {
                 let name = "Rollway's store";
-                let change = Change::of("", name, What::NotRecorded).with_words(why);
+                let change = Change::of("", name, What::NotRead).with_words(why);
                 say(
                     screen,
                     &once(told.entry(name.to_owned()).or_default(), change),
@@ -1256,16 +1297,18 @@ impl StoreRead {
 async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
     let drive = host.store.drive().as_str().to_owned();
     let mut clones = Clones::default();
+    let mut reads = Reads::of(host);
     let mut bolts = Bolts::default();
+    bolts.looked = Some(BTreeMap::new());
+    bolts.endings = Some(reads.endings());
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
     let mut fixes: Vec<LiveFix> = Vec::new();
     let mut silence = Silence::new();
     let begun = Instant::now();
     let mut has_passed = false;
+    let mut has_hurried = false;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
-    // The unit that the next look begins with, which a slow one hid.
-    let mut from: Option<String> = None;
     loop {
         let made = match pass(host, recipient, &mut clones, &mut bolts).await {
             Ok(made) => made,
@@ -1294,10 +1337,15 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             Err(unmade) => return Err(unmade.refused()),
         };
         // It answered the pass's first read.
-        silence.is_broken();
+        silence.is_answered();
         has_passed = true;
         store.count += made.pass.events;
         wait = SOON;
+        for (_, bolt, change) in &made.pass.bolts {
+            if matches!(change.change, What::MergeRequested | What::MergeCanceled) {
+                reads.forget(bolt);
+            }
+        }
         say(screen, &ended(&mut fixes, &bolts));
         say(screen, &passed(&made, &mut told));
         if is_slow_pass(&made) {
@@ -1317,20 +1365,43 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         }
         let mut cursor = made.last;
         loop {
-            let mut units = running(&made, &bolts, &mut clones, &*host.run);
+            let units = running(&made, &bolts, &mut clones, &*host.run);
             if units.is_empty() {
+                // The place of an answered planning run ends with the follow.
+                while bolts.endings.as_ref().is_some_and(Endings::is_under_way) {
+                    if screen.stopped_within(SOON, &|| None).await {
+                        return Ok(stopped(host));
+                    }
+                }
                 return over(host, &made, &bolts);
             }
-            let first = units
-                .iter()
-                .position(|each| Some(&each.id) == from.as_ref());
-            units.rotate_left(first.unwrap_or_default());
-            let looked = look(host, &units, &made, &bolts, &mut told, &mut fixes);
+            // What was read of a place that ended is over.
+            reads.keep(|name| {
+                units.iter().any(|each| each.id == name)
+                    || fixes
+                        .iter()
+                        .any(|fix| !fix.is_over && fix.unit.place == name)
+            });
+            let looked = look(
+                host, &units, &made, &mut told, &mut fixes, &mut reads, &mut bolts,
+            )
+            .await;
             if looked.is_answered {
-                silence.is_broken();
+                silence.is_answered();
             }
             say(screen, &looked.said);
-            from.clone_from(&looked.next);
+            if looked.is_slow {
+                silence.says(screen, &host.clock, SLOW_WORK.to_owned());
+            } else if looked.is_whole {
+                silence.is_broken();
+            }
+            // The last pass did not know that nobody asked for the merge, or
+            // did not take an ask back whole, and the next one goes on: at
+            // once, but no second time without a wait.
+            let goes_on = looked.is_unsubmitted || looked.is_freed;
+            if goes_on && !std::mem::replace(&mut has_hurried, true) {
+                break;
+            }
             let live = fixes.iter().filter(|fix| !fix.is_over);
             let live = live.map(|fix| &fix.unit.place);
             let ids = units.iter().map(|each| &each.id).chain(live);
@@ -1339,19 +1410,22 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             if let Some(lines) = &mut screen.lines {
                 lines.doing(&doing);
             }
-            if looked.next.is_some() {
-                match silence.wait(screen, &host.clock).await {
-                    Waited::Over => {}
-                    Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host)),
+            wait = next_look(wait, !looked.said.is_empty());
+            let line = || {
+                if looked.is_slow {
+                    Some(Live::new(
+                        format!("{SLOW_WORK}, slow for"),
+                        silence.slow_for(),
+                        "",
+                    ))
+                } else {
+                    last_line(doing.iter(), (host.clock)(), begun.elapsed())
                 }
-            } else {
-                wait = next_look(wait, !looked.said.is_empty());
-                let line = || last_line(doing.iter(), (host.clock)(), begun.elapsed());
-                if screen.stopped_within(wait, &line).await {
-                    return Ok(stopped(host));
-                }
+            };
+            if screen.stopped_within(wait, &line).await {
+                return Ok(stopped(host));
             }
+            has_hurried = false;
             // Before flume's store, so that the file names a yes before what
             // comes of it.
             if store.has_moved(host, screen, &mut told).await {
@@ -1359,7 +1433,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             }
             match flume::launches(&*host.run, &drive, cursor) {
                 Ok(read) => {
-                    silence.is_broken();
+                    silence.is_answered();
                     if !read.records.is_empty() {
                         bolts.places.take(&read.records);
                         break;
@@ -1378,9 +1452,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     say(screen, &unread(&mut told, why));
                 }
             }
-            // The last pass did not know that nobody asked for the merge, or
-            // did not take an ask back whole, and the next one goes on.
-            if looked.is_unsubmitted || looked.is_freed {
+            if goes_on {
                 break;
             }
         }
@@ -1398,7 +1470,7 @@ fn silent(host: &Host) -> Refused {
 
 /// The record that flume's store was not read because of `why`, said once.
 fn unread(told: &mut BTreeMap<String, Told>, why: String) -> Vec<Change> {
-    let change = Change::of("", "flume's store", What::NotRecorded);
+    let change = Change::of("", "flume's store", What::NotRead);
     once(
         told.entry(String::new()).or_default(),
         change.with_words(why),
@@ -1570,7 +1642,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 folder,
                 given,
             }),
-            Err(why) => Err(Change::of(repository, &name, What::NotRecorded).with_words(why)),
+            Err(why) => Err(Change::of(repository, &name, What::NotRead).with_words(why)),
         };
         Running {
             id: id.to_owned(),
@@ -1635,34 +1707,35 @@ struct Looked {
     is_freed: bool,
     /// Whether flume answered a read of it.
     is_answered: bool,
-    /// Where a read got no answer in time, the unit that the next look
-    /// begins with, so that one slow place does not hide the others.
-    next: Option<String>,
+    /// Whether flume is slow with a read of it.
+    is_slow: bool,
+    /// Whether flume answered each read of it, and none late.
+    is_whole: bool,
 }
 
-/// flume gave no answer to a read in time.
-struct Slow;
-
-/// Reads the status of each of `units`, and of each live fix that a bolt's
-/// names, which it adds to `fixes`, and gives what changed. It ends at its
-/// first read that gets no answer in time.
-fn look(
+/// Looks at each of `units`, and at each live fix that a bolt's names, which
+/// it adds to `fixes`, by the `reads`, and gives what changed. The bolts'
+/// places go to `bolts` for the next pass. It waits for none that is slow.
+async fn look(
     host: &Host,
     units: &[Running],
     made: &Made,
-    bolts: &Bolts,
     told: &mut BTreeMap<String, Told>,
     fixes: &mut Vec<LiveFix>,
+    reads: &mut Reads,
+    bolts: &mut Bolts,
 ) -> Looked {
-    let mut looked = Looked::default();
+    let mut looked = Looked {
+        is_whole: true,
+        ..Looked::default()
+    };
     let due = made.plan.due(&made.places);
-    for (at, Running { id, unit }) in units.iter().enumerate() {
-        let after = &units[(at + 1) % units.len()].id;
+    for Running { id, unit } in units {
         let unit = match unit {
             Ok(unit) => unit,
             Err(change) if is_slow(change) => {
-                looked.next = Some(after.clone());
-                return looked;
+                (looked.is_slow, looked.is_whole) = (true, false);
+                continue;
             }
             Err(change) => {
                 let told = told.entry(id.clone()).or_default();
@@ -1673,25 +1746,27 @@ fn look(
         let told_of = told.entry(id.clone()).or_default();
         let is_watched = told_of.is_watched;
         let ask = made.plan.runs.merge_asks.get(id);
-        let place = match read(host, unit, ask, told_of, &mut looked) {
-            Ok(Some(place)) => place,
-            Ok(None) => continue,
-            Err(Slow) => {
-                looked.next = Some(after.clone());
-                return looked;
+        if let Some(place) = read(host, id, unit, ask, told_of, reads, &mut looked).await {
+            looked.is_unsubmitted |= is_unasked(&place, ask);
+            looked.is_freed |=
+                due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
+            if let (Some(bolts), None) = (&mut bolts.looked, &unit.given) {
+                bolts.insert(id.clone(), place);
             }
-        };
-        looked.is_unsubmitted |= place.is_unsubmitted();
-        looked.is_freed |=
-            due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
-        for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
+        }
+        // While a read of the bolt is under way, the fixes that the last one
+        // named go on.
+        let named = reads.last(id).map_or(&[][..], |place| &place.fixes);
+        let live = named.iter().filter(|fix| fix.ended == "live");
+        let live: Vec<Fix> = live.cloned().collect();
+        for fix in &live {
             let of_fix = unit.fix(fix);
             // A fix that no earlier look at its bolt found began since.
             let told = told.entry(fix.place.clone()).or_insert_with(|| Told {
                 is_watched,
                 ..Told::default()
             });
-            let status = read(host, &of_fix, None, told, &mut looked);
+            read(host, &fix.place, &of_fix, None, told, reads, &mut looked).await;
             if !fixes.iter().any(|each| each.unit == of_fix) {
                 fixes.push(LiveFix {
                     unit: of_fix,
@@ -1700,33 +1775,41 @@ fn look(
                     is_over: false,
                 });
             }
-            if status.is_err() {
-                looked.next = Some(after.clone());
-                return looked;
-            }
         }
     }
     looked
 }
 
-/// Reads the status of `unit`, and adds to `looked` what changed; none
-/// where flume gives no place of it. `ask` is the newest ask for the merge of
-/// a bolt.
-fn read(
+/// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
+/// changed; none where flume gives no place of it, or none yet. `ask`
+/// is the newest ask for the merge of a bolt.
+async fn read(
     host: &Host,
+    name: &str,
     unit: &Followed,
     ask: Option<&MergeAsk>,
     told: &mut Told,
+    reads: &mut Reads,
     looked: &mut Looked,
-) -> Result<Option<Place>, Slow> {
-    let place = match flume::status(&*host.run, &unit.folder, &unit.place) {
-        Ok(place) => place,
-        Err(why) if flume::is_slow(&why) => return Err(Slow),
-        Err(why) => {
+) -> Option<Place> {
+    let place = match reads.look(name, unit).await {
+        Found::Place { place, is_late } => {
+            looked.is_whole &= !is_late;
+            place
+        }
+        Found::Refused(why) => {
             looked.is_answered = true;
-            let change = unit.change(What::NotRecorded).with_words(why);
+            let change = unit.change(What::NotRead).with_words(why);
             looked.said.extend(once(told, change));
-            return Ok(None);
+            return None;
+        }
+        Found::Nothing => {
+            looked.is_whole = false;
+            return None;
+        }
+        Found::Slow => {
+            (looked.is_slow, looked.is_whole) = (true, false);
+            return None;
         }
     };
     looked.is_answered = true;
@@ -1734,12 +1817,12 @@ fn read(
         |place: &Place| unit.id.is_some() && place.store_id.is_some() && place.store_id != unit.id;
     // Where it is none, its end is the next record of flume's store.
     let place = place.filter(|place| !is_another(place));
-    let place = place.map(|place| as_told(place, ask));
+    let place = place.map(|place| as_told(*place, ask));
     match &place {
         Some(place) => looked.said.extend(changed(host, unit, told, place)),
         None => told.doing = None,
     }
-    Ok(place)
+    place
 }
 
 /// What `place`, the place of `unit` as flume gives it now, changes of what
@@ -1934,6 +2017,8 @@ pub(super) mod world {
         pub(in crate::commands) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
         pub(in crate::commands) nobody: bool,
+        /// Whether flume takes no priority.
+        pub(in crate::commands) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
         /// A kind that flume does not know.
@@ -1944,6 +2029,16 @@ pub(super) mod world {
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
         pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        /// How long flume takes for a place's whole status, and for its one
+        /// line, where it takes any time. A call with a shorter limit is
+        /// stopped.
+        pub(in crate::commands) takes: Option<Duration>,
+        pub(in crate::commands) line_takes: Option<Duration>,
+        /// The status of each place whose line was given and whose status was
+        /// not since.
+        lined: BTreeMap<String, Value>,
+        /// The head of the branch of each place, where its status gave one.
+        heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
         pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
@@ -2033,6 +2128,12 @@ pub(super) mod world {
             }
             let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
             Ok(match arguments[..] {
+                ["for-each-ref", _, branch] => {
+                    let place = branch.replacen("refs/heads/", "", 1).replacen('/', "--", 1);
+                    let mut heads = self.heads.iter();
+                    let head = heads.find(|(of, _)| of.rsplit('/').next() == Some(&*place));
+                    head.map_or_else(String::new, |(_, head)| format!("{head}\n"))
+                }
                 ["for-each-ref", ..] => "base\n".to_owned(),
                 ["log", .., "--"] => {
                     let not = arguments.iter().position(|each| *each == "--not").unwrap();
@@ -2096,6 +2197,13 @@ pub(super) mod world {
                             "the launch finds no one to answer it: it names no --recipient".into(),
                         );
                     }
+                    let priority = after("--priority");
+                    if self.no_priority && priority.is_some() {
+                        return Err(
+                            "error: unexpected argument '--priority' found\n\nUsage: flume".into(),
+                        );
+                    }
+                    let priority = priority.map(|each| each.parse::<i64>().unwrap());
                     let launch = json!({
                         "name": after("--name").unwrap(),
                         "kind": match after("--kind").unwrap() {
@@ -2105,6 +2213,7 @@ pub(super) mod world {
                         "repository": (!self.no_repository).then_some(ROLLWAY),
                         "base": after("--base").unwrap_or_else(|| "main".into()),
                         "launched_at": "2026-12-12T10:00:00Z",
+                        "priority": priority,
                     });
                     let place = place_of(&launch);
                     let launch_kind = launch["kind"].clone();
@@ -2116,8 +2225,21 @@ pub(super) mod world {
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
                 }
+                "status" if arguments[2] == "--line" => {
+                    let place = &arguments[1];
+                    self.lined.remove(place);
+                    let whole =
+                        self.answers(&["status".to_owned(), place.clone(), "--json".to_owned()])?;
+                    let status = whole["status"]["places"][0].clone();
+                    let line = line_of(place, &status);
+                    self.lined.insert(place.clone(), status);
+                    Ok(json!({"lines": {"lines": [line]}}))
+                }
                 "status" => {
                     let place = arguments[1].clone();
+                    if let Some(status) = self.lined.remove(&place) {
+                        return Ok(json!({"status": {"places": [status]}}));
+                    }
                     if place.starts_with("bolt--") && !self.asked.contains(&place) {
                         let steps = self.steps.entry(place).or_default();
                         if let Some(Step::Unasked(why)) = steps.first().cloned() {
@@ -2135,7 +2257,12 @@ pub(super) mod world {
                         _ => steps.remove(0),
                     };
                     match step {
-                        Step::Is(status) => Ok(json!({"status": {"places": [status]}})),
+                        Step::Is(status) => {
+                            if let Some(head) = status["head"].as_str() {
+                                self.heads.insert(place, head.to_owned());
+                            }
+                            Ok(json!({"status": {"places": [status]}}))
+                        }
                         Step::Fixes(status) => {
                             let number = self.records.len() + 1;
                             self.records.push(
@@ -2179,6 +2306,51 @@ pub(super) mod world {
         }
     }
 
+    /// The one line of the place `place` whose status is `status`: it differs
+    /// wherever that does, but in the head and the tasks.
+    fn line_of(place: &str, status: &Value) -> Value {
+        let current = &status["current"];
+        let stages = status["stages"].as_array();
+        let mut stages = stages.into_iter().flatten();
+        let stage = stages.find(|stage| stage["name"] == *current);
+        let is_begun = stage.is_some_and(|stage| stage["state"] == "begun");
+        let waits = ["waiting_on", "fixes"].iter();
+        let waits = waits.filter(|field| !status[**field].is_null()).count() > 0;
+        let is_queued = status["submission"]["read"].is_object();
+        let state = if status["waiting_on"]["why"] == "answer" {
+            "waiting on an answer".to_owned()
+        } else if is_begun && !waits && !is_queued {
+            "working".to_owned()
+        } else {
+            let mut status = status.clone();
+            for field in ["head", "tasks"] {
+                if let Some(status) = status.as_object_mut() {
+                    status.remove(field);
+                }
+            }
+            status.to_string()
+        };
+        json!({
+            "name": place, "stage": current, "state": state,
+            "run": stage.map(|stage| stage["starts"].clone()),
+        })
+    }
+
+    thread_local! {
+        /// How long after its call the answer to a read of a place comes.
+        static LATE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    }
+
+    /// Each read of a place on this thread's clock answers `late` after its
+    /// call from now on.
+    pub(in crate::commands) fn answers_after(late: Duration) {
+        LATE.set(late);
+    }
+
+    pub(in crate::commands) fn late() -> Duration {
+        LATE.get()
+    }
+
     /// The id of the place named `place` in flume's store.
     fn id_of(place: &str) -> String {
         let bytes = place.bytes().map(|byte| format!("{byte:02x}"));
@@ -2200,7 +2372,14 @@ pub(super) mod world {
                     json!({"refused": {"refusal": {"reason": why}}}).to_string(),
                 )
             };
+            let takes = match (arguments.first(), arguments.get(2)) {
+                (Some(act), Some(line)) if act == "status" && line == "--line" => state.line_takes,
+                (Some(act), _) if act == "status" => state.takes,
+                _ => None,
+            };
+            let is_late = takes.is_some_and(|takes| takes > call.limit());
             let answer = match command.get_program().to_str().unwrap() {
+                "flume" if is_late => Err(STOPPED.to_owned()),
                 "flume" => state.answers(&arguments).map(|answer| answer.to_string()),
                 "git" => {
                     assert_eq!(arguments[0], "-C");
@@ -2346,8 +2525,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        at, begins_anew, between, queued, screen, support_now, terminal, ticks, words_of, works,
-        Step, World, FIX,
+        answers_after, at, begins_anew, between, queued, screen, support_now, terminal, ticks,
+        words_of, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -2909,7 +3088,7 @@ mod tests {
             assert_eq!(
                 said,
                 "started   tidy  from main\n\
-                 not recorded flume's store  the store is held\n\
+                 not read  flume's store  the store is held\n\
                  landed    tidy  aaaaaaa on main\n"
             );
             done(outcome);
@@ -3120,6 +3299,87 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["--recipient", "rollway"]);
             assert!(named, "{launch:?}");
+        });
+    }
+
+    /// The launches of a bolt's place and of its unit carry the run's
+    /// priority, and none where the run has none.
+    #[test]
+    fn the_priority_of_a_bolt_and_of_its_unit() {
+        for priority in [None, Some(5), Some(-3)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                host.priority = priority;
+                one_unit(&host).await;
+                let answer = super::super::run::run(&mut host, None).await.unwrap();
+                assert!(!answer.text().contains("priority"), "{}", answer.text());
+                assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+                for launch in world.calls("launch") {
+                    let at = launch.iter().position(|each| each == "--priority");
+                    let given = at.map(|at| launch[at + 1].parse::<i64>().unwrap());
+                    assert_eq!(given, priority, "{launch:?}");
+                }
+            });
+        }
+    }
+
+    /// Where flume refuses the priority, a follow says so in one line, once,
+    /// and the bolt and its units run without it.
+    #[test]
+    fn a_priority_that_flume_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            host.priority = Some(5);
+            world.0.lock().unwrap().no_priority = true;
+            two_units(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("change--second", &[Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            let (said, outcome) = followed(&mut host).await;
+            let line = "not given priority 5  flume refuses it, so each launch goes without \
+                        one: unexpected argument '--priority' found\n";
+            assert_eq!(said.matches(line).count(), 1, "{said}");
+            assert_eq!(said.matches("priority 5").count(), 1, "{said}");
+            done(outcome);
+            assert_eq!(
+                world.launched(),
+                ["bolt--the-bolt", "change--first", "change--second"]
+            );
+        });
+    }
+
+    /// The command that starts a bolt's dropped place again carries the
+    /// run's priority.
+    #[test]
+    fn a_dropped_bolt_keeps_its_priority() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            host.priority = Some(5);
+            one_unit(&host).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let dropped = "bolt--the-bolt";
+            world.0.lock().unwrap().end(dropped, "dropped", None);
+            let answer = super::super::run::run(&mut host, None).await.unwrap();
+            let command = answer.json["bolts"][0]["command"].as_str().unwrap();
+            assert!(
+                command.ends_with("--recipient rollway --priority 5"),
+                "{command}"
+            );
+        });
+    }
+
+    /// Beside a run at work, a priority changes nothing, and `rollway run`
+    /// says so.
+    #[test]
+    fn a_priority_beside_a_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = host(&kit);
+            let _held = host.store.run().unwrap().take().await.unwrap().unwrap();
+            host.priority = Some(5);
+            let answer = super::super::run::run(&mut host, None).await.unwrap();
+            let line = format!("not given priority 5 {}", run::AT_WORK);
+            assert!(answer.text().ends_with(&line), "{}", answer.text());
+            assert_eq!(answer.json["bolts"][0]["change"], "not_given");
         });
     }
 
@@ -3666,6 +3926,7 @@ mod tests {
     }
 
     const SLOWLY: &str = "Flume is slow to answer; asked again in 30 s\n";
+    const GOES_ON: &str = "Flume is slow to answer; the work goes on\n";
 
     /// A follow of the unit `tidy`, whose place goes by `steps`, where the
     /// calls `stops` get no answer in time.
@@ -3695,7 +3956,7 @@ mod tests {
                 format!(
                     "started   tidy  from main\n\
                      code      tidy  a Claude begins, with the unit's words\n\
-                     {SLOWLY}landed    tidy  aaaaaaa on main\n"
+                     {GOES_ON}landed    tidy  aaaaaaa on main\n"
                 )
             );
             done(outcome);
@@ -3703,7 +3964,7 @@ mod tests {
         });
     }
 
-    /// In a terminal the last line says it, and counts down.
+    /// In a terminal the last line says it.
     #[test]
     fn a_slow_flume_in_a_terminal() {
         kit::run(Setup::default(), |kit| async move {
@@ -3713,15 +3974,10 @@ mod tests {
             let (mut screen, shown) = terminal(pending());
             done(follow(&mut host, None, &mut screen).await);
             let shown = shown.lock().unwrap().clone();
-            for left in [30, 29, 1] {
-                let line = format!("Flume is slow to answer; asked again in {left} s, slow for ");
-                let mut lines = shown.iter().flatten();
-                assert!(
-                    lines.any(|each| each.starts_with(&line)),
-                    "{line}: {shown:?}"
-                );
-            }
-            assert!(!shown.contains(&Some(SLOWLY.to_owned())), "{shown:?}");
+            let line = format!("{SLOW_WORK}, slow for ");
+            let mut lines = shown.iter().flatten();
+            assert!(lines.any(|each| each.starts_with(&line)), "{shown:?}");
+            assert!(!shown.contains(&Some(GOES_ON.to_owned())), "{shown:?}");
         });
     }
 
@@ -3740,13 +3996,100 @@ mod tests {
             let told = told.lock().unwrap();
             let said: String = records(&told);
             for line in [
-                SLOWLY,
+                GOES_ON,
                 "code      tidy  a Claude begins, with the unit's words\n",
                 "landed    tidy  aaaaaaa on main\n",
             ] {
                 assert!(said.contains(line), "{line}: {said}");
             }
+            assert_eq!(said.matches("Flume is slow").count(), 1, "{said}");
             assert!(!said.contains("not recorded"), "{said}");
+        });
+    }
+
+    /// A flume that takes 60 seconds for whatever it says of a place, with
+    /// three units at work: each is started, said and landed, its slowness is
+    /// said once, and nothing reads as lost. The third unit's question comes
+    /// late and holds back neither of the others.
+    #[test]
+    fn a_slow_flume_with_three_units_at_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let names = ["one", "two", "asks"];
+            let units: Vec<Value> = (1..)
+                .zip(names)
+                .map(|(n, name)| no_bolt(&id(0xc0 + n), name))
+                .collect();
+            approved(&host, id(0xa1), &[], &units).await;
+            let late = Duration::from_secs(60);
+            answers_after(late);
+            {
+                let mut state = world.0.lock().unwrap();
+                (state.takes, state.line_takes) = (Some(late), Some(late));
+            }
+            let asks = Step::Is(json!({"waiting_on": {
+                "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
+            }}));
+            world.goes("chore--one", &[works(1), Step::Lands(A)]);
+            world.goes("chore--two", &[works(1), works(1), Step::Lands(B)]);
+            world.goes("chore--asks", &[asks, works(2), Step::Lands(C)]);
+            let (said, outcome) = followed(&mut host).await;
+            answers_after(Duration::ZERO);
+            done(outcome);
+            for (name, commit) in names.into_iter().zip(["aaaaaaa", "bbbbbbb", "ccccccc"]) {
+                for line in [
+                    format!("started   {name}  from main\n"),
+                    format!("code      {name}  a Claude "),
+                    format!("landed    {name}  {commit} on main\n"),
+                ] {
+                    assert_eq!(said.matches(&line).count(), 1, "{line}: {said}");
+                }
+            }
+            assert!(
+                said.contains("at code  Which color?: flume retry"),
+                "{said}"
+            );
+            assert_eq!(said.matches("Flume is slow").count(), 1, "{said}");
+            for lost in ["not recorded", "not read", "not started", "still going"] {
+                assert!(!said.contains(lost), "{lost}: {said}");
+            }
+            assert_eq!(world.launched().len(), 3);
+        });
+    }
+
+    /// A place that works on is asked for by its one line alone: its whole
+    /// status is read where the line changes.
+    #[test]
+    fn a_place_that_works_on_is_asked_for_in_short() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let mut steps = vec![works(1); 6];
+            steps.extend([works(2), works(2), Step::Lands(A)]);
+            world.goes("chore--tidy", &steps);
+            done(followed(&mut host).await.1);
+            let reads = world.calls("status");
+            let whole = reads.iter().filter(|call| call[2] != "--line");
+            assert_eq!(whole.count(), 2, "{reads:?}");
+        });
+    }
+
+    /// A start that flume made and Rollway did not read, as it was stopped
+    /// in between, is in the plan with the next pass, by one launch.
+    #[test]
+    fn a_start_that_no_pass_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.0.lock().unwrap().stops = vec![("launches", 2..3)];
+            let first = run::run(&mut host, None).await.unwrap();
+            assert_eq!(first.json["unrecorded"][0]["name"], "tidy");
+            let next = "Flume is slow to answer; the next pass reads it again and records it";
+            assert!(first.text().contains(next), "{}", first.text());
+            let second = run::run(&mut host, None).await.unwrap();
+            assert_eq!(second.json["started"][0]["name"], "tidy");
+            assert_eq!(second.json["unrecorded"], json!([]));
+            assert_eq!(world.launched(), ["chore--tidy"]);
         });
     }
 
@@ -3782,7 +4125,7 @@ mod tests {
             let start = Instant::now();
             let never = [("launches", 3..usize::MAX), ("status", 2..usize::MAX)];
             let (said, outcome, _) = slowly(&kit, &[works(1)], never.to_vec()).await;
-            assert_eq!(said.matches(SLOWLY).count(), 1, "{said}");
+            assert_eq!(said.matches("Flume is slow").count(), 1, "{said}");
             assert!(!said.contains("not recorded"), "{said}");
             let words = left(outcome);
             assert_eq!(words.matches("not recorded").count(), 1, "{words}");
@@ -4017,7 +4360,7 @@ mod tests {
                 format!(
                     "started   tidy  from main\n\
                      code      tidy  a Claude begins, with the unit's words\n\
-                     {SLOWLY}landed    tidy  aaaaaaa on main\n"
+                     {GOES_ON}landed    tidy  aaaaaaa on main\n"
                 )
             );
             done(outcome);

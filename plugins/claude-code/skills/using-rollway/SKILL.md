@@ -201,6 +201,8 @@ model says what becomes of the unit.
   flume's words and launches nothing.
 - `--recipient <recipient>` names who flume wakes for the run's ends.
   Without it, flume finds one, and else the launch names `rollway`.
+- `--priority <number>` says how early flume gives the run an agent, the
+  higher number first. Without it, the launch carries none.
 
 Rollway answers with each claim at its version and the run's place. Tell
 the member both. The plan does not change until a member answers the
@@ -362,7 +364,10 @@ A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
 `--recipient <recipient>` names who flume wakes for the ends of the
 places. Without it, flume finds one, and else the launch names
-`rollway`.
+`rollway`. `--priority <number>` says how early flume gives each place an
+agent, the higher number first. The number is the person's to name: without
+it a launch carries none. A run that is at work already does not take it.
+`rollway plan --json` gives the one that each unit was launched with.
 
 A member's yes starts the work. The `rollway approve` that approves a
 proposal, `rollway approve --bolt` and a person's `rollway start` start the

@@ -15,8 +15,8 @@ use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
-use super::bolts::{self, Stands};
-use super::follow::What;
+use super::bolts::{self, Stands, Unanswered};
+use super::follow::{What, SLOW_WORK};
 use super::plan::glance::title;
 use super::plan::{approved, name_in, owner_words, policy_words, state_words};
 use super::run::Clones;
@@ -85,7 +85,8 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         drive: drive.as_str(),
     };
     let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
-    let stands = stands(host, plan, unit, bolt, &found.asks);
+    let mut unanswered = Unanswered::default();
+    let stands = stands(host, plan, unit, bolt, &found.asks, &mut unanswered);
     let why = match unit.state {
         UnitState::Queued => found.acts.unverified_unit(&unit.id),
         UnitState::Merged => bolt
@@ -99,6 +100,7 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         &serves,
         &On {
             stands: stands.as_ref(),
+            is_slow: unanswered.is_any(),
             unverified: why.as_deref(),
             approvals: &found.approvals,
         },
@@ -110,30 +112,34 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
 
 /// Where flume says that `unit` stands, or the merge of its `bolt` once its
 /// units have ended: none on a drive with the cloud, which runs its work
-/// itself, and none where nothing of the two is at work.
+/// itself, none where nothing of the two is at work, and none where flume
+/// does not answer in time, which `unanswered` then says.
 fn stands(
     host: &Host,
     plan: &Plan,
     unit: &Unit,
     bolt: Option<&Bolt>,
     asks: &BTreeMap<String, MergeAsk>,
+    unanswered: &mut Unanswered,
 ) -> Option<Stands> {
     if host.store.syncing().is_some() {
         return None;
     }
     let mut clones = Clones::default();
     if unit.state == UnitState::Started {
-        return Some(bolts::unit_stands(&*host.run, unit, &mut clones));
+        return bolts::unit_stands(&*host.run, unit, &mut clones, unanswered);
     }
     let bolt = bolt.filter(|bolt| bolt.is_open() && plan.has_ended_units(&bolt.bolt))?;
     let ask = asks.get(&bolt.bolt);
-    Some(bolts::merge_stands(host, bolt, ask, &mut clones))
+    bolts::merge_stands(host, bolt, ask, &mut clones, unanswered)
 }
 
 /// What the store and flume hold on a unit and its bolt, beside the plan.
 #[derive(Default)]
 struct On<'a> {
     stands: Option<&'a Stands>,
+    /// Whether flume was slow, so that `stands` can lack what it did not say.
+    is_slow: bool,
     /// Why the approval that brought the unit, or that changed its bolt's
     /// units, does not verify.
     unverified: Option<&'a str>,
@@ -143,9 +149,12 @@ struct On<'a> {
 impl On<'_> {
     /// Adds to `page` what waits for the person: the question of the unit's
     /// agent or of a fix's, or the merge queue's words, each whole with the
-    /// command that answers it; why an approval does not verify; and where
-    /// flume does not say where the work stands.
+    /// command that answers it; why an approval does not verify; and that
+    /// flume is slow, or refuses to say where the work stands.
     fn add(&self, page: &mut Page) {
+        if self.is_slow {
+            page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
         let stands = self.stands.into_iter();
         for change in stands.flat_map(|stands| &stands.said) {
             let is_sent_back = self.stands.is_some_and(|stands| stands.is_sent_back);
@@ -156,7 +165,7 @@ impl On<'_> {
                 What::Waits if is_of_a_fix => (State::Waits, "The agent of a fix asks"),
                 What::Waits => (State::Waits, "Its agent asks"),
                 What::UnderTest => (State::AtWork, "The merge queue tests it"),
-                What::NotRecorded => (State::AtWork, "Flume does not say where it is"),
+                What::NotRead => (State::AtWork, "Flume does not say where it is"),
                 _ => continue,
             };
             page.blank();
@@ -166,7 +175,12 @@ impl On<'_> {
                 pages::add(page, Weight::Plain, 2, words);
             }
             if let Some(command) = &change.command {
-                page.push(pages::command("Answer it: ", command).inset(2));
+                let does = if command.starts_with("flume status ") {
+                    "Read it: "
+                } else {
+                    "Answer it: "
+                };
+                page.push(pages::command(does, command).inset(2));
             }
         }
         if let Some(why) = self.unverified {
@@ -835,7 +849,8 @@ mod tests {
     }
 
     /// The question of a started unit's agent, whole with the command that
-    /// answers it; and that flume does not say it, where it is slow.
+    /// answers it; and once that flume is slow, where it is, with nothing said
+    /// as lost.
     #[test]
     fn a_unit_gives_the_question_and_its_answer() {
         kit::run(Setup::default(), |kit| async move {
@@ -855,8 +870,9 @@ mod tests {
 
             world.goes("change--first", &[Step::Slow]);
             let answer = show(&mut host, Some("first"), false).await.unwrap();
-            let slow = "at work Flume does not say where it is";
-            assert!(answer.text().contains(slow), "{}", answer.text());
+            let text = answer.text();
+            assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
+            assert!(!text.contains("does not say"), "{text}");
         });
     }
 

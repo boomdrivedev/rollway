@@ -12,6 +12,7 @@ use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, Un
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::bolts::Stands;
+use super::super::follow::SLOW_WORK;
 use super::super::unit::word_for;
 use super::super::PLAN;
 use super::{left_in, line, units_of, with_no_bolt};
@@ -36,6 +37,8 @@ pub(super) struct Given<'a> {
     /// Where flume says that a started unit or an ended bolt stands, by its id.
     pub(super) stands: &'a BTreeMap<String, Stands>,
     pub(super) over: &'a [PassedOver],
+    /// Whether flume was slow, so that `stands` lacks what it did not say.
+    pub(super) is_slow: bool,
     /// That nothing runs the approved work, where that is so.
     pub(super) idle: Option<String>,
     /// A command of Rollway's on the drive that the plan is of.
@@ -48,6 +51,7 @@ pub(super) struct Glance {
     done: usize,
     at_work: usize,
     to_come: usize,
+    is_slow: bool,
     /// What waits for the person: its words and the command that answers it.
     waits: Vec<(String, String)>,
     repositories: Vec<Repository>,
@@ -130,16 +134,12 @@ pub(in crate::commands) fn title(unit: &Unit) -> String {
     title_of(&unit.words, &unit.name)
 }
 
-/// What is said of a unit or a bolt of which flume says nothing, as `stands`
-/// gives why.
+/// What is said of a unit or a bolt of which flume refuses to say where it
+/// stands.
 fn unsaid(stands: &Stands) -> Option<&'static str> {
-    if stands.is_slow() {
-        Some("flume is slow to answer")
-    } else {
-        stands
-            .is_unsaid()
-            .then_some("flume does not say where it is")
-    }
+    stands
+        .is_unsaid()
+        .then_some("flume does not say where it is")
 }
 
 /// What a queued unit of `plan` comes after: the title of the first unit
@@ -279,6 +279,8 @@ impl Given<'_> {
             let words = "A yes does not verify".to_owned();
             waits.unverified.push((words, self.show(first)));
             Line::new(State::Failed, goal, "its yes does not verify")
+        } else if self.is_slow && stands.is_none() {
+            Line::new(State::AtWork, goal, "on its way to main")
         } else {
             Line::next(goal, "goes to main next")
         })
@@ -456,6 +458,7 @@ impl Glance {
             done: of(UnitState::Merged),
             at_work: of(UnitState::Started),
             to_come: of(UnitState::Queued),
+            is_slow: given.is_slow,
             waits: idle
                 .chain(given.proposals())
                 .chain(waits.yeses)
@@ -489,6 +492,17 @@ impl Glance {
         }
     }
 
+    /// A page with the first line, and below it, where flume is slow, that it
+    /// is.
+    fn begun(&self) -> Page {
+        let mut page = Page::new();
+        page.push(self.first());
+        if self.is_slow {
+            page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
+        page
+    }
+
     /// Whether a unit or a bolt is left, or something waits for the person.
     fn is_left(&self) -> bool {
         let mut repositories = self.repositories.iter();
@@ -497,8 +511,7 @@ impl Glance {
 
     /// The plan's page.
     pub(super) fn page(&self) -> Page {
-        let mut page = Page::new();
-        page.push(self.first());
+        let mut page = self.begun();
         if !self.is_left() {
             page.blank();
             page.push(Words::new(Weight::Plain, "Nothing is left to do."));
@@ -557,8 +570,7 @@ impl Glance {
 
     /// The page of the done units alone.
     pub(super) fn done_page(&self) -> Page {
-        let mut page = Page::new();
-        page.push(self.first());
+        let mut page = self.begun();
         if self.done == 0 {
             page.blank();
             page.push(Words::new(Weight::Plain, "No unit is done yet."));

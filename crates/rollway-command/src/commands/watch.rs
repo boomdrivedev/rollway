@@ -14,7 +14,10 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_terminal::Page;
 
-use super::follow::{last_line, outcome_of, slow_line, Change, Doing, Live, Screen, What, SLOW};
+use super::follow::{
+    last_line, not_given, outcome_of, say, slow_line, Change, Doing, Live, Screen, What, SLOW,
+};
+use super::run::AT_WORK;
 use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
 use crate::pages;
@@ -63,6 +66,9 @@ pub(super) async fn beside(
     let begun = Instant::now();
     loop {
         if folder.is_amid_a_run() {
+            if let Some(priority) = host.priority {
+                say(screen, &[not_given(priority, AT_WORK)]);
+            }
             return watch(host, Since::LastYes, screen)
                 .await
                 .map(Beside::Watched);

@@ -89,6 +89,10 @@ enum Command {
         /// a role's address, else the one that flume finds, else rollway
         #[arg(long)]
         recipient: Option<String>,
+        /// How early flume gives the planning run an agent, the higher
+        /// number first, else as flume orders a launch that names none
+        #[arg(long, allow_negative_numbers = true)]
+        priority: Option<i64>,
         /// Answer once the planning run is launched, as --json does
         #[arg(long)]
         no_wait: bool,
@@ -162,6 +166,10 @@ enum Command {
         /// role's address, else the one that flume finds, else rollway
         #[arg(long)]
         recipient: Option<String>,
+        /// How early flume gives each place an agent, the higher number
+        /// first, else as flume orders a launch that names none
+        #[arg(long, allow_negative_numbers = true)]
+        priority: Option<i64>,
         /// Go on until nothing of the plan is left to run, make each bolt's
         /// branch and ask for its landing, and say each change of a unit,
         /// with --json as one object on a line
@@ -381,6 +389,7 @@ fn run(
             folder,
             kinds,
             recipient,
+            priority,
             no_wait,
         } => {
             let asked = Asked {
@@ -389,6 +398,7 @@ fn run(
                 folder,
                 kinds,
                 recipient,
+                priority,
             };
             let (answer, planning) = ask(drive.clone(), &asked)?;
             if json || no_wait {
@@ -544,6 +554,7 @@ fn host(
             let program = program.as_ref().map_err(unknown)?;
             background::begin(program, &drive, folder.as_ref()?, yes)
         }),
+        priority: None,
         warn: Box::new(move |page| {
             if !json {
                 show(&warns, std::slice::from_ref(page));
@@ -697,19 +708,29 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
         Command::Run {
             recipient,
+            priority,
             follow: false,
             ..
-        } => commands::run::run(host, recipient.as_deref()).await,
+        } => {
+            host.priority = priority;
+            commands::run::run(host, recipient.as_deref()).await
+        }
         Command::Run {
             recipient,
+            priority,
             follow: true,
             for_yes: Some(yes),
-        } => commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await,
+        } => {
+            host.priority = priority;
+            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await
+        }
         Command::Run {
             recipient,
+            priority,
             follow: true,
             for_yes: None,
         } => {
+            host.priority = priority;
             let mut screen = screen(terminal, json);
             commands::follow::follow(host, recipient.as_deref(), &mut screen).await
         }
@@ -894,6 +915,9 @@ mod tests {
             &["show", "0a1b", "--full"],
             &["approve", "--full"],
             &["run", "--follow", "--recipient", "a/role"],
+            &["run", "--priority", "5"],
+            &["run", "--follow", "--priority", "-3"],
+            &["ask", "acme/atlas", "a-rule", "--priority", "5"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
@@ -903,6 +927,7 @@ mod tests {
         }
         for args in [
             &["approve", "0a1b", "--bolt", "the-bolt"][..],
+            &["run", "--priority", "early"],
             &["approve", "--artifact", commit],
             &["approve", "0a1b", "--artifact", commit],
             &["approve", "--repository", "boomdrivedev/rollway"],

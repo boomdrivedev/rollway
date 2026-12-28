@@ -17,6 +17,7 @@ struct Made {
     landed: Vec<MergedUnit>,
     stands: BTreeMap<String, Stands>,
     over: Vec<PassedOver>,
+    is_slow: bool,
     idle: Option<String>,
 }
 
@@ -39,6 +40,7 @@ impl Made {
             landed: Vec::new(),
             stands: BTreeMap::new(),
             over: Vec::new(),
+            is_slow: false,
             idle: None,
         }
     }
@@ -55,6 +57,7 @@ impl Made {
             landed: &self.landed,
             stands: &self.stands,
             over: &self.over,
+            is_slow: self.is_slow,
             idle: self.idle.clone(),
             on_drive,
         })
@@ -138,10 +141,10 @@ fn under_test() -> Stands {
     }
 }
 
-/// That flume does not say where the work stands.
+/// That flume refuses to say where the work stands.
 fn unsaid() -> Stands {
     Stands {
-        said: vec![Change::of(ROLLWAY, "a-unit", What::NotRecorded)],
+        said: vec![Change::of(ROLLWAY, "a-unit", What::NotRead)],
         ..Stands::default()
     }
 }
@@ -262,7 +265,7 @@ fn each_ended_bolt_says_where_it_stands() {
     let yes = Some("Send this to main? The goal of the-bolt");
     let asked = Some("An agent asks a question");
     let back = Some("A merge came back");
-    let cases: [Case; 13] = [
+    let cases: [Case; 14] = [
         (|_| {}, State::Next, "goes to main next", None),
         (manual, State::Waits, "asks for your yes", yes),
         (approved, State::Waits, "asks for your yes", yes),
@@ -341,6 +344,12 @@ fn each_ended_bolt_says_where_it_stands() {
             |made| stands(made, unsaid()),
             State::AtWork,
             "flume does not say where it is",
+            None,
+        ),
+        (
+            |made| made.is_slow = true,
+            State::AtWork,
+            "on its way to main",
             None,
         ),
         (

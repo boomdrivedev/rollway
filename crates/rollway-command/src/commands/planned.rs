@@ -4,9 +4,12 @@
 //! flume. The answer does so, and each pass of `rollway run` does it for a
 //! place that an answer left open.
 
+use std::time::Duration;
+
 use livestore_schema::Event as _;
 use rollway_rules::records::Places;
 use rollway_rules::{PartState, Standing};
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 
 use super::ask::KIND;
@@ -64,48 +67,73 @@ pub(super) fn is_answered(standing: &Standing, proposal: &str) -> bool {
 /// Ends each live place of `places` whose planning run's proposal is
 /// answered whole, and gives each that it did not end, by its id, with why.
 pub(super) async fn end(host: &Host, places: &Places) -> Result<Vec<(String, Change)>, String> {
+    let mut left = Vec::new();
+    for ends in answered(host, places).await? {
+        if let Err(why) = ends.end(&*host.run, &Halt::default(), TRY_FOR) {
+            left.push(ends.left(&why));
+        }
+    }
+    Ok(left)
+}
+
+/// A live place whose planning run's proposal is answered whole.
+#[derive(Clone, Debug)]
+pub(super) struct Answered {
+    /// Its id in flume's store.
+    pub(super) id: String,
+    /// Its name, `<kind>--<name>`.
+    name: String,
+    repository: String,
+}
+
+/// Each live place of `places` whose planning run's proposal is answered
+/// whole.
+pub(super) async fn answered(host: &Host, places: &Places) -> Result<Vec<Answered>, String> {
     let live: Vec<_> = places.live_of(KIND).collect();
     if live.is_empty() {
         return Ok(Vec::new());
     }
-    let answered = host
-        .store
+    host.store
         .reading(|reading| {
             let standing = reading.standing()?;
             let mut answered = Vec::new();
             for (place, launch) in live {
                 let proposal = proposal_of(reading, place)?;
                 if proposal.is_some_and(|proposal| is_answered(&standing, &proposal)) {
-                    answered.push((place, launch));
+                    answered.push(Answered {
+                        id: place.to_owned(),
+                        name: flume::place_name(&launch.kind, &launch.name),
+                        repository: launch.repository.clone().unwrap_or_default(),
+                    });
                 }
             }
             Ok(answered)
         })
-        .await?;
-    let mut left = Vec::new();
-    for (place, launch) in answered {
-        let name = flume::place_name(&launch.kind, &launch.name);
-        if let Err(why) = end_one(&*host.run, place, &name) {
-            let repository = launch.repository.as_deref().unwrap_or_default();
-            let words = format!("its proposal is answered, and flume did not end its place: {why}");
-            let change = Change::of(repository, &name, What::NotRecorded).with_words(words);
-            left.push((place.to_owned(), change));
-        }
-    }
-    Ok(left)
+        .await
 }
 
-/// Ends the place whose id in flume's store is `id`, named `name`. One that
-/// is not on the host has nothing left to end here.
-fn end_one(run: &dyn Run, id: &str, name: &str) -> Result<(), String> {
-    let listed = flume::list(run)?;
-    for listed in listed.iter().filter(|listed| listed.name == name) {
-        let place = flume::status(run, &listed.repository, &listed.place)?;
-        if place.is_some_and(|place| place.store_id.as_deref() == Some(id)) {
-            return flume::done(run, &listed.repository, &listed.place);
+impl Answered {
+    /// Ends the place, where flume says within `limit` which it is and until
+    /// the caller's `halt`. One that is not on the host has nothing left to
+    /// end here.
+    pub(super) fn end(&self, run: &dyn Run, halt: &Halt, limit: Duration) -> Result<(), String> {
+        let listed = flume::list(run)?;
+        for listed in listed.iter().filter(|listed| listed.name == self.name) {
+            let (folder, place) = (&listed.repository, &listed.place);
+            let status = flume::status_within(run, halt, limit, folder, place)?;
+            if status.is_some_and(|status| status.store_id.as_ref() == Some(&self.id)) {
+                return flume::done(run, folder, place);
+            }
         }
+        Ok(())
     }
-    Ok(())
+
+    /// The place, by its id, as one that did not end because of `why`.
+    pub(super) fn left(&self, why: &str) -> (String, Change) {
+        let words = format!("its proposal is answered, and flume did not end its place: {why}");
+        let change = Change::of(&self.repository, &self.name, What::NotEnded).with_words(words);
+        (self.id.clone(), change)
+    }
 }
 
 #[cfg(test)]
