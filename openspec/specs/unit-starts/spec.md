@@ -1,7 +1,7 @@
 # unit-starts Specification
 
 ## Purpose
-How a person starts one unit of any Flume kind from words, with one command and one touch of their key, and how the same command only proposes in an agent's session.
+How a person starts one unit of any Flume kind from words, with one command that their key signs once, and how the same command only proposes in an agent's session.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL h
 - **WHEN** Flume refuses the launch of the kind that the person typed
 - **THEN** the command gives Flume's words and exits 1, and the plan holds the unit queued with its signed yes
 
-### Requirement: One touch of the key is the whole yes
+### Requirement: One signature of the key is the whole yes
 
 A start SHALL ask the person's key for one signature, by the key and the form of `rollway approve`, and SHALL print no sheet and ask nothing else. It SHALL write the proposal and the yes in one write, after the key has signed, and SHALL hold no store while the key waits.
 

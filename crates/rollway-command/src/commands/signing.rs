@@ -1,11 +1,13 @@
 //! The signing of a member's act on the host, which an answer to a
 //! proposal and an approval of a bolt share, so that each is made and
 //! checked alike
-//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 //!
-//! The first step finds the key, checks its type and asks the drive's ledger
+//! The first step finds the key, which timber names where the command does
+//! not (rollway-signs-with-the-key-that-timber-names), checks its type and
+//! asks the drive's ledger
 //! whose it is, so a key of no member is told where to answer instead
 //! (who-signed-is-read-from-the-key;
 //! a-wait-or-a-failure-shows-where-the-person-acted). The second checks the
@@ -23,48 +25,69 @@ use serde_json::{json, Value};
 
 use super::{Host, Refused};
 use crate::events::Event;
+use crate::ledger::Ledger;
 use crate::settings;
 use crate::sign::{self, Key, PublicKey, Signer, NAMESPACE};
 use crate::store::drive_store::Head;
+use crate::timber;
 
 /// A signature of the schema's form that no key made, which stands in an
 /// event for the one to come while the event is checked.
 const TO_COME: &str = "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n";
 
-/// The signer of the key `key`, else of the key of Rollway's settings,
-/// once its type is a security key's. `act` names the act in a refusal,
-/// such as `the answer`. Refused naming `--key` and the settings file where
-/// neither names a key, naming the key's type where it signs with no
-/// one present, and naming the drive's page where the ledger holds the key
-/// for no member; no signing program runs.
+/// The signer of the key that timber names on this computer, for a command
+/// that names none. Refused in the words `nobody`, with why there is none and
+/// `or`, what the person can give in its place: where timber names no key or
+/// does not answer, where the file that it names is of another key, and where
+/// Rollway's settings still hold a key. No signing program runs.
+pub(super) fn named<'a>(
+    host: &'a Host,
+    nobody: &str,
+    or: &str,
+) -> Result<Box<dyn Signer + 'a>, Refused> {
+    let refused = |why: String| Refused::Words(format!("{nobody}: {why}, or {or}"));
+    settings::none(&host.vars).map_err(refused)?;
+    let key = timber::signing_key(&*host.timber).map_err(refused)?;
+    let named = PublicKey::from_openssh(&key.key)
+        .map_err(|error| refused(format!("the key that timber names does not read: {error}")))?;
+    let signer = host.keys.signer(&Key::at(&key.file));
+    let signer = signer.map_err(|error| refused(error.to_string()))?;
+    let held = signer.public_key();
+    if held.key_data() != named.key_data() {
+        return Err(refused(format!(
+            "timber names the key {}, and its file {} is now of the key {}: name yours again with `timber init --key <file>`",
+            sign::fingerprint(&named),
+            key.file.display(),
+            sign::fingerprint(held)
+        )));
+    }
+    Ok(signer)
+}
+
+/// The signer of the key `key`, else of the key that timber names, once its
+/// type is one that the drive's ledger takes: a security key's, and on a
+/// computer's own ledger a plain SSH key's too. `act` names the act in a
+/// refusal, such as `the answer`. Refused naming `--key` where neither names a
+/// key, naming the key's type where it signs with no one present and the
+/// ledger takes none such, and naming the drive's page where the ledger holds
+/// the key for no member; no signing program runs.
 pub async fn signer<'a>(
     host: &'a Host,
     key: Option<&Path>,
     act: &str,
 ) -> Result<Box<dyn Signer + 'a>, Refused> {
-    let key = match key {
-        Some(path) => Key {
-            path: path.to_path_buf(),
-            askpass: None,
-        },
-        None => settings::key(&host.vars)
-            .map_err(Refused::Words)?
-            .ok_or_else(|| {
-                let file = settings::path(&host.vars).map_or_else(
-                    || "$XDG_CONFIG_HOME/rollway/config.toml".to_owned(),
-                    |file| file.display().to_string(),
-                );
-                Refused::Words(format!(
-                    "no key signs {act}: give --key <key>, or name key.path in Rollway's settings {file}"
-                ))
-            })?,
+    let signer = match key {
+        Some(path) => host
+            .keys
+            .signer(&Key::at(path))
+            .map_err(|error| Refused::Words(error.to_string()))?,
+        None => named(host, &format!("no key signs {act}"), "give --key <key>")?,
     };
-    let signer = host
-        .keys
-        .signer(&key)
-        .map_err(|error| Refused::Words(error.to_string()))?;
-    sign::check_key_type(signer.public_key()).map_err(Refused::Words)?;
-    is_a_members(host, signer.public_key()).await?;
+    let ledger = host.store.ledger().await;
+    if !ledger.is_own() {
+        sign::check_key_type(signer.public_key()).map_err(Refused::Words)?;
+    }
+    is_a_members(host, &*ledger, signer.public_key())?;
     Ok(signer)
 }
 
@@ -72,8 +95,7 @@ pub async fn signer<'a>(
 /// ledger was read just now and holds the key for no member. Any other ledger
 /// that does not count the key, and a drive with no page, is left to the
 /// check of the act, which says why.
-async fn is_a_members(host: &Host, key: &PublicKey) -> Result<(), Refused> {
-    let ledger = host.store.ledger().await;
+fn is_a_members(host: &Host, ledger: &dyn Ledger, key: &PublicKey) -> Result<(), Refused> {
     if ledger.as_last_read().is_some() || !matches!(ledger.holder(key), Ok(None)) {
         return Ok(());
     }
@@ -88,9 +110,9 @@ async fn is_a_members(host: &Host, key: &PublicKey) -> Result<(), Refused> {
 /// command writes after the events `before` in one write.
 ///
 /// It checks them all at `head` as the store does at the commit, tells the
-/// key's holder `words`, has `signer` sign the RFC 8785 JSON of `args`
-/// without `signature` in the namespace `rollway`, and checks the signature
-/// with weir-sign. `act` names the act in a refusal, such as `the answer`.
+/// key's holder `words`, and that a key that asks for no touch signs at once,
+/// has `signer` sign the RFC 8785 JSON of `args` without `signature` in the
+/// namespace `rollway`, and checks the signature with weir-sign. `act` names the act in a refusal, such as `the answer`.
 /// Refused with the key told and asked nothing where the store would not
 /// take the events, and else where the key does not sign or the check does
 /// not take its signature.
@@ -113,13 +135,31 @@ pub fn signed(
     events.push(unsigned);
     head.takes(&events, signer.public_key())?;
 
-    signer.tell(&crate::sheet::shown(words));
+    let at_once = match sign::is_plain(signer.public_key()) {
+        true => "It is a plain SSH key, which asks for no touch and signs at once.\n",
+        false => "",
+    };
+    signer.tell(&crate::sheet::shown(&format!("{words}{at_once}")));
     let signature = signer
         .sign(NAMESPACE, &signed)
         .map_err(|error| Refused::Words(error.to_string()))?;
-    sign::verify(signer.public_key(), &signed, &signature)
-        .map_err(|why| Refused::Words(format!("{act} is not written: {why}")))?;
+    let verified = if head.acts.is_of_own_ledger() {
+        sign::verify_any(signer.public_key(), &signed, &signature).map(|_| ())
+    } else {
+        sign::verify(signer.public_key(), &signed, &signature)
+    };
+    verified.map_err(|why| Refused::Words(format!("{act} is not written: {why}")))?;
     event(&signature)
+}
+
+/// Puts into `json`, the answer to an act that `key` signed, that no touch
+/// signed it, where none did. Whoever reads the act later has the same from
+/// its signature, which holds the key
+/// (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key).
+pub fn put_touch(json: &mut Value, key: &PublicKey) {
+    if sign::is_plain(key) {
+        json["touch"] = json!(false);
+    }
 }
 
 #[cfg(test)]

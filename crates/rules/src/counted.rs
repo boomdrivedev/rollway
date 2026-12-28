@@ -40,9 +40,9 @@ pub const NAMESPACE: &str = "rollway";
 
 /// Takes `key` only where a touch signs with it: a key of a security key's
 /// type, a passkey's among them
-/// (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+/// (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 /// every-tool-takes-a-passkey-and-both-security-key-types). It refuses every
-/// other key, naming its type and the two types that a person's act takes.
+/// other key, naming its type and the two types that an account's drive takes.
 pub fn check_key_type(key: &PublicKey) -> Result<(), String> {
     match weir_sign::check_key_type(key) {
         Ok(Touch::Yes) => Ok(()),
@@ -64,8 +64,17 @@ pub fn verify(public_key: &PublicKey, bytes: &[u8], signature: &str) -> Result<(
     }
 }
 
-/// Why `key` signs no person's act in Rollway: its type signs with no
-/// touch, so no signature of it shows its person present.
+/// Verifies `signature` as [`verify`] does, for a computer's own ledger, which
+/// takes its owner's plain SSH key too: the answer is whether a touch signed
+/// it. A security key's signature with no touch is refused all the same
+/// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+pub fn verify_any(public_key: &PublicKey, bytes: &[u8], signature: &str) -> Result<Touch, String> {
+    weir_sign::verify(NAMESPACE, public_key, bytes, signature)
+        .map_err(|refusal| refusal.to_string())
+}
+
+/// Why `key` signs no person's act on an account's drive: its type signs with
+/// no touch, so no signature of it shows its person present.
 fn no_touch(key: &PublicKey) -> String {
     format!(
         "a key of type {} signs without showing its person present; a person's act takes sk-ssh-ed25519@openssh.com or sk-ecdsa-sha2-nistp256@openssh.com",
@@ -190,6 +199,62 @@ impl Holder {
 /// never held it for a member, or why the ledger cannot be read.
 pub type Holders<'a> = &'a dyn Fn(&PublicKey) -> Result<Option<Holder>, String>;
 
+/// Names the machine whose key a ledger holds or held, or none.
+pub type Machines<'a> = &'a dyn Fn(&PublicKey) -> Option<String>;
+
+/// The keys of a drive's ledger, as the check of an act reads them.
+#[derive(Clone, Copy)]
+pub struct Keys<'a> {
+    holders: Holders<'a>,
+    /// The machines of a computer's own ledger, or none for an account's.
+    own: Option<Machines<'a>>,
+}
+
+impl<'a> Keys<'a> {
+    /// The keys of an account's ledger, of which only one that a touch signs
+    /// with counts.
+    pub fn of_account(holders: Holders<'a>) -> Keys<'a> {
+        Keys { holders, own: None }
+    }
+
+    /// The keys of a computer's own ledger, where its owner's plain SSH key
+    /// counts too, and a key of one of `machines` never does
+    /// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+    pub fn of_computer(holders: Holders<'a>, machines: Machines<'a>) -> Keys<'a> {
+        Keys {
+            holders,
+            own: Some(machines),
+        }
+    }
+
+    /// That `signature` over `bytes` is by `key`, of a kind that this ledger
+    /// takes, or why not.
+    fn verify(&self, key: &PublicKey, bytes: &[u8], signature: &str) -> Result<(), String> {
+        match self.own {
+            Some(_) => verify_any(key, bytes, signature).map(|_| ()),
+            None => verify(key, bytes, signature),
+        }
+    }
+
+    /// Why no person's act counts by `key`, which the ledger holds for no
+    /// member.
+    fn no_member(&self, key: &PublicKey) -> String {
+        let by = fingerprint(key);
+        match self.own.and_then(|machines| machines(key)) {
+            Some(machine) => a_machines(&by, &machine),
+            None => format!("the drive's ledger holds the key {by} for no member"),
+        }
+    }
+}
+
+/// Why the key `key`, by its fingerprint, signs no person's act: it is of
+/// `machine`.
+pub fn a_machines(key: &str, machine: &str) -> String {
+    format!(
+        "the key {key} is of the machine {machine}, whose key signs the heads of stores and never a person's act"
+    )
+}
+
 /// A member's key, as the drive's ledger holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberKey {
@@ -307,7 +372,7 @@ pub fn takes_a_member(act: &Act) -> bool {
 }
 
 /// Checks the event `name` with `args` at `place` of its store, whose
-/// earlier events leave `standing`, by the drive's ledger, `holders`. None
+/// earlier events leave `standing`, by the `keys` of the drive's ledger. None
 /// where the event needs no signature and carries none, as an agent's change
 /// does, and where it reads as no act, which the judge refuses.
 pub fn checked(
@@ -315,7 +380,7 @@ pub fn checked(
     name: &str,
     args: &Value,
     place: &Place,
-    holders: Holders<'_>,
+    keys: Keys<'_>,
 ) -> Option<Checked> {
     let act = Act::from_event(name, args.clone()).ok()?;
     let signature = args["signature"].as_str();
@@ -336,7 +401,7 @@ pub fn checked(
                 .into()),
             Some(key) => {
                 checked.key = Some(fingerprint(&key));
-                let verified = verify(&key, &signed::signed_bytes(args), signature);
+                let verified = keys.verify(&key, &signed::signed_bytes(args), signature);
                 verified.map_err(Uncounted::Wrong).and_then(|()| {
                     signed_by(
                         &mut checked,
@@ -345,7 +410,7 @@ pub fn checked(
                         &act,
                         place,
                         &key,
-                        holders,
+                        keys,
                     )
                 })
             }
@@ -363,7 +428,7 @@ pub fn follows(
     args: &Value,
     place: &Place,
     key: &PublicKey,
-    holders: Holders<'_>,
+    keys: Keys<'_>,
 ) -> Checked {
     let mut checked = Checked {
         key: Some(fingerprint(key)),
@@ -372,15 +437,7 @@ pub fn follows(
         counts: Ok(()),
     };
     checked.counts = match Act::from_event(name, args.clone()) {
-        Ok(act) => signed_by(
-            &mut checked,
-            standing,
-            (name, args),
-            &act,
-            place,
-            key,
-            holders,
-        ),
+        Ok(act) => signed_by(&mut checked, standing, (name, args), &act, place, key, keys),
         Err(unreadable) => Err(unreadable.to_string().into()),
     };
     checked
@@ -395,14 +452,12 @@ fn signed_by(
     act: &Act,
     place: &Place,
     key: &PublicKey,
-    holders: Holders<'_>,
+    keys: Keys<'_>,
 ) -> Result<(), Uncounted> {
     let by = fingerprint(key);
-    let holder = match holders(key) {
+    let holder = match (keys.holders)(key) {
         Ok(Some(holder)) => holder,
-        Ok(None) => {
-            return Err(format!("the drive's ledger holds the key {by} for no member").into())
-        }
+        Ok(None) => return Err(keys.no_member(key).into()),
         Err(why) => {
             // Nobody knows whose act it is, so it is held to all but its
             // member's act before it.
@@ -522,7 +577,7 @@ pub fn judge_shown(
 }
 
 /// Judges the event `name` with `args` at `place` of its store against
-/// `standing`, by the drive's ledger, `holders`. A taken act leaves
+/// `standing`, by the ledger of the drive's account, `holders`. A taken act leaves
 /// `standing` as it leaves it, and a refused one as it was. An event that
 /// does not read, or that is no act, is refused as [`Rule::Unreadable`], so
 /// that no event of a store stops its caller.
@@ -542,7 +597,7 @@ pub fn judge_event(
             }
         }
     };
-    let checked = checked(standing, name, args, place, holders);
+    let checked = checked(standing, name, args, place, Keys::of_account(holders));
     let taken = judge_checked(standing, &act, place.number, checked.as_ref());
     Judged { checked, taken }
 }

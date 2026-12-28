@@ -5,7 +5,7 @@
 //!
 //! A retry changes nothing that a member approved, so it has no signature: a
 //! member asks for it, or an agent with its place. A drop is a member's act
-//! alone, signed on the host by their security key. It takes each queued
+//! alone, signed on the host by their own key. It takes each queued
 //! unit that waits for the dropped one with it, and names each before the
 //! key signs. A dropped bolt whose merge is asked for has the ask taken back
 //! first, and stays in the plan where the merge came before that
@@ -26,8 +26,8 @@ use super::follow::{Change, What};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, moment, next_command, policy, signing, time_of_day, waits_for_cloud, Answer,
-    Host, Refused, FOLLOW, STATUS,
+    bolt_named, bolts, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host,
+    Refused, FOLLOW, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v5, Event};
@@ -160,7 +160,7 @@ pub enum Dropping<'a> {
 
 /// Drops the work that `given` names, of `repository` where one is given,
 /// with each unit that goes with it, signed by the key `key`, else by the
-/// key of Rollway's settings.
+/// key that timber names.
 pub async fn drop(
     host: &mut Host,
     given: Dropping<'_>,
@@ -248,6 +248,7 @@ pub async fn drop(
 
     let mut args = event.args();
     args["key"] = json!(sign::fingerprint(signer.public_key()));
+    signing::put_touch(&mut args, signer.public_key());
     let time = time_of_day((host.clock)(), host.offset);
     if reached == Reached::Waits {
         let act = format!("The drop of {named}, of {time},");
@@ -380,9 +381,10 @@ async fn goes_on(host: &Host, answer: Answer) -> Written {
 }
 
 /// The person who asks for a retry: the member whom the drive's ledger holds
-/// the key of Rollway's settings for (who-signed-is-read-from-the-key).
+/// the key for that timber names, which signs nothing
+/// (who-signed-is-read-from-the-key).
 async fn person(host: &Host) -> Result<String, Refused> {
-    let signer = policy::signer(host, "no one asks for the retry")?;
+    let signer = signing::named(host, "no one asks for the retry", "give --place <place id>")?;
     let key = signer.public_key();
     let ledger = host.store.ledger().await;
     ledger::member(&*ledger, key, "give --place to ask as a place").map_err(Refused::Words)
@@ -406,6 +408,8 @@ mod tests {
     use crate::commands::Outcome;
     use crate::ledger::given::member_of;
     use crate::sign::soft::{Made, SoftKeys};
+    use crate::sign::PublicKey;
+    use crate::timber::script::Script;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -527,8 +531,8 @@ mod tests {
         });
     }
 
-    /// The retry of a person names the member of the key of Rollway's
-    /// settings, which signs nothing, and is refused where the ledger holds
+    /// The retry of a person names the member of the key that timber names,
+    /// which signs nothing, and is refused where the ledger holds
     /// the key for no member. An agent with no place's id is refused.
     #[test]
     fn who_asks_for_a_retry() {
@@ -538,22 +542,16 @@ mod tests {
             let nobody = Session::Place(None);
             let refused = retry(&mut host, &nobody, "second", None, None).await;
             assert!(matches!(refused, Err(Refused::InvalidInput(_))));
-            let folder = kit.state().join("config");
-            std::fs::create_dir_all(folder.join("rollway")).unwrap();
-            let set = |key: &Path| {
-                let settings = format!("[key]\npath = {:?}\n", key.to_str().unwrap());
-                std::fs::write(folder.join("rollway/config.toml"), settings).unwrap();
-            };
-            host.vars.xdg_config_home = Some(folder.clone());
+            let timber = Script::default();
+            host.timber = Box::new(timber.clone());
             // The ledger holds the first four keys that a test makes.
             let keys = SoftKeys::default();
             let paths = (1..=5).map(|seed| kit.state().join(format!("key-{seed}")));
             let paths: Vec<PathBuf> = paths.collect();
-            for path in &paths {
-                keys.make(path, Made::Ed25519Sk);
-            }
+            let made = paths.iter().map(|path| keys.make(path, Made::Ed25519Sk));
+            let made: Vec<PublicKey> = made.collect();
             let of_a_member = std::mem::replace(&mut host.keys, Box::new(keys));
-            set(&paths[4]);
+            timber.names(&paths[4], &made[4]);
             let refused = retry(&mut host, &Session::Person, "second", None, None).await;
             let Err(Refused::Words(why)) = refused else {
                 panic!("a key of no member asked for the retry");
@@ -561,7 +559,7 @@ mod tests {
             assert!(why.contains("for no member"), "{why}");
 
             host.keys = of_a_member;
-            set(&key);
+            timber.names(&key, &made[0]);
             let asked = retry(&mut host, &Session::Person, "second", None, None).await;
             let answer = asked.unwrap().returned();
             assert_eq!(answer.json["member"], member_of(1));

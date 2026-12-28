@@ -2,7 +2,7 @@
 //! the key counts for it: Rollway reads the member from the key, never from
 //! its settings, an option or the act's own words
 //! (who-signed-is-read-from-the-key;
-//! rollway-keeps-the-members-key-in-its-own-settings;
+//! rollway-signs-with-the-key-that-timber-names;
 //! timbers-ledger-is-one-object-for-each-account).
 //!
 //! A drive that an account names has the account's ledger. Rollway opens a
@@ -14,13 +14,18 @@
 //! domain of its ledger, that of its first entry, in Rollway's data folder,
 //! and a ledger of another domain is not read.
 //!
-//! A drive that no account names has the ledger of its own host, which
-//! Rollway does not read yet. So the ledger of such a drive holds no key, and
-//! says what is missing, and no act of a member counts there. No key of
-//! Rollway's settings stands in for it: whoever writes the settings would then
-//! say whose yes counts.
+//! A drive that no account names has the ledger of its own computer, which
+//! timber alone opens. Rollway asks timber for its entries at each read,
+//! judges them through weir's reader, and keeps none
+//! (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+//! It keeps the ledger's domain for each drive, and how far it last took the
+//! ledger, and refuses one that does not go on from there. The ledger holds
+//! one person, its owner, whose plain SSH key counts too, and a machine's key
+//! signs no person's act. Where the computer has no ledger, no act of a member
+//! counts, and no setting stands in for it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,13 +33,14 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use rollway_rules::counted::{self, Checked, Holder, Place, StoreHead, Unsure};
+use rollway_rules::counted::{self, a_machines, Checked, Holder, Keys, Place, StoreHead, Unsure};
 use rollway_rules::Standing;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
-use weir_ledger::{At, Principal, Words};
+use weir_ledger::{At, HeadAt, Held, Known, LogEntry, Principal, Words};
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
 use weir_resident::sync::Attached;
@@ -46,9 +52,11 @@ use crate::store::cloud::Wait;
 use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
+use crate::timber::{Answer, Ask, Question};
 
-/// Why the ledger of a drive that no account names holds no key.
-pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, which `timber init` makes, and Rollway does not read that one yet";
+/// Why no act counts on a drive that no account names, on a computer that has
+/// no ledger of its own.
+pub const NO_LEDGER: &str = "no account of this computer names the drive, so its ledger is this computer's own, and it has none yet: make it with `timber init --key <file>`, where <file> is your SSH key";
 
 /// The domain of the origin of each head that the cloud signs.
 const HEADS_DOMAIN: &str = "boomdrive.dev";
@@ -59,6 +67,22 @@ const HEADS_WORD: &str = "boomdrive";
 /// The folder of Rollway's data folder that holds the domain of each drive's
 /// ledger, in a file of the drive's store's name.
 const DOMAINS: &str = "ledgers";
+
+/// The folder of [`DOMAINS`] that holds what Rollway keeps of this computer's
+/// own ledger: its domain for each drive that counts by it, in a file of the
+/// drive's store's name, and [`LAST`].
+const OWN: &str = "own";
+
+/// The file of [`OWN`] that holds how far the computer's own ledger was last
+/// taken: its domain, its size and its root.
+const LAST: &str = "last.json";
+
+/// What the person does where the computer's own ledger is not the one that
+/// Rollway took before.
+const RESTORE: &str = "restore timber's data folder from its backup";
+
+/// What the person does where a drive's ledger is of another account.
+const MOVED: &str = "remove that file only where the drive moved to another account";
 
 /// How long a take of a head waits for the copy to hold it.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -112,6 +136,37 @@ pub trait Ledger: Send + Sync {
         None
     }
 
+    /// Whether this is a computer's own ledger, which takes the plain SSH key
+    /// of its owner.
+    fn is_own(&self) -> bool {
+        false
+    }
+
+    /// The machine that `key` is or was of, in a computer's own ledger.
+    fn machine(&self, _key: &PublicKey) -> Option<String> {
+        None
+    }
+
+    /// Checks all of an event but its signature, which `key` is yet to make,
+    /// as the rules do ([`counted::follows`]).
+    fn follows(
+        &self,
+        standing: &Standing,
+        name: &str,
+        args: &Value,
+        place: &Place,
+        key: &PublicKey,
+    ) -> Checked {
+        let holders = |key: &PublicKey| self.holder(key);
+        let machines = |key: &PublicKey| self.machine(key);
+        let keys = if self.is_own() {
+            Keys::of_computer(&holders, &machines)
+        } else {
+            Keys::of_account(&holders)
+        };
+        counted::follows(standing, name, args, place, key, keys)
+    }
+
     /// Checks an event of the drive's store as the rules do
     /// ([`counted::checked`]). The product has no other check; a test of the
     /// tables alone gives its own.
@@ -122,7 +177,14 @@ pub trait Ledger: Send + Sync {
         args: &Value,
         place: &Place,
     ) -> Option<Checked> {
-        counted::checked(standing, name, args, place, &|key| self.holder(key))
+        let holders = |key: &PublicKey| self.holder(key);
+        let machines = |key: &PublicKey| self.machine(key);
+        let keys = if self.is_own() {
+            Keys::of_computer(&holders, &machines)
+        } else {
+            Keys::of_account(&holders)
+        };
+        counted::checked(standing, name, args, place, keys)
     }
 }
 
@@ -204,6 +266,35 @@ impl Ledger for Unread {
             "No answer counts on this drive now, as its ledger does not read: {}.",
             self.0
         ))
+    }
+}
+
+/// This computer's own ledger, where it does not read, with why. A plain SSH
+/// key can be its owner's, so nothing judges an act by one either.
+pub struct UnreadOwn(Unread);
+
+impl UnreadOwn {
+    /// The ledger that does not read for `why`.
+    pub fn new(why: String) -> UnreadOwn {
+        UnreadOwn(Unread(why))
+    }
+}
+
+impl Ledger for UnreadOwn {
+    fn named(&self) -> String {
+        self.0.named()
+    }
+
+    fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String> {
+        self.0.holder(key)
+    }
+
+    fn unread(&self) -> Option<String> {
+        self.0.unread()
+    }
+
+    fn is_own(&self) -> bool {
+        true
     }
 }
 
@@ -299,9 +390,12 @@ impl Heads {
     }
 }
 
-/// An account's ledger, as the host's copy holds it up to its last head.
+/// A ledger that was read: an account's, as the host's copy holds it up to
+/// its last head, or this computer's own, as timber gave its entries.
 #[derive(Clone)]
-struct OfAccount {
+struct AsRead {
+    /// Whether it is this computer's own.
+    is_own: bool,
     ledger: Arc<weir_ledger::Ledger>,
     named: String,
     heads: Heads,
@@ -309,7 +403,7 @@ struct OfAccount {
     is_unanswered: bool,
 }
 
-impl Ledger for OfAccount {
+impl Ledger for AsRead {
     fn named(&self) -> String {
         format!("{}{}", self.named, self.heads.named())
     }
@@ -335,16 +429,34 @@ impl Ledger for OfAccount {
     }
 
     fn held_to(&self, roots: &BTreeMap<u64, TreeHash>) -> Option<Arc<dyn Ledger>> {
-        Some(Arc::new(OfAccount {
+        Some(Arc::new(AsRead {
             heads: self.heads.held_to(roots),
             ..self.clone()
         }))
     }
 
+    fn is_own(&self) -> bool {
+        self.is_own
+    }
+
+    fn machine(&self, key: &PublicKey) -> Option<String> {
+        let held = self.ledger.holder(key, At::Head).ok()?.value?;
+        match held.principal {
+            Principal::Machine(name) => Some(name),
+            Principal::Member(_) | Principal::Host(_) => None,
+        }
+    }
+
+    /// Of this computer's own ledger, whose one person is its owner, the
+    /// owner's keys alone are a member's
+    /// (a-local-trust-domain-holds-one-person-its-owner).
     fn holder(&self, key: &PublicKey) -> Result<Option<Holder>, String> {
         let answer = self.ledger.holder(key, At::Head);
         let answer = answer.map_err(|behind| behind.to_string())?;
+        let owner = self.ledger.owner();
+        let is_owners = |held: &Held| owner.as_ref() == Some(&held.principal);
         match (answer.value, answer.stale) {
+            (Some(held), _) if self.is_own && !is_owners(&held) => Ok(None),
             (Some(held), stop) => Ok(match held.principal {
                 Principal::Member(member) => Some(self.heads.holder(
                     member,
@@ -368,30 +480,35 @@ type LastRead = Arc<Mutex<Option<(Instant, Arc<dyn Ledger>)>>>;
 pub enum Source {
     /// The one that is given.
     Given(Arc<dyn Ledger>),
-    /// The ledger of the account of these that names the drive.
+    /// The ledger of the account of these that names the drive, or this
+    /// computer's own where none does, or where the accounts are unknown.
     Host {
-        accounts: Accounts,
+        accounts: Option<Accounts>,
+        /// timber, which alone opens the computer's own.
+        timber: Arc<dyn Ask>,
         /// The last read, with when it was.
         read: LastRead,
     },
 }
 
 impl Source {
-    /// The ledger of the account of `accounts` that names the drive.
-    pub fn host(accounts: Accounts) -> Source {
+    /// The ledger of the account of `accounts` that names the drive, else the
+    /// computer's own, which `timber` gives.
+    pub fn host(accounts: Option<Accounts>, timber: Arc<dyn Ask>) -> Source {
         Source::Host {
             accounts,
+            timber,
             read: Arc::default(),
         }
     }
 
-    /// The ledger of a host that holds no copy of one.
+    /// The ledger of a computer that has none.
     pub fn none() -> Source {
-        Source::Given(Arc::new(Unread(NO_LEDGER.to_owned())))
+        Source::Given(Arc::new(UnreadOwn::new(NO_LEDGER.to_owned())))
     }
 
-    /// The ledger of `drive`, whose copy lies in Rollway's `folders` and
-    /// opens with `build`, trying again for up to `held_for` while another
+    /// The ledger of `drive`. An account's copy lies in Rollway's `folders`
+    /// and opens with `build`, trying again for up to `held_for` while another
     /// process holds it, and waits for the cloud's newest head as `wait` says.
     pub async fn read(
         &self,
@@ -401,20 +518,29 @@ impl Source {
         held_for: Duration,
         wait: Wait,
     ) -> Arc<dyn Ledger> {
-        let (accounts, kept) = match self {
+        let (accounts, timber, kept) = match self {
             Source::Given(ledger) => return ledger.clone(),
-            Source::Host { accounts, read } => (accounts, read),
+            Source::Host {
+                accounts,
+                timber,
+                read,
+            } => (accounts.as_ref(), timber, read),
         };
         let last = kept.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some((_, ledger)) = last.filter(|(at, _)| at.elapsed() < READ_AGAIN) {
             return ledger;
         }
-        let ledger: Arc<dyn Ledger> = match accounts.ledger_of(drive) {
-            None => Arc::new(Unread(NO_LEDGER.to_owned())),
+        let attached = accounts.and_then(|accounts| accounts.ledger_of(drive));
+        let ledger: Arc<dyn Ledger> = match attached {
+            None => match of_computer(&folders.data, drive, &**timber, &words()) {
+                Ok(ledger) => Arc::new(ledger),
+                Err(why) => Arc::new(UnreadOwn::new(why)),
+            },
             Some(attached) => {
+                let is_synced = accounts.and_then(|accounts| accounts.naming(drive));
                 let store = Store {
                     drive,
-                    is_synced: accounts.naming(drive).is_some(),
+                    is_synced: is_synced.is_some(),
                     wait,
                 };
                 match of_account(folders, store, build, attached, &words(), held_for).await {
@@ -456,7 +582,7 @@ async fn of_account(
     attached: Attached,
     words: &Words,
     held_for: Duration,
-) -> Result<OfAccount, String> {
+) -> Result<AsRead, String> {
     let attachment = match weir_attach::read_attachment(&attached.host_toml) {
         Ok(Some(attachment)) => attachment,
         Ok(None) => {
@@ -492,7 +618,7 @@ async fn of_account(
             let _ = copy.shut().await;
             let domain = folders.data.join(DOMAINS).join(store_id(store.drive));
             read.and_then(|read| {
-                hold_domain(&domain, read.ledger.domain())?;
+                hold_domain(&domain, read.ledger.domain(), MOVED)?;
                 Ok(read)
             })
             .map_err(unread)
@@ -507,8 +633,9 @@ async fn of_account(
 
 /// Holds the drive's ledger to the domain that `file` keeps, `domain` being
 /// that of the ledger as it reads: the first one read is kept, and any other
-/// is refused, since its keys are of other members.
-fn hold_domain(file: &Path, domain: Option<&str>) -> Result<(), String> {
+/// is refused, since its keys are of other members. `then` says what the
+/// person does.
+fn hold_domain(file: &Path, domain: Option<&str>, then: &str) -> Result<(), String> {
     let named = file.display();
     let kept = match std::fs::read_to_string(file) {
         Ok(kept) => kept,
@@ -540,7 +667,7 @@ fn hold_domain(file: &Path, domain: Option<&str>) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "it is of the domain {}, and the drive's ledger is of {kept}, as {named} keeps it; remove that file only where the drive moved to another account",
+        "it is of the domain {}, and the drive's ledger is of {kept}, as {named} keeps it; {then}",
         domain.unwrap_or("none")
     ))
 }
@@ -554,7 +681,7 @@ async fn read_copy(
     host: &str,
     words: &Words,
     state: &Path,
-) -> Result<OfAccount, String> {
+) -> Result<AsRead, String> {
     // The last head stays where the cloud gives no newer one, and weir's read
     // says where the copy never took one. A head that was given and is not
     // the copy's says that the two do not agree, and then nothing says which
@@ -592,49 +719,240 @@ async fn read_copy(
         Err(error) => format!("{unread}: {error}"),
         Ok(_) => unread.to_string(),
     })?;
-    let keys: Vec<&str> = weir_ledger::spoken()
-        .names
-        .iter()
-        .copied()
-        .filter(|name| name.contains("Key"))
-        .collect();
+    let names = weir_ledger::spoken().names.iter().copied();
+    let keys: Vec<&str> = names.filter(|name| is_of_a_key(name)).collect();
     let size = ledger.head().size;
     let events = copy.events(&keys).map_err(|error| error.to_string())?;
     let numbers = events
         .iter()
         .filter_map(|event| u64::try_from(event.number).ok());
     let last_key = numbers.filter(|number| *number <= size).max();
-    // The key events that a stop hides are not read, so it names the read too.
-    let stop = ledger.stop();
-    let stop = stop.map(|stop| format!(", read up to entry {}", stop.number));
     let writer = (!store.is_synced).then_some(host);
     let is_ours = |head: &&weir_ledger::StoreHead| {
         head.store == STORE && head.drive == store.drive.as_str() && head.host.as_deref() == writer
     };
+    Ok(AsRead {
+        as_last_read,
+        is_unanswered,
+        ..as_read(ledger, copy.id(), last_key.unwrap_or_default(), is_ours)
+    })
+}
+
+/// Whether the entry of the ledger named `name` makes, registers or revokes a
+/// key, and so can change whose a key is.
+fn is_of_a_key(name: &str) -> bool {
+    name.contains("Key") || name.contains("DomainMade")
+}
+
+/// The read `ledger` of the ledger `id`, whose last entry of a key is
+/// `last_key`, with those of its heads that `is_ours` takes as the store's.
+fn as_read(
+    ledger: weir_ledger::Ledger,
+    id: &str,
+    last_key: u64,
+    is_ours: impl Fn(&&weir_ledger::StoreHead) -> bool,
+) -> AsRead {
     let heads = ledger.heads().iter().filter(is_ours).map(|head| {
         let (entry, size) = (head.entry, head.size);
         (StoreHead { entry, size }, head.root.clone())
     });
-    Ok(OfAccount {
+    let heads = heads.collect();
+    // The key events that a stop hides are not read, so it names the read too.
+    let stop = ledger.stop();
+    let stop = stop.map(|stop| format!(", read up to entry {}", stop.number));
+    AsRead {
+        is_own: false,
         heads: Heads {
-            held: heads.collect(),
-            turns_at: match stop {
-                Some(_) => None,
-                None => Some(last_key.unwrap_or_default()),
-            },
+            held: heads,
+            turns_at: stop.is_none().then_some(last_key),
             unproved: BTreeSet::new(),
             ahead: BTreeSet::new(),
         },
-        named: format!(
-            "{} at entry {}{}",
-            copy.id(),
-            last_key.unwrap_or_default(),
-            stop.unwrap_or_default()
-        ),
+        named: format!("{id} at entry {last_key}{}", stop.unwrap_or_default()),
         ledger: Arc::new(ledger),
-        as_last_read,
-        is_unanswered,
+        as_last_read: None,
+        is_unanswered: false,
+    }
+}
+
+/// This computer's own ledger, whose entries `timber` gives and weir's reader
+/// judges by `words`, for the store of `drive`, or why it does not read
+/// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+///
+/// What Rollway took of it before lies in the data folder `data`, and is read
+/// before timber is asked, so that an answer is never held to a later one. It
+/// is kept only of a read that is whole. Where anything is kept, "there is
+/// none" says that the ledger is lost, and never that there was none.
+fn of_computer(
+    data: &Path,
+    drive: &DriveId,
+    timber: &dyn Ask,
+    words: &Words,
+) -> Result<AsRead, String> {
+    let ledgers = data.join(DOMAINS);
+    let of_an_account = ledgers.join(store_id(drive));
+    if of_an_account.exists() {
+        return Err(format!(
+            "no account of this computer names the drive now, and its ledger was an account's, as {} keeps it: attach this computer to that account again; remove that file only where the drive left the account for good",
+            of_an_account.display()
+        ));
+    }
+    let own = ledgers.join(OWN);
+    let (of_drive, last) = (own.join(store_id(drive)), own.join(LAST));
+    let known = known(&of_drive, &last)?;
+    let value = match (timber.ask(Question::Ledger), &known) {
+        (Answer::Given(value), _) => value,
+        (Answer::Absent(_), Known::Nothing) => return Err(NO_LEDGER.to_owned()),
+        (Answer::Absent(why), Known::Domain(domain) | Known::Last { domain, .. }) => {
+            return Err(format!(
+                "this computer's own ledger, {domain}, by which the drive's acts count, is lost: timber finds none now ({why}); {RESTORE}"
+            ))
+        }
+        (Answer::Unread(why), _) => {
+            return Err(format!("this computer's own ledger does not read: {why}"))
+        }
+    };
+    let entries: Vec<LogEntry> =
+        serde_json::from_value(value["entries"].clone()).map_err(|error| {
+            format!("timber's answer with this computer's own ledger does not read: {error}")
+        })?;
+    let of_keys = entries.iter().filter(|entry| is_of_a_key(&entry.name));
+    let of_keys: Vec<u64> = of_keys.map(|entry| entry.number).collect();
+    let ledger = weir_ledger::Ledger::read_entries(entries, &known, words).map_err(refused)?;
+    let head = ledger.head();
+    let domain = ledger.domain().unwrap_or_default().to_owned();
+    hold_domain(&of_drive, Some(&domain), RESTORE).map_err(|why| {
+        format!("another ledger stands in the place of this computer's own: {why}")
+    })?;
+    keep_last(&last, &domain, &head)?;
+    let last_key = of_keys.into_iter().filter(|number| *number <= head.size);
+    let last_key = last_key.max().unwrap_or_default();
+    // weir's reader counts a head only by the key of a machine that this
+    // ledger holds, and the store's own tree proves it.
+    let is_ours =
+        |head: &&weir_ledger::StoreHead| head.store == STORE && head.drive == drive.as_str();
+    let id = format!("own ledger {domain}");
+    Ok(AsRead {
+        is_own: true,
+        ..as_read(ledger, &id, last_key, is_ours)
     })
+}
+
+/// Why this computer's own ledger is refused, in words that say which of the
+/// ways it went wrong.
+fn refused(unread: weir_ledger::Unread) -> String {
+    match unread {
+        weir_ledger::Unread::AnotherDomain { pinned, found } => format!(
+            "another ledger stands in the place of this computer's own: its first entry is {}, and the drive's acts count by the ledger that begins with {pinned}; {RESTORE}",
+            found.as_deref().unwrap_or("none")
+        ),
+        weir_ledger::Unread::NotFromLast {
+            last,
+            size,
+            root: None,
+        } => format!(
+            "the end of this computer's own ledger was cut: it has {size} entries, and Rollway took {} of it before; {RESTORE}",
+            last.size
+        ),
+        weir_ledger::Unread::NotFromLast { last, .. } => format!(
+            "an entry of this computer's own ledger was changed, among the first {} that Rollway took before; {RESTORE}",
+            last.size
+        ),
+        unread => format!("this computer's own ledger does not read: {unread}"),
+    }
+}
+
+/// How far this computer's own ledger was last taken, as [`LAST`] holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastTaken {
+    /// The digest of its first entry.
+    domain: String,
+    /// The number of its entries.
+    size: u64,
+    /// The root of its tree over them.
+    root: String,
+}
+
+/// What Rollway knows of this computer's own ledger before it reads it: how
+/// far it last took it, by the file `last`, else the domain that the drive's
+/// file `of_drive` keeps, else nothing.
+fn known(of_drive: &Path, last: &Path) -> Result<Known, String> {
+    if let Some(taken) = last_taken(last)? {
+        let root = TreeHash::parse(&taken.root)
+            .map_err(|error| format!("{} does not read: {error}", last.display()))?;
+        return Ok(Known::Last {
+            domain: taken.domain,
+            head: HeadAt {
+                size: taken.size,
+                root,
+            },
+        });
+    }
+    match std::fs::read_to_string(of_drive) {
+        Ok(domain) => Ok(Known::Domain(domain.trim().to_owned())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Known::Nothing),
+        Err(error) => Err(format!("{} does not read: {error}", of_drive.display())),
+    }
+}
+
+/// What the file `last` holds, or none where there is no file.
+fn last_taken(last: &Path) -> Result<Option<LastTaken>, String> {
+    match std::fs::read(last) {
+        Ok(text) => serde_json::from_slice(&text)
+            .map(Some)
+            .map_err(|error| format!("{} does not read: {error}", last.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{} does not read: {error}", last.display())),
+    }
+}
+
+/// Keeps in the file `last` that this computer's own ledger, of `domain`, was
+/// taken up to `head`. It never goes back: where another process took more of
+/// the same ledger meanwhile, that stands, and where one took another ledger,
+/// this one is refused.
+fn keep_last(last: &Path, domain: &str, head: &HeadAt) -> Result<(), String> {
+    let unkept = |error: io::Error| {
+        format!(
+            "{} does not keep how far this computer's own ledger was taken: {error}",
+            last.display()
+        )
+    };
+    let folder = last.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder).map_err(unkept)?;
+    // The lock goes with the file's handle.
+    let lock = File::create(last.with_extension("lock")).map_err(unkept)?;
+    lock.lock().map_err(unkept)?;
+    if let Some(taken) = last_taken(last)? {
+        if taken.domain != domain {
+            return Err(refused(weir_ledger::Unread::AnotherDomain {
+                pinned: taken.domain,
+                found: Some(domain.to_owned()),
+            }));
+        }
+        if taken.size == head.size && taken.root != head.root.to_string() {
+            return Err(refused(weir_ledger::Unread::NotFromLast {
+                last: *head,
+                size: taken.size,
+                root: Some(head.root),
+            }));
+        }
+        if taken.size >= head.size {
+            return Ok(());
+        }
+    }
+    let taken = LastTaken {
+        domain: domain.to_owned(),
+        size: head.size,
+        root: head.root.to_string(),
+    };
+    let keep = || {
+        let mut beside = tempfile::NamedTempFile::new_in(folder)?;
+        serde_json::to_writer(&mut beside, &taken)?;
+        beside.as_file().sync_all()?;
+        beside.persist(last).map_err(|error| error.error)
+    };
+    keep().map(|_| ()).map_err(unkept)
 }
 
 /// The member for whom `ledger` holds `key` now, or why none is read. Each
@@ -661,9 +979,10 @@ pub fn member(ledger: &dyn Ledger, key: &PublicKey, then: &str) -> Result<String
             "the drive's ledger revoked the key {fingerprint} of {}; {then}",
             holder.member
         )),
-        Ok(None) => Err(format!(
-            "the drive's ledger holds the key {fingerprint} for no member; {then}"
-        )),
+        Ok(None) => Err(match ledger.machine(key) {
+            Some(machine) => format!("{}; {then}", a_machines(&fingerprint, &machine)),
+            None => format!("the drive's ledger holds the key {fingerprint} for no member; {then}"),
+        }),
         Err(why) => Err(format!(
             "{why}, so it reads no member for the key {fingerprint}; {then}"
         )),
@@ -781,17 +1100,160 @@ pub(crate) mod given {
             if args["signature"] == SIGNATURE {
                 return None;
             }
-            counted::checked(standing, name, args, place, &|key| self.holder(key))
+            let holders = |key: &PublicKey| self.holder(key);
+            counted::checked(standing, name, args, place, Keys::of_account(&holders))
         }
+    }
+}
+
+/// A computer's own ledger of a test, whose every key is a plain one that the
+/// test makes, so no signature of it marks a touch. The messages are built
+/// here from the lines of the ledger's schema.
+#[cfg(test)]
+pub(crate) mod own {
+    use super::*;
+    use crate::sign::soft::{Made, SoftKey};
+
+    /// The machine whose key a test's ledger holds.
+    pub(crate) const MACHINE: &str = "deploy";
+
+    /// The plain key of the seed `seed`.
+    pub(crate) fn plain(seed: u8) -> SoftKey {
+        SoftKey::new(Made::Plain, seed)
+    }
+
+    fn line(key: &SoftKey) -> String {
+        key.public_key().to_openssh().unwrap()
+    }
+
+    /// The entries of a computer's own ledger.
+    #[derive(Clone)]
+    pub(crate) struct Log {
+        entries: Vec<LogEntry>,
+        /// The digest of the last entry of the owner's keys.
+        last: String,
+    }
+
+    impl Log {
+        /// The ledger that `owner` makes.
+        pub(crate) fn made(owner: &SoftKey) -> Log {
+            let mut log = Log {
+                entries: Vec::new(),
+                last: String::new(),
+            };
+            let at = "2026-12-14T09:00:00Z";
+            let signature = sign(owner, &["domain-made", &line(owner), at]);
+            let args = json!({"key": line(owner), "signature": signature, "at": at});
+            log.push("v4.LocalDomainMade", args);
+            log.last = log.digest(1);
+            log
+        }
+
+        fn push(&mut self, name: &str, args: Value) {
+            let parent = self.entries.len() as u64;
+            self.entries.push(LogEntry {
+                number: parent + 1,
+                parent,
+                name: name.to_owned(),
+                args,
+                client: "timber".to_owned(),
+                session: "s1".to_owned(),
+            });
+        }
+
+        fn digest(&self, entry: usize) -> String {
+            format!("sha256:{}", weir_tree::leaf(&self.entries[entry - 1]))
+        }
+
+        /// The id of the ledger, which is its owner's too.
+        pub(crate) fn domain(&self) -> String {
+            self.digest(1)
+        }
+
+        /// The number of its entries and the digest of the last.
+        fn read(&self) -> (usize, String) {
+            (self.entries.len(), self.digest(self.entries.len()))
+        }
+
+        /// The same ledger with the key `key` of [`MACHINE`] too, signed by
+        /// `owner`.
+        pub(crate) fn with_machine(mut self, key: &SoftKey, owner: &SoftKey) -> Log {
+            let (size, head) = self.read();
+            let (domain, of_size) = (self.domain(), size.to_string());
+            let signature = sign(
+                owner,
+                &[
+                    "machine-registered",
+                    &domain,
+                    MACHINE,
+                    &line(key),
+                    "",
+                    "",
+                    &of_size,
+                    &head,
+                    &domain,
+                ],
+            );
+            let args = json!({
+                "machine": MACHINE, "key": line(key), "size": size, "head": head,
+                "by": domain, "signature": signature, "at": "2026-12-14T10:00:00Z",
+            });
+            self.push("v2.MachineKeyRegistered", args);
+            self
+        }
+
+        /// The change `kind` of the owner's key `key`, signed by `signer`.
+        fn change(&self, kind: &str, key: &SoftKey, signer: &SoftKey) -> Value {
+            let (size, head) = self.read();
+            let (domain, of_size) = (self.domain(), size.to_string());
+            let lines = [kind, &domain, &line(key), &self.last, &of_size, &head];
+            json!({
+                "key": line(key), "previous": self.last, "size": size, "head": head,
+                "signature": sign(signer, &lines), "at": "2026-12-14T11:00:00Z",
+            })
+        }
+
+        /// The same ledger with the owner's key `key` too, signed by `owner`.
+        pub(crate) fn with_key(mut self, key: &SoftKey, owner: &SoftKey) -> Log {
+            let mut args = self.change("owner-registered", key, owner);
+            args["possession"] = json!(sign(key, &["holds", &self.domain(), &line(key)]));
+            self.push("v4.LocalOwnerKeyRegistered", args);
+            self.last = self.digest(self.entries.len());
+            self
+        }
+
+        /// The same ledger with the owner's key `key` revoked by `owner`.
+        pub(crate) fn without_key(mut self, key: &SoftKey, owner: &SoftKey) -> Log {
+            let args = self.change("owner-revoked", key, owner);
+            self.push("v4.LocalOwnerKeyRevoked", args);
+            self.last = self.digest(self.entries.len());
+            self
+        }
+
+        /// timber's answer with the ledger's entries.
+        pub(crate) fn given(&self) -> Answer {
+            Answer::Given(json!({"store": "ledger_local", "entries": self.entries}))
+        }
+    }
+
+    /// `key`'s signature, as the ledger's keys are signed, over the message of
+    /// `lines`.
+    fn sign(key: &SoftKey, lines: &[&str]) -> String {
+        let lines = ["timber-key/1"].iter().chain(lines);
+        let message: String = lines.map(|line| format!("{line}\n")).collect();
+        key.sign("timber-key", message.as_bytes())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::given::Given;
+    use super::own::{plain, Log, MACHINE};
     use super::*;
+    use crate::drive::local;
     use crate::sign::soft::{Made, SoftKey};
     use crate::store::open::tests::{build, folders};
+    use crate::timber::script::Script;
     use weir_resident::kit::cloud::DOMAIN;
     use weir_resident::kit::{self, Cloud, Setup};
 
@@ -801,7 +1263,7 @@ mod tests {
     fn a_drive_keeps_the_domain_of_its_ledger() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("ledgers/rollway_d1");
-        assert_eq!(hold_domain(&file, None), Ok(()));
+        assert_eq!(hold_domain(&file, None, MOVED), Ok(()));
         assert!(!file.exists());
         for (domain, holds) in [
             (Some("sha256:a"), true),
@@ -809,7 +1271,8 @@ mod tests {
             (Some("sha256:b"), false),
             (None, false),
         ] {
-            assert_eq!(hold_domain(&file, domain).is_ok(), holds, "{domain:?}");
+            let held = hold_domain(&file, domain, MOVED);
+            assert_eq!(held.is_ok(), holds, "{domain:?}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "sha256:a\n");
         }
     }
@@ -951,6 +1414,154 @@ mod tests {
             assert!(refused.contains(kept.trim()), "{refused}");
             std::fs::write(&file, kept).unwrap();
             assert!(read().await.is_ok());
+        });
+    }
+
+    /// The read of the computer's own ledger for the drive `local`, which
+    /// timber answers with `answer`, by what the data folder `data` keeps.
+    fn read_own(data: &Path, answer: Answer) -> Result<AsRead, String> {
+        let timber = Script::default();
+        timber.ledger(answer);
+        of_computer(data, &local(), &timber, &words())
+    }
+
+    /// This computer's own ledger, of plain keys alone: its owner's keys are of
+    /// its one member, whose id is the ledger's. A machine's key is of no
+    /// member, by its name, nor is a key that the ledger lacks. A key that the
+    /// owner revoked counts for no act that no head holds.
+    #[test]
+    fn a_computers_own_ledger() {
+        let data = tempfile::tempdir().unwrap();
+        let (owner, second, machine) = (plain(1), plain(2), plain(3));
+        let log = Log::made(&owner).with_machine(&machine, &owner);
+        let ledger = read_own(data.path(), log.given()).unwrap_or_else(|why| panic!("{why}"));
+        let stands = |ledger: &AsRead, key: &SoftKey| {
+            let held = ledger.holder(&key.public_key()).unwrap();
+            held.map(|held| (held.member, held.after, held.until))
+        };
+        assert!(ledger.is_own());
+        assert_eq!(stands(&ledger, &owner), Some((log.domain(), 0, None)));
+        assert_eq!(stands(&ledger, &machine), None);
+        assert_eq!(stands(&ledger, &second), None);
+        assert_eq!(
+            ledger.machine(&machine.public_key()).as_deref(),
+            Some(MACHINE)
+        );
+        assert_eq!(ledger.machine(&owner.public_key()), None);
+        let refused = member(&ledger, &machine.public_key(), "stop").unwrap_err();
+        assert!(refused.contains("of the machine deploy"), "{refused}");
+        assert!(!ledger.named().contains('\''), "{}", ledger.named());
+
+        let log = log.with_key(&second, &owner).without_key(&owner, &second);
+        let later = read_own(data.path(), log.given()).unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(stands(&later, &owner), Some((log.domain(), 0, Some(0))));
+        assert_eq!(stands(&later, &second), Some((log.domain(), 0, None)));
+        assert_ne!(later.named(), ledger.named());
+    }
+
+    /// Once Rollway took this computer's own ledger, it takes one alone that
+    /// goes on from there. Each other answer is refused in words that say what
+    /// happened, and changes nothing that is kept. A drive that never read the
+    /// ledger is told so too.
+    #[test]
+    fn a_ledger_that_does_not_go_on_from_the_last() {
+        let data = tempfile::tempdir().unwrap();
+        let (owner, other) = (plain(1), plain(2));
+        let shorter = Log::made(&owner).with_machine(&plain(3), &owner);
+        let whole = shorter.clone().with_key(&other, &owner);
+        let changed = Log::made(&owner)
+            .with_machine(&plain(4), &owner)
+            .with_key(&other, &owner);
+        let another = Log::made(&other).with_machine(&plain(3), &other);
+        for log in [&shorter, &whole] {
+            read_own(data.path(), log.given()).unwrap_or_else(|why| panic!("{why}"));
+        }
+        let cases = [
+            (shorter.given(), "was cut: it has 2 entries"),
+            (changed.given(), "was changed, among the first 3"),
+            (another.given(), "another ledger stands in the place"),
+            (Answer::Absent("it has none".to_owned()), "is lost"),
+            (
+                Answer::Unread("timber is gone".to_owned()),
+                "timber is gone",
+            ),
+        ];
+        for (answer, says) in cases {
+            for drive in ["local", "7c9e6679-7425-40de-944b-e07fc1f90ae7"] {
+                let timber = Script::default();
+                timber.ledger(answer.clone());
+                let drive = DriveId::new(drive).unwrap();
+                let refused = of_computer(data.path(), &drive, &timber, &words());
+                let refused = refused.err().unwrap();
+                assert!(refused.contains(says), "{says}: {refused}");
+                assert!(!refused.contains("timber init"), "{refused}");
+            }
+            assert!(read_own(data.path(), whole.given()).is_ok(), "{says}");
+        }
+
+        // The drive's own file holds the ledger's domain by itself.
+        std::fs::remove_file(data.path().join("ledgers/own/last.json")).unwrap();
+        let refused = read_own(data.path(), another.given()).err().unwrap();
+        assert!(refused.contains("another ledger stands"), "{refused}");
+        let refused = read_own(data.path(), Answer::Absent(String::new()));
+        assert!(refused.err().unwrap().contains("is lost"));
+    }
+
+    /// Where Rollway took no ledger of this computer before, timber's `absent`
+    /// says that there is none, with the command that makes it, and any other
+    /// answer that gives none never says so. Nothing is kept of either.
+    #[test]
+    fn a_computer_with_no_ledger() {
+        let data = tempfile::tempdir().unwrap();
+        let none = read_own(data.path(), Answer::Absent("it has none".to_owned()));
+        assert_eq!(none.err().unwrap(), NO_LEDGER);
+        assert!(NO_LEDGER.contains("timber init --key <file>"));
+        for answer in [
+            Answer::Unread("timber is too old".to_owned()),
+            Answer::Given(json!({"entries": "none"})),
+            Answer::Given(json!({"entries": []})),
+        ] {
+            let refused = read_own(data.path(), answer).err().unwrap();
+            assert!(refused.contains("does not read"), "{refused}");
+            assert!(!refused.contains("timber init"), "{refused}");
+        }
+        assert!(!data.path().join(DOMAINS).exists());
+    }
+
+    /// A drive that counted by an account's ledger does not count by the
+    /// computer's own once no account names it, and one that an account names
+    /// asks timber for nothing.
+    #[test]
+    fn a_drive_of_an_account_and_the_computers_own_ledger() {
+        kit::run(Setup::default(), |kit| async move {
+            let timber = Script::default();
+            let log = Log::made(&plain(1));
+            timber.ledger(log.given());
+            let folders = folders(&kit);
+            let accounts = crate::store::open::tests::accounts(&kit.state().join("accounts"));
+            let of_an_account = [("local", crate::store::open::tests::ROLLWAYS)];
+            crate::store::open::tests::attach(accounts.folder(), "a", &of_an_account);
+            let read = |accounts| {
+                let source = Source::host(accounts, Arc::new(timber.clone()));
+                let (folders, build) = (folders.clone(), build());
+                async move {
+                    let (drive, wait) = (local(), Wait::None);
+                    let read = source.read(&folders, &drive, &build, Duration::ZERO, wait);
+                    read.await
+                }
+            };
+            assert!(!read(Some(accounts)).await.is_own());
+            assert_eq!(timber.asked(), 0);
+
+            let own = read(None).await;
+            assert_eq!(timber.asked(), 1);
+            assert!(own.holder(&plain(1).public_key()).unwrap().is_some());
+
+            let file = folders.data.join(DOMAINS).join(store_id(&local()));
+            std::fs::write(&file, "sha256:an-accounts\n").unwrap();
+            let refused = read(None).await.holder(&plain(1).public_key()).unwrap_err();
+            assert!(refused.contains("was an account's"), "{refused}");
+            assert!(refused.contains(&file.display().to_string()), "{refused}");
         });
     }
 

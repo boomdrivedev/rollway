@@ -1,8 +1,8 @@
 //! The settings' table of cases: each case of `tests/settings/` is `HOME`,
 //! `XDG_CONFIG_HOME` and the text of Rollway's settings file, or none
 //! where there is no file, `{ "home", "xdg_config_home", "text" }`, and its
-//! snapshot under `snapshots/` holds the key that the settings name, with
-//! its passphrase program, or that they name none, or the refusal's words
+//! snapshot under `snapshots/` holds that the file has no setting, or the
+//! refusal's words, since Rollway takes none
 //! (wrong-input-is-one-table-of-cases-for-each-input). No case reads a
 //! file: the case gives the file's text.
 
@@ -20,8 +20,8 @@ struct Case {
     text: Option<String>,
 }
 
-/// What a case gives: the file that the settings are read from, then the
-/// key and its passphrase program, `no key`, or `refused` and why.
+/// What a case gives: the file that the settings are read from, then
+/// `no setting`, or `refused` and why.
 fn answer(case: Case) -> String {
     let vars = Vars {
         home: case.home,
@@ -30,16 +30,9 @@ fn answer(case: Case) -> String {
     let Some(file) = settings::path(&vars) else {
         return "no settings file: neither XDG_CONFIG_HOME nor HOME is set".to_owned();
     };
-    let read = match settings::read(&file, case.text.as_deref(), &vars) {
-        Ok(None) => "no key".to_owned(),
-        Ok(Some(key)) => format!(
-            "key: {}\naskpass: {}",
-            key.path.display(),
-            key.askpass.map_or_else(
-                || "none".to_owned(),
-                |askpass| askpass.display().to_string()
-            )
-        ),
+    let text = case.text.as_deref();
+    let read = match text.map_or(Ok(()), |text| settings::read(&file, text)) {
+        Ok(()) => "no setting".to_owned(),
         Err(words) => format!("refused: {words}"),
     };
     format!("file: {}\n{read}", file.display())

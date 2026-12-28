@@ -1,7 +1,7 @@
 # member-answers Specification
 
 ## Purpose
-How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's security key and checked before Rollway records it, and which answers count.
+How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's own key and checked before Rollway records it, and which answers count.
 
 ## Requirements
 
@@ -110,7 +110,7 @@ Before the key is told or asked anything, Rollway SHALL check the answer's event
 - **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
 - **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
 
-### Requirement: The member's security key signs the answer
+### Requirement: The member's own key signs the answer
 
 The answer's `signature` SHALL be an armored SSH signature in the namespace `rollway`, made by `ssh-keygen -Y sign` with the member's key through weir's signing crate, `weir-sign`, over the RFC 8785 canonical JSON of the event's arguments without `signature`. Rollway SHALL hold no store while the key waits for its touch.
 
@@ -119,37 +119,60 @@ The answer's `signature` SHALL be an armored SSH signature in the namespace `rol
 - **WHEN** a member approves a proposal with a security key made in software
 - **THEN** the event's signature verifies by that key, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`
 
-### Requirement: The key comes from --key, else Rollway's settings
+### Requirement: The key comes from --key, else from timber
 
-The key SHALL be the private key file that `--key` names, else the `path` of the table `key` of Rollway's settings, `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`. Where the settings name `askpass`, the signing program SHALL get it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`. Each path SHALL be absolute or start with `~/`.
+The key SHALL be the private key file that `--key` names, else the file that timber names as the key that signs for the person on this computer, which Rollway asks as it asks for the ledger, by the command `timber keys signing --json` where the socket does not answer (`rollway-signs-with-the-key-that-timber-names@d5f190da9546`). Where the public half beside that file is not the key that timber names, the command SHALL be refused naming both fingerprints and the file, before any key signs.
 
-#### Scenario: The key and its passphrase program from the settings
+#### Scenario: The key that timber names
 
-- **WHEN** Rollway's settings hold `key = { path = "~/.ssh/id_ecdsa_sk", askpass = "/bin/askpass" }` with `HOME` set to `/h`, and a member approves with no `--key`
-- **THEN** the signing program is given `/h/.ssh/id_ecdsa_sk`, with `SSH_ASKPASS` set to `/bin/askpass` and `SSH_ASKPASS_REQUIRE` to `force`
+- **WHEN** timber names a key and its file, and a member approves with no `--key`
+- **THEN** the signing program is given that file
+
+#### Scenario: A file that is of another key
+
+- **WHEN** the file that timber names holds another key than the one that timber names, and a member approves with no `--key`
+- **THEN** the command is refused naming both fingerprints, no key is asked to sign, and nothing is written
 
 #### Scenario: No key
 
-- **WHEN** a member approves with no `--key`, and Rollway's settings name no key
-- **THEN** the command is refused naming `--key` and the settings file, and nothing is written
+- **WHEN** a member approves with no `--key`, and timber names no key
+- **THEN** the command is refused naming `--key` and `timber init --key <file>`, and nothing is written
 
-#### Scenario: Each kind of refusal of the settings
+### Requirement: Rollway has no settings
+
+Rollway SHALL take no setting from a file. Where a command that needs a person's key is given none, and the file `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`, holds a setting, the command SHALL be refused naming the file and the setting, before timber is asked. For the setting `key` the refusal SHALL name `timber init --key` with the path that the setting gives, and say to remove the setting. A file that is missing or holds no setting SHALL change nothing.
+
+#### Scenario: A file that names a key
+
+- **WHEN** the file holds `key = { path = "~/.ssh/id_ecdsa_sk" }`, and a member approves with no `--key`
+- **THEN** the command is refused naming the file and `timber init --key ~/.ssh/id_ecdsa_sk`, and nothing is written
+
+#### Scenario: Each kind of file
 
 - **WHEN** each case of the settings' table of cases, the variables and the file's text, is read
-- **THEN** each answer, the key that it names or the refusal's words, equals its snapshot
+- **THEN** each answer, that there is no setting or the refusal's words, equals its snapshot
 
-### Requirement: Only a security key signs an answer
+### Requirement: A plain key signs an answer only by a computer's own ledger
 
-Rollway SHALL read the key's public half from `<key>.pub`, and SHALL refuse a key that is not of the type `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`, naming its type, before it runs the signing program.
+Rollway SHALL read the key's public half from `<key>.pub`. On a drive that an account names it SHALL refuse a key that is not of the type `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`, naming its type, before it runs the signing program. By a computer's own ledger it SHALL take a plain SSH key too, whose signature has no user-presence flag to check.
 
-#### Scenario: A key that is no security key
+#### Scenario: A plain key on an account's drive
 
-- **WHEN** a member approves with `--key` naming a key whose public half is of the type `ssh-ed25519`
+- **WHEN** a member approves on a drive that an account names with `--key` naming a key whose public half is of the type `ssh-ed25519`
 - **THEN** the command is refused naming `ssh-ed25519`, no signing program runs, and nothing is written
+
+### Requirement: An act says where no touch signed it
+
+Before a plain SSH key signs, Rollway SHALL tell its holder that the key asks for no touch and signs at once. The JSON of an answer, of an approval, of a drop and of a start that such a key signed SHALL hold `touch` as false, and that of any other SHALL hold no `touch`. The act's signature holds the key, so every later reader can tell the same.
+
+#### Scenario: A yes by a plain key
+
+- **WHEN** a member approves with a plain SSH key that this computer's own ledger holds for its owner
+- **THEN** the key's holder is told before it signs that it asks for no touch, and the answer's JSON holds `touch` as false
 
 ### Requirement: Rollway checks the signature before it writes the answer
 
-Rollway SHALL check the answer's signature with weir-sign's check in the namespace `rollway`, and SHALL write the answer only where its signature is in the namespace `rollway`, hashed with SHA-512, by the key that was asked, verifies over the bytes that were signed, and has its user-presence flag set, so that a touch made it. Otherwise, or where the signing program fails, the command SHALL be refused, saying why in weir-sign's words or naming the key's type, and nothing SHALL be written.
+Rollway SHALL check the answer's signature with weir-sign's check in the namespace `rollway`, and SHALL write the answer only where its signature is in that namespace, hashed with SHA-512, by the key that was asked, verifies over the bytes that were signed, and has a security key's user-presence flag set, so that a touch made it. Otherwise, or where the signing program fails, the command SHALL be refused, saying why in weir-sign's words or naming the key's type, and nothing SHALL be written.
 
 #### Scenario: A signature with no user-presence flag
 
@@ -158,7 +181,7 @@ Rollway SHALL check the answer's signature with weir-sign's check in the namespa
 
 #### Scenario: A plain key's signature
 
-- **WHEN** a signature that a key of the type `ssh-ed25519` made is checked
+- **WHEN** a signature that a key of the type `ssh-ed25519` made is checked for a drive that an account names
 - **THEN** it is refused saying that a key of type `ssh-ed25519` signs without showing its person present
 
 #### Scenario: Each kind of refusal of a signature
@@ -201,7 +224,7 @@ An act SHALL become its member's last act only where it names this drive and nam
 
 ### Requirement: An answer counts only by its member's own signature
 
-An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash and the part's as they stand, or for a part's send back neither, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
+An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch unless a plain SSH key made it and the ledger is a computer's own, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash and the part's as they stand, or for a part's send back neither, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
 
 #### Scenario: A yes that is not the member's own
 
@@ -215,7 +238,7 @@ An answer SHALL count only where its signature verifies by weir-sign's check, sh
 
 #### Scenario: A drive whose ledger does not read
 
-- **WHEN** a member approves a proposal of the drive `local` on a host whose own ledger Rollway does not read, with the key that its settings name
+- **WHEN** a member approves a proposal of the drive `local` on a computer whose own ledger does not read
 - **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
 
 ### Requirement: A key that is no member's is sent to the drive's page

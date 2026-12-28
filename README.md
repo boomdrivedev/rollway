@@ -25,17 +25,17 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | Command | What it does |
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
-| `rollway start <kind> <owner/name> "<words>"` | One unit of any kind that flume knows, from a person's words: one touch of their security key signs it, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
+| `rollway start <kind> <owner/name> "<words>"` | One unit of any kind that flume knows, from a person's words: their key signs it once, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
 | `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's units with no bolt, with what a unit's agent asks and the command that answers it, or who holds the unit, since when and why; its first line says where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name |
 | `rollway proposals [--all]` | The proposals that wait on a member, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you, the intents that the work serves, then each repository's bolts by their goals and their units, each with what is missing above it, two lines of its words, or what changed in them, and what else the proposal changes of it, what goes to main by itself, and with several owners each part and its answer. `--full` gives every word, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its place waits for, or its hold with the command that lets it go |
-| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their security key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
+| `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it. On a drive with no cloud, the yes that approves the proposal starts its work in the background |
 | `rollway status` | What waits for a person first: each unit that came back, with how it ended and the two commands that answer it, and each bolt whose place was dropped or whose merge failed; then what runs and what is queued |
 | `rollway retry <unit>` | Tries a unit again that came back, by a member, or by an agent with `--place`; `--words` says something for the next try |
-| `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it, signed by a member's security key. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask |
-| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their security key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
+| `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it, signed by a member's own key. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask |
+| `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start and each end from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a unit; where a run is at work already, it shows that run's lines and makes no pass |
@@ -159,8 +159,8 @@ rollway start flume/chore <owner/name> "Fix the typo in the README"
 ```
 
 It says in one line what the key is to sign, and of a unit with no bolt that it
-goes to main by itself once its checks pass, and one touch of the
-member's security key is the whole yes. The plan then holds the unit as it
+goes to main by itself once its checks pass, and one signature of
+the member's key is the whole yes. The plan then holds the unit as it
 holds every other, as a proposal of one unit with its signed approval, and
 the yes starts the drive's run in the background, as `rollway approve` does.
 The command then follows the run as `rollway run --follow` does, and Ctrl-C
@@ -198,14 +198,23 @@ to the cloud can be made, and waits 2 seconds for each answer of a cloud
 that it reaches. Any other command says after 2 seconds that it waits. A planning run's commands are refused there instead,
 since the run acts on what it reads.
 
-**The member's key.** `$XDG_CONFIG_HOME/rollway/config.toml`, else
-`~/.config/rollway/config.toml`, names the member's security key and
-the program that gives its passphrase, and `--key` names another key.
-An approval of a bolt, and a policy that a member sets, name the member
-whom the host's copy of its account's ledger holds that key for. No
-tool of the family keeps that copy yet, so on a host today
-`rollway approve --bolt`, and `rollway bolt policy` with no
-`--place`, are refused before any key signs.
+**The member's key.** A command that needs the member's key takes the
+file that `--key` names, else asks timber, which keeps the name of the
+person's key for every tool: `timber init --key <file>` names it once.
+Rollway has no settings. Where `$XDG_CONFIG_HOME/rollway/config.toml`,
+else `~/.config/rollway/config.toml`, still names a key, such a command
+is refused, and says to name the key to timber and remove it from the
+file.
+
+**The ledger.** The drive's ledger says whose key signed. A drive that an
+account names has the account's, whose copy Rollway reads, and takes a
+security key alone. Any other drive has this computer's own, which
+`timber init` makes. Rollway asks timber for its entries and checks each
+one itself, and there the owner's plain SSH key counts too. Such a key
+asks for no touch, so any program that runs as you can sign with it: the
+command says so, and its JSON holds `touch` as false. Rollway keeps in
+`ledgers/own/` of its data folder how far it last took that ledger, and
+refuses another ledger, a shorter one and a changed one.
 
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with

@@ -1,5 +1,5 @@
 //! `rollway approve --bolt`: an approver's approval of one head of a bolt,
-//! signed on the host by their security key as a member's answer is, and
+//! signed on the host by their own key as a member's answer is, and
 //! written as one `v2.BoltApproved`
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! an-approval-lets-through-only-the-artifact-it-names;
@@ -16,7 +16,7 @@
 //! bolt, its repository, the artifact and the member, has the key sign,
 //! and checks the signature, with no store open meanwhile
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
-//! rollway-keeps-the-members-key-in-its-own-settings). It writes
+//! rollway-signs-with-the-key-that-timber-names). It writes
 //! `v2.BoltApproved`, which the rules judge again at the head. On a drive
 //! with no cloud it then starts the drive's run in the background, which
 //! asks for the merge, as an answer does ([`super::answer`]).
@@ -43,7 +43,7 @@ use crate::store::drive_store::Reached;
 /// Approves one head of the bolt that `given` names, of `repository` where
 /// one is given: the commit `artifact`, else the revision at which the
 /// bolt's newest merged unit landed, signed by the key `key`, else by the
-/// key of Rollway's settings.
+/// key that timber names.
 pub async fn approve(
     host: &mut Host,
     given: &str,
@@ -143,6 +143,7 @@ pub async fn approve(
     let reached = host.store.write(&event).await?;
     let mut args = event.args();
     args["key"] = json!(fingerprint);
+    signing::put_touch(&mut args, signer.public_key());
     if reached == Reached::Waits {
         let act = format!(
             "The approval of the bolt {} at {}, of {},",

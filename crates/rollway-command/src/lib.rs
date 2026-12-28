@@ -32,6 +32,7 @@ pub mod sheet;
 pub mod sign;
 pub mod sluice;
 pub mod store;
+pub mod timber;
 mod version;
 
 pub use command::{main, main_by_ledger};

@@ -1,7 +1,7 @@
-//! A member's signature of an answer, made on the host by their security
+//! A member's signature of an answer, made on the host by their own
 //! key and checked before Rollway writes it, through weir's signing crate
 //! in the namespace `rollway`
-//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 //! Rollway holds no code that makes or checks a signature: weir-sign's
 //! `ssh-keygen` signs, and its check reads no file and runs no program.
@@ -9,12 +9,18 @@
 //! The rules hold Rollway's own part, which the cloud runs too: the
 //! namespace, the bytes that an act signs
 //! ([`rollway_rules::signed::signed_bytes`]), and the touch that a signature
-//! needs, as weir-sign takes a plain key and answers whether a touch signed
-//! ([`rollway_rules::counted`]). The signer is a seam: weir-sign's [`SshKeygen`], or keys
+//! needs on an account's drive, as weir-sign takes a plain key and answers
+//! whether a touch signed ([`rollway_rules::counted`]). The signer is a seam: weir-sign's [`SshKeygen`], or keys
 //! made in software for the crate's unit tests.
 
-pub use rollway_rules::counted::{check_key_type, verify, NAMESPACE};
+pub use rollway_rules::counted::{check_key_type, verify, verify_any, NAMESPACE};
 pub use weir_sign::{fingerprint, signing_key, Key, Keys, PublicKey, SignError, Signer, SshKeygen};
+
+/// Whether `key` signs with no touch, for any program that can read its file:
+/// a plain SSH key, or one of a type that signs no act.
+pub fn is_plain(key: &PublicKey) -> bool {
+    !matches!(weir_sign::check_key_type(key), Ok(weir_sign::Touch::Yes))
+}
 
 /// weir-sign's keys made in software, each from a seed of a test's, behind
 /// the seam that a command signs through.

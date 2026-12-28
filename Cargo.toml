@@ -51,7 +51,7 @@ weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "5226c975447
 # The reader of the host's copy of an account's ledger, by which a member's
 # act counts (timbers-ledger-is-one-object-for-each-account).
 weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
-# A member's answer signed on the host by their security key through
+# A member's answer signed on the host by their own key through
 # ssh-keygen, and the check of that signature, in the namespace `rollway`
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "5226c97544767b8b0721e897b73c488e954e4d45" }
@@ -112,7 +112,7 @@ serde_json_canonicalizer = "=0.4.1"
 # The SHA-256 of a proposal, a part and a signed act, at the version that
 # weir takes.
 sha2 = "0.11"
-# Rollway's settings, which are TOML.
+# The settings file that Rollway once had, which is TOML.
 toml = "1"
 # A test's own write to a store's tables, at the version that LiveStore
 # takes so that one build holds one copy of SQLite.
