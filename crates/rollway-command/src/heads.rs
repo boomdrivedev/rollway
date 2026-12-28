@@ -647,6 +647,35 @@ mod tests {
         });
     }
 
+    /// A yes in a store that the ledger's last head is not of: `status` says
+    /// that nothing makes it count for good but the store that the ledger
+    /// knows, at once, though no process gave a head yet, and also where the
+    /// two stores hold as many events.
+    #[test]
+    fn a_yes_in_another_store_than_the_ledgers() {
+        kit::run(Setup::default(), |kit| async move {
+            for size in [2, 9] {
+                let timber = Timber::new();
+                {
+                    let mut held = timber.0.lock().unwrap();
+                    held.log = held.log.clone().with_head("local", size, MACHINE);
+                }
+                if size == 2 {
+                    says_yes(&kit, &timber, 1).await;
+                } else {
+                    std::fs::remove_dir_all(kit.data().join("ledgers")).unwrap();
+                }
+                let said = status::status(&mut host(&kit, &timber)).await.unwrap();
+                let why = json!({"why": ANOTHER});
+                assert_eq!(said.json.get("not_for_good"), Some(&why), "{size}");
+                let text = said.text.replace("\n  ", " ");
+                let says = |words: &str| text.contains(words);
+                assert!(says("not for good yet"), "{}", said.text);
+                assert!(!says("by itself"), "{}", said.text);
+            }
+        });
+    }
+
     /// The process is started after a write that added events, and after a read
     /// that finds the head owed; and not after a write of nothing, one that is
     /// refused, a second read, a read just after timber did not take the head,
@@ -768,6 +797,8 @@ mod tests {
             let says = |text: &str| text.contains("not for good yet");
             let owed = status::status(&mut host(&kit, &timber)).await.unwrap();
             assert!(says(&owed.text), "{}", owed.text);
+            let words = owed.text.replace("\n  ", " ");
+            assert!(words.contains("did not take it: it is busy."), "{words}");
 
             gives(&kit, &timber).await;
             looked(0xa2, false).await;

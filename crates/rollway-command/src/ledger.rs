@@ -240,13 +240,36 @@ pub struct Told {
 /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotForGood {
-    /// Why timber did not take the head that was given last; none where
-    /// nothing says so.
+    /// Why timber did not take the head that was given last, or why none can
+    /// be given; none where nothing says so.
     pub why: Option<String>,
+    /// Whether Rollway gives timber a head that covers it by itself.
+    pub is_given_again: bool,
 }
 
-/// What a member is told where [`NotForGood`] holds.
-const NOT_FOR_GOOD: &str = "What you signed here counts, and is not for good yet: timber has not written it into this computer's ledger of keys. Until then it counts only while your key stands. Rollway gives it to timber by itself.";
+impl NotForGood {
+    /// What the member is told.
+    fn words(&self) -> String {
+        let why = self
+            .why
+            .as_deref()
+            .unwrap_or_default()
+            .trim_end_matches('.');
+        if !self.is_given_again {
+            return format!(
+                "What you signed here counts only while your key stands, and is not for good yet: {why}."
+            );
+        }
+        let last = if why.is_empty() {
+            String::new()
+        } else {
+            format!(" The last time timber did not take it: {why}.")
+        };
+        format!(
+            "What you signed here counts, and is not for good yet: timber has not written it into this computer's ledger of keys. Until then it counts only while your key stands. Rollway gives it to timber by itself.{last}"
+        )
+    }
+}
 
 impl Told {
     /// What a member is told of `ledger`.
@@ -262,7 +285,7 @@ impl Told {
     pub fn lines(&self) -> Vec<String> {
         let old = self.as_last_read.as_ref().map(AsLastRead::words);
         let not_for_good = self.not_for_good.as_ref();
-        let not_for_good = not_for_good.map(|_| NOT_FOR_GOOD.to_owned());
+        let not_for_good = not_for_good.map(NotForGood::words);
         let unread = self.unread.clone().into_iter();
         unread.chain(old).chain(not_for_good).collect()
     }

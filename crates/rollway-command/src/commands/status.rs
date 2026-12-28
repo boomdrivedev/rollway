@@ -18,11 +18,11 @@ use crate::sheet;
 /// What waits, runs and is still to start of the plan of the host's store.
 pub async fn status(host: &mut Host) -> Outcome {
     let read = host.store.reading(|reading| {
-        let not_for_good = reading.acts_not_for_good()?;
+        let not_yet = reading.acts_not_yet(|_| true)?;
         let read = (reading.standing()?, reading.runs()?);
-        Ok((read, !not_for_good.is_empty()))
+        Ok((read, not_yet))
     });
-    let ((standing, runs), is_not_for_good) = read.await.map_err(Refused::Words)?;
+    let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
     let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
@@ -71,7 +71,7 @@ pub async fn status(host: &mut Host) -> Outcome {
         json[key] = Value::Array(listed.collect());
     }
     let told = Told {
-        not_for_good: host.store.told_not_for_good(is_not_for_good),
+        not_for_good: host.store.told_not_for_good(not_yet),
         ..Told::default()
     };
     Ok(sheet::with_ledger(Answer { text, json }, &told, host.width))

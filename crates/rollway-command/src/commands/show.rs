@@ -45,9 +45,8 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             let client = reading.client().to_owned();
             let ledger = reading.ledger();
             let acts = reading.acts()?;
-            let not_for_good = reading.not_for_good(&acts)?;
-            let is_not = not_for_good.iter().any(|act| names(act, &id));
-            let read = (over, client, ledger, is_not);
+            let not_yet = reading.not_yet(&acts, |act| names(act, &id))?;
+            let read = (over, client, ledger, not_yet);
             Ok(Ok((standing, id, columns, acts, read)))
         })
         .await
@@ -56,9 +55,9 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         Ok(proposal) => proposal,
         Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
     };
-    let (over, client, ledger, is_not_for_good) = read;
+    let (over, client, ledger, not_yet) = read;
     let told = Told {
-        not_for_good: host.store.told_not_for_good(is_not_for_good),
+        not_for_good: host.store.told_not_for_good(not_yet),
         ..Told::of(&*ledger)
     };
     if standing.proposal(&id).is_none() {

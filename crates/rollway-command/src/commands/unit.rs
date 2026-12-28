@@ -18,7 +18,7 @@ use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::Told;
 use crate::passed;
 use crate::sheet;
-use crate::store::drive_store::{MergedUnit, Reading};
+use crate::store::drive_store::{MergedUnit, NotYet, Reading};
 use crate::store::tables::PassedOver;
 
 /// A unit that a word names, with what the store holds about it.
@@ -28,8 +28,9 @@ pub(super) struct Found {
     merges: Vec<MergedUnit>,
     over: Vec<PassedOver>,
     client: String,
-    /// Whether an act on it or on its bolt counts, and not for good yet.
-    is_not_for_good: bool,
+    /// What an act on it or on its bolt that counts, and not for good yet,
+    /// waits for.
+    not_yet: Option<NotYet>,
 }
 
 /// The unit that `given` names, where `refused` says that it names no
@@ -45,11 +46,10 @@ pub(super) fn or_unit(
     };
     Ok(match named(&standing.plan, given) {
         Ok(Some(unit)) => Ok(Found {
-            is_not_for_good: {
-                let acts = reading.acts_not_for_good()?;
+            not_yet: {
                 let ids = [Some(&unit.id), unit.bolt.as_ref()];
-                let mut ids = ids.into_iter().flatten();
-                ids.any(|id| acts.iter().any(|act| names(act, id)))
+                let is_of = |act: &Value| ids.iter().flatten().any(|id| names(act, id));
+                reading.acts_not_yet(is_of)?
             },
             unit: unit.id.clone(),
             merges: reading.merged_units()?,
@@ -83,7 +83,7 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
     let is_here = unit.state == UnitState::Started && host.store.syncing().is_none();
     let now = is_here.then(|| asked(&*host.run, unit, &mut Clones::default()));
     let told = Told {
-        not_for_good: host.store.told_not_for_good(found.is_not_for_good),
+        not_for_good: host.store.told_not_for_good(found.not_yet),
         ..Told::default()
     };
     let drawn = drawn(

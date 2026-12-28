@@ -402,6 +402,15 @@ pub enum ToGive {
     Another(u64),
 }
 
+/// What an act that counts, and not for good yet, waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotYet {
+    /// The next head that timber takes.
+    Owed,
+    /// The store that the ledger knows: its last head is none of this one's.
+    Another,
+}
+
 /// `root` as the ledger holds it.
 fn root_text(root: weir_tree::TreeHash) -> String {
     STANDARD.encode(root.0)
@@ -610,39 +619,46 @@ impl Reading<'_> {
         Ok(size.unwrap_or_default())
     }
 
-    /// The number of the last event that a head in the computer's own ledger
-    /// covers, or 0: each act up to it that counts does so for good
+    /// Whether an act of `acts`, the store's, that `is_of` takes by its
+    /// arguments, counts and is not for good yet, and what it then waits for
     /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
-    /// None where the drive counts by another ledger, or by one that does not
-    /// read.
-    fn for_good(&self) -> Result<Option<u64>, String> {
+    /// Each act that counts up to the last event that a head in the computer's
+    /// own ledger covers does so for good. None where the drive counts by
+    /// another ledger, or by one that does not read.
+    pub fn not_yet(
+        &self,
+        acts: &Acts,
+        is_of: impl Fn(&Value) -> bool,
+    ) -> Result<Option<NotYet>, String> {
         let Some(heads) = self.ledger.own_heads() else {
             return Ok(None);
         };
         let sizes: Vec<u64> = heads.iter().map(|head| head.size).collect();
         let roots = self.roots(&sizes)?;
-        let own = heads.iter().filter(|head| {
+        let is_own = |head: &&HeldHead| {
             let root = roots.get(&head.size);
             root.is_some_and(|root| root_text(*root) == head.root)
-        });
-        Ok(Some(own.map(|head| head.size).max().unwrap_or_default()))
-    }
-
-    /// The arguments of each act of `acts`, the store's, that a member signed
-    /// and that counts, and not for good yet; none where the drive counts by
-    /// no ledger of the computer's own that reads.
-    pub fn not_for_good(&self, acts: &Acts) -> Result<Vec<Value>, String> {
-        let until = self.for_good()?;
-        Ok(until.map_or_else(Vec::new, |until| acts.signed_past(until)))
+        };
+        let until = heads.iter().filter(is_own).map(|head| head.size).max();
+        let past = acts.signed_past(until.unwrap_or_default());
+        if !past.iter().any(is_of) {
+            return Ok(None);
+        }
+        // The ledger was read before the store, which only grows, so its last
+        // head is of the store's own tree or of another store's.
+        Ok(Some(match heads.last() {
+            Some(last) if !is_own(&last) => NotYet::Another,
+            _ => NotYet::Owed,
+        }))
     }
 
     /// The same of the store's own acts, which it reads only where the drive
     /// counts by such a ledger.
-    pub fn acts_not_for_good(&self) -> Result<Vec<Value>, String> {
+    pub fn acts_not_yet(&self, is_of: impl Fn(&Value) -> bool) -> Result<Option<NotYet>, String> {
         if self.ledger.own_heads().is_none() {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        self.not_for_good(&self.acts()?)
+        self.not_yet(&self.acts()?, is_of)
     }
 
     /// What the store has to give timber, going on from the head `last`, else
@@ -1106,15 +1122,21 @@ impl DriveStore {
         Ok(heads::Folder::of(&folders.state, &self.drive))
     }
 
-    /// What a member is told where `is_not` holds, that what is shown holds an
-    /// act that is not for good yet.
-    pub fn told_not_for_good(&self, is_not: bool) -> Option<NotForGood> {
-        is_not.then(|| NotForGood {
-            why: self
-                .heads()
-                .ok()
-                .and_then(|heads| heads.last())
-                .map(|last| last.why),
+    /// What a member is told where what is shown holds an act that is not for
+    /// good yet, which waits as `not_yet` says.
+    pub fn told_not_for_good(&self, not_yet: Option<NotYet>) -> Option<NotForGood> {
+        let (why, is_given_again) = match not_yet? {
+            NotYet::Another => (Some(heads::ANOTHER.to_owned()), false),
+            NotYet::Owed => {
+                let last = self.heads().ok().and_then(|heads| heads.last());
+                // What was kept of another store says nothing of this one.
+                let last = last.filter(|last| last.why != heads::ANOTHER);
+                (last.map(|last| last.why), true)
+            }
+        };
+        Some(NotForGood {
+            why,
+            is_given_again,
         })
     }
 

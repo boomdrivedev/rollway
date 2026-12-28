@@ -225,8 +225,11 @@ good. After each write Rollway starts a process of its own that gives
 timber the newest head, and no command waits for it. Where that process
 ended first, the next write or the next read starts another. `rollway
 show` and `rollway status` say where an act that you signed is not for
-good yet, and with `--json` `not_for_good` holds `why`. A terminal says
-once why timber did not take a head.
+good yet, and why where timber did not take the last head, and with
+`--json` `not_for_good` holds `why`. A terminal says once why timber did
+not take a head. A store that was begun anew or put back from an earlier
+backup is another one to the ledger, and no new act in it counts for
+good until the store that the ledger knows is back from a later backup.
 
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
