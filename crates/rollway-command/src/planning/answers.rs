@@ -26,7 +26,7 @@ struct Place {
     _question: u32,
     unit: String,
     /// An open bolt of the repository with no goal, a new bolt with its
-    /// goal, or none for a piece with no bolt.
+    /// goal, or none for a unit with no bolt.
     #[serde(deserialize_with = "present")]
     bolt: Option<String>,
     #[serde(deserialize_with = "present")]
@@ -127,7 +127,7 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
-    /// A piece's words that are longer than the run takes.
+    /// A unit's words that are longer than the run takes.
     WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
@@ -203,7 +203,7 @@ pub struct Touched {
     pub question: u32,
 }
 
-/// A piece that waits and that a session's plan names: new rules that it
+/// A unit that waits and that a session's plan names: new rules that it
 /// makes hold too, and what it lacks. Nothing else of it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
@@ -225,12 +225,12 @@ pub struct Work {
     pub amended: Vec<(Touched, String)>,
     pub split: Vec<Touched>,
     pub cancelled: Vec<Touched>,
-    /// Each piece that a session's plan names; the answers to questions give
+    /// Each unit that a session's plan names; the answers to questions give
     /// none.
     pub named: Vec<Named>,
     /// Each due rule that needs no work, as a session's plan says.
     pub none: Vec<String>,
-    /// What each piece that has started lacks, as a session's plan says, in
+    /// What each unit that has started lacks, as a session's plan says, in
     /// the words of the proposal's reason.
     pub lacks: Vec<String>,
 }
@@ -247,8 +247,8 @@ impl Work {
     }
 
     /// Joins to this, a session's new work, `packets`, the work that the
-    /// answers to the packets of the same repository ask for. A piece that
-    /// both change is one amended piece with the claims of both, and one
+    /// answers to the packets of the same repository ask for. A unit that
+    /// both change is one amended unit with the claims of both, and one
     /// that a packet ends while the session names it clashes.
     fn join(&mut self, packets: Work, clashes: &mut Vec<Clash>) {
         self.units.extend(packets.units);
@@ -341,7 +341,7 @@ struct Drafted {
 /// there, and `settled`, the text of the settled answers or none, each
 /// settled answer in place of its question's answers, and checks them
 /// against `walked`, the questions, `brief` and `standing`.
-/// Words of a piece over `longest` characters clash, where it is given.
+/// Words of a unit over `longest` characters clash, where it is given.
 pub fn checked(
     brief: &Brief,
     walked: &Questions,
@@ -454,7 +454,7 @@ pub fn checked(
                 Kind::WordsTooLong,
                 [*number],
                 format!(
-                    "the answer to question {number} gives a piece words of {count} characters: they are at most {longest}"
+                    "the answer to question {number} gives a unit words of {count} characters: they are at most {longest}"
                 ),
             ));
         }
@@ -560,7 +560,7 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
         Ask::Place => {
             let place: Place = serde_json::from_value(answer).map_err(|e| e.to_string())?;
             if place.bolt.is_none() && place.goal.is_some() {
-                return Err("a piece with no bolt has no goal".to_owned());
+                return Err("a unit with no bolt has no goal".to_owned());
             }
             Ok(Given::Place(place))
         }

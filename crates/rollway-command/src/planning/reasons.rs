@@ -2,7 +2,7 @@
 //! each rule that needs no work, under each bolt's goal where each new unit
 //! goes and what becomes of the bolt, then what a member decides, and what is
 //! missing for work that has begun. The run says them, and so does the
-//! sheet that an ask prints, which gives what a piece lacks above the piece
+//! sheet that an ask prints, which gives what a unit lacks above the unit
 //! (a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none).
 
 use rollway_brief::Brief;
@@ -20,15 +20,15 @@ use crate::sheet::{title, title_of, under};
 pub struct Planned {
     /// The session's file, or none where no new work was due.
     pub new: Option<PlanFile>,
-    /// Each piece that stays on another version of a due rule.
+    /// Each unit that stays on another version of a due rule.
     pub held: Vec<Held>,
     /// The goal of each open bolt of the due repositories.
     #[serde(default)]
     pub goals: Vec<Says>,
-    /// The title of each open piece of them.
+    /// The title of each open unit of them.
     #[serde(default)]
     pub titles: Vec<Says>,
-    /// What is missing for each piece that has started, which no plan
+    /// What is missing for each unit that has started, which no plan
     /// changes, so its agent is not told. A new proposal keeps it in its
     /// reasons, and one that waited already can't take it.
     #[serde(default)]
@@ -49,7 +49,7 @@ pub struct NothingToBuild {
     pub why: String,
 }
 
-/// What a bolt or a piece of a repository, by its name, says to a person.
+/// What a bolt or a unit of a repository, by its name, says to a person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Says {
@@ -114,7 +114,7 @@ impl Planned {
                 }
                 let lacks = new.iter().flat_map(|new| &new.work.missing);
                 let lacks = lacks.filter(|one| {
-                    one.repository == plan.repository && one.pieces.contains(&unit.name)
+                    one.repository == plan.repository && one.units.contains(&unit.name)
                 });
                 let lacks = lacks.map(|one| says(&unit.name, one.missing.trim().to_owned()));
                 planned.untold.extend(lacks);
@@ -138,18 +138,18 @@ impl Planned {
             .map_or_else(|| title(name), str::to_owned)
     }
 
-    /// The piece `name` of `repository` by its title, as the sheet names it.
-    fn piece(&self, repository: &str, name: &str) -> String {
-        let new = self.new.iter().flat_map(|new| &new.work.pieces);
-        let mut new = new.filter(|piece| piece.repository == repository && piece.piece == name);
-        let new = new.next().map(|piece| title_of(&piece.outcome, name));
+    /// The unit `name` of `repository` by its title, as the sheet names it.
+    fn unit(&self, repository: &str, name: &str) -> String {
+        let new = self.new.iter().flat_map(|new| &new.work.units);
+        let mut new = new.filter(|unit| unit.repository == repository && unit.unit == name);
+        let new = new.next().map(|unit| title_of(&unit.outcome, name));
         new.or_else(|| said(&self.titles, repository, name).map(str::to_owned))
             .unwrap_or_else(|| title(name))
     }
 
     /// Each bolt that the plan makes or answers for, once, the new ones
-    /// first, and then the pieces in no bolt: its heading, and a line for
-    /// each reason. The reasons of a bolt's pieces say why it takes them.
+    /// first, and then the units in no bolt: its heading, and a line for
+    /// each reason. The reasons of a bolt's units say why it takes them.
     fn of_bolts(&self, file: &PlanFile) -> Vec<(String, Vec<String>)> {
         let PlanFile { work, plan } = file;
         let mut bolts: Vec<(&str, &str, Vec<String>)> = Vec::new();
@@ -168,8 +168,8 @@ impl Planned {
         for (repository, name, mut lines) in bolts {
             for place in &plan.places {
                 if place.repository == repository && place.bolt.as_deref() == Some(name) {
-                    let piece = self.piece(repository, &place.piece);
-                    lines.push(format!("{piece}: {}", place.why.trim()));
+                    let unit = self.unit(repository, &place.unit);
+                    lines.push(format!("{unit}: {}", place.why.trim()));
                 }
             }
             if !lines.is_empty() {
@@ -179,17 +179,17 @@ impl Planned {
         let alone = plan.places.iter().filter(|place| place.bolt.is_none());
         let alone: Vec<String> = alone
             .map(|place| {
-                let piece = self.piece(&place.repository, &place.piece);
-                format!("{piece}: {}", place.why.trim())
+                let unit = self.unit(&place.repository, &place.unit);
+                format!("{unit}: {}", place.why.trim())
             })
             .collect();
         if !alone.is_empty() {
             sections.push(("In no bolt".to_owned(), alone));
         }
         let made = work.made.iter().map(|made| {
-            let piece = self.piece(&made.repository, &made.by);
+            let unit = self.unit(&made.repository, &made.by);
             let rule = record_name(&made.rule);
-            format!("{rule}, by {piece}: {}", made.why.trim())
+            format!("{rule}, by {unit}: {}", made.why.trim())
         });
         let made: Vec<String> = made.collect();
         if !made.is_empty() {
@@ -212,13 +212,13 @@ impl Planned {
             }
             for beside in &file.plan.beside {
                 let bolt = |name: &String| {
-                    let is_piece = file.plan.places.iter().any(|place| {
+                    let is_unit = file.plan.places.iter().any(|place| {
                         place.repository == beside.repository
-                            && place.piece == *name
+                            && place.unit == *name
                             && place.bolt.is_none()
                     });
-                    if is_piece {
-                        quoted(self.piece(&beside.repository, name))
+                    if is_unit {
+                        quoted(self.unit(&beside.repository, name))
                     } else {
                         quoted(self.bolt(&beside.repository, name))
                     }
@@ -248,8 +248,8 @@ impl Planned {
         }
         let mut untold = String::new();
         for one in &self.untold {
-            let piece = self.piece(&one.repository, &one.name);
-            untold.push_str(&under("  ", &format!("{piece}: {}", one.says), width));
+            let unit = self.unit(&one.repository, &one.name);
+            untold.push_str(&under("  ", &format!("{unit}: {}", one.says), width));
         }
         let mut words = String::new();
         for none in &self.nothing_to_build {

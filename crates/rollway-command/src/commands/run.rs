@@ -296,8 +296,8 @@ pub(super) async fn pass(
     pass.end(host, bolts, &plan, &places);
     let left = planned::end(host, &bolts.places).await;
     let left = left.unwrap_or_else(|why| {
-        let piece = "the planning runs' places";
-        let change = Change::of("", piece, What::NotRecorded).with_words(why);
+        let unit = "the planning runs' places";
+        let change = Change::of("", unit, What::NotRecorded).with_words(why);
         vec![(String::new(), change)]
     });
     for (place, change) in left {
@@ -1082,9 +1082,9 @@ mod launches {
         );
     }
 
-    /// The launch of a piece with no bolt names no base.
+    /// The launch of a unit with no bolt names no base.
     #[test]
-    fn the_launch_of_a_piece_with_no_bolt() {
+    fn the_launch_of_a_unit_with_no_bolt() {
         let plan = plan(Vec::new(), vec![unit(1, None, "tidy", &[])]);
         let asked = launch(&plan, &plan.standing.plan.units[0]);
         assert_eq!(asked.base, None);
@@ -1379,12 +1379,12 @@ mod scripts {
         unit_brief(&plan.standing, &plan.standing.plan.units[0], "local", None)
     }
 
-    /// The brief of the piece `0xc0 + n` named `name`, as
+    /// The brief of the unit `0xc0 + n` named `name`, as
     /// `support::no_bolt` writes it.
     pub(super) fn brief_of_no_bolt(n: u8, name: &str) -> String {
-        let mut piece = super::tests::unit(n, None, name, &[]);
-        piece.claims.clear();
-        unit_brief(&Standing::default(), &piece, "local", Some(&[]))
+        let mut unit = super::tests::unit(n, None, name, &[]);
+        unit.claims.clear();
+        unit_brief(&Standing::default(), &unit, "local", Some(&[]))
     }
 
     /// The host of a test over the kit's store, and flume's script.
@@ -1646,7 +1646,7 @@ mod pass {
     }
 
     #[test]
-    fn two_bolts_and_a_piece_with_no_bolt() {
+    fn two_bolts_and_a_unit_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             // The ids run against the order of the line.
@@ -1677,14 +1677,14 @@ mod pass {
         });
     }
 
-    /// The launch of a piece with no bolt names no base, and its start
+    /// The launch of a unit with no bolt names no base, and its start
     /// holds the one that flume's launch record gives.
     #[test]
     fn a_start_with_no_bolt_holds_flumes_base() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
-            let pieces = [no_bolt(&id(0xc1), "tidy")];
-            approved(&host, id(0xa1), &[], &pieces).await;
+            let units = [no_bolt(&id(0xc1), "tidy")];
+            approved(&host, id(0xa1), &[], &units).await;
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
             let brief = brief_of_no_bolt(1, "tidy");

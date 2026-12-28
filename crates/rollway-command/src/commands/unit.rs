@@ -143,8 +143,8 @@ fn named<'a>(plan: &'a Plan, given: &str) -> Result<Option<&'a Unit>, Refused> {
     }
 }
 
-/// The units beside `unit`: each other one of its bolt, or for a piece with
-/// no bolt, each other such piece of its repository in work.
+/// The units beside `unit`: each other one of its bolt, or for a unit with
+/// no bolt, each other such unit of its repository in work.
 fn beside<'a>(plan: &'a Plan, unit: &Unit) -> Vec<&'a Unit> {
     let units = plan.units.iter();
     units
@@ -309,7 +309,7 @@ mod tests {
 
     /// The bolt `the-bolt` of `first`, merged, `second`, started, which
     /// waited for it, and `third`, which waits for `second`; the bolt
-    /// `other`; and the pieces `tidy`, queued, and `swept`, merged.
+    /// `other`; and the units `tidy`, queued, and `swept`, merged.
     fn a_plan() -> Plan {
         let mut units = vec![
             unit(1, Some(1), "first", &[]),
@@ -391,10 +391,10 @@ mod tests {
         assert_eq!(json["waits_for_it"][0]["id"], json!(id(0xc3)));
     }
 
-    /// A unit that merged names none that merged after it, and a piece with
-    /// no bolt names no piece that ended.
+    /// A unit that merged names none that merged after it, and a unit with
+    /// no bolt names no unit that ended.
     #[test]
-    fn a_merged_unit_and_a_piece_with_no_bolt() {
+    fn a_merged_unit_and_a_unit_with_no_bolt() {
         let mut plan = a_plan();
         plan.units[1].state = UnitState::Merged;
         let answer = drawn(&plan, &plan.units[0], &nothing(), &merges(&[1, 2]), &[], "");

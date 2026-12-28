@@ -237,7 +237,7 @@ fn whole_plan(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
     let repository = &plan.repository;
     text.push_str(&format!("\n## The plan of {repository}\n"));
     if plan.bolts.is_empty() && plan.units.is_empty() {
-        text.push_str("\nIt holds no open bolt and no piece.\n");
+        text.push_str("\nIt holds no open bolt and no unit.\n");
     }
     for bolt in &plan.bolts {
         text.push_str(&format!("\n### Bolt {}\n\n", bolt.name));
@@ -273,21 +273,21 @@ fn whole_plan(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
                 marked.why.join("; ")
             ));
         }
-        pieces(text, plan, Some(&bolt.id));
+        units(text, plan, Some(&bolt.id));
     }
     if plan.units.iter().any(|held| held.unit.bolt.is_none()) {
-        text.push_str("\n### Pieces in no bolt\n");
-        pieces(text, plan, None);
+        text.push_str("\n### Units in no bolt\n");
+        units(text, plan, None);
     }
     waiting(text, giving, plan);
 }
 
-/// Each piece of the bolt `bolt`, or each in none.
-fn pieces(text: &mut String, plan: &OpenPlan, bolt: Option<&str>) {
+/// Each unit of the bolt `bolt`, or each in none.
+fn units(text: &mut String, plan: &OpenPlan, bolt: Option<&str>) {
     let of_bolt = |held: &&super::open::OpenUnit| held.unit.bolt.as_deref() == bolt;
     for held in plan.units.iter().filter(of_bolt) {
         let unit = &held.unit;
-        text.push_str(&format!("\n#### Piece {}\n\n", unit.name));
+        text.push_str(&format!("\n#### Unit {}\n\n", unit.name));
         text.push_str(&format!("{}\n\n", unit.words.trim()));
         text.push_str(&format!("- state: {}\n", held.stands.words()));
         text.push_str(&format!("- kind: {}, points: {}\n", unit.kind, unit.points));
@@ -376,7 +376,7 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
             None => format!("moved {} out of any bolt", unit(id)),
         },
         Change::NewBolt { name, .. } => format!("made the bolt {name}"),
-        Change::RenameUnit { name, .. } => format!("named a piece {name}"),
+        Change::RenameUnit { name, .. } => format!("named a unit {name}"),
         Change::RenameBolt { name, .. } => format!("named a bolt {name}"),
         Change::Kind { unit: id, kind } => format!("gave {} the kind {kind}", unit(id)),
         Change::Points { unit: id, points } => format!("gave {} {points} points", unit(id)),
@@ -393,14 +393,14 @@ fn due(text: &mut String, giving: &Giving<'_>) {
     let read = &giving.drive.read;
     let kinds = giving.brief.kinds.join(", ");
     text.push_str(&format!(
-        "\n## What is due\n\nThe kinds that a piece may have: {kinds}.\n"
+        "\n## What is due\n\nThe kinds that a unit may have: {kinds}.\n"
     ));
     let mut said: Vec<&str> = Vec::new();
     for due in &giving.found.due {
         let is = match due.is {
-            Is::New => "new: no piece makes it hold",
+            Is::New => "new: no unit makes it hold",
             Is::Changed => {
-                "changed: a piece was planned on another version, and this session plans nothing for it"
+                "changed: a unit was planned on another version, and this session plans nothing for it"
             }
         };
         text.push_str(&format!(
@@ -418,8 +418,8 @@ fn due(text: &mut String, giving: &Giving<'_>) {
             );
             let started = if on.started { ", has started and" } else { "" };
             text.push_str(&format!(
-                "\nThe piece {} {bolt}{started} names {}. The lines that differ:\n\n```diff\n",
-                on.piece, on.names
+                "\nThe unit {} {bolt}{started} names {}. The lines that differ:\n\n```diff\n",
+                on.unit, on.names
             ));
             let of = |cited: &str| {
                 read.get(cited).map_or_else(String::new, |whole| {

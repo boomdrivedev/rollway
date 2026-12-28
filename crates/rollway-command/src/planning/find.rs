@@ -32,7 +32,7 @@ pub struct Found {
     pub marked: Vec<Marked>,
     /// The paths that the branch of each bolt in progress has changed.
     pub changed: Vec<Changed>,
-    /// Each piece on another version of a due rule that no packet asks of.
+    /// Each unit on another version of a due rule that no packet asks of.
     pub held: Vec<Held>,
     pub elaborations: Vec<DueElaboration>,
     pub unplanned: Vec<Unplanned>,
@@ -46,7 +46,7 @@ pub struct Due {
     /// The rule by the brief's version.
     pub rule: String,
     pub is: Is,
-    /// The pieces that name it at another version.
+    /// The units that name it at another version.
     pub on: Vec<On>,
 }
 
@@ -58,11 +58,11 @@ pub enum Is {
     Changed,
 }
 
-/// A piece that names a due rule at another version.
+/// A unit that names a due rule at another version.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct On {
-    pub piece: String,
+    pub unit: String,
     /// Its bolt by name, or none.
     pub bolt: Option<String>,
     /// The rule at the version that it names.
@@ -70,14 +70,14 @@ pub struct On {
     pub started: bool,
 }
 
-/// A piece that stays on another version of a due rule in this run, with
+/// A unit that stays on another version of a due rule in this run, with
 /// why no packet asks of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Held {
     pub repository: String,
     pub rule: String,
-    pub piece: String,
+    pub unit: String,
     pub why: String,
 }
 
@@ -173,7 +173,7 @@ pub fn due(brief: &Brief, plans: &[OpenPlan]) -> (Vec<Due>, Vec<Unplanned>) {
                     let names = claims.find(|cited| same_rule(cited, &claim.claim))?;
                     let bolt = held.unit.bolt.as_ref();
                     Some(On {
-                        piece: held.unit.name.clone(),
+                        unit: held.unit.name.clone(),
                         bolt: bolt.map(|bolt| plan.bolt_name(bolt)),
                         names: names.clone(),
                         started: held.stands == UnitStands::Started,
@@ -197,9 +197,9 @@ pub fn same_rule(one: &str, other: &str) -> bool {
 }
 
 /// The packets of the changed rules: the walk's questions of what becomes
-/// of a queued piece, those of one bolt together, numbered from 1, and no
+/// of a queued unit, those of one bolt together, numbered from 1, and no
 /// other. Each gives the lines that differ between the version that the
-/// piece was planned on and the due one, as `read` holds them, and why the
+/// unit was planned on and the due one, as `read` holds them, and why the
 /// change crosses a context's edge, where it does.
 pub fn packets(
     brief: &Brief,
@@ -236,7 +236,7 @@ pub fn packets(
 }
 
 /// Why the change that `question` asks of crosses a context's edge, or
-/// none: its rule binds two contexts or more, or it changed under pieces of
+/// none: its rule binds two contexts or more, or it changed under units of
 /// another repository too.
 fn crosses(question: &Question, due: &[Due], read: &Read) -> Option<String> {
     let whole = read.get(&question.claim);
@@ -250,22 +250,22 @@ fn crosses(question: &Question, due: &[Due], read: &Read) -> Option<String> {
             && one.repository != question.repository
             && same_rule(&one.rule, &question.claim)
     })?;
-    Some(format!("pieces of {} name it too", other.repository))
+    Some(format!("units of {} name it too", other.repository))
 }
 
-/// Each piece on another version of a rule of `due` that no question of
+/// Each unit on another version of a rule of `due` that no question of
 /// `packets` asks of, with why.
 pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
-    let asked = |repository: &str, piece: &str| {
+    let asked = |repository: &str, unit: &str| {
         packets.questions.iter().any(|question| {
-            let unit = question.unit.as_ref();
-            question.repository == repository && unit.is_some_and(|unit| unit.name == piece)
+            let asked = question.unit.as_ref();
+            question.repository == repository && asked.is_some_and(|asked| asked.name == unit)
         })
     };
     let mut held = Vec::new();
     for due in due {
         for on in &due.on {
-            if asked(&due.repository, &on.piece) {
+            if asked(&due.repository, &on.unit) {
                 continue;
             }
             let stays = if on.started {
@@ -276,11 +276,8 @@ pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
             held.push(Held {
                 repository: due.repository.clone(),
                 rule: due.rule.clone(),
-                piece: on.piece.clone(),
-                why: format!(
-                    "the piece {} {stays}, so it stays on {}",
-                    on.piece, on.names
-                ),
+                unit: on.unit.clone(),
+                why: format!("the unit {} {stays}, so it stays on {}", on.unit, on.names),
             });
         }
     }
@@ -319,9 +316,9 @@ pub fn differing(old: &str, new: &str) -> Vec<String> {
 
 /// The open bolts of `plans` that a rule of `due` touches, each with why.
 /// `read` is what Boom gives of each due rule, of each rule of an open
-/// piece and of each context, and `changed` the paths of each bolt's
+/// unit and of each context, and `changed` the paths of each bolt's
 /// branch. Only a context owns paths in Boom, so a rule touches a path by
-/// its contexts, or by naming the path. A piece on another version of a
+/// its contexts, or by naming the path. A unit on another version of a
 /// changed rule is a packet's, and marks nothing.
 pub fn marked(due: &[Due], plans: &[OpenPlan], read: &Read, changed: &[Changed]) -> Vec<Marked> {
     let mut marked = Vec::new();
@@ -348,20 +345,20 @@ pub fn marked(due: &[Due], plans: &[OpenPlan], read: &Read, changed: &[Changed])
                     for cited in &held.unit.claims {
                         if same_rule(cited, &due.rule) {
                             if due.is == Is::New {
-                                say(format!("its piece {} names {cited}", held.unit.name));
+                                say(format!("its unit {} names {cited}", held.unit.name));
                             }
                             continue;
                         }
-                        let Some(of_piece) = read.get(cited) else {
+                        let Some(of_unit) = read.get(cited) else {
                             continue;
                         };
-                        if of_piece.rests_on(name) {
+                        if of_unit.rests_on(name) {
                             say(format!(
-                                "its piece {} makes {cited} hold, which rests on {name}",
+                                "its unit {} makes {cited} hold, which rests on {name}",
                                 held.unit.name
                             ));
                         }
-                        let own = of_piece.context_names();
+                        let own = of_unit.context_names();
                         let shared = whole.map(|whole| whole.context_names());
                         for context in shared.unwrap_or_default() {
                             if own.contains(&context) {
@@ -411,21 +408,21 @@ pub fn begun(plan: &OpenPlan) -> impl Iterator<Item = &str> {
 }
 
 /// Each version of a claim that a session is given or that a mark reads:
-/// the due rules, each version of one that a piece names, whole or the run
-/// stops; and each other rule of an open piece, which only marks.
+/// the due rules, each version of one that a unit names, whole or the run
+/// stops; and each other rule of an open unit, which only marks.
 pub fn cited(due: &[Due], plans: &[OpenPlan]) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     for one in due {
         needed.insert(one.rule.clone());
         needed.extend(one.on.iter().map(|on| on.names.clone()));
     }
-    let of_pieces = plans
+    let of_units = plans
         .iter()
         .flat_map(|plan| plan.units.iter())
         .flat_map(|held| held.unit.claims.iter().cloned())
         .filter(|cited| !needed.contains(cited))
         .collect();
-    (needed, of_pieces)
+    (needed, of_units)
 }
 
 #[cfg(test)]

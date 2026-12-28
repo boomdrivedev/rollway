@@ -96,10 +96,10 @@ impl Idle {
             1 => Some(format!("1 {one}")),
             more => Some(format!("{more} {one}s")),
         };
-        let pieces = self.with_turn + self.started;
-        let left = [of(pieces, "piece"), of(self.merges, "bolt")];
+        let units = self.with_turn + self.started;
+        let left = [of(units, "unit"), of(self.merges, "bolt")];
         let left: Vec<String> = left.into_iter().flatten().collect();
-        let wait = if pieces + self.merges == 1 {
+        let wait = if units + self.merges == 1 {
             "waits"
         } else {
             "wait"
