@@ -10,6 +10,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::plan::{Bolt, Standing, Unit, UnitState};
+use crate::tries::TryEnd;
 
 /// One launch or end, by its number in flume's store of the drive, with the
 /// place that it is of.
@@ -45,6 +46,9 @@ pub struct Launched {
     /// The repository, `<owner>/<name>`, or none where its clone's origin
     /// is no such address, such as a folder.
     pub repository: Option<String>,
+    /// The branch that the place makes, where the record gives it.
+    #[serde(default)]
+    pub branch: Option<String>,
     /// The branch that the place was cut from.
     pub base: String,
     /// When it was launched, in RFC 3339.
@@ -60,9 +64,15 @@ pub struct End {
     pub commit: Option<String>,
     /// When it ended, in RFC 3339.
     pub ended_at: String,
+    /// Why it ended, in flume's words, where the outcome does not say all.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The head of the branch that flume kept, where it kept one.
+    #[serde(default)]
+    pub head: Option<String>,
 }
 
-/// Where a started unit runs, as its start names it.
+/// Where a unit runs or ran, as its start names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
     /// flume's place, by its id.
@@ -75,14 +85,14 @@ pub struct Started {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitEnd<'a> {
     /// It merged into `branch` as `commit`.
-    Merged {
-        branch: &'a str,
-        commit: &'a str,
-    },
-    Dropped,
+    Merged { branch: &'a str, commit: &'a str },
+    /// It ended with nothing left to do: its work was there already.
+    Done,
+    /// It ended with nothing merged, so the unit comes back.
+    CameBack(TryEnd),
     /// The place landed, and its end names no commit.
     NoCommit,
-    /// The place ended with this outcome, which is no unit's end.
+    /// The place ended with this outcome, which Rollway does not know.
     Other(&'a str),
 }
 
@@ -133,10 +143,13 @@ pub fn refused(records: &[Record]) -> BTreeSet<&str> {
 /// The queued unit whose launch `launch` is, by what Rollway asks of flume:
 /// its repository, its name, its kind at any version and its bolt's branch.
 /// A launch from before the unit entered the plan is an earlier unit's of
-/// the same name: `entered` says when each queued unit entered it.
+/// the same name, and one from before it was last queued again an earlier
+/// try's: `entered` says when each unit entered it, and `retried` when each
+/// that was tried again was asked for.
 pub fn launched_unit<'a>(
     standing: &'a Standing,
     entered: &BTreeMap<String, String>,
+    retried: &BTreeMap<String, String>,
     launch: &Launched,
 ) -> Option<&'a Unit> {
     standing.plan.units.iter().find(|unit| {
@@ -145,8 +158,9 @@ pub fn launched_unit<'a>(
             && unit.name == launch.name
             && is_kind(&unit.kind, &launch.kind)
             && base(standing, unit).is_none_or(|base| base == launch.base)
-            && !entered
+            && !retried
                 .get(&unit.id)
+                .or_else(|| entered.get(&unit.id))
                 .is_some_and(|entered| is_before(&launch.launched_at, entered))
     })
 }
@@ -161,22 +175,33 @@ fn in_place<'a>(
     Some((standing.plan.unit(id)?, started))
 }
 
-/// The unit of `started` that `end`, the end of `place`, ends, and how;
-/// none where no unit runs in the place.
+/// The unit of `started` that `end`, the end of `place`, ends, and how; none
+/// where no unit runs in the place. A landing also merges a unit that came
+/// back since, or that runs in a later try: `earlier` holds where each try
+/// that ended ran, with its unit's id
+/// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
 pub fn ended_unit<'a>(
     standing: &'a Standing,
     started: &'a BTreeMap<String, Started>,
+    earlier: &'a [(String, Started)],
     place: &str,
     end: &'a End,
 ) -> Option<(&'a Unit, UnitEnd<'a>)> {
-    let (unit, started) = in_place(standing, started, place)?;
+    let (unit, started) = in_place(standing, started, place).or_else(|| {
+        let (id, ran) = earlier.iter().find(|(_, ran)| ran.place == place)?;
+        let unit = standing.plan.unit(id).filter(|unit| unit.in_work())?;
+        (end.outcome == "landed").then_some((unit, ran))
+    })?;
     let how = match (end.outcome.as_str(), &end.commit) {
         ("landed", Some(commit)) => UnitEnd::Merged {
             branch: &started.branch,
             commit,
         },
         ("landed", None) => UnitEnd::NoCommit,
-        ("dropped", _) => UnitEnd::Dropped,
+        ("done", _) => UnitEnd::Done,
+        ("dropped", _) => UnitEnd::CameBack(TryEnd::Dropped),
+        ("refused", _) => UnitEnd::CameBack(TryEnd::Refused),
+        ("canceled", _) => UnitEnd::CameBack(TryEnd::Canceled),
         (outcome, _) => UnitEnd::Other(outcome),
     };
     Some((unit, how))
@@ -277,7 +302,7 @@ impl Places {
 
     /// The newest place of `bolt`. One that ended before the bolt was in
     /// the plan was an earlier bolt's of the same name: `entered` says when
-    /// each queued unit entered it.
+    /// each unit in work entered it.
     pub fn newest(
         &self,
         standing: &Standing,
@@ -293,8 +318,8 @@ impl Places {
         let Some(end) = end else {
             return Newest::Live(place);
         };
-        let has_run =
-            has(standing, bolt, UnitState::Merged) || has(standing, bolt, UnitState::Started);
+        let ran = [UnitState::Merged, UnitState::Started, UnitState::CameBack];
+        let has_run = ran.iter().any(|state| has(standing, bolt, *state));
         let first = units_of(standing, bolt)
             .filter_map(|unit| entered.get(&unit.id))
             .reduce(|first, next| if is_before(next, first) { next } else { first });
@@ -366,6 +391,21 @@ impl Places {
                 && launch.repository.as_deref() == Some(repository)
         })?;
         newest.2.as_ref()
+    }
+
+    /// The branch that the place `place` made, where flume gives it.
+    pub fn branch_of(&self, place: &str) -> Option<&str> {
+        let held = self.places.iter().find(|(id, _, _)| id == place)?;
+        held.1.branch.as_deref()
+    }
+
+    /// How many times a place of `bolt` was launched, from the moment `since`
+    /// on, when the bolt entered the plan.
+    pub fn attempts(&self, bolt: &Bolt, since: &str) -> usize {
+        let places = self.places.iter();
+        let of_it = places
+            .filter(|(_, launch, _)| is_of(launch, bolt) && !is_before(&launch.launched_at, since));
+        of_it.count()
     }
 
     /// The branch that the place of `bolt` was made from.

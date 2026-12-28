@@ -15,6 +15,7 @@ use crate::plan::{
     OwnerSource, Plan, Policy, Standing, Unit, UnitState,
 };
 use crate::proposing::{self, View};
+use crate::tries;
 use crate::verdict::{Refusal, Rule, Verdict};
 
 /// Judges `act` against `standing`. A taken act leaves `standing` as the
@@ -51,8 +52,11 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::ReleaseBolt(on) => hold(&mut standing.plan, &on.bolt, false),
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => start_unit(&mut standing.plan, &on.unit),
-        Act::MergeUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Merged),
-        Act::DropUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Dropped),
+        Act::MergeUnit(on) => tries::merge(standing, &on.unit),
+        Act::DropUnit(on) => drop_unit(&mut standing.plan, &on.unit),
+        Act::FinishTry(end) => tries::finish(standing, end),
+        Act::Retry(retry) => tries::retry(standing, retry),
+        Act::Remove(remove) => tries::remove(standing, remove),
         Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
         Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
@@ -443,6 +447,16 @@ fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     if queued.state != UnitState::Queued {
         return Err(not_queued(queued));
     }
+    turn_has_come(plan, queued)?;
+    if let Some(started) = plan.unit_mut(unit) {
+        started.state = UnitState::Started;
+    }
+    Ok(())
+}
+
+/// That the bolt of `queued` is open, where it has one, and that each unit
+/// that it waits for has merged.
+pub(crate) fn turn_has_come(plan: &Plan, queued: &Unit) -> Result<(), Refusal> {
     if let Some(bolt) = &queued.bolt {
         bolt_open(plan, bolt)?;
     }
@@ -461,27 +475,17 @@ fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
             format!("{} waits for {waited}", unit_words(queued)),
         ));
     }
-    if let Some(started) = plan.unit_mut(unit) {
-        started.state = UnitState::Started;
-    }
     Ok(())
 }
 
-/// A started unit merged, or dropped at its place's drop, as `end` names.
-fn end_unit(plan: &mut Plan, unit: &str, end: UnitState) -> Result<(), Refusal> {
+/// A started unit dropped at its place's drop, as an older store holds it.
+fn drop_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     let started = known_unit(plan, unit)?;
     if started.state != UnitState::Started {
-        return Err(Refusal::new(
-            Rule::UnitNotStarted,
-            format!(
-                "{} is {}, not started",
-                unit_words(started),
-                unit_state_words(started.state)
-            ),
-        ));
+        return Err(tries::not_started(started));
     }
     if let Some(started) = plan.unit_mut(unit) {
-        started.state = end;
+        started.state = UnitState::Dropped;
     }
     Ok(())
 }
@@ -495,14 +499,14 @@ pub(crate) fn bolt_open<'a>(plan: &'a Plan, id: &str) -> Result<&'a Bolt, Refusa
         )),
         Some(bolt) if !bolt.is_open() => Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{} is closed", bolt_words(bolt)),
+            format!("{} is {}", bolt_words(bolt), bolt_state_words(bolt.state)),
         )),
         Some(bolt) => Ok(bolt),
     }
 }
 
 /// The unit of the plan whose id is `id`.
-fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refusal> {
+pub(crate) fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refusal> {
     plan.unit(id).ok_or_else(|| {
         Refusal::new(
             Rule::UnitUnknown,
@@ -624,6 +628,15 @@ pub(crate) fn name_taken(named: &str, repository: &str, holder: &str) -> Refusal
     )
 }
 
+/// Where a bolt stands, in words.
+fn bolt_state_words(state: BoltState) -> &'static str {
+    match state {
+        BoltState::Open => "open",
+        BoltState::Closed => "closed",
+        BoltState::Dropped => "dropped",
+    }
+}
+
 /// A bolt by its id and its name.
 pub(crate) fn bolt_words(bolt: &Bolt) -> String {
     format!("bolt {} ({})", bolt.bolt, bolt.name)
@@ -639,6 +652,7 @@ pub(crate) fn unit_state_words(state: UnitState) -> &'static str {
     match state {
         UnitState::Queued => "queued",
         UnitState::Started => "started",
+        UnitState::CameBack => "back with nothing merged",
         UnitState::Merged => "merged",
         UnitState::Dropped => "dropped",
     }

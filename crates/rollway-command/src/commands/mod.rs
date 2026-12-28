@@ -30,6 +30,7 @@ use crate::store::DriveStore;
 pub mod answer;
 pub mod approval;
 pub mod ask;
+pub mod back;
 mod bolts;
 pub mod follow;
 pub mod plan;
@@ -42,6 +43,7 @@ pub mod run;
 pub mod show;
 pub mod signing;
 pub mod start;
+pub mod status;
 #[cfg(test)]
 pub(crate) mod support;
 pub mod watch;
@@ -344,6 +346,9 @@ const FOLLOW: &str = "rollway run --follow";
 /// The command that shows the plan.
 const PLAN: &str = "rollway plan";
 
+/// The command that shows what waits for a person, and what runs.
+const STATUS: &str = "rollway status";
+
 /// The command that shows what a refusal under `rule` is about, or none
 /// where the draft alone is wrong or no command shows it. The match has no
 /// wildcard, so that a new rule says what helps before it builds.
@@ -374,12 +379,15 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::UnitUnknown
         | Rule::UnitNotQueued
         | Rule::UnitNotStarted
+        | Rule::WorkChangedSince
+        | Rule::DependentsDiffer
         | Rule::UnitOfAnotherRepository
         | Rule::UnitWaitedFor
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
         | Rule::WaitNotMerged => Some(PLAN),
+        Rule::UnitNotCameBack | Rule::LaunchNotLast => Some(STATUS),
         Rule::NamedTwice
         | Rule::LineAfterItself
         | Rule::PointsOffScale
@@ -401,11 +409,13 @@ fn pretty(value: &Value) -> String {
 /// `command`, a command of Rollway's, on the drive of `host`, for a person
 /// to run next. The drive `local` goes unnamed.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
-    let drive = host.store.drive().as_str();
-    on_drive(
-        command.to_owned(),
-        Some(drive).filter(|drive| *drive != "local"),
-    )
+    command_on(host.store.drive().as_str(), command)
+}
+
+/// The same on the drive `drive`.
+fn command_on(drive: &str, command: &str) -> String {
+    let drive = Some(drive).filter(|drive| *drive != "local");
+    on_drive(command.to_owned(), drive)
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,

@@ -79,7 +79,8 @@ pub enum Rule {
     BoltHeld,
     /// A release of a bolt that is not held.
     BoltNotHeld,
-    /// A close of a bolt with a queued or started unit.
+    /// A close of a bolt with a unit in work, or a removal of one with a
+    /// started unit.
     BoltHasWork,
     /// A bolt moved after itself.
     LineAfterItself,
@@ -88,10 +89,21 @@ pub enum Rule {
     /// An act on no unit of the plan or the proposal.
     UnitUnknown,
     /// A change, a move, a drop or a start of a unit that is not queued,
-    /// or a change on a unit that the proposal drops.
+    /// a change on a unit that the proposal drops, or a removal of a unit
+    /// that is neither queued nor back.
     UnitNotQueued,
-    /// A merge or a drop of a unit that is not started.
+    /// An end of a unit that is not started.
     UnitNotStarted,
+    /// A retry of a unit that did not come back.
+    UnitNotCameBack,
+    /// An end that the plan holds already, or an answer that names another
+    /// launch than the unit's last that ended.
+    LaunchNotLast,
+    /// A removal that does not name just the units that go with its work
+    /// (a-unit-that-came-back-is-tried-again-or-dropped).
+    DependentsDiffer,
+    /// A removal of work that changed after its maker read it.
+    WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
     /// A name that an open bolt or a unit in work of the repository holds.
@@ -136,7 +148,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 39] = [
+    pub const ALL: [Rule; 43] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -158,6 +170,10 @@ impl Rule {
         Rule::UnitUnknown,
         Rule::UnitNotQueued,
         Rule::UnitNotStarted,
+        Rule::UnitNotCameBack,
+        Rule::LaunchNotLast,
+        Rule::DependentsDiffer,
+        Rule::WorkChangedSince,
         Rule::UnitOfAnotherRepository,
         Rule::NameTaken,
         Rule::PointsOffScale,

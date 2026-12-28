@@ -66,15 +66,25 @@ pub async fn plan(host: &mut Host) -> Outcome {
         Some(_) => BTreeMap::new(),
     };
     let mut answer = drawn(&standing, &approvals, &merged, &merges, &over, &client);
-    answer.json["run"] = Value::Null;
+    let (line, run) = stands_still(host, &standing, &acts);
+    answer.text.insert_str(0, &line);
+    answer.json["run"] = run;
+    Ok(answer)
+}
+
+/// Whether anything runs the work of `standing` on a drive with no cloud, by
+/// `acts`: the line that says so where nothing does, with the command that
+/// runs it, and the same as JSON, null on a drive with the cloud.
+pub(super) fn stands_still(host: &Host, standing: &Standing, acts: &Acts) -> (String, Value) {
+    let mut line = String::new();
     if host.store.syncing().is_none() {
         let is_held = host.store.run().is_ok_and(|folder| folder.is_held());
-        let with_turn = turns(&standing).into_iter();
+        let with_turn = turns(standing).into_iter();
         let with_turn = with_turn.filter(|unit| acts.unverified_unit(&unit.id).is_none());
         let with_turn = with_turn.count();
         let words = match with_turn {
             _ if is_held => None,
-            0 if is_unended(&standing, &acts) => {
+            0 if is_unended(standing, acts) => {
                 Some("Nothing takes the plan's work further".to_owned())
             }
             0 => None,
@@ -85,12 +95,13 @@ pub async fn plan(host: &mut Host) -> Outcome {
         };
         let next = words.as_ref().map(|_| next_command(host, FOLLOW));
         if let Some((words, next)) = words.zip(next.as_ref()) {
-            answer.text.insert_str(0, &format!("{words}: {next}\n"));
+            line = format!("{words}: {next}\n");
         }
         let next: Vec<String> = next.into_iter().collect();
-        answer.json["run"] = json!({"at_work": is_held, "with_turn": with_turn, "next": next});
+        let run = json!({"at_work": is_held, "with_turn": with_turn, "next": next});
+        return (line, run);
     }
-    Ok(answer)
+    (line, Value::Null)
 }
 
 /// Whether a started unit of `standing` is still to end, or the merge of an
@@ -346,7 +357,7 @@ fn units_of<'a>(plan: &'a Plan, bolt: &str) -> Vec<&'a Unit> {
         .collect()
 }
 
-/// The queued and started pieces with no bolt of `repository`, or of every
+/// The pieces in work with no bolt of `repository`, or of every
 /// repository, in the plan's order.
 fn with_no_bolt<'a>(plan: &'a Plan, repository: Option<&str>) -> Vec<&'a Unit> {
     plan.units
@@ -364,6 +375,7 @@ pub(crate) fn state_words(state: UnitState) -> &'static str {
     match state {
         UnitState::Queued => "queued",
         UnitState::Started => "started",
+        UnitState::CameBack => "came back",
         UnitState::Merged => "merged",
         UnitState::Dropped => "dropped",
     }

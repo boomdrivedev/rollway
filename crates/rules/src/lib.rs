@@ -38,6 +38,7 @@ pub mod proposal;
 mod proposing;
 pub mod records;
 pub mod signed;
+pub mod tries;
 mod turns;
 pub mod verdict;
 #[cfg(target_arch = "wasm32")]
@@ -59,5 +60,6 @@ pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::proposal::Proposal;
+use crate::tries::Try;
 
 /// The plan, its proposals, the intents' next elaborations and the bolts'
 /// owners as they stand: what the judge takes with an act, and what a
@@ -27,6 +28,12 @@ pub struct Standing {
     /// `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<Owner>,
+    /// The tries that merged nothing of each unit that has one, by the
+    /// unit's id. Absent from a standing written before the rules held
+    /// tries, and left out of the text of one that holds none, as
+    /// `elaborations` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tries: BTreeMap<String, Vec<Try>>,
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent
@@ -136,12 +143,13 @@ pub struct Approval {
     pub approver: String,
 }
 
-/// Where a bolt stands: open until it closes.
+/// Where a bolt stands: open until it closes, as it has merged, or is dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BoltState {
     Open,
     Closed,
+    Dropped,
 }
 
 /// A unit of the plan: version 1's `unit`, with where it stands.
@@ -161,12 +169,15 @@ pub struct Unit {
     pub state: UnitState,
 }
 
-/// Where a unit stands: queued until it starts, then merged or dropped.
+/// Where a unit stands: queued until it starts, then merged, or back where
+/// its launch ended with nothing merged, until it is queued again or
+/// dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UnitState {
     Queued,
     Started,
+    CameBack,
     Merged,
     Dropped,
 }
@@ -223,10 +234,13 @@ impl Unit {
         }
     }
 
-    /// Whether the unit is queued or started: in work, and holding its name
+    /// Whether the unit is queued, started or back: in work, and holding its name
     /// (an-open-bolt-and-a-unit-in-work-have-their-own-name-in-their-repository).
     pub fn in_work(&self) -> bool {
-        matches!(self.state, UnitState::Queued | UnitState::Started)
+        matches!(
+            self.state,
+            UnitState::Queued | UnitState::Started | UnitState::CameBack
+        )
     }
 
     /// Whether `other` is in this unit's bolt, or, where this unit has

@@ -89,10 +89,14 @@ impl Acts {
     }
 
     fn take(&mut self, event: weir_tree::Event) {
-        // An answer or an adding with no signature is one that fails.
-        let is_signed = event.args["signature"].is_string() || brings_work(&event.name);
+        // An answer, an adding or a removal with no signature is one that
+        // fails.
+        let is_removal = event.name == v5::WorkRemoved::NAME;
+        let is_signed =
+            event.args["signature"].is_string() || brings_work(&event.name) || is_removal;
         let check = is_signed.then(|| self.check(&event.name, &event.args));
-        let before = brings_work(&event.name).then(|| self.standing.plan.units.clone());
+        let is_of_plan = brings_work(&event.name) || is_removal;
+        let before = is_of_plan.then(|| self.standing.plan.units.clone());
         let taken = self.judge(&event.name, &event.args);
         self.edge.push(leaf(&event));
         self.heads
@@ -125,10 +129,19 @@ impl Acts {
         let why = match last.args["proposal"].as_str() {
             Some(proposal) => self.unverified(proposal),
             None => {
+                let did = if last.name == v5::WorkRemoved::NAME {
+                    "dropped work of"
+                } else {
+                    "added"
+                };
                 let why = last.check.verifies.as_ref().err();
-                why.map(|why| format!("the act that added it does not verify: {why}"))
+                why.map(|why| format!("the act that {did} it does not verify: {why}"))
             }
         };
+        // A removal that verifies says nothing of the approvals before it.
+        if last.name == v5::WorkRemoved::NAME && why.is_none() {
+            return;
+        }
         let before: BTreeMap<&str, &Unit> =
             before.iter().map(|unit| (unit.id.as_str(), unit)).collect();
         for unit in &self.standing.plan.units {

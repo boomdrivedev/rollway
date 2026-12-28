@@ -7,7 +7,8 @@
 //! few bolts and units, two intents at two versions each, bolts' policies
 //! and approvals of a few heads by two approvers, two members who own
 //! bolts and who leave, and a proposal's parts of those members and of no
-//! owner with each part's answers, so that most acts are taken. Each act is
+//! owner with each part's answers, and the ends, retries and removals of the
+//! plan's work, so that most acts are taken. Each act is
 //! given as the store's log holds its event, `{ name, args }`, with every
 //! argument that versions 1, 2, 4 and 5 of Rollway's store require: a
 //! time, a place or a signature of a fixed armored form, a proposal's point
@@ -24,14 +25,15 @@ use serde_json::{json, Map, Value};
 
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
-    MoveBolt, OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, SetParts, SetPolicy, UnownBolt,
+    FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Remove,
+    Retry, SetParts, SetPolicy, UnownBolt, Work, WorkType,
 };
 use crate::events::{v1, v2, v4, v5};
 use crate::proposing::View;
 use crate::signed::{part_hash, proposal_hash, FORMAT};
 use crate::{
-    judge, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy, Proposal,
-    ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+    judge, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
+    Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
 
 /// The repositories that the acts are of.
@@ -209,9 +211,10 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let started = !units_in(standing, UnitState::Started).is_empty();
     // An act with nothing to act on becomes a proposal, its yes or a start,
     // so that most acts are taken.
-    // Twenty-one kinds, so that some kinds of each of the top nibbles 0xe
+    // Twenty-five kinds, so that some kinds of each of the top nibbles 0xe
     // and 0xf, which a proposal reads, are a proposal.
-    let kind = match seed.kind % 21 {
+    let came_back = !units_in(standing, UnitState::CameBack).is_empty();
+    let kind = match seed.kind % 25 {
         16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         17 | 18 | 20 if !waiting => 0,
         13 if standing.elaborations.is_empty() => 12,
@@ -222,6 +225,9 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         9..=11 if !queued && !started => 0,
         10 | 11 if !started => 9,
         9 if !queued => 10,
+        22 | 23 if !came_back && started => 21,
+        21..=24 if !came_back && !started && queued => 9,
+        21..=24 if !came_back && !started => 0,
         kind => kind,
     };
     match kind {
@@ -269,8 +275,99 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         16 => own_bolt(standing, seed),
         17 => set_parts(standing, seed),
         18 | 20 => answer_part(standing, seed),
+        21 | 24 => finish_try(standing, seed),
+        22 => retry(standing, seed),
+        23 => remove(standing, seed),
         _ => unown_bolt(standing, seed),
     }
+}
+
+/// The unit of the plan in one of `states` that `at` picks, as work.
+fn unit_of(standing: &Standing, states: &[UnitState], at: u8) -> Work {
+    let units: Vec<&Unit> = states
+        .iter()
+        .flat_map(|state| units_in(standing, *state))
+        .collect();
+    Work {
+        id: pick(&units, at).map_or_else(|| "a".repeat(32), |unit| unit.id.clone()),
+        kind: WorkType::Unit,
+    }
+}
+
+/// The last launch of `work` that ended, or its next where none has.
+fn last_launch(standing: &Standing, work: &Work) -> String {
+    let last = standing.tries(&work.id).last();
+    let next = || launch_id("local", work.kind, &work.id, 1);
+    last.map_or_else(next, |last| last.launch.clone())
+}
+
+/// The end of a launch of a unit, mostly of one that runs, and now and then
+/// one that the plan holds already.
+fn finish_try(standing: &Standing, seed: &Seed) -> Act {
+    use Outcome::{Canceled, Done, Dropped, Landed, Refused};
+    let states: &[UnitState] = if seed.b.is_multiple_of(4) {
+        &[UnitState::Queued, UnitState::CameBack]
+    } else {
+        &[UnitState::Started, UnitState::CameBack]
+    };
+    let work = unit_of(standing, states, seed.a);
+    let attempt = standing.tries(&work.id).len() + 1;
+    let launch = if seed.d.is_multiple_of(8) {
+        last_launch(standing, &work)
+    } else {
+        launch_id("local", work.kind, &work.id, attempt)
+    };
+    let words = |given: &str| seed.c.is_multiple_of(3).then(|| given.to_owned());
+    Act::FinishTry(FinishTry {
+        work,
+        launch,
+        outcome: [Dropped, Refused, Canceled, Done, Dropped, Landed][usize::from(seed.c) % 6],
+        words: words("its caller dropped it"),
+        head: words(&"d".repeat(40)),
+    })
+}
+
+/// A retry of a unit that came back, now and then of another launch.
+fn retry(standing: &Standing, seed: &Seed) -> Act {
+    let work = unit_of(standing, &[UnitState::CameBack], seed.a);
+    let launch = if seed.d.is_multiple_of(8) {
+        launch_id("local", work.kind, &work.id, 9)
+    } else {
+        last_launch(standing, &work)
+    };
+    Act::Retry(Retry {
+        work,
+        launch,
+        words: seed.c.is_multiple_of(2).then(|| "Read the log.".to_owned()),
+    })
+}
+
+/// A removal of a unit that came back or is queued, or of an open bolt, now
+/// and then one that names no unit that goes with it, or another hash.
+fn remove(standing: &Standing, seed: &Seed) -> Act {
+    let work = match pick(&open_bolts(standing), seed.b) {
+        Some(bolt) if seed.c.is_multiple_of(4) => Work {
+            id: bolt.bolt.clone(),
+            kind: WorkType::Bolt,
+        },
+        _ => unit_of(standing, &[UnitState::CameBack, UnitState::Queued], seed.a),
+    };
+    let hash = standing
+        .work_hash(&work)
+        .filter(|_| !seed.d.is_multiple_of(16));
+    Act::Remove(Remove {
+        work_hash: hash.unwrap_or_else(|| "0".repeat(64)),
+        launch: standing
+            .tries(&work.id)
+            .last()
+            .map(|last| last.launch.clone()),
+        dependents: if seed.d % 16 == 1 {
+            Vec::new()
+        } else {
+            standing.dependents(&work)
+        },
+        work,
+    })
 }
 
 /// The waiting proposal that `at` picks, if one waits.
@@ -864,7 +961,7 @@ fn read_args(act: &impl Serialize) -> Value {
 }
 
 /// The fields that the form `rollway-act/1` adds to `act`, an act on a
-/// proposal, and none for any other: now and then with the hash of another
+/// proposal or a removal, and none for any other: now and then with the hash of another
 /// proposal, as where it changed since its maker read it.
 fn form(
     standing: &Standing,
@@ -881,6 +978,7 @@ fn form(
             &answer.proposal,
             Some(answer.owner.as_deref()),
         ),
+        Act::Remove(_) => ("WorkRemoved", &String::new(), None),
         _ => return Map::new(),
     };
     let another = "0".repeat(64);
@@ -891,7 +989,9 @@ fn form(
     add("format", json!(FORMAT));
     add("act", json!(name));
     add("drive", json!("local"));
-    add("proposal_hash", json!(hash.as_ref().unwrap_or(&another)));
+    if !matches!(act, Act::Remove(_)) {
+        add("proposal_hash", json!(hash.as_ref().unwrap_or(&another)));
+    }
     if let Some(owner) = part {
         let hash = part_hash(standing, proposal, owner);
         add("part_hash", json!(hash.as_ref().unwrap_or(&another)));
@@ -1018,6 +1118,34 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(on),
             json!({"place": PLACE, "at": at}),
         ),
+        Act::FinishTry(end) => {
+            let landed = end.outcome == Outcome::Landed;
+            (
+                v5::WorkAttemptFinished::NAME,
+                read_args(end),
+                json!({
+                    "branch": landed.then(|| format!("unit/{}", end.work.id)),
+                    "revision": landed.then_some(revision),
+                    "seq": fresh.events + 1,
+                    "at": at,
+                }),
+            )
+        }
+        Act::Retry(retry) => (
+            v5::WorkRetryRequested::NAME,
+            read_args(retry),
+            json!({
+                "member": by_member.then_some(MEMBER),
+                "place": (!by_member).then_some(PLACE),
+                "request_number": null,
+                "at": at,
+            }),
+        ),
+        Act::Remove(remove) => (
+            v5::WorkRemoved::NAME,
+            read_args(remove),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
         Act::ProposeElaboration(propose) => (
             v1::ElaborationProposed::NAME,
             read_args(propose),
@@ -1085,7 +1213,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
         if run && second {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
-        if newer {
+        if newer || matches!(act, Act::Remove(_)) {
             args.extend(form(standing, act, seed, fresh, by_member));
         }
     }

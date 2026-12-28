@@ -19,7 +19,7 @@ use weir_resident::children::Run;
 
 use super::follow::{changes, quoted, Change, Piece, Told, What};
 use super::run::Clones;
-use super::{next_command, Host};
+use super::{command_on, next_command, Host};
 use crate::flume::{self, Launch, Place, Queued};
 
 /// The kind of a bolt's base place, which Rollway's own plugin holds.
@@ -44,8 +44,20 @@ pub(super) fn change_of(bolt: &Bolt, change: What) -> Change {
     Change::of(&bolt.repository, &branch(&bolt.name), change)
 }
 
-/// The place of `bolt` in its repository's clone.
-pub(super) fn piece(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<Piece, String> {
+/// The command that drops `bolt` of the drive `drive`.
+pub(super) fn drops(bolt: &Bolt, drive: &str) -> String {
+    let (name, repository) = (&bolt.name, &bolt.repository);
+    let command = format!("rollway drop --bolt {name} --repository {repository}");
+    command_on(drive, &command)
+}
+
+/// The place of `bolt` of the drive `drive` in its repository's clone.
+pub(super) fn piece(
+    bolt: &Bolt,
+    drive: &str,
+    run: &dyn Run,
+    clones: &mut Clones,
+) -> Result<Piece, String> {
     Ok(Piece {
         repository: bolt.repository.clone(),
         name: branch(&bolt.name),
@@ -53,6 +65,7 @@ pub(super) fn piece(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<P
         id: None,
         folder: clones.folder(run, &bolt.repository)?,
         given: None,
+        drop_command: Some(drops(bolt, drive)),
     })
 }
 
@@ -105,6 +118,7 @@ impl Bolts {
                                 quoted(&folder),
                                 quoted(recipient.unwrap_or(flume::RECIPIENT).as_ref()),
                             )),
+                            drop_command: Some(drops(bolt, drive)),
                             ..change_of(bolt, What::Waits).with_words(words)
                         },
                         Err(why) => {
@@ -121,7 +135,7 @@ impl Bolts {
                     BoltStage::BranchCreated
                 }
                 Newest::Live(_) => {
-                    let read = piece(bolt, run, clones)
+                    let read = piece(bolt, drive, run, clones)
                         .and_then(|piece| flume::status(run, &piece.folder, &piece.place));
                     match read {
                         Ok(Some(place)) => stage(&place),
@@ -164,7 +178,7 @@ impl Bolts {
                 recipient: recipient.map(str::to_owned),
                 ..Launch::default()
             };
-            flume::launch(run, &launch)
+            flume::launch(run, &launch).map_err(|why| why.words)
         });
         match made {
             Ok(_) => {
@@ -188,6 +202,7 @@ impl Bolts {
         &mut self,
         run: &dyn Run,
         bolt: &Bolt,
+        drive: &str,
         why: &str,
         clones: &mut Clones,
     ) {
@@ -195,7 +210,7 @@ impl Bolts {
             "{why}; it changed which units the bolt holds, so read what it holds and ask for its merge yourself"
         );
         let change = Change {
-            command: piece(bolt, run, clones)
+            command: piece(bolt, drive, run, clones)
                 .ok()
                 .map(|piece| piece.flume("retry", "--submission")),
             ..change_of(bolt, What::Waits).with_words(words)
@@ -208,9 +223,10 @@ impl Bolts {
         &mut self,
         run: &dyn Run,
         bolt: &Bolt,
+        drive: &str,
         clones: &mut Clones,
     ) -> Option<Change> {
-        let asked = piece(bolt, run, clones)
+        let asked = piece(bolt, drive, run, clones)
             .and_then(|piece| flume::submit(run, &piece.folder, &piece.place));
         match asked {
             Ok(()) => {
@@ -268,6 +284,52 @@ pub(super) fn approval_awaited(
     }
 }
 
+/// How many times flume launched a place of `bolt` of the host's drive from
+/// the moment `since` on, or why flume does not say.
+pub(super) fn attempts(host: &Host, bolt: &Bolt, since: &str) -> Result<usize, String> {
+    let read = flume::launches(&*host.run, host.store.drive().as_str(), 0)?;
+    let mut places = Places::default();
+    places.take(&read.records);
+    Ok(places.attempts(bolt, since))
+}
+
+/// The command that gives up the place of the dropped `bolt`, or none where
+/// flume names none that stands.
+pub(super) fn dropped(host: &Host, bolt: &Bolt) -> Option<String> {
+    let drive = host.store.drive().as_str();
+    let piece = piece(bolt, drive, &*host.run, &mut Clones::default()).ok()?;
+    let place = flume::status(&*host.run, &piece.folder, &piece.place).ok()?;
+    place.map(|_| piece.flume("drop", ""))
+}
+
+/// Each open bolt of `standing` whose place was dropped, whose merge failed
+/// or whose agent asks, by what flume gives now, with the commands that
+/// answer it; or why flume gives nothing.
+pub(super) fn waiting(
+    host: &Host,
+    standing: &Standing,
+    entered: &BTreeMap<String, String>,
+) -> Vec<Change> {
+    if !standing.plan.bolts.iter().any(Bolt::is_open) {
+        return Vec::new();
+    }
+    let (run, drive) = (&*host.run, host.store.drive().as_str());
+    let mut bolts = Bolts::default();
+    match flume::launches(run, drive, 0) {
+        Ok(read) => bolts.places.take(&read.records),
+        Err(why) => {
+            let change = Change::of("", "flume's store", What::NotRecorded);
+            return vec![change.with_words(why)];
+        }
+    }
+    let clones = &mut Clones::default();
+    bolts.known(run, standing, entered, (drive, None), clones);
+    let mut said: Vec<Change> = bolts.refused.into_values().collect();
+    let merges = merges(host, standing).into_values().flatten();
+    said.extend(merges.filter(|change| change.change == What::Waits));
+    said
+}
+
 /// Where the merge of each open bolt of `standing` whose units have ended
 /// stands, as flume's status of its place gives it, or why flume gives none,
 /// by the bolt's id.
@@ -277,7 +339,8 @@ pub(super) fn merges(host: &Host, standing: &Standing) -> BTreeMap<String, Vec<C
     open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt))
         .map(|bolt| {
             let run = &*host.run;
-            let read = piece(bolt, run, &mut clones).and_then(|piece| {
+            let drive = host.store.drive().as_str();
+            let read = piece(bolt, drive, run, &mut clones).and_then(|piece| {
                 let place = flume::status(run, &piece.folder, &piece.place)?;
                 Ok((piece, place))
             });
