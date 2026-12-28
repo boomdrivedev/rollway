@@ -1,0 +1,39 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter", "trial/mailer"]
+        },
+        "intents": ["done"],
+        "held_in": ["trial/greeter"]
+      }
+    ],
+    "repositories": ["trial/greeter", "trial/mailer"],
+    "units": [],
+    "runs": []
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter"
+      }
+    ],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/mailer",
+        "is": "later",
+        "until": "an-intent-is-in-progress"
+      }
+    ]
+  }
+}

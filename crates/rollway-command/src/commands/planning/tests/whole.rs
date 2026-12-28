@@ -5,6 +5,8 @@
 use weir_resident::kit::Answer as Gives;
 
 use super::*;
+use crate::commands::follow::{Followed, Given};
+use crate::commands::taken;
 
 /// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
@@ -733,6 +735,99 @@ fn a_run_that_leaves_a_rule_for_later() {
             assert_eq!(planned_to(&kit).await, None);
         });
     }
+}
+
+/// A run that finds that `PRICES` needs no work. `STORED` is later there, so
+/// the brief neither names it nor gives an entry of Boom, and the run marks no
+/// repository.
+async fn one_done_and_one_left(kit: &Kit) -> Run3 {
+    let boom = boom(&[], "none@000000000000");
+    let mut run = run_on(kit, worktree(kit), &[PRICES], boom);
+    assert_eq!(run.finds().await.exit, 0);
+    let none = json!([{"repository": ROLLWAY, "rule": PRICES, "why": "It holds."}]);
+    let plan = json!({"work": {"none": none}, "plan": {}});
+    let shown = run.changes(Some(&plan)).await;
+    assert_eq!(shown.exit, 0, "{shown:?}");
+    assert_eq!(planned_to(kit).await, None);
+    run
+}
+
+/// How each of `PRICES` and `STORED` that is taken already stands, for a
+/// Rollway that starts anew on a computer whose flume holds the ended run in
+/// `earlier`, or no run.
+async fn taken_already(kit: &Kit, earlier: Option<&Path>) -> Value {
+    const CLONE: &str = "/clones/rollway";
+    let listed =
+        |place: &str, name: &str| json!({"place": place, "repository": CLONE, "name": name});
+    let flume = Scripted::default();
+    let mut places = vec![listed("/places/own", "plan--ask-2")];
+    if let Some(place) = earlier {
+        let place = place.to_str().unwrap();
+        places.push(listed(place, "plan--ask-1"));
+        let over = json!({"status": {"places": [{"statechart": {"over": true}}]}});
+        let asks = ["status", place, "--json", "--repository", CLONE];
+        flume.script("flume", &asks, gives(&over));
+    }
+    let places = json!({"list": {"places": places}});
+    flume.script("flume", &["list", "--json"], gives(&places));
+    let mut host = support::host(kit, "");
+    host.run = Box::new(flume);
+    let own = Followed {
+        repository: ROLLWAY.to_owned(),
+        name: "planning".to_owned(),
+        place: "plan--ask-2".to_owned(),
+        id: None,
+        folder: CLONE.into(),
+        given: Some(Given {
+            plans: true,
+            claims: vec![PRICES.to_owned(), STORED.to_owned()],
+        }),
+        drop_command: None,
+    };
+    let mut answer = Answer {
+        text: String::new(),
+        json: json!({}),
+    };
+    taken::told(&host, &mut answer, &own).await;
+    assert_eq!(answer.json.get("already_unread"), None, "{}", answer.text);
+    answer.json["already"].take()
+}
+
+/// `rule` in `ROLLWAY`, which stands as `is`.
+fn stands(rule: &str, is: &str) -> Value {
+    json!({"rule": rule, "repository": ROLLWAY, "is": is})
+}
+
+/// On the run's own computer, with no cloud, a rule that a run found done
+/// stays done beside one that it left for later, by the files in the run's
+/// place. The one that was left is free for one run, until a unit names it.
+#[test]
+fn a_rule_found_done_beside_one_left_on_the_same_computer() {
+    kit::run(Setup::default(), |kit| async move {
+        let run = one_done_and_one_left(&kit).await;
+        let done = stands(PRICES, "no-work");
+        let already = taken_already(&kit, Some(&run.folder)).await;
+        assert_eq!(already, json!([done]));
+
+        let mut unit = support::no_bolt(&support::id(0xc1), "store-the-greeting");
+        unit["claims"] = json!([STORED]);
+        let host = support::host(&kit, "");
+        support::made(&host, &support::id(0xa1), &[], &[unit]).await;
+        let already = taken_already(&kit, Some(&run.folder)).await;
+        assert_eq!(already, json!([done, stands(STORED, "planned")]));
+    });
+}
+
+/// On another computer of the drive, which holds the drive's store and not
+/// the run's place, the rule that the run found done is done too.
+#[test]
+#[ignore = "known gap: the store keeps no reason of a rule yet, so another computer says that it waits; it starts nothing by itself"]
+fn a_rule_found_done_beside_one_left_on_another_computer() {
+    kit::run(Setup::default(), |kit| async move {
+        one_done_and_one_left(&kit).await;
+        let already = taken_already(&kit, None).await;
+        assert_eq!(already, json!([stands(PRICES, "no-work")]));
+    });
 }
 
 /// A rule named on a unit that a waiting proposal adds: the unit comes

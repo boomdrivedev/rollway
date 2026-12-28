@@ -88,12 +88,17 @@ Where what is due gives one claim more than once in a repository, the brief SHAL
 
 ### Requirement: A brief of every due rule says to which entry of Boom it was read
 
-A due repository MAY give a `boom_point`, the number of the newest entry of Boom's store that its claims were read after. A caller SHALL give it only where the claims are every due rule of the repository, and none for rules that were chosen. The brief SHALL hold it as given, and SHALL hold no such field where none is given. Where one repository is given more than once, the point that one entry gives SHALL stand.
+A due repository MAY give a `boom_point`, the number of the newest entry of Boom's store that its claims were read after. A caller SHALL give it only where the claims are every due rule of the repository and `waiting` gives no accepted rule that binds the repository as later, and none for rules that were chosen. The brief SHALL hold it as given, and SHALL hold no such field where none is given. Where one repository is given more than once, the point that one entry gives SHALL stand.
 
 #### Scenario: Every due rule and an ask of one
 
 - **WHEN** what is due gives one repository twice, once with every due rule and the point 4725, and once with one asked rule and no point
 - **THEN** the brief holds the repository once, with the point 4725
+
+#### Scenario: A rule that is later
+
+- **WHEN** a repository has one due rule, and another accepted rule that binds it is later
+- **THEN** the caller gives the due rule alone and no `boom_point`
 
 ### Requirement: A brief gives one point of Boom
 
@@ -178,6 +183,48 @@ A rule SHALL be taken where a unit of the plan or of a waiting proposal names it
 
 - **WHEN** the one run that had a rule failed
 - **THEN** the rule is given as failed, and nothing is started for it
+
+### Requirement: A rule that no run can plan now is later
+
+A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
+
+#### Scenario: One rule found done and one later
+
+- **WHEN** a run found that one rule of a repository needs no work, and another rule of it is later
+- **THEN** nothing is started for either, and once the second waits a run is started for it alone
+
+### Requirement: A rule is later until an intent of it is in progress
+
+A rule that came from intents of which none is in progress, and that did not hold in the repository before, SHALL be later until `an-intent-is-in-progress` (`an-intents-state-steers-what-planning-plans`). A rule from no intent SHALL never be later for that.
+
+#### Scenario: No intent in progress
+
+- **WHEN** each intent that a rule came from is done, canceled or only proposed
+- **THEN** the rule is later until an intent is in progress, and nothing is started for it
+
+#### Scenario: An intent in progress again
+
+- **WHEN** an intent of a rule that was later is in progress
+- **THEN** a run is started for the rule, also after another run in between marked another repository
+
+#### Scenario: A rule that held before
+
+- **WHEN** the intents of a rule are all done, and the rule held in one of the two repositories that it binds
+- **THEN** a run is started for it in that one, and it is later in the other
+
+### Requirement: A rule is later until a started unit on another version has ended
+
+A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit has started, or came back and waits for a member's answer. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting.
+
+#### Scenario: A started unit on another version
+
+- **WHEN** a unit that has started names an older version of a rule
+- **THEN** the rule is later until that unit has ended, and a run is started for it once the unit is merged or dropped
+
+#### Scenario: A queued unit on another version
+
+- **WHEN** a queued unit names an older version of a rule
+- **THEN** a run is started for the rule
 
 ### Requirement: A repository that a run planned whole takes each rule accepted before
 

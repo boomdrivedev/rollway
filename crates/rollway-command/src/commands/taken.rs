@@ -53,6 +53,10 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
                 unread.push(why);
                 None
             }),
+            // An ask launches its run whatever stands in the rule's way, and
+            // refuses a rule with no intent in progress itself.
+            intents: Vec::new(),
+            held_in: Vec::new(),
         });
     }
     let planned = planned_to.map(|boom_point| PlannedTo {
@@ -65,6 +69,7 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         units: vec![Named {
             repository: run.repository.clone(),
             rules: units,
+            state: None,
         }],
         runs,
         planned: planned.into_iter().collect(),
@@ -81,7 +86,7 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             }
             Is::Planning => format!("another planning run plans {rule} in {repository} now\n"),
             // The ask is the member's press that each of them waits for.
-            Is::Waits | Is::Failed => continue,
+            Is::Waits | Is::Failed | Is::Later { .. } => continue,
         };
         answer.text.push_str(&words);
         already.push(stands);

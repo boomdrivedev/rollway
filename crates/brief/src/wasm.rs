@@ -34,11 +34,23 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// whoever started them, with `came_to` as `goes-on`, `wrote-plan`,
 /// `found-nothing`, `failed` or `dropped`.
 ///
+/// A rule can give `accepted_in`, the number of the entry of Boom's store
+/// that accepted it, `intents`, the state of each intent that it came from as
+/// `proposed`, `in-progress`, `done` or `canceled`, and `held_in`, the
+/// repositories in which it held before. An entry of `units` can give the
+/// `state` of its one unit, as `queued`, `started`, `came-back`, `merged` or
+/// `dropped`, and `planned` gives `{ "repository", "boom_point" }` of each
+/// `v3.RepositoriesPlanned`. A host that gives none of them has no rule
+/// `later`.
+///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
 /// }], "rules": [{ "rule", "repository", "is" }] }`: `start` is what a
 /// planning run is started for now, empty while one goes on, and `is` is
-/// `waits`, `planning`, `planned`, `no-work`, or `failed`, after which only a
-/// member starts the next. Throws an `Error` whose words say why where the
+/// `waits`, `planning`, `planned`, `no-work`, `failed`, after which only a
+/// member starts the next, or `later`, with `until` beside it as
+/// `an-intent-is-in-progress` or `a-started-unit-has-ended`. The host gives a
+/// brief the `boom_point` of a repository only where no rule is `later`
+/// there. Throws an `Error` whose words say why where the
 /// text cannot be read.
 #[wasm_bindgen]
 pub fn waiting(given: &str) -> Result<String, JsError> {

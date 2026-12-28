@@ -47,8 +47,9 @@ pub struct Repository {
     pub reasons: Vec<Reason>,
     pub claims: Vec<Claim>,
     /// The number of the newest entry of Boom's store that `claims` were read
-    /// after, given where they are every due rule of the repository. A brief
-    /// of chosen rules gives none.
+    /// after, given where they are every due rule of the repository and no
+    /// accepted rule that binds it is later ([`crate::waiting::Is::Later`]).
+    /// A brief of chosen rules gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boom_point: Option<u64>,
 }
