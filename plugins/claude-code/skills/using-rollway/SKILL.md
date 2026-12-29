@@ -434,7 +434,8 @@ it. It asks nothing of the member, so its `asks` is empty: bring them no
 question of it. `rollway show <unit>` gives the whole reason and names the
 command that lets the hold go. That starts the work, so leave it to who placed
 the hold. A question that names a role reads `asks <role>` and does not wait
-for the member.
+for the member. A record with `known_since_at` is what a run last found, as
+flume is slow now: read how the place stands before you answer it.
 
 A unit whose place landed, or had nothing left to do, is merged. One
 whose place was dropped or whose launch was refused came back: its bolt

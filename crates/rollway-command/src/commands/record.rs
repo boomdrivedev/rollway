@@ -346,6 +346,11 @@ impl Change {
             },
             _ => self.told(),
         };
+        let happened = match self.known() {
+            Some(known) if happened.is_empty() => known,
+            Some(known) => format!("{happened} ({known})"),
+            None => happened,
+        };
         let mut text = format!("{:<9} {}", self.word(), self.title());
         if !happened.is_empty() {
             text.push_str(&format!("  {happened}"));

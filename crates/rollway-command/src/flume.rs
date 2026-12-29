@@ -326,6 +326,25 @@ pub struct Line {
     pub state: String,
 }
 
+/// The states of a place that waits for no person, and whose whole status can
+/// hold more than its line: flume, its agent or the merge queue moves next,
+/// or it is over.
+const MOVES: [&str; 13] = [
+    "being made",
+    "starting",
+    "in conversation",
+    "agent unread",
+    "answer being taken",
+    "waiting on its session",
+    "submitted",
+    "delivered",
+    "not_reached",
+    "not reached",
+    "landed",
+    "dropped",
+    "done",
+];
+
 impl Line {
     /// Whether the place goes on by itself, so that its whole status holds no
     /// words for a person. A state that Rollway does not know counts as one
@@ -335,9 +354,21 @@ impl Line {
     }
 
     /// Whether the place waits for a person, its caller or the end of a
-    /// hold, by its state alone.
+    /// hold, by its state alone: also where its agent asks in a dialog, was
+    /// stopped or lost, or stalled. A state that Rollway does not know
+    /// counts as one that waits.
     pub fn waits(&self) -> bool {
-        self.is_held() || self.state.starts_with("waiting on ")
+        let is_open = self.state.ends_with("open");
+        !self.goes_on() && !is_open && !MOVES.contains(&self.state.as_str())
+    }
+
+    /// Whether its agent asks a question, by its state alone.
+    pub fn is_question(&self) -> bool {
+        let state = self.state.as_str();
+        matches!(
+            state,
+            "waiting on an answer" | "waiting on a decision" | "asking"
+        )
     }
 
     /// Whether the place is on hold. The line does not say who holds it, nor
@@ -1594,6 +1625,25 @@ mod tests {
         assert!(asks.waits() && !asks.goes_on() && !asks.is_at_the_same(&works));
         assert_eq!(asks.tasks(), None);
         assert!(!at(Value::Null, Value::Null, "eclipsed").goes_on());
+        for (state, waits, is_question) in [
+            ("asking", true, true),
+            ("waiting on a decision", true, true),
+            ("stopped", true, false),
+            ("stalled", true, false),
+            ("lost", true, false),
+            ("eclipsed", true, false),
+            ("starting", false, false),
+            ("waiting on its session", false, false),
+            ("submitted", false, false),
+            ("2 on its branch \u{b7} open", false, false),
+        ] {
+            let line = at(json!("main.apply"), Value::Null, state);
+            assert_eq!(
+                (line.waits(), line.is_question()),
+                (waits, is_question),
+                "{state}"
+            );
+        }
         let held = at(json!("main.apply"), Value::Null, "held");
         assert!(held.is_held() && held.waits() && !held.goes_on());
 

@@ -113,6 +113,14 @@ impl Line {
         }
     }
 
+    /// The line, with since when it is known where flume did not say it now.
+    fn known(mut self, stands: Option<&Stands>) -> Line {
+        if let Some(known) = stands.and_then(|stands| stands.known.as_ref()) {
+            self.note.push_str(&format!(", {known}"));
+        }
+        self
+    }
+
     /// The line of one that has its turn.
     fn next(title: &str, note: &str) -> Line {
         Line {
@@ -226,7 +234,7 @@ impl Given<'_> {
                 let Some(stands) = self.stands.get(&unit.id) else {
                     return Some(Line::new(State::AtWork, &title, "at work"));
                 };
-                if let Some(hold) = &stands.hold {
+                let line = if let Some(hold) = &stands.hold {
                     Line::held(&title, hold)
                 } else if let Some(role) = &stands.role {
                     Line::asks(&title, role)
@@ -234,6 +242,10 @@ impl Given<'_> {
                     let words = "A merge came back".to_owned();
                     waits.merges.push((words, self.show(unit)));
                     Line::new(State::Failed, &title, "came back")
+                } else if let Some(state) = &stands.state {
+                    let words = "An agent does not go on".to_owned();
+                    waits.questions.push((words, self.show(unit)));
+                    Line::new(State::Waits, &title, state)
                 } else if stands.is_for_a_person {
                     let words = "An agent asks a question".to_owned();
                     waits.questions.push((words, self.show(unit)));
@@ -244,7 +256,8 @@ impl Given<'_> {
                     Line::new(State::AtWork, &title, "checks run")
                 } else {
                     Line::new(State::AtWork, &title, "at work")
-                }
+                };
+                line.known(Some(stands))
             }
             UnitState::Queued if bolt.is_some_and(|bolt| !bolt.is_open()) => {
                 let words = "A bolt landed without its unit".to_owned();
@@ -292,10 +305,10 @@ impl Given<'_> {
                 .approvals
                 .iter()
                 .any(|yes| head.is_none_or(|head| head == yes.artifact));
-        Some(if !is_let_through {
+        let line = if !is_let_through {
             let words = format!("Send this to main? {goal}");
             waits.yeses.push((words, self.yes(bolt, head)));
-            Line::new(State::Waits, goal, "needs approval")
+            return Some(Line::new(State::Waits, goal, "needs approval"));
         } else if let Some(hold) = stands.and_then(|stands| stands.hold.as_ref()) {
             Line::held(goal, hold)
         } else if of(|stands| stands.is_fix_asking) {
@@ -323,7 +336,8 @@ impl Given<'_> {
             Line::new(State::AtWork, goal, "on its way to main")
         } else {
             Line::next(goal, "goes to main next")
-        })
+        };
+        Some(line.known(stands))
     }
 
     /// The command that approves `bolt` at `head`, which it names only where

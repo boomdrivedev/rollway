@@ -406,6 +406,14 @@ pub struct Hold {
     pub let_go: String,
 }
 
+/// `since <time> on <day>` of the moment `at` in RFC 3339, or none for any
+/// other words.
+fn since_words(at: &str) -> Option<String> {
+    let at = OffsetDateTime::parse(at, &Rfc3339).ok()?;
+    let (time, day) = (time_of_day(at, None), at.date());
+    Some(format!("since {time} on {} {}", day.day(), day.month()))
+}
+
 impl Hold {
     /// That it is held, by whom, since when and until what; that alone
     /// where flume gives none of these.
@@ -417,12 +425,8 @@ impl Hold {
             Some(by) => format!("by {by}"),
             None => "flume does not say by whom".to_owned(),
         };
-        let since = self.since_at.as_deref();
-        let since = since.and_then(|since| OffsetDateTime::parse(since, &Rfc3339).ok());
-        let since = since.map_or_else(String::new, |since| {
-            let (time, day) = (time_of_day(since, None), since.date());
-            format!(", since {time} on {} {}", day.day(), day.month())
-        });
+        let since = self.since_at.as_deref().and_then(since_words);
+        let since = since.map_or_else(String::new, |since| format!(", {since}"));
         format!("held, {by}{since}, until {}", self.until)
     }
 }
@@ -466,6 +470,10 @@ pub struct Change {
     pub finished_at: Option<String>,
     /// When a slow flume is asked again.
     pub asks_again_at: Option<String>,
+    /// Since when it is known, where a slow flume does not say how it stands
+    /// now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_since_at: Option<String>,
     /// What its text gives besides, which is no field of its JSON.
     #[serde(default, skip_serializing, deserialize_with = "flume::or_none")]
     pub shown: Shown,
@@ -492,6 +500,7 @@ impl Change {
             started_at: None,
             finished_at: None,
             asks_again_at: None,
+            known_since_at: None,
             shown: Shown::default(),
         }
     }
@@ -501,6 +510,12 @@ impl Change {
             words: Some(words.into()),
             ..self
         }
+    }
+
+    /// Since when it is known, in words, where flume did not say it now.
+    pub(super) fn known(&self) -> Option<String> {
+        let since = self.known_since_at.as_deref().and_then(since_words)?;
+        Some(format!("known {since}"))
     }
 
     /// The commands that answer it, as the end of a line.

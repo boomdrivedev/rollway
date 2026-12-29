@@ -73,7 +73,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         .await
         .map_err(Refused::Words)?;
     let idle = Idle::of(host, &standing);
-    let mut unanswered = Unanswered::default();
+    let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
     let stands = match idle {
         Some(_) => {
@@ -165,7 +165,8 @@ fn prioritized(
 
 /// Where each started unit of `standing` stands, by its id. A run's places
 /// belong to the drive, so no window is told of it. Once a place's one line
-/// gets no answer in time, which `unanswered` says, no other is asked for.
+/// gets no answer in time, which `unanswered` says, no other is asked for,
+/// and each stands as a run last knew it.
 fn units_stand(
     run: &dyn Run,
     standing: &Standing,
@@ -175,9 +176,6 @@ fn units_stand(
     let units = standing.plan.units.iter();
     let mut all = BTreeMap::new();
     for unit in units.filter(|unit| unit.state == UnitState::Started) {
-        if unanswered.line {
-            break;
-        }
         if let Some(stands) = bolts::unit_stands(run, unit, clones, unanswered) {
             all.insert(unit.id.clone(), stands);
         }
@@ -475,8 +473,11 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
-    use crate::commands::follow::world::{Step, World, FIX};
+    use crate::background::Lines;
+    use crate::commands::follow::world::{works, Step, World, FIX};
+    use crate::commands::follow::{Change, Hold, What};
     use crate::commands::printed;
+    use crate::commands::record::Asks;
     use crate::commands::show::show;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
@@ -1240,6 +1241,93 @@ mod tests {
             for lost in ["not recorded", "not read", "does not say"] {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
+        });
+    }
+
+    /// A slow flume beside what the drive's run found before: a unit whose
+    /// agent asked, one that is held and a bolt whose merge came back show
+    /// that with since when it is known, and no command that answers it. One
+    /// of which the run said nothing is at work. Where flume gives the line of
+    /// a stopped one alone, that state stands.
+    #[test]
+    fn a_slow_flume_shows_what_was_last_known() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let names = ["asks", "held", "works"];
+            let ids = [id(0xc1), id(0xc2), id(0xc3)];
+            let units: Vec<Value> = ids
+                .iter()
+                .zip(names)
+                .map(|(id, name)| no_bolt(id, name))
+                .collect();
+            support::approved(&host, id(0xa1), &[], &units).await;
+            for unit in &ids {
+                let started = json!({
+                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+            }
+            let of = |unit: &str, change: What, words: &str| {
+                let mut said = Change::of(support::ROLLWAY, unit, change).with_words(words);
+                said.shown.at = Some("2026-12-26T21:41:50Z".into());
+                said
+            };
+            let mut asks = of("asks", What::Waits, "Which color?");
+            asks.command = Some("flume retry chore--asks".into());
+            asks.shown.asks = Some(Asks::You);
+            let mut held = of("held", What::Held, "Not before Monday.");
+            held.hold = Some(Hold {
+                by: Some("example/planner".into()),
+                until: "it is started".into(),
+                ..Hold::default()
+            });
+            let folder = host.store.run().unwrap();
+            drop(folder.take().await.unwrap());
+            let mut lines = Lines::of(&folder);
+            for change in [asks, held] {
+                lines.write(&change.answer().record.unwrap().line());
+            }
+
+            world.goes("chore--asks", &[Step::Slow]);
+            let answer = plan(&mut host, false).await.unwrap();
+            assert_eq!(world.calls("status").len(), 1);
+            let text = answer.text();
+            assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
+            let known = "known since 9:41 PM UTC on 26 December";
+            for line in [
+                "An agent asks a question rollway show asks".to_owned(),
+                format!("asks asks you, {known}"),
+                format!("held held, by example/planner, until it is started, {known}"),
+                "works at work".to_owned(),
+            ] {
+                assert!(text.contains(&line), "{line}: {text}");
+            }
+            let units = &answer.json["repositories"][0]["no_bolt"];
+            let asked = &units[0]["asks"][0];
+            assert_eq!(asked["words"], "Which color?");
+            assert_eq!(asked["known_since_at"], "2026-12-26T21:41:50Z");
+            let command = asked["command"].as_str().unwrap();
+            assert!(command.starts_with("flume status chore--asks"), "{command}");
+            assert_eq!(units[1]["hold"]["words"], "Not before Monday.");
+            assert_eq!(units[2]["asks"], json!([]));
+
+            // The world gives a line of a state that no question names.
+            let stopped =
+                json!({"waiting_on": {"act": "retry", "stage": "code", "why": "stopped"}});
+            for name in ["asks", "held"] {
+                world.goes(&format!("chore--{name}"), &[works(1)]);
+            }
+            world.goes("chore--works", &[Step::Is(stopped)]);
+            world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+            let answer = plan(&mut host, false).await.unwrap();
+            let text = answer.text();
+            assert!(
+                text.contains("An agent does not go on rollway show works"),
+                "{text}"
+            );
+            assert!(text.contains("asks at work"), "{text}");
         });
     }
 

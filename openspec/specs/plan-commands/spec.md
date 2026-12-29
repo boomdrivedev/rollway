@@ -104,12 +104,35 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says once that flume is slow, gives both as at work and neither as not recorded, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives both as at work where no run recorded a wait of either, and neither as not recorded, and flume is not asked for the second
 
 #### Scenario: A question whose words come late
 
 - **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
 - **THEN** the plan says once that flume is slow, its text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the `flume status` that shows the question
+
+### Requirement: A slow flume leaves what was last known
+
+Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait or the hold that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be at work.
+
+#### Scenario: A question that a run found before
+
+- **WHEN** a run recorded at 9:41 PM that a unit's agent asks the person, and flume gives no answer in time for the unit
+- **THEN** the plan counts the question among what waits for the person, and the unit reads `asks you, known since 9:41 PM UTC` with the day
+
+#### Scenario: Work that went on since
+
+- **WHEN** the run recorded after the question that the agent works again
+- **THEN** the unit reads `at work`
+
+### Requirement: A place that stopped never reads as at work
+
+Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer or that it is held. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
+
+#### Scenario: An agent that stalled
+
+- **WHEN** flume gives the line of a unit whose state is `stalled`, no whole status in time, and no run recorded a wait of it
+- **THEN** the unit reads `stalled`, and the plan says that an agent does not go on, with `rollway show` and the unit's name
 
 ### Requirement: The plan gives the priority that a unit was launched with
 
@@ -449,7 +472,7 @@ An open bolt that holds a merged unit and no queued or started one SHALL have a 
 
 ### Requirement: A bolt of which flume is slow says that it is on its way
 
-Where flume gives no answer in time on the merge of a bolt whose units have merged, and nothing in Rollway's store says that the bolt waits for the person, its line SHALL say `on its way to main` with the mark of work.
+Where flume gives no answer in time on the merge of a bolt whose units have merged, nothing in Rollway's store says that the bolt waits for the person, and no run recorded a wait of it, its line SHALL say `on its way to main` with the mark of work.
 
 #### Scenario: A slow flume and an ended bolt
 

@@ -94,7 +94,7 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         drive: drive.as_str(),
     };
     let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
-    let mut unanswered = Unanswered::default();
+    let mut unanswered = Unanswered::of(host);
     let stands = stands(host, plan, unit, bolt, &found.asks, &mut unanswered);
     let told = Told {
         not_for_good: host.store.told_not_for_good(found.not_yet),
@@ -118,8 +118,8 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
 
 /// Where flume says that `unit` stands, or the merge of its `bolt` once its
 /// units have ended: none on a drive with the cloud, which runs its work
-/// itself, none where nothing of the two is at work, and none where flume
-/// does not answer in time, which `unanswered` then says.
+/// itself, and none where nothing of the two is at work. Where flume does not
+/// answer in time, which `unanswered` then says, it is what a run last knew.
 fn stands(
     host: &Host,
     plan: &Plan,
@@ -173,7 +173,9 @@ impl On<'_> {
                     "Its agent"
                 };
                 page.blank();
-                page.push(Item::new(State::Next, format!("{who} asks {role}")).bold());
+                let known = change.known().map(|known| format!(", {known}"));
+                let says = format!("{who} asks {role}{}", known.unwrap_or_default());
+                page.push(Item::new(State::Next, says).bold());
                 add_words(page, change);
                 continue;
             }
@@ -187,6 +189,8 @@ impl On<'_> {
                 _ => continue,
             };
             page.blank();
+            let known = change.known().map(|known| format!(", {known}"));
+            let says = format!("{says}{}", known.unwrap_or_default());
             page.push(Item::new(state, says).bold());
             if change.change != What::UnderTest {
                 add_words(page, change);
@@ -203,7 +207,9 @@ fn add_hold(page: &mut Page, what: &str, held: Option<&Change>) {
         return;
     };
     page.blank();
-    page.push(Item::new(State::Next, format!("{what} is {}", hold.line())).bold());
+    let known = held.known().map(|known| format!(", {known}"));
+    let says = format!("{what} is {}{}", hold.line(), known.unwrap_or_default());
+    page.push(Item::new(State::Next, says).bold());
     pages::add(
         page,
         Weight::Plain,

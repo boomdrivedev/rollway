@@ -28,10 +28,12 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 
 use super::follow::{changes, quoted, waits, Change, Followed, Hold, Told, What};
+use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
 use super::run::{words_of, Clones};
 use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
+use crate::background::Folder;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch, MergeRequest, Place, Queued};
 use crate::sheet::title_of;
@@ -808,7 +810,7 @@ pub(super) fn waiting(host: &Host, standing: &Standing, runs: &Runs) -> Vec<Chan
     let clones = &mut Clones::default();
     bolts.known(run, standing, runs, (drive, None, None), clones);
     let mut said: Vec<Change> = bolts.refused.into_values().collect();
-    let unanswered = &mut Unanswered::default();
+    let unanswered = &mut Unanswered::of(host);
     let merges = merges(host, standing, &runs.merge_asks, clones, unanswered);
     let merges = merges.into_values().flat_map(|stands| stands.said);
     said.extend(merges.filter(|change| change.change == What::Waits));
@@ -847,6 +849,11 @@ pub(super) struct Stands {
     pub(super) is_fix_asking: bool,
     /// Whether a fix of it is at work.
     pub(super) is_mended: bool,
+    /// The state of a place that waits and asks no question, where flume gave
+    /// its one line alone.
+    pub(super) state: Option<String>,
+    /// Since when it is known, in words, where flume did not say it now.
+    pub(super) known: Option<String>,
 }
 
 impl Stands {
@@ -872,6 +879,33 @@ impl Stands {
         }
     }
 
+    /// By the last record `last` that a run said of the place.
+    fn last(last: Change) -> Stands {
+        let role = match &last.shown.asks {
+            Some(Asks::Role(role)) => Some(role.clone()),
+            _ => None,
+        };
+        let hold = Some(last.clone()).filter(is_hold);
+        Stands {
+            is_for_a_person: hold.is_none() && role.is_none(),
+            hold,
+            role,
+            known: last.known(),
+            said: vec![last],
+            ..Stands::default()
+        }
+    }
+
+    /// Takes what is said of a fix of it.
+    fn takes_fix(&mut self, fix: Stands) {
+        self.is_mended = true;
+        self.is_fix_asking |= fix.is_for_a_person;
+        self.said.extend(fix.said);
+        self.fix_hold = self.fix_hold.take().or(fix.hold);
+        self.fix_role = self.fix_role.take().or(fix.role);
+        self.known = self.known.take().or(fix.known);
+    }
+
     /// That flume refuses to say it, by the record `why`.
     fn unsaid(why: Change) -> Stands {
         Stands {
@@ -894,28 +928,69 @@ pub(super) struct Unanswered {
     pub(super) line: bool,
     /// A place's whole status: no other is then asked for its words.
     pub(super) status: bool,
+    /// The folder of the drive's run, whose file says what was last known.
+    folder: Option<Folder>,
+    /// That, once it was read.
+    known: Option<Known>,
 }
 
 impl Unanswered {
+    pub(super) fn of(host: &Host) -> Unanswered {
+        Unanswered {
+            folder: host.store.run().ok(),
+            ..Unanswered::default()
+        }
+    }
+
+    fn known(&mut self) -> &Known {
+        let folder = &self.folder;
+        self.known
+            .get_or_insert_with(|| folder.as_ref().map(Known::read).unwrap_or_default())
+    }
+
+    /// Where the place of `unit` of `repository` stood when a run last found
+    /// that it waits or is held, or none. `reads` is the command that shows
+    /// how it stands now.
+    fn last(&mut self, repository: &str, unit: &str, reads: Option<String>) -> Option<Stands> {
+        self.known().last(repository, unit, reads).map(Stands::last)
+    }
+
+    /// The same of the merge of `bolt`, with that of each fix of it.
+    fn last_merge(&mut self, bolt: &Bolt) -> Option<Stands> {
+        let own = self.last(&bolt.repository, &branch(&bolt.name), None);
+        let fixes = self.known().of_fixes(&bolt.repository, &goal_of(bolt));
+        if own.is_none() && fixes.is_empty() {
+            return None;
+        }
+        let mut stands = own.unwrap_or_default();
+        for fix in fixes {
+            stands.takes_fix(Stands::last(fix));
+        }
+        Some(stands)
+    }
+
     /// Whether flume was slow with a read.
     pub(super) fn is_any(&self) -> bool {
         self.line || self.status
     }
 }
 
-/// Where the started unit `unit` stands; none where flume does not answer in
-/// time, which `unanswered` then says.
+/// Where the started unit `unit` stands. Where flume does not answer in time,
+/// which `unanswered` then says, it is what a run last knew, or none.
 pub(super) fn unit_stands(
     run: &dyn Run,
     unit: &Unit,
     clones: &mut Clones,
     unanswered: &mut Unanswered,
 ) -> Option<Stands> {
+    if unanswered.line {
+        return unanswered.last(&unit.repository, &unit.name, None);
+    }
     let folder = match clones.folder(run, &unit.repository) {
         Ok(folder) => folder,
         Err(why) if flume::is_slow(&why) => {
             unanswered.line = true;
-            return None;
+            return unanswered.last(&unit.repository, &unit.name, None);
         }
         Err(why) => {
             let change = Change::of(&unit.repository, &unit.name, What::NotRead);
@@ -936,15 +1011,17 @@ pub(super) fn unit_stands(
     place_stands(run, &unit, unanswered)
 }
 
-/// Where the place of `unit` stands; none where flume does not answer in
-/// time, which `unanswered` then says.
+/// Where the place of `unit` stands. Where flume does not answer in time,
+/// which `unanswered` then says, it is what a run last knew, or none.
 ///
 /// The place's one line says whether it can wait for a person. Its whole
 /// status, which gives the words, is asked only then. Where flume does not
-/// give them in time, the line's own stand.
+/// give them in time, and the line says that the place waits, the last words
+/// known of it stand, or else the line's own.
 fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> Option<Stands> {
+    let reads = Some(unit.flume("status", ""));
     if unanswered.line {
-        return None;
+        return unanswered.last(&unit.repository, &unit.name, reads);
     }
     let refused = |why: String| {
         let change = Change::of(&unit.repository, &unit.name, What::NotRead);
@@ -956,7 +1033,7 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
         Ok(_) => return Some(Stands::default()),
         Err(why) if flume::is_slow(&why) => {
             unanswered.line = true;
-            return None;
+            return unanswered.last(&unit.repository, &unit.name, reads);
         }
         Err(why) => return refused(why),
     };
@@ -973,6 +1050,14 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
             Err(why) => return refused(why),
         }
     }
+    if !line.waits() {
+        return None;
+    }
+    let last = unanswered.last(&unit.repository, &unit.name, reads.clone());
+    let last = last.filter(|last| last.hold.is_some() == line.is_held());
+    if last.is_some() {
+        return last;
+    }
     if line.is_held() {
         // The line says neither who holds it nor until when.
         let held = Change {
@@ -985,9 +1070,10 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
             ..Stands::default()
         });
     }
-    line.waits().then(|| Stands {
+    Some(Stands {
+        state: (!line.is_question()).then(|| line.state.clone()),
         said: vec![Change {
-            command: Some(unit.flume("status", "")),
+            command: reads,
             ..Change::of(&unit.repository, &unit.name, What::Waits)
                 .with_words(format!("{}, whose words flume gives here", line.state))
         }],
@@ -998,8 +1084,8 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
 
 /// Where the merge of `bolt` stands, whose units have ended and whose newest
 /// ask is `ask`, as flume's status of its place gives it, with what each live
-/// fix of it waits for from a person; none where flume does not answer in
-/// time, which `unanswered` then says.
+/// fix of it waits for from a person. Where flume does not answer in time,
+/// which `unanswered` then says, it is what a run last knew, or none.
 pub(super) fn merge_stands(
     host: &Host,
     bolt: &Bolt,
@@ -1017,7 +1103,7 @@ pub(super) fn merge_stands(
         Ok((_, None)) => return Some(Stands::default()),
         Err(why) if flume::is_slow(&why) => {
             unanswered.status = true;
-            return None;
+            return unanswered.last_merge(bolt);
         }
         Err(why) => {
             let change = change_of(bolt, What::NotRead).with_words(why);
@@ -1029,18 +1115,15 @@ pub(super) fn merge_stands(
     for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
         stands.is_mended = true;
         if let Some(fix) = place_stands(run, &unit.fix(fix), unanswered) {
-            stands.is_fix_asking |= fix.is_for_a_person;
-            stands.said.extend(fix.said);
-            stands.fix_hold = stands.fix_hold.or(fix.hold);
-            stands.fix_role = stands.fix_role.or(fix.role);
+            stands.takes_fix(fix);
         }
     }
     Some(stands)
 }
 
 /// [`merge_stands`] of each open bolt of `standing` whose units have ended,
-/// by the bolt's id, until flume is slow, which `unanswered` then says.
-/// `asks` holds the newest ask for the merge of each.
+/// by the bolt's id. Once flume is slow, which `unanswered` then says, it is
+/// asked no more, and what a run last knew stands. `asks` holds the newest ask for the merge of each.
 pub(super) fn merges(
     host: &Host,
     standing: &Standing,
@@ -1051,11 +1134,12 @@ pub(super) fn merges(
     let mut merges = BTreeMap::new();
     let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
     for bolt in open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt)) {
-        if unanswered.is_any() {
-            break;
-        }
-        let ask = asks.get(&bolt.bolt);
-        if let Some(stands) = merge_stands(host, bolt, ask, clones, unanswered) {
+        let stands = if unanswered.is_any() {
+            unanswered.last_merge(bolt)
+        } else {
+            merge_stands(host, bolt, asks.get(&bolt.bolt), clones, unanswered)
+        };
+        if let Some(stands) = stands {
             merges.insert(bolt.bolt.clone(), stands);
         }
     }

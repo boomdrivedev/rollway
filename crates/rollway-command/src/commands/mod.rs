@@ -37,6 +37,7 @@ pub mod back;
 mod bolts;
 pub mod follow;
 mod idle;
+mod known;
 #[cfg(test)]
 mod made_up;
 mod places;
