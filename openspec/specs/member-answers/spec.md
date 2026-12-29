@@ -138,9 +138,23 @@ The key SHALL be the private key file that `--key` names, else the file that tim
 - **WHEN** a member approves with no `--key`, and timber names no key
 - **THEN** the command is refused naming `--key` and `timber init --key <file>`, and nothing is written
 
+### Requirement: The passphrase comes from the program that timber names
+
+Where timber names a program for the passphrase of the key that signs, `ssh-keygen` SHALL run it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`, in the call that signs alone (`rollway-signs-with-the-key-that-timber-names@d5f190da9546`). Rollway SHALL read no passphrase, and no text that it prints SHALL hold one. Where timber names no program, `ssh-keygen` SHALL ask as it does by itself.
+
+#### Scenario: A key with a passphrase
+
+- **WHEN** timber names a key that has a passphrase and the program that gives it, and a member approves with no `--key`
+- **THEN** the key signs, and nobody is asked for the passphrase
+
+#### Scenario: A program that gives another passphrase
+
+- **WHEN** the program that timber names gives a passphrase that is not the key's
+- **THEN** the command is refused, the refusal does not hold what the program gave, and nothing is written
+
 ### Requirement: Rollway has no settings
 
-Rollway SHALL take no setting from a file. Where a command that needs a person's key is given none, and the file `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`, holds a setting, the command SHALL be refused naming the file and the setting, before timber is asked. For the setting `key` the refusal SHALL name `timber init --key` with the path that the setting gives, and say to remove the setting. A file that is missing or holds no setting SHALL change nothing.
+Rollway SHALL take no setting from a file. Where a command that needs a person's key is given none, and `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`, holds a setting, it SHALL be refused naming the file and the setting, before timber is asked. For the setting `key` it SHALL name `timber init --key` with the setting's path, and `--askpass` with its program where it has one, and say to remove the setting. A missing or empty file SHALL change nothing.
 
 #### Scenario: A file that names a key
 

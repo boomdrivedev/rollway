@@ -49,11 +49,11 @@ pub fn read(file: &Path, text: &str) -> Result<(), String> {
     })?;
     if let Some(key) = settings.get("key") {
         let path = key.get("path").and_then(toml::Value::as_str);
-        let askpass = key.get("askpass").map_or("", |_| {
-            ". `ssh-keygen` asks for the key's passphrase itself, or through SSH_ASKPASS where that is set"
+        let askpass = key.get("askpass").map_or(String::new(), |program| {
+            format!(" --askpass {}", program.as_str().unwrap_or("<program>"))
         });
         return Err(format!(
-            "{file} holds the setting `key`, and Rollway takes no key from its settings: timber names the key that signs. Name it with `timber init --key {}`, then remove `key` from the file{askpass}",
+            "{file} holds the setting `key`, and Rollway takes no key from its settings: timber names the key that signs. Name it with `timber init --key {}{askpass}`, then remove `key` from the file",
             path.unwrap_or("<file>")
         ));
     }

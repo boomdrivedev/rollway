@@ -56,7 +56,12 @@ pub(super) fn named<'a>(
     let key = timber::signing_key(&*host.timber).map_err(refused)?;
     let named = PublicKey::from_openssh(&key.key)
         .map_err(|error| refused(format!("the key that timber names does not read: {error}")))?;
-    let signer = host.keys.signer(&Key::at(&key.file));
+    // `ssh-keygen` runs the program for the passphrase, in that one call, and
+    // Rollway never reads what it gives.
+    let signer = host.keys.signer(&Key {
+        path: key.file.clone(),
+        askpass: key.askpass,
+    });
     let signer = signer.map_err(|error| refused(error.to_string()))?;
     let held = signer.public_key();
     if held.key_data() != named.key_data() {
@@ -174,6 +179,8 @@ pub fn put_touch(json: &mut Value, key: &PublicKey) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::process::Command;
     use std::sync::Arc;
 
     use weir_resident::kit::{self, Setup};
@@ -183,6 +190,7 @@ mod tests {
     use crate::ledger::given::Given;
     use crate::ledger::{AsLastRead, Unread};
     use crate::sign::soft::{Made, SoftKeys};
+    use crate::sign::SshKeygen;
 
     /// A key's file whose name controls a terminal, and that now holds another
     /// key: refused with the name as it is written, before any key signs.
@@ -206,6 +214,56 @@ mod tests {
             assert!(words.contains(r"key\u{1b}[2J"), "{words}");
             assert!(!words.chars().any(char::is_control), "{words}");
             assert_eq!(keys.signatures(), 0);
+        });
+    }
+
+    /// A program at `path` that gives `passphrase`. A shell writes it, so no
+    /// process that another test starts holds it open for writing when it runs.
+    fn gives(path: PathBuf, passphrase: &str) -> PathBuf {
+        let write = r#"printf '#!/bin/sh\necho %s\n' "$2" > "$1" && chmod 700 "$1""#;
+        let mut shell = Command::new("sh");
+        shell.args(["-c", write, "sh"]).arg(&path).arg(passphrase);
+        assert!(shell.status().unwrap().success());
+        path
+    }
+
+    /// `ssh-keygen` signs with a key that has a passphrase by the program that
+    /// timber names for it, and with none that gives another. No refusal holds
+    /// what either gives.
+    #[test]
+    fn the_program_that_gives_the_passphrase() {
+        const RIGHT: &str = "only-for-this-test";
+        const WRONG: &str = "of-no-key-at-all";
+        kit::run(Setup::default(), |kit| async move {
+            let folder = kit.state().join("keys");
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("owner");
+            let mut makes = Command::new("ssh-keygen");
+            makes.args(["-q", "-t", "ed25519", "-C", "a test's own", "-N", RIGHT]);
+            assert!(makes.arg("-f").arg(&file).status().unwrap().success());
+            let public = std::fs::read_to_string(folder.join("owner.pub")).unwrap();
+            let public = PublicKey::from_openssh(public.trim()).unwrap();
+            let mut host = support::host(&kit, "");
+            host.keys = Box::new(SshKeygen::default());
+            let timber = crate::timber::script::Script::default();
+            host.timber = Box::new(timber.clone());
+            for (name, given, signs) in [("right", RIGHT, true), ("wrong", WRONG, false)] {
+                let program = gives(folder.join(name), given);
+                timber.names_with(&file, &public, Some(&program));
+                let signer = named(&host, "no key signs", "stop");
+                let signer = signer.unwrap_or_else(|_| panic!("timber names a key"));
+                match signer.sign(NAMESPACE, b"an act") {
+                    Ok(signature) => {
+                        assert!(signs, "{name}");
+                        sign::verify_any(&public, b"an act", &signature).unwrap();
+                    }
+                    Err(error) => {
+                        let words = format!("{error} {error:?}");
+                        assert!(!signs, "{words}");
+                        assert!(!words.contains(RIGHT) && !words.contains(WRONG), "{words}");
+                    }
+                }
+            }
         });
     }
 

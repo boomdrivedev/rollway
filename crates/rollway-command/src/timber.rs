@@ -226,7 +226,12 @@ impl Read for Until {
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        self.stream.set_read_timeout(Some(left))?;
+        match self.stream.set_read_timeout(Some(left)) {
+            // macOS sets none on a connection that the other end closed. What
+            // it wrote before is still there, and no read waits for more.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+            set => set?,
+        }
         self.stream.read(into)
     }
 }
@@ -427,6 +432,10 @@ pub struct SigningKey {
     pub file: PathBuf,
     /// The key's OpenSSH line.
     pub key: String,
+    /// The program that gives the key's passphrase, where the person named one
+    /// to timber.
+    #[serde(default)]
+    pub askpass: Option<PathBuf>,
 }
 
 /// The key that `timber` names, or why it names none. The words of timber's
@@ -475,13 +484,23 @@ pub(crate) mod script {
 
         /// Names the key in `file`, whose public half is `key`.
         pub(crate) fn names(&self, file: &Path, key: &PublicKey) {
-            self.0.lock().unwrap().1 = Answer::Given(json!({
+            self.names_with(file, key, None);
+        }
+
+        /// The same as [`Script::names`], with the program `askpass` for the
+        /// key's passphrase, which timber leaves out where there is none.
+        pub(crate) fn names_with(&self, file: &Path, key: &PublicKey, askpass: Option<&Path>) {
+            let mut value = json!({
                 "name": "the test's key",
                 "file": file,
                 "touch": false,
                 "key": key.to_openssh().unwrap(),
                 "fingerprint": crate::sign::fingerprint(key),
-            }));
+            });
+            if let Some(askpass) = askpass {
+                value["askpass"] = json!(askpass);
+            }
+            self.0.lock().unwrap().1 = Answer::Given(value);
         }
 
         /// How often it was asked for the ledger.
@@ -841,6 +860,19 @@ mod tests {
             });
             assert_eq!(asked, json!({"store_head": head}));
         }
+    }
+
+    /// An answer whose process closed the connection before it was read is read
+    /// whole.
+    #[test]
+    fn an_answer_before_the_end_of_its_connection() {
+        let (stream, mut timbers) = UnixStream::pair().unwrap();
+        writeln!(timbers, "7").unwrap();
+        drop(timbers);
+        let ends = Instant::now() + SOCKET_FOR;
+        let mut lines = BufReader::new(Until { stream, ends });
+        assert_eq!(line(&mut lines), Some(json!(7)));
+        assert_eq!(line(&mut lines), None);
     }
 
     /// The time of a socket's answer counts from the start of the ask, so a
