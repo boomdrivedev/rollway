@@ -150,7 +150,26 @@ Where timber names a program for the passphrase of the key that signs, `ssh-keyg
 #### Scenario: A program that gives another passphrase
 
 - **WHEN** the program that timber names gives a passphrase that is not the key's
-- **THEN** the command is refused, the refusal does not hold what the program gave, and nothing is written
+- **THEN** the command is refused in one sentence that names the program and does not hold what it gave, and nothing is written
+
+#### Scenario: A program that does not run
+
+- **WHEN** the program that timber names is not there, can't run or fails
+- **THEN** the command is refused in one sentence that names the program, and nothing is written
+
+### Requirement: Rollway asks for the touch itself
+
+Before a security key signs, Rollway SHALL tell its holder in a line of its own that the key waits for a touch, whether or not a program gives the key's passphrase. `ssh-keygen` can give its own notice of the touch to that program, with `SSH_ASKPASS_PROMPT=none`, and what the program answers to it SHALL count for nothing: the signature's user-presence flag alone says that a touch made it.
+
+#### Scenario: A key with a passphrase and a touch
+
+- **WHEN** timber names a security key and the program that gives its passphrase, the program fails at the notice of the touch, and the member touches the key
+- **THEN** Rollway's line asked for the touch before the key signed, and the approval counts
+
+#### Scenario: A notice answered and no touch
+
+- **WHEN** the program answers the notice and the signature has no user-presence flag
+- **THEN** the approval is refused, and nothing is written
 
 ### Requirement: Rollway has no settings
 
