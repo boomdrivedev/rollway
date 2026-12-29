@@ -63,7 +63,7 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 
 #### Scenario: The pinned copy and its Rust
 
-- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ad8063053e4d960c1691b1bd02e07dbdc42d166d`
+- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `d326e9eb8389e8da3bd0325f81b41a04ee493306`
 - **THEN** `moon run command:test` passes, and the generated Rust holds version 1 alone
 
 #### Scenario: A schema changed and its Rust not
@@ -87,7 +87,7 @@ Rollway SHALL write `v1.BoltMergeRequested` before it asks flume for a bolt's me
 
 ### Requirement: The store speaks version 1, and names the maker of no event
 
-Rollway SHALL open each store speaking version 1, which `marks.json` of the pinned copy marks stable, and naming the maker of no event, since a host pushes none that the cloud holds to its maker. The store SHALL refuse a commit that holds an event that the version does not have, naming the store and the event, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking version 1, which `marks.json` of the pinned copy marks, and naming the maker of no event, since a host pushes none that the cloud holds to its maker. The store SHALL refuse a commit that holds an event that the version does not have, naming the store and the event, and SHALL hold nothing of that commit.
 
 #### Scenario: A commit of an event that the version does not have
 

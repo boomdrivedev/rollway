@@ -164,7 +164,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 28, "{read:?}");
+        assert_eq!(read.len(), 25, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()
