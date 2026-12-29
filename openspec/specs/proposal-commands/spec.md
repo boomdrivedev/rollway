@@ -97,6 +97,15 @@ A draft's order of its repositories, as it first names them, of its new bolts, o
 - **WHEN** a draft whose repositories, bolts, units and waits stand in no order of their names is proposed, shown and approved, and the plan is read
 - **THEN** the sheet, its JSON and the plan give each in the draft's order
 
+### Requirement: A unit that the plan holds stands before a proposal's new units
+
+In a sheet, its JSON and the plan, the units of a bolt, and a repository's units with no bolt, SHALL stand in the order of their ids. So a proposal's new units SHALL stand there in the draft's order, and a unit that the plan held when the proposal was made, which the proposal moves there, changes or drops, SHALL stand before them, since its id is older. The numbers of the sheet's units SHALL follow that order.
+
+#### Scenario: A unit moves from the plan into a new bolt
+
+- **WHEN** a draft makes a bolt with the units A and B in that order, a change of the waiting proposal moves a queued unit C of the plan to that bolt, and the proposal is shown and approved, and the plan is read
+- **THEN** the sheet gives C, A and B under the bolt, numbered 1, 2 and 3, and its JSON and the plan give them in that order
+
 ### Requirement: The sheet's first line asks the person
 
 The first line of a waiting proposal's sheet SHALL be a question (`a-decision-reads-as-a-question@f71624c61f1f`): `Build these <n> units?`, or `Build this unit?`, of the units that it adds, with their points and why at the right edge; `Change your plan like this?` where it adds none; and both where it does both. Where a member answers one of several parts, the question SHALL be of it, and the second line SHALL say whose it is, with its units. An answered proposal's sheet SHALL first say how.
