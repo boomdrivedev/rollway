@@ -62,6 +62,12 @@ pub const APPROVERS: [&str; 2] = [MEMBER, "member-91c2"];
 const HEADS: u8 = 3;
 /// The names of the intents whose next elaborations are proposed.
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
+/// The subjects of the next elaborations, one of them at the 80 characters
+/// that a subject has at most.
+const SUBJECTS: [&str; 2] = [
+    "Which acts a member signs, and with which key",
+    "Which acts a member signs, with which of their keys, and what a page says of all",
+];
 /// The versions that each intent is cited at.
 const VERSIONS: [&str; 2] = ["5e6f7a8b9c0d", "0a1b2c3d4e5f"];
 /// The members who own bolts, by their ids.
@@ -648,21 +654,25 @@ fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
     (bolt, repository)
 }
 
-/// An intent's next elaboration proposed, of one of two intents at one of
-/// two versions, now and then under the id of one already proposed.
+/// A next elaboration proposed, of one of two intents or of both, each at
+/// one of two versions, now and then under the id of one already proposed.
 fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
-    let intent = format!(
-        "{}@{}",
-        INTENTS[usize::from(seed.a) % INTENTS.len()],
-        VERSIONS[usize::from(seed.b) % VERSIONS.len()]
-    );
+    let cited = |intent: usize| {
+        let version = VERSIONS[(usize::from(seed.b) + intent) % VERSIONS.len()];
+        format!("{}@{version}", INTENTS[intent])
+    };
+    let intents = match usize::from(seed.a) % 3 {
+        2 => vec![cited(0), cited(1)],
+        one => vec![cited(one)],
+    };
     let elaboration = match pick(&standing.elaborations, seed.d) {
         Some(taken) if seed.c.is_multiple_of(8) => taken.elaboration.clone(),
         _ => fresh.elaboration(),
     };
     Act::ProposeElaboration(ProposeElaboration {
         elaboration,
-        intent,
+        subject: SUBJECTS[usize::from(seed.d) % SUBJECTS.len()].to_owned(),
+        intents,
         kind: ELABORATION_KINDS[usize::from(seed.d) % ELABORATION_KINDS.len()].to_owned(),
     })
 }

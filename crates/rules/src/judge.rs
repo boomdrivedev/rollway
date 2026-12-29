@@ -221,16 +221,21 @@ fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
 }
 
 /// An intent's next elaboration proposed, which then waits for a member's
-/// yes, where its id is new and no next elaboration of its intent, matched
-/// by the intent's name at any version, waits. It touches neither the plan
-/// nor the proposals (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
+/// yes, where its id is new and no next elaboration of any of its intents,
+/// each matched by its name at any version, waits; the refusal names each
+/// intent that has one. It touches neither the plan nor the proposals
+/// (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
 /// an-intent-has-at-most-one-next-elaboration-waiting;
 /// planning-objects-are-fixed-in-code).
 fn propose_elaboration(
     standing: &mut Standing,
     propose: &ProposeElaboration,
 ) -> Result<(), Refusal> {
-    let named = format!("elaboration {} of {}", propose.elaboration, propose.intent);
+    let named = format!(
+        "elaboration {} of {}",
+        propose.elaboration,
+        propose.intents.join(" and ")
+    );
     if let Some(existing) = standing.elaboration(&propose.elaboration) {
         return Err(Refusal::new(
             Rule::ElaborationExists,
@@ -241,18 +246,27 @@ fn propose_elaboration(
             ),
         ));
     }
-    if let Some(waiting) = standing.elaboration_waiting(&propose.intent) {
+    let waiting: Vec<String> = propose
+        .intents
+        .iter()
+        .filter_map(|intent| {
+            let waiting = standing.elaboration_waiting(intent)?;
+            Some(format!("{intent} has {}", elaboration_words(waiting)))
+        })
+        .collect();
+    if !waiting.is_empty() {
         return Err(Refusal::new(
             Rule::IntentWaits,
             format!(
-                "{named} comes while {} waits for a member's answer",
-                elaboration_words(waiting)
+                "{named} comes while {}, which waits for a member's answer",
+                waiting.join(", and ")
             ),
         ));
     }
     standing.elaborations.push(Elaboration {
         elaboration: propose.elaboration.clone(),
-        intent: propose.intent.clone(),
+        subject: propose.subject.clone(),
+        intents: propose.intents.clone(),
         kind: propose.kind.clone(),
         state: ElaborationState::Waiting,
     });
@@ -260,7 +274,7 @@ fn propose_elaboration(
 }
 
 /// A member's answer to a waiting next elaboration, which leaves it
-/// approved, sent back or dropped, and its intent free for a new one. It
+/// approved, sent back or dropped, and its intents free for a new one. It
 /// touches neither the plan nor the proposals.
 fn answer_elaboration(standing: &mut Standing, answer: &AnswerElaboration) -> Result<(), Refusal> {
     let Some(elaboration) = standing
@@ -294,11 +308,12 @@ fn answer_elaboration(standing: &mut Standing, answer: &AnswerElaboration) -> Re
     Ok(())
 }
 
-/// A next elaboration by its id and its intent.
+/// A next elaboration by its id and its intents.
 fn elaboration_words(elaboration: &Elaboration) -> String {
     format!(
         "elaboration {} of {}",
-        elaboration.elaboration, elaboration.intent
+        elaboration.elaboration,
+        elaboration.intents.join(" and ")
     )
 }
 

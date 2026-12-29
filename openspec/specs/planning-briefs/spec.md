@@ -19,6 +19,15 @@ The composition SHALL take what is due as JSON text: the `drive`, the `kinds` th
 - **WHEN** any due repositories, reasons, claims and intents in the brief's forms compose
 - **THEN** the reader of a brief reads the text, and gives each repository, reason, claim and intent that was given, each once
 
+### Requirement: A due intent gives its next elaboration's subject
+
+Each due intent SHALL give its `subject`, what its next elaboration is about, beside its `intent`, its `state` and its `kind`. One that is not one line of 1 to 80 characters SHALL be refused in words that name its field.
+
+#### Scenario: A subject of another form
+
+- **WHEN** a brief gives a due intent an empty subject, one of 81 characters, or one of two lines
+- **THEN** each is refused with words that name the intent's `subject` and its form
+
 ### Requirement: What is due is refused in words that name its field
 
 The composition SHALL refuse what is due where it is not JSON, holds a field that it does not take, lacks one, gives a field in another form than the brief's, or gives no repository and no intent. The words SHALL name the field as the caller gave it, at its place in the caller's lists.

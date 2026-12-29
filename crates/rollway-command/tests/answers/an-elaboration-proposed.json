@@ -8,7 +8,8 @@
       {
         "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
         "state": "in-progress",
-        "kind": "research"
+        "kind": "research",
+        "subject": "How a drive trusts an act"
       }
     ]
   },
@@ -26,7 +27,8 @@
     "questions": [],
     "elaborations": [
       {
-        "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+        "subject": "How a drive trusts an act",
+        "intents": ["a-drive-trusts-its-acts@5e6f7a8b9c0d"],
         "kind": "research"
       }
     ],

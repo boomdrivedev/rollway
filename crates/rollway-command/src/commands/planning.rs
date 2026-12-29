@@ -140,8 +140,10 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
     }
     for due in &walked.elaborations {
         text.push_str(&format!(
-            "next elaboration of {}, run as {}\n",
-            due.intent, due.kind
+            "next elaboration of {}, run as {}: {}\n",
+            due.intents.join(" and "),
+            due.kind,
+            due.subject
         ));
     }
     for unplanned in &walked.unplanned {
@@ -212,11 +214,12 @@ pub struct ProposedParts {
     pub change: u64,
 }
 
-/// A next elaboration proposed, with its intent and its kind.
+/// A next elaboration proposed, with its subject, its intents and its kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedElaboration {
     pub elaboration: String,
-    pub intent: String,
+    pub subject: String,
+    pub intents: Vec<String>,
     pub kind: String,
 }
 
@@ -243,7 +246,13 @@ impl Proposed {
             }),
             v1::ElaborationProposed::NAME => self.elaborations.push(ProposedElaboration {
                 elaboration: text("elaboration"),
-                intent: text("intent"),
+                subject: text("subject"),
+                intents: args["intents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|intent| intent.as_str().map(str::to_owned))
+                    .collect(),
                 kind: text("kind"),
             }),
             _ => {}
@@ -610,8 +619,11 @@ fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
     }
     for elaboration in &written.elaborations {
         text.push_str(&format!(
-            "next elaboration {} of {} waits, to run as {}\n",
-            elaboration.elaboration, elaboration.intent, elaboration.kind
+            "next elaboration {} of {} waits, to run as {}: {}\n",
+            elaboration.elaboration,
+            elaboration.intents.join(" and "),
+            elaboration.kind,
+            elaboration.subject
         ));
     }
     text.push_str(&format!("committed {committed}\n"));
@@ -1214,6 +1226,8 @@ mod tests {
     const ROLLWAY: &str = "boomdrivedev/rollway";
     const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";
     const TRUSTS: &str = "a-drive-trusts-its-acts@5e6f7a8b9c0d";
+    /// The subject of the next elaboration of [`TRUSTS`].
+    const TRUST: &str = "How a drive trusts an act";
     /// The member who owns `TRUSTS`.
     const SAM: &str = "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a";
 
@@ -1322,7 +1336,9 @@ mod tests {
                     "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": SAM}],
                 }],
             }],
-            "intents": [{"intent": TRUSTS, "state": "in-progress", "kind": "research"}],
+            "intents": [{
+                "intent": TRUSTS, "state": "in-progress", "kind": "research", "subject": TRUST,
+            }],
         })
     }
 
@@ -1351,7 +1367,7 @@ mod tests {
                 shown.stdout,
                 format!(
                     "asked 1 question of {ROLLWAY}\n\
-                     next elaboration of {TRUSTS}, run as research\n\
+                     next elaboration of {TRUSTS}, run as research: {TRUST}\n\
                      committed .rollway-planning/questions.json\n"
                 )
             );
@@ -1747,7 +1763,9 @@ mod tests {
 
             for _ in 0..2 {
                 let answer = propose(&mut host, &file).await.unwrap();
-                assert_eq!(answer.json["elaborations"][0]["intent"], TRUSTS);
+                let elaboration = &answer.json["elaborations"][0];
+                assert_eq!(elaboration["subject"], TRUST);
+                assert_eq!(elaboration["intents"], json!([TRUSTS]));
                 let (standing, _) = support::store(&kit).read().await.unwrap();
                 assert_eq!(
                     answer.json["proposal"],
@@ -1878,13 +1896,15 @@ mod tests {
                 proposed["elaborations"][0]["elaboration"],
                 json!(standing.elaborations[0].elaboration)
             );
+            assert_eq!(standing.elaborations[0].subject, TRUST);
+            assert_eq!(standing.elaborations[0].intents, [TRUSTS]);
             assert_eq!(
                 shown.stdout,
                 format!(
                     "proposal {} is made\n\
                      bolt {bolt} is owned by {SAM}, from intent\n\
                      the parts of proposal {} are set at change 0\n\
-                     next elaboration {} of {TRUSTS} waits, to run as research\n\
+                     next elaboration {} of {TRUSTS} waits, to run as research: {TRUST}\n\
                      committed .rollway-planning/proposed.json\n",
                     proposal.proposal, proposal.proposal, standing.elaborations[0].elaboration
                 )

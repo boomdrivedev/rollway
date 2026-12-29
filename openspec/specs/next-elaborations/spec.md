@@ -14,14 +14,28 @@ The rules SHALL read `v1.ElaborationProposed` and `v1.ElaborationAnswered` as ac
 - **WHEN** a next elaboration is proposed while a proposal waits
 - **THEN** the rules take it, the elaboration waits, and the plan and the proposals are as they stood
 
+### Requirement: A next elaboration has a subject and covers one or more intents
+
+A next elaboration SHALL have a subject, what it is about in one line of 1 to 80 characters, and SHALL cover one or more intents, each by its version (`an-elaboration-covers-one-or-more-intents-and-curation-gathers-them`). An event of another form SHALL be refused where it is written. The standing SHALL give each next elaboration by its `elaboration`, `subject`, `intents`, `kind` and `state`.
+
+#### Scenario: An elaboration of two intents
+
+- **WHEN** a next elaboration of two intents is proposed, and none of either waits
+- **THEN** the rules take it, and the standing gives it waiting, with its subject and both intents, each at its version
+
 ### Requirement: An intent has at most one next elaboration waiting
 
-The rules SHALL take a proposed next elaboration only where its id names no next elaboration and no next elaboration of the same intent, at any version, waits. It SHALL then wait, with its intent, its kind and its place.
+The rules SHALL take a proposed next elaboration only where its id names no next elaboration and no next elaboration that waits covers any of its intents, at any version. The refusal SHALL name each of its intents that has one waiting, and that one. The next elaboration that is taken SHALL wait, with its subject, its intents, its kind and its place.
 
 #### Scenario: A second elaboration of a waiting intent
 
 - **WHEN** a next elaboration of `members-sign-every-act@5e6f7a8b9c0d` waits, and one of `members-sign-every-act@0a1b2c3d4e5f` is proposed
 - **THEN** the rules refuse it under the rule that an intent waits
+
+#### Scenario: An elaboration of two intents, one of which waits
+
+- **WHEN** a next elaboration of `members-sign-every-act` waits, and one of `a-drive-trusts-its-acts` and `members-sign-every-act` is proposed
+- **THEN** the rules refuse it under the rule that an intent waits, in words that name `members-sign-every-act` and the elaboration that waits
 
 #### Scenario: An id that names an elaboration
 
@@ -30,7 +44,7 @@ The rules SHALL take a proposed next elaboration only where its id names no next
 
 ### Requirement: An answer ends a waiting elaboration
 
-The rules SHALL take an answer only on a next elaboration that waits, which it then leaves approved, sent back or dropped. They SHALL refuse an answer to no next elaboration, and to one that does not wait. Once it is answered, the intent SHALL be free for a new one.
+The rules SHALL take an answer only on a next elaboration that waits, which it then leaves approved, sent back or dropped. They SHALL refuse an answer to no next elaboration, and to one that does not wait. Once it is answered, each of its intents SHALL be free for a new one.
 
 #### Scenario: An elaboration answered twice
 
@@ -53,12 +67,12 @@ After each act that the rules take, each intent SHALL have at most one next elab
 
 ### Requirement: The store holds each next elaboration as the rules leave it
 
-The store's table `next_elaborations` SHALL hold, for each next elaboration that the rules took, its id, its intent, its kind, its place, its state and when it was proposed, and, once answered, its notes, its signature and when it was answered. An event that the rules refuse in the store's order SHALL be passed over.
+The store's table `next_elaborations` SHALL hold, for each next elaboration that the rules took, its id, its subject, its intents, its kind, its place, its state and when it was proposed, and, once answered, its notes, its signature and when it was answered. An event that the rules refuse in the store's order SHALL be passed over.
 
 #### Scenario: Read back as written
 
 - **WHEN** a next elaboration is proposed, and a member then approves it with notes
-- **THEN** the table holds one row: the elaboration, approved, with its intent, its kind, its place, the notes and the signature
+- **THEN** the table holds one row: the elaboration, approved, with its subject, its intents, its kind, its place, the notes and the signature
 
 #### Scenario: Two hosts propose for one intent
 

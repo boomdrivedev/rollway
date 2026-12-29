@@ -85,13 +85,15 @@ pub struct ClaimIntent {
     pub owner: Option<String>,
 }
 
-/// An intent whose next elaboration is due, with its state and the kind
-/// that runs it.
+/// An intent whose next elaboration is due, with its state, the kind that
+/// runs it and the elaboration's subject.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DueIntent {
     pub intent: String,
     pub state: IntentState,
     pub kind: String,
+    /// What the next elaboration is about, in one line of 1 to 80 characters.
+    pub subject: String,
 }
 
 /// Where an intent stands in Boom.
@@ -152,6 +154,7 @@ pub(crate) struct GivenDueIntent {
     intent: String,
     state: String,
     kind: String,
+    subject: String,
 }
 
 /// Reads a field that may be null but must be there.
@@ -363,10 +366,12 @@ pub(crate) fn due_intents(given: Vec<GivenDueIntent>) -> Result<Vec<DueIntent>, 
         is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
         let state = state(&format!("{field}.state"), &intent.state)?;
         is_kind(&format!("{field}.kind"), &intent.kind)?;
+        is_subject(&format!("{field}.subject"), &intent.subject)?;
         intents.push(DueIntent {
             intent: intent.intent,
             state,
             kind: intent.kind,
+            subject: intent.subject,
         });
     }
     Ok(intents)
@@ -399,6 +404,19 @@ fn is_kind(field: &str, kind: &str) -> Result<(), String> {
     if kind.is_empty() || kind.chars().count() > 200 || kind.contains('@') {
         return Err(format!(
             "the brief's {field} {kind:?} is not a kind: 1 to 200 characters with no `@`"
+        ));
+    }
+    Ok(())
+}
+
+/// That `subject`, the field `field`, is a next elaboration's subject, as
+/// version 1's `ElaborationProposed` bounds it: one line of 1 to 80
+/// characters.
+fn is_subject(field: &str, subject: &str) -> Result<(), String> {
+    let length = subject.chars().count();
+    if length == 0 || length > 80 || subject.contains(['\r', '\n']) {
+        return Err(format!(
+            "the brief's {field} {subject:?} is not a subject: one line of 1 to 80 characters"
         ));
     }
     Ok(())

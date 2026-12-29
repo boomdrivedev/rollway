@@ -51,7 +51,8 @@
       {
         "intent": "part-from-each-reader@1d2e3f4a5b6c",
         "state": "proposed",
-        "kind": "change"
+        "kind": "change",
+        "subject": "What an intent asks for"
       }
     ]
   }

@@ -76,8 +76,12 @@ pub enum OwnerSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Elaboration {
     pub elaboration: String,
-    /// The intent, by its version, as Boom cites it.
-    pub intent: String,
+    /// What it is about, in one line of 1 to 80 characters.
+    pub subject: String,
+    /// The intents that it covers, one or more, each by its version, as Boom
+    /// cites it
+    /// (an-elaboration-covers-one-or-more-intents-and-curation-gathers-them).
+    pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
     pub state: ElaborationState,
@@ -266,9 +270,11 @@ impl Elaboration {
         self.state == ElaborationState::Waiting
     }
 
-    /// The name of its intent, without the version.
-    pub fn intent_name(&self) -> &str {
-        intent_name(&self.intent)
+    /// Whether it covers the intent named as `intent` names it, at any
+    /// version.
+    pub fn covers(&self, intent: &str) -> bool {
+        let name = intent_name(intent);
+        self.intents.iter().any(|each| intent_name(each) == name)
     }
 }
 
@@ -389,13 +395,12 @@ impl Standing {
             .find(|elaboration| elaboration.elaboration == id)
     }
 
-    /// The next elaboration that waits for the intent named as `intent`
-    /// names it, at any version.
+    /// The next elaboration that waits and covers the intent named as
+    /// `intent` names it, at any version.
     pub fn elaboration_waiting(&self, intent: &str) -> Option<&Elaboration> {
-        let name = intent_name(intent);
         self.elaborations
             .iter()
-            .find(|elaboration| elaboration.waits() && elaboration.intent_name() == name)
+            .find(|elaboration| elaboration.waits() && elaboration.covers(intent))
     }
 
     /// Puts each list in the order of its ids, and drops each line that

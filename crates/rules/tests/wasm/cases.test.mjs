@@ -162,7 +162,8 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
   expect(verdict.taken.elaborations).toEqual([
     {
       elaboration: act.args.elaboration,
-      intent: act.args.intent,
+      subject: act.args.subject,
+      intents: act.args.intents,
       kind: act.args.kind,
       state: "waiting",
     },

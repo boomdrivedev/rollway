@@ -895,7 +895,8 @@ fn a_copied_unit_and_a_copied_answer_to_an_elaboration() {
     store.passes_over("v1.UnitAdded", &copied, "no act of the form");
 
     let proposed = json!({
-        "elaboration": id(0xe1), "intent": "readers-feel-greeted@5e6f7a8b9c0d",
+        "elaboration": id(0xe1), "subject": "How a reader is greeted",
+        "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
         "kind": "elaboration", "place": null, "at": "2026-12-10T10:05:00Z",
     });
     assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));

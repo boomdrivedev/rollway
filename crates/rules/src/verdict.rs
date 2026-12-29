@@ -22,7 +22,7 @@ pub enum Verdict {
 pub struct Refusal {
     pub rule: Rule,
     /// The reason, naming the bolt, the unit or the proposal by id and by
-    /// name, or the next elaboration by id and by its intent.
+    /// name, or the next elaboration by id and by its intents.
     pub words: String,
     /// The changes that take a refused move's or drop's dependent units
     /// along, each its own change, in the order to make them; empty where
@@ -128,7 +128,7 @@ pub enum Rule {
     WaitNotMerged,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
-    /// A next elaboration of an intent, by its name, whose next
+    /// A next elaboration that covers an intent, by its name, whose next
     /// elaboration waits (an-intent-has-at-most-one-next-elaboration-waiting).
     IntentWaits,
     /// An answer to no next elaboration.

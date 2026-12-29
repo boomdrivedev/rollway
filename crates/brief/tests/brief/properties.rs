@@ -87,7 +87,8 @@ fn due() -> impl Strategy<Value = Due> {
         vec(reason(), 0..3),
         vec((0..CLAIMS, any::<bool>()), 0..4),
     );
-    let intents = vec(("[0-9a-f]{12}", state(), "[^@]{1,10}"), 0..=INTENTS);
+    let due_intent = ("[0-9a-f]{12}", state(), "[^@]{1,10}", "[^\r\n]{1,80}");
+    let intents = vec(due_intent, 0..=INTENTS);
     (
         vec(member(), REPOSITORIES),
         claims(),
@@ -105,11 +106,12 @@ fn due() -> impl Strategy<Value = Due> {
             intents: intents
                 .into_iter()
                 .enumerate()
-                .map(|(at, (version, state, kind))| {
+                .map(|(at, (version, state, kind, subject))| {
                     json!({
                         "intent": format!("intent-{at}@{version}"),
                         "state": state,
                         "kind": kind,
+                        "subject": subject,
                     })
                 })
                 .collect(),

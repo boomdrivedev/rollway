@@ -149,7 +149,7 @@ fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> 
         let waiting = after
             .elaborations
             .iter()
-            .filter(|elaboration| elaboration.waits() && elaboration.intent_name() == intent)
+            .filter(|elaboration| elaboration.waits() && elaboration.covers(intent))
             .count();
         if waiting > 1 {
             return Some(format!("{intent} has {waiting} next elaborations waiting"));
@@ -580,8 +580,43 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     assert_eq!(offer_is_taken(&standing, &moved, &refusal), Ok(()));
 }
 
-/// A next elaboration approved frees its intent: a second of the same
-/// intent at a newer version is taken and waits, and the drop of the
+/// A next elaboration of two intents, of which the second has one that
+/// waits at another version: it is refused under `intent-waits`, the words
+/// name that intent and the one that waits and say nothing of the first
+/// intent, and the first intent alone is then taken.
+#[test]
+fn an_elaboration_of_two_intents_one_of_which_waits() {
+    let mut standing = Standing::default();
+    let mut fresh = Fresh::default();
+    let mut propose = |intents: Vec<String>| {
+        Act::ProposeElaboration(ProposeElaboration {
+            elaboration: fresh.elaboration(),
+            subject: "Which acts a member signs".to_owned(),
+            intents,
+            kind: "research".to_owned(),
+        })
+    };
+    let [first, second] = INTENTS.map(|intent| format!("{intent}@5e6f7a8b9c0d"));
+    let older = format!("{}@0a1b2c3d4e5f", INTENTS[1]);
+    judge(&mut standing, &propose(vec![older.clone()])).unwrap();
+    let waiting = standing.elaborations[0].elaboration.clone();
+    let before = standing.clone();
+
+    let both = propose(vec![first.clone(), second.clone()]);
+    let refusal = judge(&mut standing, &both).unwrap_err();
+    assert_eq!(refusal.rule, Rule::IntentWaits);
+    let words = &refusal.words;
+    let named = format!("{second} has elaboration {waiting} of {older}");
+    assert!(words.contains(&named), "{words}");
+    assert!(!words.contains(&format!("{first} has")), "{words}");
+    assert_eq!(standing, before);
+
+    judge(&mut standing, &propose(vec![first])).unwrap();
+    assert_eq!(standing.elaborations.len(), 2);
+}
+
+/// A next elaboration of two intents approved frees both: a second, of the
+/// second intent at a newer version, is taken and waits, and the drop of the
 /// approved one is refused, each leaving the next elaborations in shape.
 #[test]
 fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
@@ -592,7 +627,10 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
     let acts = [
         Act::ProposeElaboration(ProposeElaboration {
             elaboration: first.clone(),
-            intent: format!("{}@5e6f7a8b9c0d", INTENTS[0]),
+            subject: "Which acts a member signs".to_owned(),
+            intents: INTENTS
+                .map(|intent| format!("{intent}@5e6f7a8b9c0d"))
+                .into(),
             kind: "research".to_owned(),
         }),
         Act::AnswerElaboration(AnswerElaboration {
@@ -601,7 +639,8 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
         }),
         Act::ProposeElaboration(ProposeElaboration {
             elaboration: second.clone(),
-            intent: format!("{}@0a1b2c3d4e5f", INTENTS[0]),
+            subject: "How a drive trusts an act".to_owned(),
+            intents: vec![format!("{}@0a1b2c3d4e5f", INTENTS[1])],
             kind: "elaboration".to_owned(),
         }),
     ];

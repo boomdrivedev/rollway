@@ -186,7 +186,8 @@ pub fn tables() -> Vec<Table> {
         // (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
         Table::new("next_elaborations")
             .column(Column::text("elaboration").primary_key())
-            .column(Column::text("intent"))
+            .column(Column::text("subject"))
+            .column(Column::json("intents"))
             .column(Column::text("kind"))
             .column(Column::text("place").nullable())
             .column(Column::text("state"))
@@ -480,7 +481,7 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "next_elaborations",
         keys: &["elaboration"],
-        columns: &["intent", "kind", "state"],
+        columns: &["subject", "intents", "kind", "state"],
     },
     Shape {
         table: "bolt_owners",
@@ -685,7 +686,8 @@ fn rows(standing: &Standing) -> [Rows; 15] {
         tables[11].insert(
             vec![key(&elaboration.elaboration)],
             vec![
-                text(&elaboration.intent),
+                text(&elaboration.subject),
+                json(&elaboration.intents),
                 text(&elaboration.kind),
                 word(&elaboration.state),
             ],
@@ -1163,11 +1165,12 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT elaboration, intent, kind, state FROM next_elaborations ORDER BY elaboration",
+        "SELECT elaboration, subject, intents, kind, state FROM next_elaborations ORDER BY elaboration",
     )? {
         elaborations.push(Elaboration {
             elaboration: text_of(table, &row, "elaboration")?,
-            intent: text_of(table, &row, "intent")?,
+            subject: text_of(table, &row, "subject")?,
+            intents: json_of(table, &row, "intents")?,
             kind: text_of(table, &row, "kind")?,
             state: word_of::<ElaborationState>(table, &row, "state")?,
         });
@@ -3045,10 +3048,11 @@ pub(crate) mod tests {
 
     /// The arguments of `v1.ElaborationProposed` of `elaboration` for
     /// `intent`, of the kind `research`, from the place `PLACE`.
-    fn elaboration_proposed(elaboration: &str, intent: &str) -> Value {
+    fn elaboration_proposed(elaboration: &str, intents: &[&str]) -> Value {
         json!({
             "elaboration": elaboration,
-            "intent": intent,
+            "subject": "Which acts a member signs",
+            "intents": intents,
             "kind": "research",
             "place": PLACE,
             "at": AT,
@@ -3057,7 +3061,7 @@ pub(crate) mod tests {
 
     /// An intent's next elaboration proposed beside a waiting proposal, and
     /// a member's yes to it with notes: the table holds one row, the
-    /// elaboration approved with its intent, its kind, its place, when it
+    /// elaboration approved with its subject, its two intents, its kind, its place, when it
     /// was proposed, the notes, the signature and when it was answered, and
     /// the rows of the plan and the proposals are as the proposal left them.
     #[test]
@@ -3075,13 +3079,17 @@ pub(crate) mod tests {
                 .filter(|(table, _)| table != "next_elaborations")
                 .collect();
 
-            let (elaboration, intent) = (id(0xe1), "members-sign-every-act@5e6f7a8b9c0d");
+            let elaboration = id(0xe1);
+            let intents = [
+                "members-sign-every-act@5e6f7a8b9c0d",
+                "a-drive-trusts-its-acts@0a1b2c3d4e5f",
+            ];
             let answered = "2026-12-10T10:05:00Z";
             let events = [
                 ("v1.ProposalMade", made),
                 (
                     "v1.ElaborationProposed",
-                    elaboration_proposed(&elaboration, intent),
+                    elaboration_proposed(&elaboration, &intents),
                 ),
                 (
                     "v1.ElaborationAnswered",
@@ -3102,7 +3110,8 @@ pub(crate) mod tests {
                 rows(&store, "next_elaborations"),
                 [json!({
                     "elaboration": elaboration,
-                    "intent": intent,
+                    "subject": "Which acts a member signs",
+                    "intents": json!(intents).to_string(),
                     "kind": "research",
                     "place": PLACE,
                     "state": "approved",
@@ -3144,7 +3153,7 @@ pub(crate) mod tests {
             committed(
                 &store,
                 "v1.ElaborationProposed",
-                elaboration_proposed(&first, "members-sign-every-act@5e6f7a8b9c0d"),
+                elaboration_proposed(&first, &["members-sign-every-act@5e6f7a8b9c0d"]),
             )
             .await;
             let (folder, client) = (store.folder().to_path_buf(), store.client_id().to_owned());
@@ -3160,7 +3169,7 @@ pub(crate) mod tests {
             committed(
                 &store,
                 "v1.ElaborationProposed",
-                elaboration_proposed(&second, "members-sign-every-act@0a1b2c3d4e5f"),
+                elaboration_proposed(&second, &["members-sign-every-act@0a1b2c3d4e5f"]),
             )
             .await;
 

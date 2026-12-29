@@ -66,7 +66,7 @@ The walk SHALL write its questions, the next elaborations that are due, the clai
 
 ### Requirement: An intent in progress with no waiting elaboration is due one
 
-The walk SHALL give a next elaboration for each intent of the brief that is in progress and has no next elaboration waiting in the store, with the kind that the brief gives it. It SHALL give none for any other intent of the brief.
+The walk SHALL give a next elaboration for each intent of the brief that is in progress and has no next elaboration waiting in the store, with the subject and the kind that the brief gives it. It SHALL give none for any other intent of the brief.
 
 #### Scenario: Two intents, one with an elaboration waiting
 
@@ -188,12 +188,12 @@ For a due repository that a waiting proposal covers, the run SHALL write its new
 
 ### Requirement: The run proposes each due intent's next elaboration
 
-The run SHALL write one `v1.ElaborationProposed` for each next elaboration that the walk gave, naming the intent by version, the kind that the brief gives it, and the brief's place.
+The run SHALL write one `v1.ElaborationProposed` for each next elaboration that the walk gave, naming the subject that the brief gives it, the intent by version as its one intent, the kind that the brief gives it, and the brief's place.
 
 #### Scenario: An elaboration proposed
 
 - **WHEN** the walk gave a next elaboration of one intent in progress, with the kind `research`
-- **THEN** the store holds one `v1.ElaborationProposed` naming the intent at the brief's version, the kind `research` and the brief's place
+- **THEN** the store holds one `v1.ElaborationProposed` naming the brief's subject, the intent at the brief's version, the kind `research` and the brief's place
 
 ### Requirement: The run writes each act at the head and commits what it wrote
 

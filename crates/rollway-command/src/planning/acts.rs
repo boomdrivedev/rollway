@@ -635,7 +635,8 @@ pub fn composed(
             v1::ElaborationProposed::NAME,
             json!({
                 "elaboration": ids().map_err(Failed::Words)?,
-                "intent": due.intent,
+                "subject": due.subject,
+                "intents": due.intents,
                 "kind": due.kind,
                 "place": place,
                 "at": at,

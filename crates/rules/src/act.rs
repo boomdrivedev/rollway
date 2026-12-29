@@ -235,8 +235,12 @@ pub struct Remove {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposeElaboration {
     pub elaboration: String,
-    /// The intent, by its version, as Boom cites it.
-    pub intent: String,
+    /// What it is about, in one line of 1 to 80 characters.
+    pub subject: String,
+    /// The intents that it covers, one or more, each by its version, as Boom
+    /// cites it
+    /// (an-elaboration-covers-one-or-more-intents-and-curation-gathers-them).
+    pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
 }
