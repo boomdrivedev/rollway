@@ -290,6 +290,24 @@ Where flume refuses to run a unit, the unit SHALL come back, and the answer SHAL
 - **WHEN** flume refuses the launch of one unit because its base is gone, and takes the launch of the next
 - **THEN** the first unit came back and the answer gives flume's words for it, and the second is started
 
+### Requirement: Each launch is asked for by the plan as it stands then
+
+A pass SHALL read the plan again right before it asks flume for a unit or for a bolt's place. It SHALL pass over work that was dropped, moved or changed since, or that is not due any more, and its answer SHALL name that work with why, as not started. Where the plan does not read, it SHALL ask flume for nothing of it. A merge that was due before the launches SHALL be asked for only where it is still due after them (`rollways-rules-judge-each-act-against-the-plan-as-it-stands`).
+
+#### Scenario: Work dropped while flume launches other work
+
+- **WHEN** a member drops a queued unit, or a bolt with its unit, while flume takes the launch of another
+- **THEN** flume is not asked for what was dropped, and the answer names it as not started, since it was dropped from the plan
+
+### Requirement: A unit dropped as flume was asked for it is named
+
+Where a unit is dropped while flume takes its launch, the pass SHALL name it as not recorded. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it. The other launches of the pass SHALL be recorded.
+
+#### Scenario: A drop during the unit's own launch
+
+- **WHEN** a member drops a unit of a bolt while flume takes that unit's launch
+- **THEN** the answer says that what its agent makes still merges into `bolt/<bolt>`, with the `flume drop` of its place, and the start of the bolt's other unit is recorded
+
 ### Requirement: A launch names a recipient where flume finds none
 
 A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. A run that a yes started in the background is given the drive's name as its `--recipient`.
@@ -298,6 +316,29 @@ A launch that Rollway asks for SHALL name the recipient that `--recipient` gives
 
 - **WHEN** `rollway run` or `rollway ask` launches with no `--recipient`, and flume finds nobody to answer the launch
 - **THEN** the launch that flume takes names `rollway`, and nothing is refused
+
+### Requirement: A launch carries the priority that the person names
+
+Each launch that `rollway run --priority <number>` asks for, of a unit and of a bolt's place alike, SHALL carry that number as flume's `--priority`, the higher number first. `rollway ask --priority <number>` SHALL do the same for its planning run. Without the option a launch SHALL carry none, and Rollway SHALL choose no number itself.
+
+#### Scenario: A bolt and its unit with a number
+
+- **WHEN** `rollway run --priority 5` starts a bolt's place and its first unit
+- **THEN** both launches name `--priority 5`
+
+#### Scenario: A run with no number
+
+- **WHEN** `rollway run` starts a bolt's place and its first unit
+- **THEN** neither launch names a priority
+
+### Requirement: A priority that is not given is said
+
+Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a follow, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
+
+#### Scenario: A flume that refuses the number
+
+- **WHEN** a follow with `--priority 5` launches three places, and flume refuses the number each time
+- **THEN** each place is launched without it, and the follow says so once, in one line with flume's words
 
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
@@ -353,7 +394,7 @@ A follow SHALL print one record for each change of a unit or a bolt: started, th
 
 ### Requirement: A follow says each change of a bolt's fix
 
-Where flume's status of a bolt whose merge was asked for names a live fix, a follow SHALL look at the fix's place too, and SHALL say its stages, what it asks of the person with the command that answers it, and its end, as it does of a unit. It SHALL name it `fix/<the fix's name>`.
+Where flume's status of a bolt whose merge was asked for names a live fix, a follow SHALL look at the fix's place too, and SHALL say its stages, what it asks of the person with the command that answers it, and its end, as it does of a unit. Its text SHALL name it by the bolt's goal, and its JSON as `fix/<the fix's name>`.
 
 #### Scenario: A fix that asks
 
@@ -458,6 +499,11 @@ An ask at the same head that flume does not hold yet, or still works for, SHALL 
 
 - **WHEN** Rollway's store holds the ask 1 for a head, flume's store holds none, and a new run makes a pass
 - **THEN** flume is asked by the number 1
+
+#### Scenario: A follow that starts anew after an ask that never reached flume
+
+- **WHEN** Rollway's store holds the ask 2 for a head, flume's store holds the canceled request 1 alone, and a follow starts anew
+- **THEN** its first look finds that flume holds no ask 2, its next pass asks flume by the number 2, and neither the follow nor `rollway plan` says that the bolt waits for the person
 
 #### Scenario: A number that a person used
 
@@ -586,7 +632,7 @@ Where an account's `host.toml` attaches the drive's store of Rollway to the clou
 
 ### Requirement: A pass that cannot read flume first does nothing
 
-Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, or its write does, the answer SHALL name each unit that flume launched and why its start is not recorded, and the next pass SHALL record it. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
+Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, or its write does, the answer SHALL name each unit that flume launched, why its start is not recorded, and that the next pass records it, and the next pass SHALL record it by the one launch. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
 
 #### Scenario: flume does not answer
 
@@ -596,7 +642,7 @@ Where flume does not answer the first read of a pass, or refuses it, `rollway ru
 #### Scenario: The read after the launches fails
 
 - **WHEN** flume takes a unit's launch and refuses the read after it
-- **THEN** the answer names the unit as launched and not recorded, with flume's words
+- **THEN** the answer names the unit as launched and not recorded, with flume's words and that the next pass records it
 
 #### Scenario: A follow whose first read is slow
 
@@ -642,27 +688,27 @@ Where flume refuses a call of `rollway run` and prints JSON, flume's words SHALL
 
 ### Requirement: A follow says what each agent was given
 
-Where an agent begins a stage of a unit, a follow SHALL say so in one record. For the first stage of a unit's place it SHALL name what the unit's launch gave: the unit's words, and the claims that the unit makes hold, as the first one's name and how many more. Of a later stage, a later start or a fix it SHALL name nothing given. It SHALL say `begins` only where it saw the stage begin, and else `works`, or `works again` for a later start.
+Where an agent begins a stage of a unit, a follow SHALL say so in one record: that the agent plans, where the stage writes a plan, writes, where it writes the work, or else works. For the first stage of a unit's place it SHALL name what the unit's launch gave: the unit's words, and the claims that the unit makes hold, as the first one's name and how many more. Of a later stage, a later start or a fix it SHALL name nothing given. A later start that mends no failure SHALL read `goes on`.
 
 #### Scenario: A unit with one claim
 
-- **WHEN** a follow launches the unit `greeting`, which makes `a-greeting-is-friendly` hold, and its agent begins the stage `code`
-- **THEN** the follow says `code      greeting  a Claude begins, with the unit's words and the rule a-greeting-is-friendly`
+- **WHEN** a follow launches the unit titled `Greet a friend`, which makes `a-greeting-is-friendly` hold, and its agent begins the stage `code`
+- **THEN** the plain follow says `code      Greet a friend  a Claude writes, with your words and the rule a-greeting-is-friendly`
 
 #### Scenario: A unit with three claims, and one with none
 
 - **WHEN** the agents of a unit with three claims and of a unit with no claim begin
-- **THEN** the first line ends with the first claim's name and `and 2 more`, and the second with `with the unit's words`
+- **THEN** the first line ends with the first claim's name and `and 2 more`, and the second with `with your words`
 
 #### Scenario: A later stage
 
 - **WHEN** a unit's place goes on from the stage `propose` to the stage `apply`, each with an agent of its own
-- **THEN** the record of `apply` says that a Claude begins, and names no words and no rule
+- **THEN** the record of `propose` says that a Claude plans, and that of `apply` that a Claude writes, which names no words and no rule
 
 #### Scenario: A follow that comes later
 
-- **WHEN** a follow starts while a unit's agent is at work in its first stage
-- **THEN** it says that a Claude works, with the unit's words and its rules, and not that one begins
+- **WHEN** a follow starts while a unit's agent is at work in its first stage, whose start flume gives
+- **THEN** it says what the agent does, with the unit's words and its rules, and in a terminal at the time when the agent began
 
 ### Requirement: A follow says each new commit of an agent once
 
@@ -670,8 +716,8 @@ While an agent works at a stage, and once the stage has ended, a follow SHALL sa
 
 #### Scenario: Two commits between two looks
 
-- **WHEN** an agent at `code` makes the commits `test: greet a friend` and `feat: say hello friend` between two looks
-- **THEN** the follow says `code      greeting  a Claude wrote: test: greet a friend`, then the same of `feat: say hello friend`, and neither again
+- **WHEN** an agent at `code` makes the commits `test: greet a friend` and `feat: say hello friend` between two looks at the unit titled `Greet a friend`
+- **THEN** the plain follow says `code      Greet a friend  wrote: test: greet a friend`, then the same of `feat: say hello friend`, and neither again
 
 #### Scenario: A branch that takes its base
 
@@ -689,8 +735,8 @@ Where flume's status gives the tasks of a unit, a follow SHALL say how many of t
 
 #### Scenario: Tasks that are ticked
 
-- **WHEN** looks at a unit at `apply` find 0, then 3, then 3 and then 4 of 13 tasks done
-- **THEN** the follow says `apply     greeting  3 of 13 tasks done` once and then `4 of 13 tasks done` once
+- **WHEN** looks at the unit titled `Greet a friend` at `apply` find 0, then 3, then 3 and then 4 of 13 tasks done
+- **THEN** the plain follow says `apply     Greet a friend  3 of 13 tasks done` once and then `4 of 13 tasks done` once
 
 ### Requirement: A follow says how each agent ended
 
@@ -698,37 +744,37 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 #### Scenario: One commit
 
-- **WHEN** a follow sees an agent begin `code`, make one commit and deliver 92 seconds after it began
-- **THEN** the follow says `code      greeting  a Claude is done, 1 commit in 1m 32s`
+- **WHEN** a follow sees an agent of the unit titled `Greet a friend` begin `code`, make one commit and deliver 92 seconds after it began
+- **THEN** the plain follow says `code      Greet a friend  done, 1 commit in 1 min 32 s`
 
 #### Scenario: No commit
 
 - **WHEN** an agent delivers and the branch's head is where it was at the agent's start
-- **THEN** the follow says that a Claude is done, with no commit, and how long it took
+- **THEN** the follow says `done`, with no commit, and how long it took
 
 #### Scenario: A start that nobody saw
 
 - **WHEN** a follow starts while an agent works at a stage whose start flume does not give, and the agent then delivers
-- **THEN** the follow says that a Claude is done and gives no time
+- **THEN** the follow says `done` and gives no time
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal, its last line SHALL say, while an agent works and nothing new comes, how long the agent has been at work, changed in place. Where flume's status says that the agent waits while something it started runs, the line SHALL say so instead, with since when and what where flume names them. Each record SHALL take the line's place, and the line SHALL be gone at the end. Into a file, a pipe or with `--json`, a follow SHALL print no such line.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 
-- **WHEN** 2 minutes and 10 seconds have passed since an agent began, in a terminal
-- **THEN** the last line is `code      greeting  at work for 2m 10s`
+- **WHEN** 2 minutes and 10 seconds have passed since the one agent at work began, in a terminal
+- **THEN** the live line's words are `1 at work for 2 min`
 
 #### Scenario: An agent that waits for its checks
 
-- **WHEN** flume's status gives an agent as waiting, with its own task `run the suite` running since 4 minutes and 35 seconds
-- **THEN** the last line is `code      greeting  waits for what it started 4m 35s ago: run the suite`
+- **WHEN** flume's status gives the one agent at work as waiting, with its own task `run the suite` running since 4 minutes and 35 seconds
+- **THEN** the live line's words are `1 waits for what it started 4 min ago: run the suite`
 
 #### Scenario: Several agents
 
-- **WHEN** three agents are at work at once
-- **THEN** the last line names the one at work longest and says that 2 more agents run
+- **WHEN** three agents are at work at once, the first for 13 minutes, one unit asks the person and one is on hold
+- **THEN** the live line's words are `3 at work for 13 min, 1 asks you, 1 held`
 
 #### Scenario: A pipe
 
@@ -737,17 +783,40 @@ Where a follow prints text to a terminal, its last line SHALL say, while an agen
 
 ### Requirement: A follow says once that flume is slow, and asks again
 
-Where flume gives no answer to a read within the read's limit, a follow SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again after that time, its first pass included. In a terminal that SHALL be the last line, changed in place, and elsewhere one record until flume answers. Of such a read it SHALL NOT say that a unit is not recorded or not started.
+Where flume takes longer than 30 seconds for a read of a place, a follow SHALL say `Flume is slow to answer; the work goes on`, and SHALL go on with the other places, launches and ends. Where a read of its launches or of a clone gets no answer in time, it SHALL say `Flume is slow to answer; asked again in 30 s`, and ask again then, its first pass included. It SHALL say either once until flume answers in time.
 
 #### Scenario: One slow status
 
 - **WHEN** flume gives no answer in time to one status of a unit, and answers the next
 - **THEN** the follow says once that flume is slow, never says `not recorded`, and goes on until the unit lands
 
+#### Scenario: Three units under a flume that takes a minute
+
+- **WHEN** flume takes 60 seconds for each answer about a place, and three units are at work, one of which asks a question
+- **THEN** each unit is said as started and as landed, the question is said, flume's slowness is said once, and nothing reads as lost
+
 #### Scenario: A slow read after a launch
 
 - **WHEN** flume takes a unit's launch and gives no answer in time to the read after it
 - **THEN** the follow says that flume is slow, a later pass records the unit's start, and flume holds one launch of it
+
+### Requirement: Only what the plan lacks reads as not recorded
+
+`rollway run` SHALL say `not recorded` only of a start, an end or an ask for a merge that the plan does not hold, with that the next pass sees to it. It SHALL say `not read` of what flume refuses to say, and neither of a read that got no answer in time.
+
+#### Scenario: A start that a stopped run did not read
+
+- **WHEN** flume made a start, and the run was stopped before it read it
+- **THEN** the next pass records the start, and launches the unit no second time
+
+### Requirement: A follow asks for a place in flume's short form
+
+A follow SHALL learn each start and each end from `flume launches --after` its own position. It SHALL read what a place does by `flume status --line`, and ask for the whole status only where the line gives another stage, run or state, or, at most every 30 seconds, where the place can wait for a person. It SHALL read each place apart, so that a slow one holds back no other, no launch and no landing.
+
+#### Scenario: An agent that works on
+
+- **WHEN** six looks find a place at the same stage and run, working
+- **THEN** flume is asked once for its whole status, and six times for its line
 
 ### Requirement: A follow ends where flume stays silent
 
@@ -778,12 +847,12 @@ With `--json`, the record of work that somebody holds SHALL give the hold as `ho
 
 ### Requirement: Each call to flume ends at its limit
 
-Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, each launch at one hour, and each ask for a bolt's merge, and each cancel of one by its number, at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
+Rollway SHALL end each read of flume, and each ask that a planning run's place be done, and each ask that sluice withdraw a submission, at 30 seconds, but a follow's read of a place, which nothing waits for, at five minutes, each launch at one hour, and each ask for a bolt's merge, and each cancel of one by its number, at five minutes. A call that ends at its limit SHALL count as one that the program refused, with words that name the call and its limit.
 
 #### Scenario: The limit of each call
 
 - **WHEN** flume answers no call
-- **THEN** a read ends at 30 seconds with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes
+- **THEN** a read ends at 30 seconds, and a follow's read of a place at five minutes, with words that name the read and its limit, a launch ends at one hour, and an ask for a merge ends at five minutes
 
 ### Requirement: A unit's launch names the unit's rules
 
@@ -808,3 +877,81 @@ The launch that Rollway asks of flume for a unit SHALL name each claim of the un
 
 - **WHEN** a follow launches a bolt and two units of it, each of which holds a claim
 - **THEN** the bolt's launch gives no `--rule`, and the launch of each unit gives its own claim alone
+
+### Requirement: In a terminal the live line says that flume is slow
+
+Where a follow prints text to a terminal with color, its live line SHALL say that flume is slow, with for how long, and no record SHALL say it. Elsewhere one record SHALL say it.
+
+#### Scenario: A slow place in a terminal
+
+- **WHEN** flume takes longer than 30 seconds for the place of a unit at work, in a terminal with color
+- **THEN** the live line says `Flume is slow to answer; the work goes on` with for how long, and no record says it
+
+### Requirement: A follow names each unit by its title
+
+The text of a follow SHALL name each unit by its title, and a bolt and its fix by the bolt's goal. In a terminal with color, a line with the time of day and the title SHALL stand above the records of a unit, again only where the unit changes, and each record SHALL give the time where it differs from the last one's, a mark of its state and what happened. No name of a stage and no id SHALL stand there, but in a command. Where the title is not known, the name SHALL stand.
+
+#### Scenario: A made-up run
+
+- **WHEN** a made-up run of six units, with a check that fails, a mended unit, a question and a unit on hold, is printed in color and plain, at 80 and at 120 columns
+- **THEN** each is its snapshot; that in color gives each title above its unit's records and no stage; and in the plain one each record starts with its first word, and a longer one wraps at the width
+
+#### Scenario: Two units in turn
+
+- **WHEN** an agent of one unit writes a commit, then one of another, and then the first writes again, in a terminal
+- **THEN** each title stands above its commit, the first unit's twice
+
+### Requirement: In a terminal a run opens with how much it works on
+
+In a terminal with color, the text of a follow SHALL open with `Rollway works on <n> units`, of the units of the plan that have not ended, or `1 unit`, with how many are at work and how many are to come at the right edge. Elsewhere, and with `--json`, it SHALL give no such line.
+
+#### Scenario: Six units
+
+- **WHEN** a follow starts in a terminal on a plan with three units at work and three queued
+- **THEN** its first line is `Rollway works on 6 units`, with `3 at work, 3 to come` at the right edge
+
+### Requirement: A follow says each check that failed with its reason
+
+Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for the checks that failed, and SHALL say each by name, with the reason that sluice gives: why it could not run, or which check it needs failed. Where sluice gives none, it SHALL give the command that shows what the check printed (`a-wait-or-a-failure-shows-where-the-person-acted@7b25f335a677`), and SHALL take no reason from that. Where sluice gives no answer in time or names no check, the queue's words SHALL stand.
+
+#### Scenario: A check with a reason and one without
+
+- **WHEN** the merge queue fails a unit, and sluice says that `check-static` failed and that `check-openspec` could not run since no host took it
+- **THEN** the follow says `check-static failed` with the command that shows what it printed, and `check-openspec failed: could not run, no host took it`, each once
+
+#### Scenario: A sluice that does not answer
+
+- **WHEN** the merge queue fails a unit, and sluice gives no answer within its limit
+- **THEN** the follow gives the words that flume holds of the failure, and goes on
+
+### Requirement: A follow says a hold as a hold
+
+Where a place that a follow looks at is on hold, the follow SHALL say once `held, by <who>, since <when>, until <what>`, with the hold's reason, as `rollway plan` says it (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), and SHALL give no command that answers it. It SHALL say it again only where the hold changes. In plain text the record's first word SHALL be `held`, and its JSON SHALL give the hold as `hold`, with `command` as null.
+
+#### Scenario: One on hold beside one that asks
+
+- **WHEN** a follow looks at one place that the role `example/planner` holds back and at one whose agent asks a question
+- **THEN** it says the hold with its reason and no command, and the question with the `flume retry` that answers it, and in a terminal the live line says `1 asks you, 1 held`
+
+### Requirement: A follow says whom a question is for
+
+Where flume says that an agent addressed its question to a role, the text of a follow SHALL say `asks <role>` with the question and no command, and its live line SHALL count it apart from what asks the person (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). Its first word SHALL stay `waits`, and its JSON SHALL be that of each question.
+
+#### Scenario: A question to a role
+
+- **WHEN** an agent asks the role `design` a question, and another agent one that names nobody
+- **THEN** the follow says `asks design` with the first question and no command, and `asks you` with the second and its `flume retry`, and in a terminal the live line says `1 asks you, 1 asks an agent`
+
+### Requirement: A follow says which try mends a failure
+
+Where an agent starts on a unit after the merge queue failed it, the text of a follow SHALL say that the agent mends it, and which try that is, counted from flume's number of the unit's submissions. Where flume gives no such number, it SHALL name no try.
+
+#### Scenario: A second try
+
+- **WHEN** the merge queue failed the first submission of a unit, and its agent starts again
+- **THEN** the follow says `a Claude mends it, second try`
+
+#### Scenario: A number that flume does not give
+
+- **WHEN** the same happens and flume's status gives no number of submissions
+- **THEN** the follow says `a Claude mends it`

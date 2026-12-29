@@ -2,7 +2,8 @@
 //! and ends of a drive's store past a number, the folder of a repository's
 //! clone, the kinds that can run there, the launch of a place and the end of
 //! one, and a place's status:
-//! its stages, the head of its branch, its tasks, and what its agent does.
+//! its stages, the head of its branch, its tasks, what its agent does, and
+//! the hold or the role that its next move waits for.
 //! Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call), and
@@ -11,8 +12,10 @@
 //!
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
 //! good (a-call-that-can-wait-never-holds-a-queue): a read or a done at the
-//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge,
-//! or its cancel, at [`SUBMIT_FOR`]. [`is_slow`] knows the words of a read that got no
+//! family's limit for a try, a launch at [`LAUNCH_FOR`], the ask for a bolt's merge,
+//! or its cancel, at [`SUBMIT_FOR`], and a follow's read of a place, which holds
+//! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
+//! ([`line`]) first, which costs flume a tenth of its whole status. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
 //! answer names. The pass reads flume's store again after its launches, so it
 //! finds that place there.
@@ -23,7 +26,7 @@ use std::time::Duration;
 
 use rollway_rules::records::{Fact, Record};
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -43,6 +46,11 @@ pub const LAUNCH_FOR: Duration = Duration::from_secs(60 * 60);
 /// The most that the ask for a bolt's merge, or its cancel, may take. It runs no setup, and
 /// flume waits up to 60 seconds for each line of the merge queue's answer.
 pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// The most that a read of one place may take where nothing waits for it: on
+/// a busy host flume's whole status of a place takes more than the family's
+/// limit for a try.
+pub const STATUS_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// The launches and ends of one read, in the order of flume's store.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -103,6 +111,9 @@ pub struct Launch {
     /// The id that Rollway gives the launch, by which a request to merge its
     /// place names it, or none. flume starts a launch once for its id.
     pub id: Option<String>,
+    /// How early flume gives the place an agent, the higher number first,
+    /// or none for flume's own.
+    pub priority: Option<i64>,
 }
 
 /// Why flume started nothing.
@@ -141,11 +152,22 @@ fn takes_no_id(words: &str) -> bool {
         || words.contains("whose launches with an id come as its offers")
 }
 
+/// flume's own line where it refused a launch in `words` because of the
+/// launch's priority: a number that it does not take, or a flume that takes
+/// none. It then made nothing. The quote tells the option from a place's
+/// name that holds the word.
+pub fn refuses_priority(words: &str) -> Option<String> {
+    let line = words.lines().find(|line| line.contains("'--priority"))?;
+    let (_, line) = line.split_once("error: ").unwrap_or(("", line));
+    Some(line.trim().to_owned())
+}
+
 /// The reads of flume, each of which has a limit, as their calls name them.
-const READS: [&str; 5] = [LAUNCHES, CLONE, STATUS, LIST, STORE];
+const READS: [&str; 6] = [LAUNCHES, CLONE, STATUS, LINE, LIST, STORE];
 const LAUNCHES: &str = "flume launches";
 const CLONE: &str = "flume clone";
 const STATUS: &str = "flume status";
+const LINE: &str = "flume status --line";
 const LIST: &str = "flume list";
 const STORE: &str = "flume store";
 
@@ -156,9 +178,23 @@ const HOST: &str = "the host";
 /// its limit, so that the same read can be answered later. What flume
 /// refuses in words of its own is an answer.
 pub fn is_slow(words: &str) -> bool {
-    READS
-        .iter()
-        .any(|read| words.contains(&weir_bounded::stopped(read, HOST, TRY_FOR)))
+    stops().any(|stop| words.contains(&stop))
+}
+
+/// The words of each read that was stopped at a limit of its.
+fn stops() -> impl Iterator<Item = String> {
+    let of = |read: &'static str| {
+        [TRY_FOR, STATUS_FOR].map(|limit| weir_bounded::stopped(read, HOST, limit))
+    };
+    READS.into_iter().flat_map(of)
+}
+
+/// `words` as a person reads them: that flume is slow, in the place of the
+/// words of a read that got no answer within its limit.
+pub fn plainly(words: &str) -> String {
+    stops().fold(words.to_owned(), |words, stop| {
+        words.replace(&stop, "Flume is slow to answer")
+    })
 }
 
 /// The kinds of Rollway's own plugin that it launches.
@@ -193,6 +229,10 @@ pub struct Made {
     /// Its id in flume's store, or none from a flume that names none.
     #[serde(default)]
     pub store_id: Option<String>,
+    /// Why flume refused the launch's priority, where it made the place
+    /// without one.
+    #[serde(skip)]
+    pub no_priority: Option<String>,
 }
 
 /// A place as `flume status` gives it, of which Rollway reads what a person
@@ -229,6 +269,126 @@ pub struct Place {
     pub statechart: Option<Chart>,
     /// The fixes that flume launched for a base place, each live or ended.
     pub fixes: Vec<Fix>,
+    /// The checks that sluice says failed the submission. flume gives none of
+    /// them, so a read adds them.
+    #[serde(skip)]
+    pub failed: Option<FailedChecks>,
+}
+
+/// `role`, `<stream>/<role>`, with no stream; none of an empty one.
+pub fn role(role: &str) -> Option<String> {
+    let role = role.rsplit('/').next()?.trim();
+    (!role.is_empty()).then(|| role.to_owned())
+}
+
+/// `words` with no character that a terminal obeys, or none where nothing is
+/// left.
+fn clean(words: &str) -> Option<String> {
+    let words = words.replace('\t', " ");
+    let kept = words.chars().filter(|c| !c.is_control() || *c == '\n');
+    let kept: String = kept.collect();
+    let kept = kept.trim();
+    (!kept.is_empty()).then(|| kept.to_owned())
+}
+
+/// The checks that failed one submission.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FailedChecks {
+    /// The submission's number in the merge queue.
+    pub submission: String,
+    pub checks: Vec<FailedCheck>,
+}
+
+/// A check that failed a submission.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FailedCheck {
+    pub check: String,
+    /// Why, where sluice gives it.
+    pub why: Option<String>,
+}
+
+/// A place's one line, the short form of its status. It names neither the
+/// place's id nor the head of its branch, its agent's program, its submission
+/// nor what it asks, which the whole status alone gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Line {
+    #[serde(deserialize_with = "or_none")]
+    pub stage: Option<String>,
+    /// Which run of its stage it is at.
+    run: Value,
+    /// Its tasks, `<done>/<all>`.
+    #[serde(deserialize_with = "or_none")]
+    tasks: Option<String>,
+    /// What it does, in flume's words, such as `working`.
+    pub state: String,
+}
+
+/// The states of a place that waits for no person, and whose whole status can
+/// hold more than its line: flume, its agent or the merge queue moves next,
+/// or it is over.
+const MOVES: [&str; 13] = [
+    "being made",
+    "starting",
+    "in conversation",
+    "agent unread",
+    "answer being taken",
+    "waiting on its session",
+    "submitted",
+    "delivered",
+    "not_reached",
+    "not reached",
+    "landed",
+    "dropped",
+    "done",
+];
+
+impl Line {
+    /// Whether the place goes on by itself, so that its whole status holds no
+    /// words for a person. A state that Rollway does not know counts as one
+    /// that can wait for a person.
+    pub fn goes_on(&self) -> bool {
+        matches!(self.state.as_str(), "working" | "waiting for room")
+    }
+
+    /// Whether the place waits for a person, its caller or the end of a
+    /// hold, by its state alone: also where its agent asks in a dialog, was
+    /// stopped or lost, or stalled. A state that Rollway does not know
+    /// counts as one that waits.
+    pub fn waits(&self) -> bool {
+        let is_open = self.state.ends_with("open");
+        !self.goes_on() && !is_open && !MOVES.contains(&self.state.as_str())
+    }
+
+    /// Whether its agent asks a question, by its state alone.
+    pub fn is_question(&self) -> bool {
+        let state = self.state.as_str();
+        matches!(
+            state,
+            "waiting on an answer" | "waiting on a decision" | "asking"
+        )
+    }
+
+    /// Whether the place is on hold. The line does not say who holds it, nor
+    /// until when.
+    pub fn is_held(&self) -> bool {
+        self.state == "held"
+    }
+
+    /// Whether `other` differs at most in the tasks that are done, which the
+    /// line gives whole.
+    pub fn is_at_the_same(&self, other: &Line) -> bool {
+        (&self.stage, &self.run, &self.state) == (&other.stage, &other.run, &other.state)
+    }
+
+    /// The tasks, or none where the line gives none.
+    pub fn tasks(&self) -> Option<Vec<Task>> {
+        let (done, all) = self.tasks.as_deref()?.split_once('/')?;
+        let (done, all): (usize, usize) = (done.parse().ok()?, all.parse().ok()?);
+        Some((0..all).map(|at| Task { ticked: at < done }).collect())
+    }
 }
 
 /// A hold as flume records it.
@@ -252,7 +412,7 @@ pub struct Held {
 
 /// A field that Rollway shows and does nothing by: one of another form is as
 /// one that flume does not give.
-fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+pub(crate) fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
     given: D,
 ) -> Result<T, D::Error> {
     let given = Value::deserialize(given)?;
@@ -308,7 +468,7 @@ impl Place {
     pub fn hold(&self) -> Option<Held> {
         let waiting = self.waiting_on.as_ref()?;
         if let Some(held) = self.holds.iter().find(|held| held.on == "waiting") {
-            return Some(held.clone());
+            return Some(held.cleaned());
         }
         if !waiting.is_on_hold() {
             return None;
@@ -322,11 +482,23 @@ impl Place {
         };
         let held = self.holds.iter().find(is_of_it).cloned();
         let held = held.unwrap_or_default();
-        Some(Held {
+        let held = Held {
             words: held.words.or_else(|| waiting.words.clone()),
             since: held.since.or(waiting.since),
             ..held
-        })
+        };
+        Some(held.cleaned())
+    }
+
+    /// The role that the agent of the place asks its question, or none where
+    /// it asks nothing or names nobody.
+    pub fn addressee(&self) -> Option<String> {
+        let waiting = self.waiting_on.as_ref()?;
+        let asked = waiting.stage.as_deref().filter(|_| waiting.why == "answer");
+        let asked = stage_name(asked?);
+        let mut stages = self.stages.iter().rev();
+        let stage = stages.find(|stage| stage_name(&stage.name) == asked && stage.end.is_some())?;
+        role(stage.end.as_ref()?.addressee.as_deref()?)
     }
 
     /// When the agent of the current stage began, or none where flume does
@@ -337,6 +509,16 @@ impl Place {
         let mut regions = self.statechart.as_ref()?.regions.iter();
         let region = regions.find(|each| each.region == run && each.state == "working")?;
         region.since
+    }
+}
+
+impl Held {
+    /// This hold, its words with no character that a terminal obeys.
+    fn cleaned(&self) -> Held {
+        Held {
+            words: self.words.as_deref().and_then(clean),
+            ..self.clone()
+        }
     }
 }
 
@@ -367,6 +549,9 @@ pub struct StageEnd {
     pub head: Option<String>,
     /// What a command stage's run ran to.
     pub ran: Option<Ran>,
+    /// Whom the agent asks its question, `<stream>/<role>`.
+    #[serde(deserialize_with = "or_none")]
+    pub addressee: Option<String>,
 }
 
 /// What a command stage's run ran to.
@@ -421,7 +606,8 @@ pub struct OwnTask {
 pub struct Submission {
     /// `none`, or what the merge queue holds, under `found`.
     read: Value,
-    /// How many times flume submitted the place.
+    /// How many times flume submitted the place, or 0 where it gives no number.
+    #[serde(deserialize_with = "or_none")]
     pub submits: i64,
     /// The last outcome that flume's own store holds of it, or null.
     verdict: Value,
@@ -482,6 +668,11 @@ pub struct Waiting {
 }
 
 impl Waiting {
+    /// Whether the place waits for an answer to its question.
+    pub fn is_question(&self) -> bool {
+        self.why == "answer" || matches!(self.act.as_str(), "answer" | "decide")
+    }
+
     /// Whether a base place waits for the ask for its merge.
     pub fn is_for_a_request(&self) -> bool {
         self.why == "unsubmitted"
@@ -490,11 +681,6 @@ impl Waiting {
     /// Whether the stage or the submission itself waits by a hold.
     pub fn is_on_hold(&self) -> bool {
         self.why == "on_hold"
-    }
-
-    /// Whether the place waits for an answer to its question.
-    pub fn is_question(&self) -> bool {
-        self.why == "answer" || matches!(self.act.as_str(), "answer" | "decide")
     }
 }
 
@@ -561,6 +747,17 @@ pub fn place_name(kind: &str, name: &str) -> String {
 /// The place `place`, `<kind>--<name>`, of the repository in `folder`, read
 /// alone, since a read of every place is dear; none where flume holds none.
 pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>, String> {
+    status_within(run, &Halt::default(), TRY_FOR, folder, place)
+}
+
+/// The same within `limit` and until its caller's `halt`.
+pub fn status_within(
+    run: &dyn Run,
+    halt: &Halt,
+    limit: Duration,
+    folder: &Path,
+    place: &str,
+) -> Result<Option<Place>, String> {
     #[derive(Deserialize)]
     struct Answer {
         status: Status,
@@ -573,12 +770,41 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
     command
         .args(["status", place, "--json", "--repository"])
         .arg(folder);
-    let answer = match asked(run, Call::new(STATUS, command, TRY_FOR)) {
+    let answer = match asked_until(run, Call::new(STATUS, command, limit), halt) {
         // flume names what it does not hold in words alone.
         Err(words) if words.starts_with("no place ") => return Ok(None),
         answer => answer?,
     };
     read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
+}
+
+/// The one line of the place `place`, `<kind>--<name>`, of the repository in
+/// `folder`, within `limit` and until its caller's `halt`; none where flume
+/// holds none.
+pub fn line(
+    run: &dyn Run,
+    halt: &Halt,
+    limit: Duration,
+    folder: &Path,
+    place: &str,
+) -> Result<Option<Line>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        lines: Lines,
+    }
+    #[derive(Deserialize)]
+    struct Lines {
+        lines: Vec<Line>,
+    }
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", place, "--line", "--json", "--repository"])
+        .arg(folder);
+    let answer = match asked_until(run, Call::new(LINE, command, limit), halt) {
+        Err(words) if words.starts_with("no place ") => return Ok(None),
+        answer => answer?,
+    };
+    read::<Answer>(LINE, answer).map(|answer| answer.lines.lines.into_iter().next())
 }
 
 /// The newest version of a kind that flume holds for a repository.
@@ -801,19 +1027,37 @@ pub fn merge(
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
-/// Where flume takes no id of the launch, it is asked again with none.
+/// Where flume takes no id of the launch, or refuses its priority, it is asked
+/// again with none, and the answer says why there is no priority.
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     let mut launch = launch.clone();
+    let mut no_priority = None;
     loop {
-        match launched(run, &launch) {
-            Err(why) if launch.recipient.is_none() && finds_no_recipient(&why.words) => {
-                launch.recipient = Some(RECIPIENT.to_owned());
+        let why = match launched(run, &launch) {
+            Ok(made) => {
+                return Ok(Made {
+                    no_priority,
+                    ..made
+                })
             }
-            Err(why) if launch.id.is_some() && takes_no_id(&why.words) => launch.id = None,
-            answer => return answer,
+            Err(why) => why,
+        };
+        if launch.recipient.is_none() && finds_no_recipient(&why.words) {
+            launch.recipient = Some(RECIPIENT.to_owned());
+            continue;
         }
+        if launch.id.is_some() && takes_no_id(&why.words) {
+            launch.id = None;
+            continue;
+        }
+        let refused = launch.priority.and_then(|_| refuses_priority(&why.words));
+        if refused.is_none() {
+            return Err(why);
+        }
+        no_priority = refused;
+        launch.priority = None;
     }
 }
 
@@ -839,18 +1083,26 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
+    if let Some(priority) = launch.priority {
+        command.args(["--priority", &priority.to_string()]);
+    }
     if let Some(head) = &launch.take_up {
         command.args(["--take-up", head]);
     }
     if let Some(id) = &launch.id {
         command.args(["--id", id]);
     }
-    let answer = answered(run, Call::new("flume launch", command, LAUNCH_FOR))?;
+    let answer = answered(
+        run,
+        Call::new("flume launch", command, LAUNCH_FOR),
+        &Halt::default(),
+    )?;
     // An earlier ask of the same launch got no answer, and made the place.
     if let Some(place) = answer["already_launched"]["place"].as_str() {
         return Ok(Made {
             place: place.to_owned(),
             store_id: Some(place.to_owned()),
+            no_priority: None,
         });
     }
     serde_json::from_value(answer["launched"]["place"].clone()).map_err(|_| {
@@ -863,14 +1115,19 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
 /// with, or why there is none: it did not run or did not end within the call's limit, or it refused, in its own
 /// words.
 pub(crate) fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
-    answered(run, call).map_err(|why| why.words)
+    asked_until(run, call, &Halt::default())
+}
+
+/// The same, where the caller's `halt` ends the call too.
+pub(crate) fn asked_until(run: &dyn Run, call: Call, halt: &Halt) -> Result<Value, String> {
+    answered(run, call, halt).map_err(|why| why.words)
 }
 
 /// The same, with whether the program itself refused it.
-fn answered(run: &dyn Run, call: Call) -> Result<Value, Unlaunched> {
+fn answered(run: &dyn Run, call: Call, halt: &Halt) -> Result<Value, Unlaunched> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
-        .output(call, &Halt::default())
+        .output(call, halt)
         .map_err(|error| format!("{what} did not run: {error}"))?;
     match ended.stopped {
         Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, HOST, limit).into()),
@@ -954,6 +1211,7 @@ mod tests {
             recipient: Some("boomdrive/planner".into()),
             take_up: Some("a".repeat(40)),
             id: None,
+            priority: Some(-3),
         }
     }
 
@@ -1038,8 +1296,8 @@ mod tests {
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base, no rule and no
-    /// recipient.
+    /// launch with every field, and one with no base, no rule, no recipient
+    /// and no priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -1052,6 +1310,7 @@ mod tests {
             rules: Vec::new(),
             recipient: None,
             take_up: None,
+            priority: None,
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
@@ -1084,6 +1343,8 @@ mod tests {
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
+            "--priority",
+            "-3",
             "--take-up",
             &"a".repeat(40),
         ];
@@ -1115,7 +1376,7 @@ mod tests {
                     "base": "bolt/the-bolt",
                     "launched_at": "2026-12-12T10:00:00Z",
                     "stream": null,
-                    "priority": null,
+                    "priority": 5,
                 }},
                 {"number": 31, "place": PLACE, "end": {
                     "outcome": "landed",
@@ -1141,6 +1402,7 @@ mod tests {
                             branch: Some("change/the-unit".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
+                            priority: Some(5),
                         }),
                     },
                     Record {
@@ -1195,12 +1457,30 @@ mod tests {
         let made = Made {
             place: PLACE.to_owned(),
             store_id: Some("flume_d1".to_owned()),
+            no_priority: None,
         };
         assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(why.words.starts_with("flume launched the place"), "{why:?}");
         assert!(!why.is_refusal);
+    }
+
+    /// The words of a refusal of the priority, by a flume that does not take
+    /// the number and by one that takes none; a refusal that names a place
+    /// whose name holds the word is none.
+    #[test]
+    fn a_refusal_of_the_priority() {
+        let refused = [
+            "invalid value '-3' for '--priority <PRIORITY>': it is too low",
+            "unexpected argument '--priority' found",
+        ];
+        for line in refused {
+            let words = format!("error: {line}\n\nFor more information, try '--help'.");
+            assert_eq!(refuses_priority(&words).as_deref(), Some(line));
+        }
+        let place = "the place change--priority-in-the-line is live";
+        assert_eq!(refuses_priority(place), None);
     }
 
     /// A refusal is flume's reason alone, in the one form and in today's, and
@@ -1310,6 +1590,73 @@ mod tests {
         assert!(!agent.waits_for_its_own() && agent.own_tasks.is_empty());
     }
 
+    /// A place's one line, as flume gives it: its tasks, whether it goes on by
+    /// itself, and what it shares with a later one; and none of a place that
+    /// flume does not hold.
+    #[test]
+    fn the_line_of_a_place() {
+        let at = |stage: Value, tasks: Value, state: &str| -> Line {
+            let answer = json!({"lines": {"lines": [{
+                "name": "change--the-unit", "kind": "change@13", "stage": stage, "run": 1,
+                "tasks": tasks, "state": state, "full": "whole", "short": "short",
+            }]}});
+            let run = answering(Answer::code(0).stdout(answer.to_string()));
+            let halt = Halt::default();
+            let line = line(
+                &run,
+                &halt,
+                TRY_FOR,
+                "/clones/rollway".as_ref(),
+                "change--the-unit",
+            );
+            line.unwrap().unwrap()
+        };
+        let works = at(json!("main.apply"), json!("1/3"), "working");
+        let ticked: Vec<bool> = works
+            .tasks()
+            .unwrap()
+            .iter()
+            .map(|task| task.ticked)
+            .collect();
+        assert_eq!(ticked, [true, false, false]);
+        assert!(works.goes_on() && !works.waits());
+        assert!(works.is_at_the_same(&at(json!("main.apply"), json!("2/3"), "working")));
+        assert!(!works.is_at_the_same(&at(json!("main.verify"), json!("1/3"), "working")));
+        let asks = at(json!("main.apply"), Value::Null, "waiting on an answer");
+        assert!(asks.waits() && !asks.goes_on() && !asks.is_at_the_same(&works));
+        assert_eq!(asks.tasks(), None);
+        assert!(!at(Value::Null, Value::Null, "eclipsed").goes_on());
+        for (state, waits, is_question) in [
+            ("asking", true, true),
+            ("waiting on a decision", true, true),
+            ("stopped", true, false),
+            ("stalled", true, false),
+            ("lost", true, false),
+            ("eclipsed", true, false),
+            ("starting", false, false),
+            ("waiting on its session", false, false),
+            ("submitted", false, false),
+            ("2 on its branch \u{b7} open", false, false),
+        ] {
+            let line = at(json!("main.apply"), Value::Null, state);
+            assert_eq!(
+                (line.waits(), line.is_question()),
+                (waits, is_question),
+                "{state}"
+            );
+        }
+        let held = at(json!("main.apply"), Value::Null, "held");
+        assert!(held.is_held() && held.waits() && !held.goes_on());
+
+        let none = json!({"refused": {"refusal": {"reason": "no place change--x stands"}}});
+        let run = answering(Answer::code(1).stdout(none.to_string()));
+        let folder = "/clones/rollway".as_ref();
+        assert_eq!(
+            line(&run, &Halt::default(), TRY_FOR, folder, "change--x"),
+            Ok(None)
+        );
+    }
+
     /// The hold on the move that a place waits for: on the wait itself, on
     /// the next stage and on the submission, with who placed it where flume
     /// gives that; and none for a hold on a later move, nor for a place that
@@ -1350,10 +1697,10 @@ mod tests {
             ),
             (
                 json!({
-                    "holds": [on("submission", None, "Lands later.")],
+                    "holds": [on("submission", None, "Lands \u{1b}[31mlater.\nThen it goes on.")],
                     "waiting_on": waits("on_hold", None),
                 }),
-                named("Lands later."),
+                named("Lands [31mlater.\nThen it goes on."),
             ),
             (
                 json!({
@@ -1390,16 +1737,41 @@ mod tests {
         }
     }
 
+    /// Whom an agent asks: the role alone, and nobody where it names none or
+    /// where the place waits for another move.
+    #[test]
+    fn the_role_that_a_question_is_for() {
+        for (why, addressee, expected) in [
+            ("answer", json!("example/design"), Some("design")),
+            ("answer", json!(null), None),
+            ("stopped", json!("example/design"), None),
+        ] {
+            let place: Place = serde_json::from_value(json!({
+                "stages": [{"name": "main.apply#1/1", "state": "stopped", "end": {"addressee": addressee}}],
+                "waiting_on": {"act": "retry", "stage": "apply", "why": why, "words": "Which color?"},
+            }))
+            .unwrap();
+            assert_eq!(place.addressee().as_deref(), expected, "{why}");
+        }
+    }
+
     /// The words of each read of flume that was stopped at its limit, alone
     /// and inside other words, and no words of flume's own, nor those of
     /// another program that was stopped.
     #[test]
     fn words_of_a_slow_flume() {
-        for read in READS {
-            let words = weir_bounded::stopped(read, "the host", TRY_FOR);
+        for (read, limit) in READS
+            .iter()
+            .flat_map(|read| [(read, TRY_FOR), (read, STATUS_FOR)])
+        {
+            let words = weir_bounded::stopped(read, "the host", limit);
             assert!(is_slow(&words), "{words}");
             let within = format!("flume launched it, and its start is not recorded: {words}");
             assert!(is_slow(&within), "{within}");
+            assert_eq!(
+                plainly(&within),
+                "flume launched it, and its start is not recorded: Flume is slow to answer"
+            );
         }
         for words in [
             "the store is held".to_owned(),

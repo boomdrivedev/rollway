@@ -25,6 +25,7 @@ pub mod heads;
 pub mod intents;
 pub mod ledger;
 pub mod not_judged;
+mod pages;
 pub mod passed;
 pub mod planning;
 pub mod programs;

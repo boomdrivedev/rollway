@@ -279,7 +279,8 @@ fn a_part_with_all_of_them() {
         });
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        assert!(shown.stdout.contains(why), "{}", shown.stdout);
+        let text = flat(&shown.stdout());
+        assert!(text.contains(why), "{text}");
 
         let (_, units, part) = after(&kit).await;
         assert_eq!(part.state, PartState::Waiting);
@@ -326,7 +327,7 @@ fn a_note_that_moves_a_unit() {
         answered(&run.folder, vec![about(&run.folder, "log-a-mail", moves)]);
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        assert!(shown.stdout.contains("moves to"), "{}", shown.stdout);
+        assert!(shown.stdout().contains("moves to"), "{}", shown.stdout());
         let planned = run_file(&run.folder, "planned.json");
         assert_eq!(planned["moved"][0]["bolt"], "greetings");
         assert_eq!(planned["moved"][0]["why"], why);
@@ -423,7 +424,7 @@ fn a_note_about_a_begun_unit() {
         answered(&run.folder, vec![about(&run.folder, "log-a-mail", keeps)]);
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        says_begun(&run.folder, &shown.stdout, "send-a-mail");
+        says_begun(&run.folder, &flat(&shown.stdout()), "send-a-mail");
         let (_, units, _) = after(&kit).await;
         assert!(!units.iter().any(|unit| unit.id == support::id(0xc2)));
     });
@@ -444,7 +445,7 @@ fn a_unit_of_the_part_that_has_begun() {
         assert_eq!(run.finds().await.exit, 7);
         let shown = run.changes(None).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        says_begun(&run.folder, &shown.stdout, "log-a-mail");
+        says_begun(&run.folder, &flat(&shown.stdout()), "log-a-mail");
     });
 }
 

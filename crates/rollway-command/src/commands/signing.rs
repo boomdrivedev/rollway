@@ -22,10 +22,12 @@
 use std::path::Path;
 
 use serde_json::{json, Value};
+use weir_terminal::Page;
 
 use super::{Host, Refused};
 use crate::events::Event;
 use crate::ledger::Ledger;
+use crate::pages;
 use crate::settings;
 use crate::sign::{self, Key, PublicKey, Signer, NAMESPACE};
 use crate::store::drive_store::Head;
@@ -110,22 +112,24 @@ fn is_a_members(host: &Host, ledger: &dyn Ledger, key: &PublicKey) -> Result<(),
     })
 }
 
-/// The event `name` of the arguments `args`, signed by `signer`, which a
-/// command writes after the events `before` in one write.
+/// The event `name` of the arguments `args`, signed by `signer`, the key's,
+/// on `host`, which a command writes after the events `before` in one write.
 ///
 /// It checks them all at `head` as the store does at the commit, tells the
-/// key's holder `words`, and that a key that asks for no touch signs at once,
-/// has `signer` sign the RFC 8785 JSON of `args` without `signature` in the
-/// namespace `rollway`, and checks the signature with weir-sign. `act` names the act in a refusal, such as `the answer`.
+/// key's holder what `told` holds, and that a key that asks for no touch signs
+/// at once, has `signer` sign the RFC 8785 JSON of `args` without `signature`
+/// in the namespace `rollway`, and checks the signature with weir-sign. `act`
+/// names the act in a refusal, such as `the answer`.
 /// Refused with the key told and asked nothing where the store would not
 /// take the events, and else where the key does not sign or the check does
 /// not take its signature.
 pub fn signed(
+    host: &Host,
     signer: &dyn Signer,
     head: &Head,
     before: &[Event],
     (name, mut args): (&str, Value),
-    words: &str,
+    told: &[Page],
     act: &str,
 ) -> Result<Event, Refused> {
     let mut event = |signature: &str| {
@@ -139,11 +143,13 @@ pub fn signed(
     events.push(unsigned);
     head.takes(&events, signer.public_key())?;
 
-    let at_once = match sign::is_plain(signer.public_key()) {
-        true => "It is a plain SSH key, which asks for no touch and signs at once.\n",
-        false => "",
-    };
-    signer.tell(&crate::sheet::shown(&format!("{words}{at_once}")));
+    let at_once = sign::is_plain(signer.public_key()).then(|| {
+        let words = "It is a plain SSH key, which asks for no touch and signs at once.";
+        pages::plain(words)
+    });
+    let told = told.iter().chain(&at_once);
+    let told: String = told.map(|page| page.render(&host.tells)).collect();
+    signer.tell(&told);
     let signature = signer
         .sign(NAMESPACE, &signed)
         .map_err(|error| Refused::Words(error.to_string()))?;

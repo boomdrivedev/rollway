@@ -26,6 +26,7 @@ use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
 use crate::events::{v1, Event};
 use crate::ledger;
+use crate::pages;
 use crate::store::drive_store::WriteError;
 
 /// Sets the promotion policy of the bolt that `given` names, of
@@ -81,12 +82,13 @@ pub async fn policy(
             WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
-    let mut answer = Answer {
-        text: format!(
-            "bolt {} of {}: policy {word}, set by {by}\n",
-            bolt.name, bolt.repository
-        ),
-        json: json!({
+    let words = format!(
+        "bolt {} of {}: policy {word}, set by {by}",
+        bolt.name, bolt.repository
+    );
+    let mut answer = Answer::new(
+        pages::plain(&words),
+        json!({
             "bolt": bolt.bolt,
             "name": bolt.name,
             "repository": bolt.repository,
@@ -94,13 +96,13 @@ pub async fn policy(
             "by": by,
             "at": args["at"],
         }),
-    };
+    );
     if policy == Policy::Manual && host.store.syncing().is_none() {
         let taken = bolts::take_ask_back(host, &bolt).await;
         // The policy stands whatever flume answers.
         let taken = taken.unwrap_or_else(|why| Some(TakenBack::Cannot(why)));
         if let Some(taken) = taken {
-            answer.text.push_str(&format!("{}\n", taken.words()));
+            answer.then(pages::plain(&taken.words()));
             answer.json["merge"] = taken.json();
         }
     }
@@ -128,6 +130,7 @@ mod tests {
 
     use super::*;
     use crate::commands::follow::world::{under_test, withdrawn};
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, PLACE, ROLLWAY};
     use crate::sign::soft::{Made, SoftKeys};
     use crate::sign::{fingerprint, PublicKey};
@@ -194,13 +197,18 @@ mod tests {
             world.0.lock().unwrap().withdrawn = vec![withdrawn()];
             let set = policy(&mut host, "the-bolt", Policy::Manual, Some(PLACE), None);
             let answer = set.await.unwrap();
-            assert_eq!(answer.json["merge"]["taken_back"], true, "{}", answer.text);
-            assert!(answer.text.contains("taken back in time"));
+            assert_eq!(
+                answer.json["merge"]["taken_back"],
+                true,
+                "{}",
+                answer.text()
+            );
+            assert!(answer.text().contains("taken back in time"));
             let made = crate::commands::run::run(&mut host, None).await.unwrap();
             assert!(
-                made.text.contains("rollway approve --bolt"),
+                made.text().contains("rollway approve --bolt"),
                 "{}",
-                made.text
+                made.text()
             );
             assert_eq!(world.calls("merge").len(), 2, "one ask and one cancel");
         });
@@ -248,8 +256,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(
-                answer.text,
-                format!("bolt the-bolt of {ROLLWAY}: policy manual, set by member-7f3a\n")
+                answer.text(),
+                flat(&format!(
+                    "bolt the-bolt of {ROLLWAY}: policy manual, set by member-7f3a\n"
+                ))
             );
             assert_eq!(answer.json["bolt"], json!(bolt));
             assert_eq!(

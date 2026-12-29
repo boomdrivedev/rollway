@@ -24,6 +24,7 @@ use super::planning::Proposed;
 use super::{Answer, Host};
 use crate::boom;
 use crate::flume::{self, Listed};
+use crate::pages;
 use crate::planning::commit::{self, FOUND, PROPOSED};
 use crate::planning::find::Found;
 use crate::planning::walk::sent_back;
@@ -94,24 +95,24 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             rule, repository, ..
         } = stands;
         let words = match &stands.is {
-            Is::Planned => format!("{rule} is planned already in {repository}\n"),
+            Is::Planned => format!("{rule} is planned already in {repository}"),
             Is::NoWork => {
-                format!("an earlier planning run found that {rule} needs no work in {repository}\n")
+                format!("an earlier planning run found that {rule} needs no work in {repository}")
             }
-            Is::Planning => format!("another planning run plans {rule} in {repository} now\n"),
+            Is::Planning => format!("another planning run plans {rule} in {repository} now"),
             // The ask is the member's own start, which no rule waits before,
             // and it launches its run whatever stands in a rule's way.
             Is::Waits | Is::Failed | Is::Later { .. } => continue,
         };
-        answer.text.push_str(&words);
+        answer.then(pages::plain(&words));
         already.push(stands);
     }
     answer.json["already"] = json!(already);
     if !unread.is_empty() {
         let why = unread.join("; ");
-        answer.text.push_str(&format!(
-            "it is not known whether each claim was planned already: {why}\n"
-        ));
+        answer.then(pages::plain(&format!(
+            "it is not known whether each claim was planned already: {why}"
+        )));
         answer.json["already_unread"] = json!(why);
     }
 }
@@ -350,6 +351,8 @@ mod tests {
             repository: ROLLWAY.to_owned(),
             place: "plan--ask-2".to_owned(),
             name: "planning".to_owned(),
+            title: String::new(),
+            heading: None,
             id: None,
             folder: FOLDER.into(),
             given: Some(Asked {
@@ -404,10 +407,7 @@ mod tests {
 
     /// What an ask adds to its answer on `host`.
     async fn added(host: &Host) -> Answer {
-        let mut answer = Answer {
-            text: String::new(),
-            json: json!({}),
-        };
+        let mut answer = Answer::new(weir_terminal::Page::new(), json!({}));
         told(host, &mut answer, &asked()).await;
         answer
     }
@@ -420,7 +420,7 @@ mod tests {
             let mut host = support::host(&kit, "");
             host.run = Box::new(flume(None));
             let answer = added(&host).await;
-            assert_eq!(answer.text, "");
+            assert_eq!(answer.text(), "");
             assert_eq!(answer.json, json!({"already": []}));
             for folder in [kit.data(), kit.state()] {
                 assert!(!open::folder(folder, &local()).exists());
@@ -438,8 +438,8 @@ mod tests {
             support::made(&host, &id(0xa1), &[], &[unit]).await;
             let answer = added(&host).await;
             assert_eq!(
-                answer.text,
-                format!("{CLAIM} is planned already in {ROLLWAY}\n")
+                answer.text(),
+                format!("{CLAIM} is planned already in {ROLLWAY}")
             );
             assert_eq!(answer.json["already"][0]["is"], "planned");
         });
@@ -463,11 +463,11 @@ mod tests {
                 programs.script("boom", &shows, Said::code(0).stdout(shown));
                 host.run = Box::new(programs);
                 let words = if is_planned {
-                    format!("{CLAIM} is planned already in {ROLLWAY}\n")
+                    format!("{CLAIM} is planned already in {ROLLWAY}")
                 } else {
                     String::new()
                 };
-                assert_eq!(added(&host).await.text, words);
+                assert_eq!(added(&host).await.text(), words);
             });
         }
     }
@@ -496,24 +496,24 @@ mod tests {
             (
                 vec![("planned.json", none)],
                 over.clone(),
-                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
+                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}"),
             ),
             (
                 vec![(PROPOSED, wrote.clone())],
                 over.clone(),
-                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
+                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}"),
             ),
             (
                 vec![],
                 json!({}),
-                format!("another planning run plans {CLAIM} in {ROLLWAY} now\n"),
+                format!("another planning run plans {CLAIM} in {ROLLWAY} now"),
             ),
             (vec![], retry, String::new()),
             // A unit that has started makes it hold, beside a plan for others.
             (
                 vec![("planned.json", made), (PROPOSED, wrote)],
                 over.clone(),
-                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}\n"),
+                format!("an earlier planning run found that {CLAIM} needs no work in {ROLLWAY}"),
             ),
             // The run left it for later, beside a plan for others.
             (
@@ -528,7 +528,7 @@ mod tests {
                 assert!(Path::new(&place).exists());
                 let mut host = support::host(&kit, "");
                 host.run = Box::new(flume(Some((&place, status))));
-                assert_eq!(added(&host).await.text, words);
+                assert_eq!(added(&host).await.text(), words);
             });
         }
     }
@@ -542,9 +542,9 @@ mod tests {
             host.run = Box::new(Scripted::default());
             let answer = added(&host).await;
             assert!(
-                answer.text.starts_with("it is not known"),
+                answer.text().starts_with("it is not known"),
                 "{}",
-                answer.text
+                answer.text()
             );
             assert!(answer.json["already_unread"].is_string());
         });

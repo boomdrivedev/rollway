@@ -59,7 +59,7 @@ Whatever makes passes over a drive SHALL hold the drive's one lock, which the sy
 
 ### Requirement: A window prints the run's lines
 
-A run SHALL write each of its records, and its last value, as the JSON of `--json`, one object on a line, into a file of the drive in Rollway's state folder. A window that watches SHALL print them from there: as text the lines of a follow, and with `--json` the objects as they stand. It SHALL pass over as text a line that it does not know. `rollway run --follow` SHALL end as the run ends, with its last words and its exit.
+A run SHALL write each of its records, and its last value, as one JSON object on a line into a file of the drive in Rollway's state folder: the JSON of `--json`, and in one field, `shown`, what its text gives besides. A window that watches SHALL print them from there: as text the lines of a follow, and with `--json` the objects without `shown`. It SHALL pass over as text a line that it does not know. `rollway run --follow` SHALL end as the run ends, with its last words and its exit.
 
 #### Scenario: The same lines
 
@@ -73,8 +73,8 @@ A run SHALL write each of its records, and its last value, as the JSON of `--jso
 
 #### Scenario: A line of another version
 
-- **WHEN** the file holds a record whose `change` this Rollway does not know, and then a landing
-- **THEN** the window as text prints the landing alone, and with `--json` both
+- **WHEN** the file holds a record whose `change` this Rollway does not know, and then a landing with no `shown`
+- **THEN** the window as text prints the landing alone, by the unit's name, and with `--json` both
 
 ### Requirement: After a yes the same window shows the work
 
@@ -92,16 +92,25 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 ### Requirement: An approval with no window says where no run has read it
 
-Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no unit as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has said yet that it read it, never that nothing started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
 
 #### Scenario: A run that has not read the yes
 
 - **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds, once with no run at work and once beside one
-- **THEN** each answer says that no run has read it yet, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
+- **THEN** each answer says that no run has said yet that it read it, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
+
+### Requirement: An approval that no run has read counts no start
+
+As a run can have started the work before it says that it read the yes, the JSON of an approval that no run has read in time SHALL give `starts` as null, never as 0. It SHALL still give in `from_before` the units approved before that can have started (`a-figure-a-tool-cannot-measure-is-absent-with-its-reason`).
+
+#### Scenario: The count of a yes that no run has read
+
+- **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds
+- **THEN** the JSON gives `starts` as null, and `not_begun` says that no run has said yet that it read the approval
 
 ### Requirement: The end of a window ends the watching alone
 
-A window that watches SHALL end nothing but itself, on Ctrl-C or in any other way. In a terminal its last line SHALL say what the agent at work longest does now, where one works, and then `Ctrl-C stops watching, the work goes on`. After Ctrl-C it SHALL say that the work goes on, give `rollway run --follow`, and exit 0.
+A window that watches SHALL end nothing but itself, on Ctrl-C or in any other way. In a terminal with color its live line SHALL say what that of a follow says, where an agent works, with the note `Ctrl-C stops watching, the work goes on` at the right edge, which the look leaves out where it does not fit. After Ctrl-C it SHALL say that the work goes on, give `rollway run --follow`, and exit 0.
 
 #### Scenario: Ctrl-C
 
@@ -110,8 +119,8 @@ A window that watches SHALL end nothing but itself, on Ctrl-C or in any other wa
 
 #### Scenario: The last line
 
-- **WHEN** an agent has been at work at `code` for 2 minutes and 10 seconds in a window that watches, in a terminal
-- **THEN** the last line is `code      greeting  at work for 2m 10s. Ctrl-C stops watching, the work goes on`
+- **WHEN** one agent has been at work at `code` for 2 minutes and 10 seconds in a window that watches, in a terminal
+- **THEN** the live line's words are `1 at work for 2 min`, and its note is `Ctrl-C stops watching, the work goes on`
 
 ### Requirement: A later window shows the work from the last yes on
 
@@ -126,6 +135,15 @@ A window that watches SHALL end nothing but itself, on Ctrl-C or in any other wa
 
 - **WHEN** a run is killed after a unit's start, the run is started again with no new yes, and a window then watches
 - **THEN** it prints the unit's start and what the second run said since
+
+### Requirement: A run that ends looks for a new yes until its last value
+
+A run with nothing left to run that still waits for the end of a planning run's place SHALL look for a new yes at least every 10 seconds, and once more before its last value.
+
+#### Scenario: A yes while the run waits for a place's end
+
+- **WHEN** nothing of the plan is left to run, flume takes minutes to end the place of an answered planning run, and a yes is written meanwhile
+- **THEN** the run at work reads the yes within 10 seconds and starts its unit
 
 ### Requirement: No yes is lost to a run that ends
 

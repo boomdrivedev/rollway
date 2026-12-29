@@ -39,21 +39,21 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives each repository's line of open bolts
 
-`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
+`rollway --json plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for. A policy SHALL be `auto`, `manual`, or null where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
 
 #### Scenario: Two open bolts and a chore
 
 - **WHEN** a repository's line holds the open bolts A and B in that order, and a unit of the repository with no bolt is queued
-- **THEN** the plan gives A, then B, each with its units, and the unit with no bolt under the repository's units with no bolt
+- **THEN** the JSON gives A, then B, each with its units, and the unit with no bolt under the repository's `no_bolt`; and the text gives each unit by its title
 
 #### Scenario: A manual bolt approved at its head
 
-- **WHEN** the open bolt A is manual and approved at one head by `member-7f3a`, then at the same head by `member-91c2`, the open bolt B has no policy, and `rollway plan` is run, then `rollway --json plan`
-- **THEN** the text gives A manual, approved at the head's short id by `member-7f3a` and `member-91c2`, and B under its branch's policy; the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers, and B's `policy` and `approved` null
+- **WHEN** the open bolt A is manual and approved at one head by `member-7f3a`, then at the same head by `member-91c2`, the open bolt B has no policy, and `rollway --json plan` is run
+- **THEN** the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers, and B's `policy` and `approved` null
 
 ### Requirement: The plan stands in the order in which it was made
 
-`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
 
 #### Scenario: An approved draft in the plan
 
@@ -62,59 +62,95 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives where a bolt's merge stands
 
-`rollway plan` SHALL give, for each repository, the five bolts that merged last, each with its commit and its branch. On a drive with no cloud it SHALL ask flume for the place of each open bolt whose units have ended, and SHALL give under that bolt that its merge is under test, or was sent back with the merge queue's words, and the command that answers it where flume waits for the person.
+`rollway --json plan` SHALL give, for each repository, the five bolts that merged last, each with its commit and its branch. On a drive with no cloud `rollway plan` SHALL ask flume for the place of each open bolt whose units have ended. The JSON SHALL give under that bolt that its merge is under test, or was sent back with the merge queue's words, and the command that answers it where flume waits for the person, and the text the bolt's line.
 
 #### Scenario: A merged bolt
 
-- **WHEN** a bolt's close is recorded, and `rollway plan` is run
+- **WHEN** a bolt's close is recorded, and `rollway --json plan` is run
 - **THEN** the bolt is in no line of open bolts, and is given as merged with its commit
 
 #### Scenario: A bolt sent back
 
 - **WHEN** the merge queue failed a bolt's merge, and flume waits on the person to ask again
-- **THEN** the plan gives, under the open bolt, the merge queue's words and the `flume retry` that answers
+- **THEN** the JSON gives, under the open bolt, the merge queue's words and the `flume retry` that answers, and the text says that it came back and gives `rollway show` with the name of its first unit
 
 ### Requirement: The plan gives each unit that its bolt landed without
 
-`rollway plan` SHALL give each merged bolt that still holds a queued unit, however many bolts merged after it. Under that bolt it SHALL give each such unit, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it.
+`rollway plan` SHALL give each queued unit of a merged bolt, however many bolts merged after it, and say that its bolt has landed without it, so that a new plan moves it to another bolt or drops it. The JSON SHALL give it under the merged bolt. The text SHALL give it under its repository with the mark of a failure, and among what waits for the person with `rollway show` and its name.
 
 #### Scenario: A merged bolt that landed without a unit
 
 - **WHEN** a bolt's close is recorded while a unit of it is queued, and `rollway plan` is run, then `rollway --json plan`
-- **THEN** each gives the unit under the merged bolt, with the words that its bolt has landed without it
+- **THEN** the text gives the unit by its title with the words that its bolt landed without it, and the JSON gives it under the merged bolt with the same reason
 
 ### Requirement: The plan gives what a unit's agent asks
 
-On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and SHALL give under the unit's bolt, or under the units with no bolt, what its agent waits for from a person, with the command that answers it. It SHALL give the same of each live fix of a bolt whose units have ended. The JSON SHALL give a unit's as `asks`. Where flume gives no answer for one in time, the plan SHALL say so of that unit, and SHALL ask flume for no other unit.
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`, and its hold as `hold`. A unit on hold SHALL have an empty `asks`, and one that is not a null `hold`.
 
 #### Scenario: A question of an agent
 
 - **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
-- **THEN** the plan gives the question with the `flume retry` that answers it, and the unit's `asks` holds the same
+- **THEN** the text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the question and the `flume retry` that answers it
+
+#### Scenario: A hold as JSON
+
+- **WHEN** `rollway plan` is run with `--json` while a unit is on hold
+- **THEN** the unit has each field that it has with no hold, its `asks` is empty, and its `hold` gives the hold's record
+
+### Requirement: A slow flume makes nothing of the plan read as lost
+
+`rollway plan` SHALL ask for a unit's place by its one line first, and for its whole status only where the place can wait for a person. Where flume gives no answer in time, the text SHALL say once, below its first line, `Flume is slow to answer; the work goes on`, and the JSON SHALL give this as `slow`. The plan SHALL give nothing of it as not recorded. Where a one line got no answer, it SHALL ask flume for no other unit.
 
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says so of the first, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives both as at work where no run recorded a wait of either, and neither as not recorded, and flume is not asked for the second
 
-### Requirement: A hold is no question
+#### Scenario: A question whose words come late
 
-Where flume gives a hold on the move that a unit's place waits for, Rollway SHALL say that the unit is held, by whom, since when and until what, with the hold's words, in `rollway plan`, `rollway show` and a run (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). It SHALL give no command as its answer, and SHALL count it nowhere among what waits for a person. What the place waited for before SHALL stand under it. The same SHALL hold for a bolt's merge and its fix.
+- **WHEN** flume gives the line of a unit that waits on an answer, and not its whole status in time
+- **THEN** the plan says once that flume is slow, its text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the `flume status` that shows the question
 
-#### Scenario: One held beside one that asks
+### Requirement: A slow flume leaves what was last known
 
-- **WHEN** a role placed a hold on a started unit whose agent had asked a question, and the agent of another unit asks one
-- **THEN** the plan gives the first as held by that role, with the hold's words and the question under them, and no command; its `asks` is empty; and the second as a question with the `flume retry` that answers it
+Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait or the hold that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be at work.
 
-#### Scenario: A hold with no name
+#### Scenario: A question that a run found before
 
-- **WHEN** flume gives a hold on a unit's submission and not who placed it
-- **THEN** the plan says that flume does not say by whom, and gives the hold's words
+- **WHEN** a run recorded at 9:41 PM that a unit's agent asks the person, and flume gives no answer in time for the unit
+- **THEN** the plan counts the question among what waits for the person, and the unit reads `asks you, known since 9:41 PM UTC` with the day
 
-#### Scenario: A hold on a later move
+#### Scenario: Work that went on since
 
-- **WHEN** a unit's submission is held, and its agent asks a question that no hold is on
-- **THEN** the plan gives the question with the `flume retry` that answers it
+- **WHEN** the run recorded after the question that the agent works again
+- **THEN** the unit reads `at work`
+
+### Requirement: A place that stopped never reads as at work
+
+Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer or that it is held. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
+
+#### Scenario: An agent that stalled
+
+- **WHEN** flume gives the line of a unit whose state is `stalled`, no whole status in time, and no run recorded a wait of it
+- **THEN** the unit reads `stalled`, and the plan says that an agent does not go on, with `rollway show` and the unit's name
+
+### Requirement: Only a question reads as a question
+
+`rollway plan` SHALL say that an agent asks a question only of a unit whose agent asks one, also where a slow flume leaves what was last known. A unit that waits for the person after the merge queue sent it back SHALL read `came back`. One that stopped for another reason SHALL read by flume's word for it, or else `does not go on`, and the plan SHALL say that an agent does not go on (`a-decision-reads-as-a-question@f71624c61f1f`).
+
+#### Scenario: A stopped unit and a merge that came back
+
+- **WHEN** a run recorded that a unit's agent was stopped and that another unit's merge came back, and flume gives no answer in time for either
+- **THEN** the first reads `does not go on` and the second `came back`, each with since when it is known, and the plan says of neither that an agent asks a question
+
+### Requirement: The plan gives the priority that a unit was launched with
+
+The JSON of `rollway plan` SHALL give each unit as `priority` the number that its launch gave flume, as flume's record of the launch holds it. It SHALL be null for a unit whose launch gave none, for one that is not launched, and on a drive with the cloud. Where flume's store does not read, a launched unit SHALL give why as `priority_unread`.
+
+#### Scenario: A unit launched with a number
+
+- **WHEN** a pass with `--priority 5` launched a unit, and `rollway plan --json` is run
+- **THEN** the unit's `priority` is 5, and that of a unit that waits for it is null
 
 ### Requirement: A unit's read gives what its place waits for
 
@@ -127,7 +163,7 @@ On a drive with no cloud, `rollway show` given a started unit SHALL give what it
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
-`rollway plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, it SHALL say that Rollway recorded none. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give that Rollway records no owner for it.
+`rollway --json plan` SHALL give each open bolt with its owner as the standing holds it: the member, or no owner, with where the owner came from and its intent. Where the standing holds no owner of the bolt, its `owner` SHALL be null. Each unit of a bolt SHALL give its bolt's owner as its own. Each unit with no bolt SHALL give null. The plan's text SHALL give no owner, and a unit's read SHALL give it in words.
 
 #### Scenario: A bolt that a member owns
 
@@ -136,21 +172,21 @@ On a drive with no cloud, `rollway show` given a started unit SHALL give what it
 
 #### Scenario: A bolt with no owner and a bolt with none recorded
 
-- **WHEN** `rollway plan` is run, and one open bolt has no owner from `drive` while the standing holds no owner of another
-- **THEN** the first bolt gives no owner, from the drive's member for its repository, and the second gives that Rollway recorded no owner for it
+- **WHEN** `rollway show` is given a unit of a bolt that has no owner from `drive`, and then a unit of a bolt of which the standing holds no owner
+- **THEN** the first text gives no owner, from the drive's choice for its repository, and the second gives that Rollway recorded no owner for it
 
 #### Scenario: A bolt whose owner left
 
-- **WHEN** `rollway plan` is run, then `rollway --json plan`, and an open bolt has no owner from `left`
+- **WHEN** `rollway show` is given a unit of a bolt that has no owner from `left`, and `rollway --json plan` is run
 - **THEN** the text gives the bolt no owner, as its owner left the account, and the JSON gives its owner's `member` null and `from` `left`
 
 ### Requirement: A read gives each act passed over with who took it, on which host, its rule and its words
 
-Where a read gives an act that the store passed over, it SHALL give, in the store's order, the event's number and name, the proposal, bolt and unit that it is on, who took it, the client id of the copy that took it and whether that copy is this host's own, the rule and its words, as text and as `passed_over` of its JSON. Who took it SHALL be the place, the member, or the SHA-256 fingerprint of the key that the signature carries, as the event gives them.
+Where a read gives an act that the store passed over, it SHALL give, in the store's order, the event's number and name, the proposal, bolt and unit that it is on, who took it, the client id of the copy that took it and whether that copy is this host's own, the rule and its words, as `passed_over` of its JSON, and as text in every read but the plan's. Who took it SHALL be the place, the member, or the SHA-256 fingerprint of the key that the signature carries, as the event gives them.
 
 #### Scenario: A policy passed over that another host took
 
-- **WHEN** `rollway plan` is run, and then `rollway --json plan`, on a store whose order holds two `v1.BoltPolicySet` of `manual` of one open bolt, the second by the member `m2`, committed by another host's copy
+- **WHEN** `rollway show` is given a unit, and then `rollway --json plan` is run, on a store whose order holds two `v1.BoltPolicySet` of `manual` of the unit's bolt, the second by the member `m2`, committed by another host's copy
 - **THEN** the text gives the second policy's number, `v1.BoltPolicySet`, the bolt by its name, the member `m2`, the other copy's client id, `bolt-manual` and its words, and the JSON's `passed_over` gives the same, marked as no act of this host
 
 #### Scenario: A signed act passed over names its key
@@ -169,12 +205,12 @@ Where the store holds an act that cannot be judged, the text that a command answ
 
 ### Requirement: The plan gives the acts passed over on bolts and units
 
-`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
+`rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal, in the store's order: each event but a proposal's making, change, answer, parts set and part's answer. Its text SHALL give each in one line, the unit's title or the bolt's goal with the rule's words, and then `rollway --json plan`, which gives who took it and where. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
 
 #### Scenario: A policy and a proposal passed over
 
 - **WHEN** the store passed over a `v1.BoltPolicySet` of an open bolt and a `v1.ProposalMade`, and the plan is read
-- **THEN** the plan gives the policy among its acts passed over, naming the bolt by its name, and gives nothing of the proposal
+- **THEN** the plan gives the policy among its acts passed over, naming the bolt by its goal, and gives nothing of the proposal
 
 #### Scenario: No act passed over
 
@@ -314,12 +350,12 @@ A command line that Rollway does not understand SHALL print why and its usage as
 
 ### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where no run is at work and approved work waits for one, `rollway plan`, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, in one line. It SHALL give when a run was last at work, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on with the work. With `--json` no command SHALL print the line, and the plan and the proposals SHALL give the same as `run`.
+On a drive with no cloud, where no run is at work and approved work waits for one, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give the same as `run`.
 
 #### Scenario: Two units and a run that died
 
 - **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
-- **THEN** its first line is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it. Start it: rollway run --follow`
+- **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway run --follow`
 
 #### Scenario: Three units and no run ever
 
@@ -358,16 +394,233 @@ A queued unit whose turn has come SHALL count as a unit that waits for a run, an
 #### Scenario: A bolt whose units have landed
 
 - **WHEN** the one unit of a bolt with the policy `auto` has landed, no run is at work, and `rollway plan` is run
-- **THEN** its first line says that 1 bolt waits for a run
+- **THEN** the first of what waits for the person says that 1 bolt waits for a run
 
-### Requirement: The line that nothing runs is yellow in a terminal
+### Requirement: The plan says first how much is done, at work and to come
 
-The line that says that nothing runs the drive's work SHALL be yellow in a terminal that shows colors, and plain where `NO_COLOR` is set or the output is no terminal.
+The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, how many units are done, at work, to come and came back, each number of 0 left out. A merged unit is done, a started one at work, and a queued one to come. A dropped unit SHALL count nowhere. Where no unit is at work, came back or is to come, no bolt whose units have merged is still to land, and nothing waits for the person, the plan SHALL say that nothing is left to do.
 
-#### Scenario: A plan into a pipe
+#### Scenario: The counts
 
-- **WHEN** `rollway plan` prints to a pipe on a drive whose work nothing runs
-- **THEN** its first line holds no code of a color
+- **WHEN** a plan with four merged units, two started, six queued and one dropped is printed
+- **THEN** its first line is `Your plan` with `4 done, 2 at work, 6 to come` at the right edge
+
+#### Scenario: A plan with no work left
+
+- **WHEN** a plan whose units have all merged, with no proposal that waits, is printed
+- **THEN** its first line gives how many are done and no other number, and it says that nothing is left to do
+
+### Requirement: The plan gives next what waits for the person
+
+After its counts, the plan's text SHALL give how many things wait for the person, and each on one line in the person's words with the one command that answers it: that nothing runs the work, each waiting proposal, each manual bolt that lacks its approval, each question of an agent, each merge that came back and that no agent mends, each unit and each bolt that came back, and each unit that its bolt landed without, in this order. Where nothing waits, it SHALL give none.
+
+#### Scenario: A question and a merge that came back
+
+- **WHEN** the agent of a started unit asks a question, the merge of another bolt came back, and the plan is printed
+- **THEN** the lines after the counts say that 2 wait, and give each with one command, before the first repository
+
+#### Scenario: Nothing waits
+
+- **WHEN** a plan with one started unit whose agent asks nothing is printed while a run is at work
+- **THEN** the first repository follows the counts
+
+### Requirement: What waits is answered by the command beside it
+
+The command of what waits SHALL be `rollway approve` for a proposal, with the start of its id only where several wait, `rollway approve --bolt <name>` for a manual bolt, `rollway run --follow` where nothing runs, `rollway status` for a unit or a bolt that came back, and else `rollway show <name>` of the unit, or of the bolt's first unit, which gives the words whole with the command that answers them. Each SHALL name the drive that `--drive` gave, and SHALL run as it stands.
+
+#### Scenario: One proposal, then two
+
+- **WHEN** the plan is printed while one proposal waits, and again while two do
+- **THEN** the first gives `rollway approve`, and the second gives each proposal with a start of its id that names it alone
+
+#### Scenario: A name that two repositories have
+
+- **WHEN** the agents of two started units with one name in two repositories each ask a question
+- **THEN** the command of each names its own unit, and neither is refused as a name of several
+
+### Requirement: The plan gives each repository's units by title, one line for each
+
+After what waits, the plan's text SHALL give each repository with a unit that is not dropped, by its name with no owner, or with its owner where two repositories share the name, and at the right edge how many of its units are done. Under it, each started and queued unit SHALL have one line: its state's mark, its title, and at the right edge where it stands. The title is that of a proposal's sheet. Under 70 columns the right part stands below the title.
+
+#### Scenario: A repository with a unit in each state
+
+- **WHEN** a repository with one unit that asks, one at work, two queued and two merged is printed at 80 columns
+- **THEN** its line gives `2 done`, and under it are four lines, each with its mark, its title and where it stands, and none names a unit by its name
+
+#### Scenario: Two repositories with one name
+
+- **WHEN** a plan holds units of `example/kit` and of `sample/kit`
+- **THEN** each is headed with its owner, and a third repository of another name without
+
+### Requirement: A unit's line says where it stands or what it waits for
+
+A started unit's line SHALL say `held`, by whom, since when and until what, where somebody holds it, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
+
+#### Scenario: Queued units
+
+- **WHEN** a plan holds a queued unit whose turn has come, one that waits for it, one that waits for both, and one in a bolt that came back
+- **THEN** they say `next`, `after` with the first's title, `after` with the first's title and `and 1 more`, and `after its bolt`
+
+### Requirement: A unit that failed has the mark of a failure
+
+A started unit that the merge queue sent back, and whose place waits for the person, SHALL have the mark of a failure and say `came back`. So SHALL a unit whose launch ended without its work, which the counts SHALL give as come back.
+
+#### Scenario: Two units that failed
+
+- **WHEN** a plan holds a started unit that the merge queue sent back and that flume waits on the person for, and a unit whose place was dropped
+- **THEN** each has the mark of a failure and says `came back`, and the first waits with `rollway show` and the second with `rollway status`
+
+### Requirement: A bolt whose units have merged has a line until it lands
+
+An open bolt that holds a merged unit and no queued or started one SHALL have a line under its repository by its goal, with the mark of its state. It SHALL say `needs approval` where it lacks an approval that its policy needs, `came back` where the merge queue sent it back or its launch ended without its work, `checks run` where its merge is under test, and else `goes to main next`. The counts of units SHALL not count it.
+
+#### Scenario: Three bolts that have ended
+
+- **WHEN** three bolts whose units have merged are printed, one manual with no approval, one under test and one that came back
+- **THEN** each has one line by its goal, with `needs approval`, `checks run` and `came back`
+
+### Requirement: A bolt of which flume is slow says that it is on its way
+
+Where flume gives no answer in time on the merge of a bolt whose units have merged, nothing in Rollway's store says that the bolt waits for the person, and no run recorded a wait of it, its line SHALL say `on its way to main` with the mark of work.
+
+#### Scenario: A slow flume and an ended bolt
+
+- **WHEN** flume gives no answer in time for the place of a bolt whose units have merged and that needs no approval, and `rollway plan` is run
+- **THEN** the bolt's line says `on its way to main`, and nothing of it waits for the person
+
+### Requirement: A bolt that an agent mends says so
+
+Where a fix of an ended bolt is at work, the bolt's line SHALL say `came back, and an agent mends it` with the mark of work, and the plan SHALL not give the merge among what waits for the person. Where the fix's agent asks the person a question, the line SHALL say `asks you` instead, and the question waits.
+
+#### Scenario: A merge that an agent mends
+
+- **WHEN** the merge queue sent a bolt back, a fix of it is at work, and the plan is printed before and after the fix's agent asks a question
+- **THEN** the bolt's line says first `came back, and an agent mends it`, and nothing of it waits for the person, and then `asks you`, and its question waits
+
+### Requirement: A fix that stopped asks no question
+
+Where a fix's agent waits for the person and asks no question, the bolt's line SHALL read by flume's word for it, or else `does not go on`, and the plan SHALL say that an agent does not go on, also by what was last known. `rollway show` SHALL say of such an agent, a unit's or a fix's, that it does not go on (`a-decision-reads-as-a-question@f71624c61f1f`).
+
+#### Scenario: A fix whose agent was stopped
+
+- **WHEN** a run recorded that the agent of a bolt's fix was stopped, flume gives no answer in time, and `rollway plan` and `rollway show` of the bolt's unit are run
+- **THEN** the bolt's line says `does not go on` with since when it is known, `rollway show` says that the agent of a fix does not go on, and neither says that an agent asks
+
+### Requirement: The units under a repository stand by what they need
+
+Under a repository, the lines SHALL stand in this order: what waits for the person or failed, what is at work, what has its turn, and what comes later. Within each, the bolts stand in the order of the repository's line, then the units with no bolt.
+
+#### Scenario: A question in the second bolt
+
+- **WHEN** the first bolt of a line holds a started unit, and the second one whose agent asks a question
+- **THEN** the second bolt's unit stands above the first's
+
+### Requirement: The done units are listed with --done
+
+`rollway plan --done` SHALL give the plan's first line, then each repository that has a done unit with each one by its title, in the order in which they merged, with `on` and the branch where its bolt has landed, `in its bolt` where its bolt is open, and `landed` where it has no bolt. The plan without `--done` SHALL end with that command where a unit is done, beside `rollway show <name>` where a unit is left. With `--json`, `--done` SHALL change nothing.
+
+#### Scenario: Done units
+
+- **WHEN** a plan with a merged unit of a bolt that landed on `main`, one of an open bolt, one with no bolt and a queued unit is printed with `--done`
+- **THEN** the three have a line each, with `on main`, `in its bolt` and `landed`, and the queued unit has none
+
+#### Scenario: The same JSON
+
+- **WHEN** `rollway --json plan` and `rollway --json plan --done` are run on one plan
+- **THEN** both print the same value
+
+### Requirement: The plan's text names no id and no stage
+
+The plan's text SHALL hold no id, no commit, no event's name and no name of a kind's stage, but for the start of an id or a commit in a command that cannot run without it. It SHALL say `unit` and never `piece`, and SHALL hold the words `for you` only in the plain word of the state that waits.
+
+#### Scenario: A unit at a stage
+
+- **WHEN** a plan is printed whose started unit works at the stage `propose` and has an id, a name and a claim
+- **THEN** the text gives its title and `at work`, and neither the stage, the id nor the claim
+
+### Requirement: A unit is shown by its title too
+
+Where the word that `rollway show` is given names no proposal and no unit by its id, its name or a start of its id, it SHALL take the unit whose title it is, else the one whose title starts with it, whatever the letters' case, a unit in work before one that ended. Where several match, it SHALL refuse the command naming each by its name and its repository.
+
+#### Scenario: A title from the plan
+
+- **WHEN** `rollway show` is given the title of a queued unit in small letters, and then its first two words, which no other title starts with
+- **THEN** both give the unit
+
+### Requirement: A unit's text gives its bolt whole
+
+The text of `rollway show` given a unit SHALL give of its bolt its policy, its newest approval with each approver, and its owner with where the owner came from, or that Rollway recorded none. Of a unit with no bolt it SHALL say that Rollway records no owner. The JSON SHALL keep its form.
+
+#### Scenario: A unit of a manual bolt
+
+- **WHEN** `rollway show` is given a unit of a manual bolt that `member-7f3a` approved and that member A owns by an intent
+- **THEN** the text gives `manual`, the approval's short commit with `member-7f3a`, and A as the owner of that intent
+
+### Requirement: A unit's text gives what waits for the person on it
+
+On a drive with no cloud, the text of `rollway show` given a unit SHALL ask flume where the unit stands, or where its bolt's merge stands once its units have ended. It SHALL give the question of its agent or of a fix's agent, or the merge queue's words, whole, with the whole command that answers them. Where flume gives no answer in time, it SHALL say once `Flume is slow to answer; the work goes on`.
+
+#### Scenario: A question whole
+
+- **WHEN** the agent of a started unit asks which color to take, and `rollway show` is given the unit
+- **THEN** the text gives the question and the `flume retry` that answers it, which reads as one command when its lines are joined
+
+#### Scenario: A merge that came back
+
+- **WHEN** the merge queue failed the merge of a bolt, and `rollway show` is given a unit of it
+- **THEN** the text gives the merge queue's words and the `flume retry` that asks again
+
+### Requirement: The line that nothing runs has no color of its own
+
+The line that says that nothing runs the drive's work SHALL be in the look's bold, with its command as the look gives a command. It SHALL begin with `Nothing runs on this drive` with a terminal and without one.
+
+#### Scenario: The proposals into a pipe
+
+- **WHEN** `rollway proposals` prints to a pipe on a drive whose work nothing runs
+- **THEN** its first word is `Nothing`, and it holds no code of a color
+
+### Requirement: A hold is no question
+
+Where flume gives a hold on the move that a unit's place, a bolt's merge or its fix waits for, `rollway plan`, `rollway show` and a run SHALL say `held, by <who>, since <when>, until <what>`, with its reason (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). None SHALL count it among what waits for the person, or give a command as its answer. Where flume does not give by whom, they SHALL say so, and leave out what else it does not give.
+
+#### Scenario: One on hold beside one that asks
+
+- **WHEN** a plan holds one started unit whose stage the role `example/planner` holds back with a reason, and one whose agent asks a question, and the plan is printed
+- **THEN** one thing waits for the person, and not two; the first unit reads `held, by example/planner`, with since when and `until it is started`, and the reason under it; and the second reads `asks you`
+
+#### Scenario: A question that is held
+
+- **WHEN** a unit's agent asked a question, and the role `example/planner` put a hold with a reason on it
+- **THEN** the unit reads `held, by example/planner`, with since when and `until its question is answered`, and is not counted among what waits for the person
+
+#### Scenario: A hold on a later move
+
+- **WHEN** a unit's submission is on hold, and its agent asks a question that no hold covers
+- **THEN** the unit reads `asks you`, and is counted among what waits for the person
+
+#### Scenario: A hold with no name and no reason
+
+- **WHEN** flume gives of a hold on a submission neither who put it, nor since when, nor why
+- **THEN** the unit reads `held, flume does not say by whom, until it is sent to the merge queue`
+
+#### Scenario: One unit on hold, whole
+
+- **WHEN** `rollway show` is given a unit whose hold has a reason of five lines and covers a question
+- **THEN** the text gives the hold, the whole reason, the question as what it waited for before the hold, and no command that answers it
+
+### Requirement: A question to an agent does not wait for the person
+
+Where flume says that an agent addressed its question to a role, Rollway SHALL say of the unit `asks <role>`, in `rollway plan`, `rollway show` and a run, with the mark of what comes next, and SHALL NOT count it among what waits for the person (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). `rollway show` SHALL still give the question and the command that answers it, as SHALL the JSON of each. A question that names nobody SHALL wait for the person.
+
+#### Scenario: One question to a role beside one to nobody
+
+- **WHEN** the agent of one started unit asks the role `design` a question, the agent of another asks one that names nobody, and the plan is printed
+- **THEN** one thing waits for the person, and not two; the first unit reads `asks design`, and the second `asks you`
+
+#### Scenario: The question whole
+
+- **WHEN** `rollway show` is given the first of these units
+- **THEN** the text says that its agent asks design, and gives the question and the `flume retry` that answers it
 
 ### Requirement: rollway status gives first what waits for a person
 
@@ -377,6 +630,15 @@ The line that says that nothing runs the drive's work SHALL be yellow in a termi
 
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
+
+### Requirement: rollway status names work as its commands do
+
+`rollway status` SHALL give each unit by its name, and each bolt as `bolt/` and its name, where it came back and where other work waits for it.
+
+#### Scenario: A bolt that came back and its units
+
+- **WHEN** the bolt `the-bolt` came back with two queued units, and `rollway status` is run
+- **THEN** its first line names `bolt/the-bolt`, and each unit's line says that it waits for `bolt/the-bolt`
 
 ### Requirement: rollway status gives each bolt that came back
 
@@ -418,6 +680,24 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 - **WHEN** a member drops a unit that came back, and a queued unit waits for it
 - **THEN** the words before the signature name the queued unit, and the store gains one `v1.WorkRemoved` that names it
+
+### Requirement: A drop says what flume was asked for already
+
+On a drive with no cloud, the answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each dropped unit that flume was asked for and whose start the plan did not hold. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it, or that its work has merged already. The JSON SHALL give each as `launched`, with its unit, repository, name, words and `give_up`.
+
+#### Scenario: A unit whose launch no run recorded
+
+- **WHEN** flume took the launch of a queued unit, no run recorded its start, and a member drops the unit
+- **THEN** the answer says that the unit's work still merges into its bolt's branch, and gives the `flume drop` of its place
+
+### Requirement: A drop says where flume does not answer
+
+Where flume does not say what it was asked for, the answer of a drop SHALL say that it is not known, and the JSON SHALL give `launched` as null and why as `launched_unread`.
+
+#### Scenario: A flume that does not say
+
+- **WHEN** flume refuses the read of its launches after a member dropped a queued unit
+- **THEN** the unit is dropped, and the answer says that it is not known whether flume was asked for it
 
 ### Requirement: A dropped bolt's place is given up by its command
 

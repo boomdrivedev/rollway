@@ -1,0 +1,48 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: sheet
+---
+ Build these 3 units, and change your plan like this?               6 points, because you asked
+
+ bakery
+ The window shows what is fresh
+ new bolt a-shop-window
+
+ 1  Bake the sourdough first                           moved here from The bread is out by noon
+    It takes the longest, so it goes in before the others.
+    rule: bread-names-its-flour
+
+ 2  List what came out today                                                   change, 3 points
+    The window gives each loaf of the day, with the hour at which it came out of the oven. One
+    that is sold out goes from the list, and nobody wipes it off by hand. The list starts...
+
+ 3  Say when the next loaf is due                                              change, 2 points
+    The window gives the hour of the next loaf under each one that is sold out.
+    rules: an-hour-is-the-bakerys-own, bread-names-its-flour
+    after 1 and 2
+
+ The bolt goes to main by itself when all three have passed their checks.
+
+ The bread is out by noon
+ open bolt bread-by-noon
+
+ 4  Bake the rye at ten                                                changed: 5 points, was 3
+    It cools for two hours, on the rack by the door.
+    Its words are new too. "rollway show --full" shows both.
+    rule: bread-names-its-flour
+
+ 5  Bake the plain rolls                                                                dropped
+    Nobody asks for them on a weekday.
+
+ The bolt goes to main by itself when each of its units has passed its checks.
+ 1 unit moves to a shop window
+
+ orchard
+ waits for you  missing: How many apples a crate holds.
+ 6  Count the crates at the gate                                                 chore, 1 point
+    A person writes the number on the board at the gate.
+    Goes to main by itself when it has passed its checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop

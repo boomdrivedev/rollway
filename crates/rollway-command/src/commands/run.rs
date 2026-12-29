@@ -42,19 +42,43 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::back;
-use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
-use super::follow::{Change, What};
+use super::bolts::{
+    approval_awaited, cancel_of, change_of, followed_unit, next_ask, taken_back, Bolts,
+};
+use super::follow::{not_given, Change, What, SLOW_WORK};
+use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::commits;
 use crate::events::{v1, Event};
-use crate::flume::{self, Launch, Unlaunched};
+use crate::flume::{self, Launch};
 use crate::intents::Intents;
+use crate::pages;
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
 
 /// Why nothing starts a queued unit whose bolt has landed, and what a person
 /// does about it.
 pub(super) const LANDED: &str =
     "its bolt has landed without it, so a new plan moves it to another bolt or drops it";
+
+/// Why nothing is asked of flume for work that a pass found due, and that a
+/// member dropped before its launch.
+const DROPPED: &str =
+    "it was dropped from the plan before flume was asked for it, so nothing starts it";
+
+/// The same of work that another change of the plan has wait again.
+const NOT_DUE: &str =
+    "the plan changed before flume was asked for it, and it is not its turn any more";
+
+/// The same of work whose plan does not read because of `why`.
+fn unread_plan(why: &str) -> String {
+    format!(
+        "the plan does not read, so flume is not asked for it: {why}; the next pass tries again"
+    )
+}
+
+/// What Rollway does about a start or an end that flume's store holds and
+/// its own does not yet.
+const NEXT: &str = "; the next pass reads it again and records it";
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -69,10 +93,15 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
         let mut json = Pass::default().answer(host, &Standing::default()).json;
         json["at_work"] = json!(true);
         json["next"] = json!([next]);
-        return Ok(Answer {
-            text: format!("a run is at work on the plan, so this made no pass\nSee it: {next}\n"),
-            json,
-        });
+        let mut page = pages::plain("a run is at work on the plan, so this made no pass");
+        page.push(pages::command("See it: ", &next));
+        let mut answer = Answer::new(page, json);
+        if let Some(priority) = host.priority {
+            let change = not_given(priority, AT_WORK).answer();
+            answer.pages.extend(change.pages);
+            answer.json["bolts"] = json!([change.json]);
+        }
+        return Ok(answer);
     };
     let made = pass(
         host,
@@ -84,6 +113,10 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
     .map_err(Unmade::refused)?;
     Ok(made.pass.answer(host, &made.plan.standing))
 }
+
+/// Why a priority changes nothing beside a run that is at work.
+pub(super) const AT_WORK: &str =
+    "a run is at work already, and goes on with the priority that it was started with, or none";
 
 /// A pass that was made: what it did, the plan as it leaves it, and the
 /// number of the last record of flume's that it read.
@@ -214,7 +247,9 @@ pub(super) async fn pass(
             }
             Ok(_) => {}
             Err(why) => {
-                let why = format!("it has merged, and stays open in the plan: {why}");
+                let why = format!(
+                    "it has merged, and stays open in the plan: {why}; the next pass tries again"
+                );
                 let change = change_of(&bolt, What::NotRecorded).with_words(why);
                 bolts.refused.insert(bolt.bolt.clone(), change);
             }
@@ -225,16 +260,35 @@ pub(super) async fn pass(
         &*host.run,
         &plan.standing,
         &plan.runs,
-        (&drive, recipient),
+        (&drive, recipient, host.priority),
         clones,
     );
     let mut any = false;
     for next in plan.due(&places) {
         let Due::StartBolt(id) = next else { continue };
-        let Some(bolt) = plan.standing.plan.bolt(&id) else {
+        let Some(bolt) = plan.standing.plan.bolt(&id).cloned() else {
             continue;
         };
-        if let Some(change) = bolts.start(&*host.run, bolt, &drive, recipient, clones) {
+        // flume can take its time to name the clone, so that comes first.
+        let _ = clones.folder(&*host.run, &bolt.repository);
+        if let Err(why) = plan.read_again(host).await {
+            let change = change_of(&bolt, What::NotStarted).with_words(unread_plan(&why));
+            bolts.refused.insert(id, change);
+            continue;
+        }
+        let is_due = plan.due(&places).contains(&Due::StartBolt(id.clone()));
+        let Some(bolt) = plan.standing.plan.bolt(&id).filter(|_| is_due) else {
+            let is_open = plan
+                .standing
+                .plan
+                .bolt(&id)
+                .is_some_and(|bolt| bolt.is_open());
+            let why = if is_open { NOT_DUE } else { DROPPED };
+            pass.of_bolt(&id, change_of(&bolt, What::NotStarted).with_words(why));
+            continue;
+        };
+        let started = bolts.start(&*host.run, bolt, &drive, recipient, host.priority, clones);
+        if let Some(change) = started {
             pass.of_bolt(&id, change);
             places.push(BoltPlace {
                 bolt: id,
@@ -250,14 +304,26 @@ pub(super) async fn pass(
     }
     let next = plan.due(&places);
     pass.not_started.extend(plan.landed());
-    let mut asked = plan.launch(host, recipient, clones, &bolts.places, &next, &mut pass);
+    let of = (&next[..], &places[..], &bolts.places);
+    let mut asked = plan.launch(host, recipient, clones, of, &mut pass).await;
     asked.any |= any;
+    if asked.any {
+        plan.overtaken(host, clones, &mut asked, &mut pass).await;
+    }
     let taken = plan.refused(asked.refused, &moment((host.clock)()));
     match host.store.write_all(&taken.events).await {
         Ok(_) => pass.wrote(taken),
         Err(error) => pass.lost(taken, &words_of(error)),
     }
-    for next in next {
+    let refused = bolts.no_priority.take().or(asked.no_priority.take());
+    if let Some((priority, why)) = host.priority.zip(refused) {
+        let words = format!("flume refuses it, so each launch goes without one: {why}");
+        pass.of_bolt("priority", not_given(priority, &words));
+    }
+    // The launches read the plan again, so a merge that was due before them
+    // is asked for only where it still is.
+    let still_due = plan.due(&places);
+    for next in next.into_iter().filter(|next| still_due.contains(next)) {
         let Due::RequestMerge(id) = next else {
             continue;
         };
@@ -324,10 +390,16 @@ pub(super) async fn pass(
         }
     }
     pass.end(host, bolts, &plan, &places);
-    let left = planned::end(host, &bolts.places).await;
+    let left = match &mut bolts.endings {
+        None => planned::end(host, &bolts.places).await,
+        Some(endings) => match planned::answered(host, &bolts.places).await {
+            Ok(answered) => Ok(endings.ask(answered).await),
+            Err(why) => Err(why),
+        },
+    };
     let left = left.unwrap_or_else(|why| {
         let unit = "the planning runs' places";
-        let change = Change::of("", unit, What::NotRecorded).with_words(why);
+        let change = Change::of("", unit, What::NotEnded).with_words(why);
         vec![(String::new(), change)]
     });
     for (place, change) in left {
@@ -460,6 +532,8 @@ struct Asked {
     launched: Vec<Named>,
     /// Each unit whose launch flume refused, with its words.
     refused: Vec<(Named, String)>,
+    /// Why flume refused the priority of a launch that it took without one.
+    no_priority: Option<String>,
 }
 
 /// What the records of one read give.
@@ -800,46 +874,104 @@ impl Plan {
         Ok(event)
     }
 
+    /// Reads the plan again, as it stands right before flume is asked for
+    /// work: another command writes to the store beside a run.
+    async fn read_again(&mut self, host: &Host) -> Result<(), String> {
+        let read = host.store.reading(|reading| reading.plan()).await?;
+        (self.standing, self.runs) = read;
+        Ok(())
+    }
+
+    /// Why nothing is asked of flume for `unit`, which was due as an earlier
+    /// read of the plan gave it, now that the plan stands as it does; none
+    /// where it is due as it was. `places` is what is known of the bolts.
+    fn passed_over(&self, unit: &Unit, places: &[BoltPlace]) -> Option<String> {
+        let Some(now) = self.standing.plan.unit(&unit.id) else {
+            return Some(DROPPED.to_owned());
+        };
+        let before = "before flume was asked for it";
+        Some(match now.state {
+            UnitState::Dropped => DROPPED.to_owned(),
+            UnitState::Queued if now.bolt != unit.bolt => {
+                let bolt = now.bolt.as_deref();
+                let bolt = bolt.and_then(|bolt| self.standing.plan.bolt(bolt));
+                let to = bolt.map_or("out of its bolt".to_owned(), |bolt| {
+                    format!("to the bolt {}", bolt.name)
+                });
+                format!("it was moved {to} {before}, so a later pass starts it there")
+            }
+            UnitState::Queued if now != unit => {
+                format!("it was changed in the plan {before}, so a later pass starts it as it stands now")
+            }
+            UnitState::Queued => {
+                let is_due = self.due(places).contains(&Due::StartUnit(unit.id.clone()));
+                return (!is_due).then(|| NOT_DUE.to_owned());
+            }
+            state => format!("the plan holds it as {} {before}", state_words(state)),
+        })
+    }
+
     /// Asks flume to run each unit that is due by `next`, and names in
     /// `pass` each that nobody knows flume refused, or whose kind a person
-    /// locks first, with why. `places` are those that flume's records give.
-    fn launch(
-        &self,
+    /// locks first, with why. The plan is read again right before each ask,
+    /// and a unit that was dropped, moved or is due no more is passed over
+    /// and named too. `places` is what is known of the bolts, and `known` are
+    /// the places that flume's records give.
+    async fn launch(
+        &mut self,
         host: &Host,
         recipient: Option<&str>,
         clones: &mut Clones,
-        places: &Places,
-        next: &[Due],
+        (next, places, known): (&[Due], &[BoltPlace], &Places),
         pass: &mut Pass,
     ) -> Asked {
         let mut asked = Asked::default();
         let mut intents = Intents::default();
         let units = next.iter().filter_map(|next| match next {
-            Due::StartUnit(unit) => self.standing.plan.unit(unit),
+            Due::StartUnit(unit) => self.standing.plan.unit(unit).cloned(),
             _ => None,
         });
-        for unit in units {
-            let folder = clones.folder(&*host.run, &unit.repository);
-            let taken = folder.map_err(Unlaunched::from).and_then(|folder| {
-                asked.any = true;
-                intents.ask(&*host.run, &unit.claims, &self.drive);
-                let serves = intents.of_unit(&self.standing, &unit.id, &unit.claims);
-                let serves = serves.for_a_brief();
-                let launch = Launch {
-                    take_up: self.kept(&*host.run, places, unit, &folder),
-                    ..launch_of(
-                        &self.standing,
-                        unit,
-                        serves.as_deref(),
-                        &self.drive,
-                        folder,
-                        recipient,
-                    )
-                };
-                flume::launch(&*host.run, &launch)
-            });
-            match taken {
-                Ok(_) => {
+        let units: Vec<Unit> = units.collect();
+        for unit in &units {
+            let run = &*host.run;
+            // What other programs give of it comes before the read, since
+            // they can take their time.
+            let folder = match clones.folder(run, &unit.repository) {
+                Ok(folder) => folder,
+                Err(why) => {
+                    pass.not_started.push((Named::of(unit), why));
+                    continue;
+                }
+            };
+            intents.ask(run, &unit.claims, &self.drive);
+            let take_up = self.kept(run, known, unit, &folder);
+            let read = self.read_again(host).await;
+            let why = match read {
+                Ok(()) => self.passed_over(unit, places),
+                Err(why) => Some(unread_plan(&why)),
+            };
+            if let Some(why) = why {
+                pass.not_started.push((Named::of(unit), why));
+                continue;
+            }
+            let serves = intents.of_unit(&self.standing, &unit.id, &unit.claims);
+            let serves = serves.for_a_brief();
+            let launch = Launch {
+                priority: host.priority,
+                take_up,
+                ..launch_of(
+                    &self.standing,
+                    unit,
+                    serves.as_deref(),
+                    &self.drive,
+                    folder,
+                    recipient,
+                )
+            };
+            asked.any = true;
+            match flume::launch(run, &launch) {
+                Ok(place) => {
+                    asked.no_priority = asked.no_priority.take().or(place.no_priority);
                     pass.launched.push(unit.id.clone());
                     asked.launched.push(Named::of(unit));
                 }
@@ -850,6 +982,41 @@ impl Plan {
             }
         }
         asked
+    }
+
+    /// Reads the plan once more after the launches `asked`, and names in
+    /// `pass` each unit that was dropped while flume took its launch, with
+    /// what becomes of its place: no run of the plan holds that start. One
+    /// that flume refused meanwhile has no end to write.
+    async fn overtaken(
+        &mut self,
+        host: &Host,
+        clones: &mut Clones,
+        asked: &mut Asked,
+        pass: &mut Pass,
+    ) {
+        // Where it does not read, the write after it says so.
+        if self.read_again(host).await.is_err() {
+            return;
+        }
+        let dropped = |unit: &Named| {
+            let held = self.standing.plan.unit(&unit.unit);
+            held.filter(|held| held.state == UnitState::Dropped)
+        };
+        asked.refused.retain(|(unit, _)| dropped(unit).is_none());
+        for unit in &asked.launched {
+            let Some(held) = dropped(unit) else { continue };
+            let give_up = place_command(&*host.run, clones, held, "drop");
+            pass.unrecorded.push(Unrecorded {
+                unit: unit.clone(),
+                number: None,
+                why: format!(
+                    "it was dropped while flume was asked for it, and {}: {give_up}",
+                    works_on(&self.standing, held)
+                ),
+                is_end: false,
+            });
+        }
     }
 
     /// The head of the branch that flume kept of the tries of `unit`: the
@@ -863,6 +1030,29 @@ impl Plan {
             let (_, ran) = earlier.find(|(id, _)| *id == unit.id)?;
             commits::head(run, folder, places.branch_of(&ran.place)?)
         })
+    }
+}
+
+/// What becomes of the place of `unit`, which a member dropped after flume
+/// was asked for it, up to the command that ends it.
+pub(super) fn works_on(standing: &Standing, unit: &Unit) -> String {
+    format!(
+        "its agent works on outside the plan, and what it makes still merges into {}; stop it",
+        target_of(standing, unit)
+    )
+}
+
+/// The branch that the work of `unit` merges into, in words.
+pub(super) fn target_of(standing: &Standing, unit: &Unit) -> String {
+    base(standing, unit).unwrap_or_else(|| format!("the default branch of {}", unit.repository))
+}
+
+/// The command `flume <act>` of the place of `unit`, in its repository's
+/// clone where flume names one.
+pub(super) fn place_command(run: &dyn Run, clones: &mut Clones, unit: &Unit, act: &str) -> String {
+    match clones.folder(run, &unit.repository) {
+        Ok(folder) => followed_unit(unit, folder).flume(act, ""),
+        Err(_) => format!("flume {act} {}", flume::place_name(&unit.kind, &unit.name)),
     }
 }
 
@@ -915,6 +1105,7 @@ fn launch_of(
         recipient: recipient.map(str::to_owned),
         take_up: None,
         id: None,
+        priority: None,
     }
 }
 
@@ -1006,7 +1197,7 @@ impl Pass {
             .extend(taken.moved.into_iter().map(|run| Unrecorded {
                 unit: run.unit,
                 number: run.number,
-                why: why.to_owned(),
+                why: format!("{why}{NEXT}"),
                 is_end: false,
             }));
     }
@@ -1022,7 +1213,7 @@ impl Pass {
                 self.unrecorded.push(Unrecorded {
                     unit: unit.clone(),
                     number: None,
-                    why: format!("flume launched it, and its start is not recorded: {why}"),
+                    why: format!("flume launched it, and its start is not recorded: {why}{NEXT}"),
                     is_end: false,
                 });
             }
@@ -1038,8 +1229,9 @@ impl Pass {
         let back = back::units(host, standing);
         let back = back.iter().map(|(_, change)| change.answer());
         let mut listed = Vec::new();
+        let mut came_back = Vec::new();
         for answer in back {
-            text.push_str(&answer.text);
+            came_back.extend(answer.pages);
             listed.push(answer.json);
         }
         json["came_back"] = Value::Array(listed);
@@ -1069,8 +1261,10 @@ impl Pass {
         let mut listed = Vec::new();
         for (unit, why) in &self.not_started {
             text.push_str(&format!(
-                "not started {} {}: {why}\n",
-                unit.repository, unit.name
+                "not started {} {}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "why": why })));
         }
@@ -1082,22 +1276,43 @@ impl Pass {
         {
             let record = number.map_or_else(String::new, |at| format!(", flume's record {at}"));
             text.push_str(&format!(
-                "not recorded {} {}{record}: {why}\n",
-                unit.repository, unit.name
+                "not recorded {} {}{record}: {}\n",
+                unit.repository,
+                unit.name,
+                flume::plainly(why)
             ));
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
-        let bolts = self.bolts.iter().map(|(_, _, change)| change.answer());
-        let bolts: Vec<Answer> = bolts.collect();
-        bolts.iter().for_each(|bolt| text.push_str(&bolt.text));
-        json["bolts"] = bolts.into_iter().map(|bolt| bolt.json).collect();
-        if text.is_empty() {
+        let slow = |change: &Change| {
+            let words = change.words.as_deref();
+            change.change == What::NotRead && words.is_some_and(flume::is_slow)
+        };
+        if self.bolts.iter().any(|(_, _, change)| slow(change)) {
+            text.push_str(&format!("{SLOW_WORK}\n"));
+        }
+        if text.is_empty() && came_back.is_empty() && self.bolts.is_empty() {
             text.push_str(
-                "nothing to do: no unit's turn has come, and flume's store holds nothing new of the plan\n",
+                "nothing to do: no unit's turn has come, and flume's store holds nothing new of the plan",
             );
         }
-        Answer { text, json }
+        let mut answer = Answer::new(pages::plain(&text), json!(null));
+        answer.pages.splice(0..0, came_back);
+        let mut listed = Vec::new();
+        for (_, _, change) in &self.bolts {
+            listed.push(json!(change));
+            if !slow(change) {
+                let words = change.words.as_deref().map(flume::plainly);
+                let change = Change {
+                    words,
+                    ..change.clone()
+                };
+                answer.pages.extend(change.answer().pages);
+            }
+        }
+        json["bolts"] = Value::Array(listed);
+        answer.json = json;
+        answer
     }
 }
 
@@ -1189,6 +1404,7 @@ pub(super) mod tests {
                 branch: None,
                 base: base.into(),
                 launched_at: LATER.into(),
+                priority: None,
             }),
         }
     }
@@ -1277,6 +1493,53 @@ mod launches {
         );
         assert_eq!(of(&[B, A, B]).rules, [B, A]);
         assert_eq!(of(&[]).rules, [""; 0]);
+    }
+
+    /// What a plan that changed since a pass read it says of a unit that was
+    /// due: nothing where it is due as it was, and else why nothing is asked
+    /// of flume for it.
+    #[test]
+    fn a_unit_that_is_due_no_more() {
+        type Change = fn(&mut Plan);
+        let cases: [(Change, Option<&str>); 6] = [
+            (|_| {}, None),
+            (
+                |plan| plan.standing.plan.units[0].state = UnitState::Dropped,
+                Some("it was dropped from the plan"),
+            ),
+            (
+                |plan| plan.standing.plan.units[0].bolt = Some(id(0xb2)),
+                Some("it was moved to the bolt other-bolt"),
+            ),
+            (
+                |plan| plan.standing.plan.units[0].words = "Other words.".into(),
+                Some("it was changed in the plan"),
+            ),
+            (
+                |plan| plan.standing.plan.bolts[0].came_back = true,
+                Some("the plan changed before"),
+            ),
+            (
+                |plan| plan.standing.plan.units[0].state = UnitState::Started,
+                Some("the plan holds it as started"),
+            ),
+        ];
+        for (changes, why) in cases {
+            let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other-bolt")];
+            let mut plan = plan(bolts, vec![unit(1, Some(1), "first", &[])]);
+            let places = [1, 2].map(|n| BoltPlace {
+                bolt: id(0xb0 + n),
+                stage: BoltStage::BranchCreated,
+                head_commit: None,
+            });
+            let read = plan.standing.plan.units[0].clone();
+            changes(&mut plan);
+            let said = plan.passed_over(&read, &places);
+            match why {
+                None => assert_eq!(said, None),
+                Some(why) => assert!(said.as_ref().unwrap().starts_with(why), "{said:?}"),
+            }
+        }
     }
 
     /// The launch of a unit with no bolt names no base.
@@ -1704,7 +1967,7 @@ mod pass {
     };
     use super::*;
     use crate::commands::support::{
-        self, approved, id, logged, made_bolt, no_bolt, unit, write, CLAIM, PLACE, ROLLWAY,
+        self, approved, flat, id, logged, made_bolt, no_bolt, unit, write, CLAIM, PLACE, ROLLWAY,
     };
 
     const OTHER_PLACE: &str = "5e884898da28047151d0e56f8dc62927";
@@ -1772,8 +2035,10 @@ mod pass {
 
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(
-                answer.text,
-                format!("started {ROLLWAY} first, from flume's record 20\n")
+                answer.text(),
+                flat(&format!(
+                    "started {ROLLWAY} first, from flume's record 20\n"
+                ))
             );
             assert_eq!(
                 flume.asked(),
@@ -1819,7 +2084,11 @@ mod pass {
             let (mut host, flume) = host(&kit);
             flume.holds(0, 9, &[landed(9, PLACE)]);
             let answer = run(&mut host, None).await.unwrap();
-            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+            assert!(
+                answer.text().starts_with(&flat("nothing to do")),
+                "{}",
+                answer.text()
+            );
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(logged(&kit).await, Vec::<String>::new());
         });
@@ -1944,8 +2213,10 @@ mod pass {
             flume.clones(None);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(
-                answer.text,
-                format!("not started {ROLLWAY} first: the host keeps no clone of {ROLLWAY}\n")
+                answer.text(),
+                flat(&format!(
+                    "not started {ROLLWAY} first: the host keeps no clone of {ROLLWAY}\n"
+                ))
             );
             assert_eq!(flume.asked(), ["launches 0", "clone"]);
             assert_eq!(state(&host, &id(0xc1)).await, UnitState::Queued);
@@ -1977,7 +2248,11 @@ mod pass {
             flume.holds(0, 35, &[start, landed(31, PLACE)]);
             run(&mut host, None).await.unwrap();
             let answer = run(&mut host, None).await.unwrap();
-            assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
+            assert!(
+                answer.text().starts_with(&flat("nothing to do")),
+                "{}",
+                answer.text()
+            );
             assert_eq!(flume.asked(), ["launches 0", "launches 0"]);
             assert_eq!(runs(&kit).await, ["v1.UnitStarted", "v1.UnitMerged"]);
         });
@@ -2012,10 +2287,10 @@ mod pass {
             assert_eq!(names(&answer, "started"), ["first"]);
             assert_eq!(answer.json["came_back"][0]["unit"], "branchless");
             assert_eq!(
-                answer.text,
+                answer.text(),
                 format!(
-                    "came back branchless  its launch was refused: {why}; try it again: rollway retry branchless, or drop it: rollway drop --unit branchless\n\
-                     started {ROLLWAY} first, from flume's record 20\n"
+                    "came back branchless its launch was refused: {why}; try it again: rollway retry branchless, or drop it: rollway drop --unit branchless \
+                     started {ROLLWAY} first, from flume's record 20"
                 )
             );
             assert_eq!(state(&host, &id(0xc2)).await, UnitState::CameBack);
@@ -2161,7 +2436,7 @@ mod fails {
             flume.read(0, refused(why));
             let shown = printed(&run(&mut host, None).await, true);
             assert_eq!((shown.exit, shown.stderr.as_str()), (1, ""));
-            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            let value: Value = serde_json::from_str(&shown.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({"error": {"kind": "failed", "message": why, "next": []}})

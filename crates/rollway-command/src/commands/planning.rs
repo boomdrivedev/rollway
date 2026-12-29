@@ -29,6 +29,7 @@ use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, Event};
 use crate::flume;
+use crate::pages;
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
 use crate::planning::change::{self as plan_change, PlanFile, Refusals};
@@ -159,16 +160,16 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
         ));
     }
     text.push_str(&format!("committed {committed}\n"));
-    Ok(Answer {
-        text,
-        json: json!({
+    Ok(Answer::new(
+        pages::plain(&text),
+        json!({
             "repositories": repositories,
             "elaborations": walked.elaborations,
             "unplanned": walked.unplanned,
             "in_flight": walked.in_flight,
             "committed": committed,
         }),
-    })
+    ))
 }
 
 /// What a run proposed or wrote: the proposal, each change joined to a
@@ -629,7 +630,7 @@ fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
     text.push_str(&format!("committed {committed}\n"));
     let mut json = json!(written);
     json["committed"] = json!(committed);
-    Ok(Answer { text, json })
+    Ok(Answer::new(pages::plain(&text), json))
 }
 
 /// Commits `clashes` with what the run wrote before them, and `kept`, its
@@ -676,7 +677,7 @@ fn clashed(
     }
     let mut json = json!(clashed);
     json["committed"] = json!(committed);
-    Err(Refused::Clashes(Answer { text, json }))
+    Err(Refused::Clashes { words: text, json })
 }
 
 /// What version 3's commands read of the drive's store at once.
@@ -786,7 +787,11 @@ fn refused(planning: &Planning, refusals: Vec<String>) -> Refused {
     }
     let mut json = json!(refused);
     json["committed"] = json!(committed);
-    Refused::Goes(Answer { text, json }, 4)
+    Refused::Goes {
+        words: text,
+        json,
+        exit: 4,
+    }
 }
 
 /// What Boom gives of the drive's constitution and context map, and of each
@@ -1029,10 +1034,13 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let mut json = json!(found);
     json["next"] = json!(next.words());
     json["committed"] = json!(committed);
-    let answer = Answer { text, json };
     match next.exit() {
-        0 => Ok(answer),
-        exit => Err(Refused::Goes(answer, exit)),
+        0 => Ok(Answer::new(pages::plain(&text), json)),
+        exit => Err(Refused::Goes {
+            words: text,
+            json,
+            exit,
+        }),
     }
 }
 
@@ -1063,16 +1071,18 @@ pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
         )
     };
     let mut answer = match outcome {
-        Err(Refused::Clashes(clashed)) if has_clashed => {
-            return Err(Refused::Words(clashed.text));
+        Err(Refused::Clashes { words, .. }) if has_clashed => {
+            return Err(Refused::Words(words));
         }
         outcome => outcome?,
     };
-    let mut words = planned.words(super::WIDTH);
-    if next == Next::Propose && words.is_empty() {
-        words = "nothing is due and nothing changed: the plan stays as it is\n".to_owned();
+    let words = planned.page().or_else(|| {
+        let nothing = "nothing is due and nothing changed: the plan stays as it is";
+        (next == Next::Propose).then(|| pages::plain(nothing))
+    });
+    if let Some(words) = words {
+        answer.first(words);
     }
-    answer.text.insert_str(0, &words);
     answer.json["nothing_to_build"] = json!(planned.nothing_to_build());
     answer.json["planned"] = json!(planned);
     Ok(answer)
@@ -1213,6 +1223,7 @@ mod tests {
 
     use super::*;
     use crate::commands::printed;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, NOW};
     use crate::store::open::tests::build;
 
@@ -1360,10 +1371,11 @@ mod tests {
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 0, "{shown:?}");
             assert_eq!(
-                shown.stdout,
+                shown.stdout(),
                 format!(
-                    "asked 1 question of {ROLLWAY}\n\
-                     next elaboration of {TRUSTS}, run as research: {TRUST}\n\
+                    " asked 1 question of {ROLLWAY}\n \
+                     next elaboration of {TRUSTS}, run as research: How a drive trusts\n \
+                     an act\n \
                      committed .rollway-planning/questions.json\n"
                 )
             );
@@ -1401,7 +1413,7 @@ mod tests {
             let outcome = walk(&mut host, &file).await;
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 1);
-            assert!(shown.stderr.contains("`drive`"), "{}", shown.stderr);
+            assert!(flat(&shown.stderr).contains("`drive`"), "{}", shown.stderr);
             assert_eq!(made.get(), 0);
             assert_eq!(commits(&folder), 1);
             assert!(!folder.join(".rollway-planning").exists());
@@ -1563,8 +1575,12 @@ mod tests {
             host.place = Some("a/b".to_owned());
             let shown = printed(&walk(&mut host, &file).await, false);
             assert_eq!(shown.exit, 1);
-            assert!(shown.stderr.contains(FLUME_PLACE_ID), "{}", shown.stderr);
-            assert!(shown.stderr.contains("\"a/b\""), "{}", shown.stderr);
+            assert!(
+                flat(&shown.stderr).contains(FLUME_PLACE_ID),
+                "{}",
+                shown.stderr
+            );
+            assert!(flat(&shown.stderr).contains("\"a/b\""), "{}", shown.stderr);
             assert_eq!(made.get(), 0);
             assert_eq!(commits(&folder), 1);
 
@@ -1675,7 +1691,11 @@ mod tests {
             let (outcome, before) = two_goals(&kit, &folder).await;
             let shown = printed(&outcome, false);
             assert_eq!(shown.exit, 3, "{shown:?}");
-            assert!(shown.stderr.contains("bolt-differs"), "{}", shown.stderr);
+            assert!(
+                flat(&shown.stderr).contains("bolt-differs"),
+                "{}",
+                shown.stderr
+            );
             assert_eq!(commits(&folder), before + 1);
             assert_eq!(last_files(&folder), [".rollway-planning/clashes.json"]);
             let clashed = run_file(&folder, "clashes.json");
@@ -1706,7 +1726,7 @@ mod tests {
             assert_eq!(file["clashes"][0]["clash"], "bolt-differs");
             let path = ".rollway-planning/clashes.json";
             assert_eq!(last_files(&folder), [path]);
-            let value: Value = serde_json::from_str(&shown.stdout).unwrap();
+            let value: Value = serde_json::from_str(&shown.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({"error": {
@@ -1895,12 +1915,14 @@ mod tests {
             assert_eq!(standing.elaborations[0].subject, TRUST);
             assert_eq!(standing.elaborations[0].intents, [TRUSTS]);
             assert_eq!(
-                shown.stdout,
+                shown.stdout(),
                 format!(
-                    "proposal {} is made\n\
-                     bolt {bolt} is owned by {SAM}, from intent\n\
-                     the parts of proposal {} are set at change 0\n\
-                     next elaboration {} of {TRUSTS} waits, to run as research: {TRUST}\n\
+                    " proposal {} is made\n \
+                     bolt {bolt} is owned by {SAM},\n \
+                     from intent\n \
+                     the parts of proposal {} are set at change 0\n \
+                     next elaboration {} of {TRUSTS}\n \
+                     waits, to run as research: {TRUST}\n \
                      committed .rollway-planning/proposed.json\n",
                     proposal.proposal, proposal.proposal, standing.elaborations[0].elaboration
                 )

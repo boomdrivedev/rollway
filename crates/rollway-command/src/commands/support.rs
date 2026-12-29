@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_resident::kit::cloud::Cloud;
 use weir_resident::kit::{Answer, Kit, Scripted};
+use weir_terminal::{Look, Page};
 
-use super::{printed, Host, Refused, Vars, WIDTH};
+use super::{plain_look, printed, Host, Refused, Vars};
 use crate::drive::local;
 use crate::events::Event;
 use crate::ledger::given::{Given, ADA};
@@ -112,17 +113,101 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
+        priority: None,
         warn: Box::new(|_| ()),
-        width: WIDTH,
+        look: plain_look(),
+        tells: plain_look(),
     }
 }
 
-/// What `host` warns a person of from now on, each line with its end.
+/// `pages` in the plain look of 96 columns, as a file takes them.
+pub(crate) fn plain(pages: &[Page]) -> String {
+    pages
+        .iter()
+        .map(|page| page.render(&plain_look()))
+        .collect()
+}
+
+/// The codes of the look, each with the tag that stands for it in a snapshot.
+const TAGS: [(&str, &str); 7] = [
+    ("\x1b[0m", "</>"),
+    ("\x1b[1m", "<bold>"),
+    ("\x1b[2m", "<dim>"),
+    ("\x1b[31m", "<red>"),
+    ("\x1b[32m", "<green>"),
+    ("\x1b[33m", "<yellow>"),
+    ("\x1b[36m", "<cyan>"),
+];
+
+/// `pages` in color in a terminal of `width` columns, each code as its tag.
+/// It fails the test where a code is none of the look's.
+pub(crate) fn tagged(pages: &[Page], width: usize) -> String {
+    let look = Look::color(width);
+    let mut text: String = pages.iter().map(|page| page.render(&look)).collect();
+    for (code, tag) in TAGS {
+        text = text.replace(code, tag);
+    }
+    assert!(!text.contains('\x1b'), "{text:?}");
+    text
+}
+
+/// The words of `text`, a page in the plain look, on one line: with no space
+/// but one between two words, and no mark of a command that goes on.
+pub(crate) fn flat(text: &str) -> String {
+    let lines = text.lines().map(|line| line.trim_end_matches(" \\"));
+    let words: Vec<&str> = lines.flat_map(str::split_whitespace).collect();
+    words.join(" ")
+}
+
+/// The one record that `answer` prints, as it reads where no line breaks, or
+/// nothing where it has no page, of which a screen prints nothing.
+pub(crate) fn record(answer: &super::Answer) -> String {
+    if answer.pages.is_empty() {
+        return String::new();
+    }
+    let text = plain(&answer.pages);
+    let lines = text.lines().map(|line| line.trim_end_matches(" \\").trim());
+    let lines: Vec<&str> = lines.collect();
+    format!("{}\n", lines.join(" "))
+}
+
+/// Each of `said` as [`record`] gives it, one below the other.
+pub(crate) fn records(said: &[super::Answer]) -> String {
+    said.iter().map(record).collect()
+}
+
+/// Two answers are one where they print the same words and the same JSON.
+impl PartialEq for super::Answer {
+    fn eq(&self, other: &super::Answer) -> bool {
+        plain(&self.pages) == plain(&other.pages) && self.json == other.json
+    }
+}
+
+impl super::Answer {
+    /// Its pages in the plain look, as [`flat`] gives their words.
+    pub(crate) fn text(&self) -> String {
+        flat(&plain(&self.pages))
+    }
+}
+
+impl super::Printed {
+    /// What goes to standard output, its pages in the plain look.
+    pub(crate) fn stdout(&self) -> String {
+        match &self.stdout {
+            super::Stdout::Json(text) => text.clone(),
+            super::Stdout::Pages(pages) => plain(pages),
+        }
+    }
+}
+
+/// What `host` warns a person of from now on, each page as one line with its
+/// end.
 pub(crate) fn warned(host: &mut Host) -> Rc<RefCell<String>> {
     let warned = Rc::new(RefCell::new(String::new()));
     let kept = Rc::clone(&warned);
-    host.warn = Box::new(move |words| {
-        kept.borrow_mut().push_str(words);
+    host.warn = Box::new(move |page| {
+        kept.borrow_mut()
+            .push_str(&flat(&plain(std::slice::from_ref(page))));
         kept.borrow_mut().push('\n');
     });
     warned
@@ -204,7 +289,7 @@ pub(crate) fn kind<T>(outcome: Result<T, Refused>) -> (String, Value) {
     };
     let printed = printed(&Err(refused), true);
     assert_eq!(printed.exit, 1);
-    let mut value: Value = serde_json::from_str(&printed.stdout).unwrap();
+    let mut value: Value = serde_json::from_str(&printed.stdout()).unwrap();
     let error = &mut value["error"];
     (
         error["kind"].as_str().unwrap().to_owned(),

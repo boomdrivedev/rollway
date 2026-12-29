@@ -1,37 +1,32 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan, for each command that shows one. Its first
-//! line asks the person for their answer. Then comes a section for each
-//! repository with its bolts, each by its goal, their units and its
-//! units with no bolt, each unit marked with what the proposal does to it,
-//! and at last the proposal's id. A unit gives its title, two lines of its
-//! words at most, and its claims by name. The intents that the units serve
-//! stand above the repositories, each by its words and its version, and under
-//! a unit where it is not for each of them. What a unit's words say is missing
-//! stands above the unit, whole. Where the proposal changes the title or the
-//! first two sentences of a unit's words, it gives them as they were and as
-//! they are now, and it says what else it changes of the unit. A bolt says
-//! whether it is new. A bolt, and a unit with no bolt, says that it goes to
-//! main by itself, and a bolt whose policy is `manual` that it waits for the
-//! person. Under the question stands the member who wanted the plan, whose
-//! key signed the yes that put its intent in progress, where that is one
-//! known member. With several owners
-//! each part gives its owner, who wanted it, its state, and its answer's
-//! notes.
+//! line asks the person for their answer, with the points that it adds and why
+//! beside it. The intents that the units serve stand under it, whole. Then
+//! comes a section for each repository by its name, with its bolts, each by its
+//! goal, the units of each, what goes to main by itself, and the units with no
+//! bolt. A unit has a number, counted through the sheet, by which another says
+//! that it comes after it. What it lacks stands above its title, whole. Under
+//! the title it gives two lines of its words at most, what else the proposal
+//! changes of it, and its rules by name. One that the proposal changes, moves or drops says so in the
+//! place of its kind and its points. Above the intents stands the member who
+//! wanted the plan, whose key signed the yes that put its intent in progress,
+//! where that is one known member. With several owners each part gives its
+//! owner, who wanted it, its state, and its answer's notes. The sheet of a
+//! proposal that waits ends with how the person answers it, and how they answer
+//! it otherwise.
 //!
-//! The full sheet gives what that leaves out: every word, each claim's
+//! The full sheet gives what that leaves out: every word, those that the plan
+//! holds of a unit that the proposal changes among them, each claim's
 //! version and statement, the ids and names, who made the proposal and why
 //! it is due, each bolt's owner, each part with its newest answer, the
 //! changes in order, and the answer. Neither draws a line that says
 //! nothing, and the JSON gives each field. Both give the acts on the
 //! proposal that the store passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
+//! a-decision-reads-as-a-question;
 //! work-takes-the-owner-of-the-intent-it-comes-from;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
-//!
-//! `+` marks a unit that the proposal adds, `~` one that it changes, `>`
-//! one that it moves, naming the bolt that the plan holds it in, and `-`
-//! one that it drops.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,12 +37,14 @@ use rollway_rules::{
     ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
 };
 use serde_json::{json, Value};
+use weir_terminal::{Command, Heading, Item, Page, State, Weight};
 
 use crate::boom;
 use crate::commands::plan::{owner_json, owner_words};
 use crate::commands::{next_command, Answer, Host};
 use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::{Ledger, Told};
+use crate::pages::{self, labelled};
 use crate::passed;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
@@ -119,28 +116,118 @@ impl Statements {
 
 /// How a sheet is drawn.
 pub struct Look<'a> {
-    /// How many columns wide its lines are.
-    pub width: usize,
+    /// The look that lays it out, by which it finds what two lines hold.
+    pub terminal: weir_terminal::Look,
     /// Whether it gives every word, the ids, the versions and all else that
     /// the short one leaves out.
     pub full: bool,
-    /// The command that gives every word.
-    pub every: String,
+    /// The commands of the sheet's end.
+    pub commands: Commands,
     /// The answer that the person is about to sign, and the owner of the
     /// part that it answers; none where the sheet is only shown.
     pub answering: Option<(Given, Option<&'a str>)>,
+    /// Whether the key that signs asks for a touch, before which the person
+    /// can still leave. A plain SSH key signs at once.
+    pub asks_touch: bool,
 }
 
-impl Look<'_> {
-    /// The look of the sheet of the proposal `id` on `host`, `full` or not,
-    /// which is only shown.
-    pub fn of(host: &Host, id: &str, full: bool) -> Self {
-        Look {
-            width: host.width,
-            full,
-            every: next_command(host, &format!("rollway show {id} --full")),
-            answering: None,
+/// The commands on one proposal, each with its drive where that has to be
+/// named, and with the proposal and its part only where the command needs them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commands {
+    /// Gives every word.
+    every: String,
+    approve: String,
+    send_back: String,
+    drop: String,
+}
+
+impl Commands {
+    /// The commands on the proposal `id` of `standing`, of which the person
+    /// answers the part of `owner`, or none. `on_drive` puts the drive into a
+    /// command.
+    fn of(
+        standing: &Standing,
+        id: &str,
+        owner: Option<Option<&str>>,
+        on_drive: &dyn Fn(&str) -> String,
+    ) -> Commands {
+        let named = start_of(standing, id).map(|start| format!(" {start}"));
+        let named = named.unwrap_or_default();
+        let last = standing.proposal(id).map(Proposal::last_change);
+        let parts = last.and_then(|last| standing.part_standings(id, last));
+        let parts = parts.filter(|parts| parts.len() > 1).unwrap_or_default();
+        let mut waiting = parts
+            .iter()
+            .filter(|part| part.state == PartState::Waiting)
+            .map(|part| part.part.owner.as_deref().unwrap_or("none"));
+        let part = match (owner, waiting.next(), waiting.next()) {
+            _ if parts.is_empty() => String::new(),
+            (Some(owner), _, _) => format!(" --part {}", owner.unwrap_or("none")),
+            (None, Some(one), None) => format!(" --part {one}"),
+            _ => " --part <member>".to_owned(),
+        };
+        let answer = |verb: &str| on_drive(&format!("rollway {verb}{named}{part}"));
+        Commands {
+            every: on_drive(&format!("rollway show{named} --full")),
+            approve: answer("approve"),
+            send_back: answer("send-back"),
+            drop: answer("drop"),
         }
+    }
+}
+
+/// The start of the proposal `id` of `standing` that a command names it by,
+/// of 4 digits or more, or none where it is the one that waits, which a
+/// command takes by itself.
+pub(crate) fn start_of<'a>(standing: &Standing, id: &'a str) -> Option<&'a str> {
+    let proposals = &standing.proposals;
+    let mut waiting = proposals.iter().filter(|each| each.waits());
+    if let (Some(one), None) = (waiting.next(), waiting.next()) {
+        if one.proposal == id {
+            return None;
+        }
+    }
+    let names_it = |start: &&str| {
+        let mut named = proposals.iter();
+        !named.any(|other| other.proposal != id && other.proposal.starts_with(start))
+    };
+    let mut starts = (4..id.len()).filter_map(|end| id.get(..end));
+    Some(starts.find(names_it).unwrap_or(id))
+}
+
+impl<'a> Look<'a> {
+    /// The look of the sheet of the proposal `id` of `standing` on `host`,
+    /// `full` or not, for the answer `answering`, or only shown.
+    pub fn of(
+        host: &Host,
+        standing: &Standing,
+        id: &str,
+        full: bool,
+        answering: Option<(Given, Option<&'a str>)>,
+    ) -> Self {
+        let owner = answering.map(|(_, owner)| owner);
+        let on_drive = |command: &str| next_command(host, command);
+        Look {
+            terminal: host.look,
+            full,
+            commands: Commands::of(standing, id, owner, &on_drive),
+            answering,
+            asks_touch: true,
+        }
+    }
+}
+
+/// The name of `repository`, `<owner>/<name>`, with no owner, but where
+/// another of `all` shares it.
+pub(crate) fn short<'a>(repository: &'a str, all: &[impl AsRef<str>]) -> &'a str {
+    let name = |of: &str| of.rsplit('/').next().unwrap_or_default().to_owned();
+    let own = name(repository);
+    let same = all.iter().filter(|other| name(other.as_ref()) == own);
+    if same.count() > 1 {
+        repository
+    } else {
+        repository.rsplit('/').next().unwrap_or(repository)
     }
 }
 
@@ -222,40 +309,47 @@ fn question(units: &[ProposedUnit], given: Given) -> String {
     }
 }
 
+/// What the sheet of `proposal` of `standing`, which waits, asks of the
+/// person.
+pub(crate) fn asked_of(standing: &Standing, proposal: &Proposal) -> String {
+    let proposed = standing.proposed(&proposal.proposal, proposal.last_change());
+    let units = proposed.map(|proposed| proposed.units).unwrap_or_default();
+    question(&units, Given::Approved)
+}
+
 /// The first line of the sheet of `proposal`, read as `proposed`: what is
 /// asked of the person, by `answering`, the answer that they are about to
-/// sign, where there is one; of an answered proposal, how it was answered.
-/// Where they answer one of several `parts`, the question is of that part,
-/// and a second line says whose it is, with its units.
-fn head(
+/// sign, where there is one, with the units that it is of; of an answered
+/// proposal, how it was answered. Where they answer one of several `parts`, the
+/// question is of that part, and a second line says whose it is, with its
+/// units.
+fn head<'a>(
     proposal: &Proposal,
-    proposed: &Proposed,
-    parts: &[PartStanding],
+    proposed: &'a Proposed,
+    parts: &'a [PartStanding],
     answering: Option<(Given, Option<&str>)>,
-) -> String {
+) -> (String, Option<String>, &'a [ProposedUnit]) {
     let place = format!("in {}", counted(proposal.repositories.len(), "repository"));
     let units = counted(proposed.units.len(), "unit");
+    let answered = |how: &str| (format!("{how}: {units} {place}."), None, &[][..]);
     match proposal.state {
         ProposalState::Waiting => {}
-        ProposalState::Approved => return format!("Approved: {units} {place}."),
-        ProposalState::SentBack => return format!("Sent back: {units} {place}."),
-        ProposalState::Dropped => return format!("Dropped: {units} {place}."),
+        ProposalState::Approved => return answered("Approved"),
+        ProposalState::SentBack => return answered("Sent back"),
+        ProposalState::Dropped => return answered("Dropped"),
     }
     let (given, owner) = answering.unwrap_or((Given::Approved, None));
-    let answered = parts
+    let of = parts
         .iter()
         .find(|part| part.part.owner.as_deref() == owner)
         .filter(|_| answering.is_some() && parts.len() > 1);
-    let Some(PartStanding { part, .. }) = answered else {
-        return question(&proposed.units, given);
+    let Some(PartStanding { part, .. }) = of else {
+        return (question(&proposed.units, given), None, &proposed.units);
     };
     let named: Vec<String> = part.units.iter().map(unit_title).collect();
     let whose = crate::commands::answer::part_words(owner);
-    format!(
-        "{}\nyou answer {whose}: {}",
-        question(&part.units, given),
-        listing(&named)
-    )
+    let whose = format!("you answer {whose}: {}", listing(&named));
+    (question(&part.units, given), Some(whose), &part.units)
 }
 
 /// Why a proposal is due, in words.
@@ -290,10 +384,29 @@ fn lacks(reason: &Reason) -> Option<&str> {
     reason.link.as_deref()?.strip_prefix(MISSING_FOR)
 }
 
-/// Why the plan is asked for, in plain words, on the sheet's one line; none
-/// where no reason is given. A claim stands by its name, with its version
-/// where `full`.
-fn why(reasons: &[Reason], full: bool) -> Option<String> {
+/// Why the plan is asked for, as the words beside its question; none where no
+/// reason is given.
+fn because(reasons: &[Reason]) -> Option<String> {
+    let mut said: Vec<String> = Vec::new();
+    for reason in reasons.iter().filter(|reason| lacks(reason).is_none()) {
+        let words = match reason.why.as_str() {
+            "asked" => "you asked".to_owned(),
+            "not-holding" => "a claim does not hold yet".to_owned(),
+            "signal" => "a signal came in".to_owned(),
+            "proposal-back" => "a proposal came back".to_owned(),
+            "unit-back" => "a unit came back".to_owned(),
+            other => title(other),
+        };
+        if !said.contains(&words) {
+            said.push(words);
+        }
+    }
+    (!said.is_empty()).then(|| format!("because {}", listing(&said)))
+}
+
+/// Why the plan is asked for, on the full sheet's one line, each reason with
+/// its link; none where no reason is given.
+fn why(reasons: &[Reason]) -> Option<String> {
     let said = |reason: &Reason| {
         let words = match reason.why.as_str() {
             "asked" => "it was asked for".to_owned(),
@@ -304,8 +417,7 @@ fn why(reasons: &[Reason], full: bool) -> Option<String> {
             other => title(other),
         };
         match &reason.link {
-            Some(link) if full => format!("{words}, {link}"),
-            Some(link) => format!("{words}, {}", unversioned(link)),
+            Some(link) => format!("{words}, {link}"),
             None => words,
         }
     };
@@ -328,19 +440,16 @@ fn served(proposed: &Proposed, purposes: &BTreeMap<&str, Purpose>) -> Vec<Served
     all
 }
 
-/// What `intent` says the work is for, under `indent`: its words, and under
-/// them its version, by which a person finds it in Boom.
-fn purpose_line(indent: &str, intent: &Served, look: &Look<'_>) -> String {
-    let cited = if look.full {
-        intent.cited()
-    } else {
-        intent.intent.clone()
-    };
+/// What `intent` says the work is for: its words, whole, and under them on the
+/// full sheet its version, by which a person finds it in Boom.
+fn purpose_line(intent: &Served, look: &Look<'_>) -> String {
     let words = match &intent.words {
-        Some(words) => format!("{}\n{cited}", words.trim()),
-        None => format!("the intent {cited}"),
+        Some(words) if look.full => format!("{}\n{}", words.trim(), intent.cited()),
+        Some(words) => words.trim().to_owned(),
+        None if look.full => format!("the intent {}", intent.cited()),
+        None => format!("the intent {}", intent.intent),
     };
-    under(&format!("{indent}for: "), &shown(&words), look.width)
+    labelled("for: ", &words)
 }
 
 /// Why a proposal is due, as JSON.
@@ -372,13 +481,27 @@ pub fn drawn(
     let plan = &standing.plan;
     let (_, state_json) = state_words(proposal.state);
     let shown_parts = parts_shown(standing, proposal).map(|(_, parts)| parts);
-    let asked = head(
+    let (question, whose, asked) = head(
         proposal,
         &proposed,
         shown_parts.as_deref().unwrap_or_default(),
         look.answering,
     );
-    let mut text = under("", &asked, look.width);
+    let added = asked.iter().filter(|unit| unit.does == Does::Add);
+    let points = added.map(|unit| unit.points as usize).reduce(|a, b| a + b);
+    let points = points.map(|points| counted(points, "point"));
+    let because = because(&columns.reasons);
+    let mut page = Page::new();
+    let heading = Heading::new(question);
+    page.push(match &points {
+        Some(points) => {
+            let note = [Some(points), because.as_ref()].into_iter().flatten();
+            let note: Vec<&str> = note.map(String::as_str).collect();
+            heading.note(note.join(", "))
+        }
+        None => heading,
+    });
+    let mut text = whose.map(|whose| format!("{whose}\n")).unwrap_or_default();
     if look.full {
         let by = columns
             .place
@@ -391,9 +514,11 @@ pub fn drawn(
             None if columns.place.is_some() => text.push_str(&format!("made by {by}\n")),
             _ => {}
         }
-    }
-    if let Some(why) = why(&columns.reasons, look.full) {
-        text.push_str(&under("why: ", &shown(&why), look.width));
+        if let Some(why) = why(&columns.reasons) {
+            text.push_str(&labelled("why: ", &why));
+        }
+    } else if let (None, Some(because)) = (&points, &because) {
+        text.push_str(&format!("{because}\n"));
     }
     let purposes: BTreeMap<&str, Purpose> = proposed
         .units
@@ -407,13 +532,14 @@ pub fn drawn(
     let serves = served(&proposed, &purposes);
     let owners = standing.owners_of(id, &statements.intents.of_claims(), &statements.owners)?;
     if let Some(owner) = &owners.owner {
-        text.push_str(&under("wanted by: ", owner, look.width));
+        text.push_str(&labelled("wanted by: ", owner));
     }
     for intent in &serves {
-        text.push_str(&purpose_line("", intent, look));
+        text.push_str(&purpose_line(intent, look));
     }
+    put(&mut page, &text);
     for lacks in columns.reasons.iter().filter_map(lacks) {
-        text.push_str(&under("! missing for ", &shown(lacks), look.width));
+        page.push(Item::new(State::Waits, format!("missing for {lacks}")));
     }
     let mut drawing = Drawing {
         proposed: &proposed,
@@ -425,62 +551,27 @@ pub fn drawn(
             .values()
             .all(|purpose| purpose.intents.len() == serves.len()),
         look,
-        column: proposed
-            .units
-            .iter()
-            .map(|unit| {
-                let indent = if unit.bolt.is_some() { 6 } else { 4 };
-                let ends = indent + unit_title(unit).chars().count();
-                (ends, ends + 3 + kind_words(unit).chars().count())
-            })
-            // A title too long to stand beside its kind sets no column.
-            .filter(|(_, whole)| *whole <= look.width)
-            .map(|(ends, _)| ends)
-            .max()
-            .unwrap_or_default(),
+        numbers: numbers(proposal, &proposed),
         cut: false,
     };
 
     let mut sections = Vec::new();
     for repository in &proposal.repositories {
-        text.push_str(&format!("\n{repository}\n"));
+        page.blank();
+        page.push(Heading::new(short(repository, &proposal.repositories)));
         let mut bolts = Vec::new();
-        for shown in bolts_of(&proposed, repository) {
-            let is_new = shown.is == BoltIs::New;
-            let units: Vec<&ProposedUnit> = proposed
-                .units
-                .iter()
-                .filter(|unit| {
-                    unit.repository == *repository && unit.bolt.as_ref() == Some(&shown.bolt)
-                })
-                .collect();
-            let goal = if shown.goal.is_empty() {
-                title(&shown.name)
-            } else {
-                shown.goal.clone()
-            };
-            text.push_str(&under("  ", &goal, look.width));
-            if look.full {
-                let made = if is_new { "new" } else { "open" };
-                let named = format!("{}, {made}, {}", shown.name, shown.bolt);
-                text.push_str(&under("    bolt: ", &named, look.width));
-                if standing.owner(&shown.bolt).is_some() {
-                    let owner = owner_words(standing, &shown.bolt, repository);
-                    text.push_str(&under("    ", &owner, look.width));
-                }
-            } else {
-                let made = if is_new { "new" } else { "open already" };
-                text.push_str(&format!("    {made}\n"));
+        for (at, shown) in bolts_of(&proposed, repository).enumerate() {
+            let units = units_in(&proposed, repository, Some(&shown.bolt));
+            if at > 0 {
+                page.blank();
             }
-            let held = plan.bolt(&shown.bolt);
-            if held.and_then(|bolt| bolt.policy) == Some(Policy::Manual) {
-                text.push_str("    Needs approval.\n");
-            } else {
-                text.push_str(&under("    ", BY_ITSELF, look.width));
-            }
+            drawing.bolt(&mut page, standing, repository, shown);
             for unit in &units {
-                text.push_str(&drawing.unit("    ", unit));
+                page.blank();
+                drawing.unit(&mut page, unit);
             }
+            page.blank();
+            put(&mut page, &goes_to_main(plan, shown, &units));
             for to in &shown.moves {
                 let moves = if to.units.len() == 1 { "moves" } else { "move" };
                 let to_bolt = to
@@ -488,26 +579,25 @@ pub fn drawn(
                     .as_deref()
                     .map_or_else(|| "no bolt".to_owned(), title);
                 let line = format!("{} {moves} to {to_bolt}", counted(to.units.len(), "unit"));
-                text.push_str(&under("    ", &line, look.width));
+                put(&mut page, &line);
             }
             bolts.push(json!({
                 "bolt": shown.bolt,
                 "name": shown.name,
                 "goal": shown.goal,
-                "new": is_new,
+                "new": shown.is == BoltIs::New,
                 "owner": owner_json(standing, &shown.bolt),
                 "units": units_json(&proposed, plan, &purposes, &units),
             }));
         }
-        let no_bolt: Vec<&ProposedUnit> = proposed
-            .units
-            .iter()
-            .filter(|unit| unit.repository == *repository && unit.bolt.is_none())
-            .collect();
-        for unit in &no_bolt {
-            text.push_str(&drawing.unit("  ", unit));
+        let no_bolt = units_in(&proposed, repository, None);
+        for (at, unit) in no_bolt.iter().enumerate() {
+            if at > 0 || !bolts.is_empty() {
+                page.blank();
+            }
+            drawing.unit(&mut page, unit);
             if unit.does != Does::Drop {
-                text.push_str(&under("      ", BY_ITSELF, look.width));
+                pages::add(&mut page, Weight::Plain, NUMBER, GOES_ALONE);
             }
         }
         sections.push(json!({
@@ -517,6 +607,7 @@ pub fn drawn(
         }));
     }
 
+    let mut text = String::new();
     if let (Some(why), true) = (&statements.unsaid, look.full) {
         text.push_str(&format!("\nboom gave no statement of some claims: {why}\n"));
     }
@@ -552,11 +643,7 @@ pub fn drawn(
         text.push_str("\nchanges:\n");
         for change in &proposal.changes {
             let written = serde_json::to_string(&change.change).unwrap_or_default();
-            text.push_str(&under(
-                &format!("  {}   ", change.number),
-                &written,
-                look.width,
-            ));
+            text.push_str(&labelled(&format!("  {}   ", change.number), &written));
         }
     }
     let changes: Vec<Value> = proposal
@@ -572,23 +659,14 @@ pub fn drawn(
         }
         json
     });
-    let section = passed::section(over, Some(plan), client);
-    if look.full || over.is_empty() {
-        text.push_str(&section.text);
+    put(&mut page, &text);
+    let section = if look.full {
+        passed::section(over, Some(plan), client)
     } else {
         // A number of the log is for the full sheet.
-        text.push_str("\npassed over\n");
-        for act in over {
-            let act = passed::unnumbered(act, Some(plan), client);
-            text.push_str(&format!("  {act}"));
-        }
-    }
-    text.push('\n');
-    if drawing.cut {
-        text.push_str(&under("", MORE, look.width));
-        text.push_str(&format!("  {}\n\n", look.every));
-    }
-    text.push_str(&format!("{id}\n"));
+        passed::unnumbered(over, Some(plan), client)
+    };
+    let end = ending(proposal, look, drawing.cut);
     let mut json = json!({
         "proposal": id,
         "state": state_json,
@@ -612,18 +690,104 @@ pub fn drawn(
         json["parts"] = json!(parts);
     }
     Some(Answer {
-        text: shown(&text),
+        pages: vec![page, section.page, end],
         json,
+        record: None,
     })
 }
 
-/// What a bolt or a unit with no bolt does once its yes is given, where
-/// nothing of it waits for a person.
+/// Adds the lines of `text`, words to read, to `page`.
+fn put(page: &mut Page, text: &str) {
+    pages::add(page, Weight::Plain, 0, text);
+}
+
+/// What a unit that a person starts themselves does once its yes is given.
 pub(crate) const BY_ITSELF: &str = "Goes to main by itself once its checks pass.";
 
-/// What stands over the command that prints every word, on a sheet that
+/// What a unit with no bolt does once its yes is given.
+const GOES_ALONE: &str = "Goes to main by itself when it has passed its checks.";
+
+/// What `shown` does once its yes is given, by the units `units` that the
+/// sheet gives it: it goes to main by itself, or needs an approval first.
+fn goes_to_main(plan: &Plan, shown: &BoltChange, units: &[&ProposedUnit]) -> String {
+    let held = plan.bolt(&shown.bolt);
+    if held.and_then(|bolt| bolt.policy) == Some(Policy::Manual) {
+        return "The bolt needs approval.".to_owned();
+    }
+    let count = units.iter().filter(|unit| unit.does != Does::Drop).count();
+    let when = when_passed(count, shown.is == BoltIs::New);
+    format!("The bolt goes to main by itself when {when}.")
+}
+
+/// That each of the `count` units of a bolt has passed its checks. An open
+/// bolt can hold others, so of one that is not `new` no number is said.
+fn when_passed(count: usize, new: bool) -> String {
+    const WORDS: [&str; 8] = [
+        "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    match count {
+        1 if new => "its unit has passed its checks".to_owned(),
+        2 if new => "both have passed their checks".to_owned(),
+        3.. if new => {
+            let word = WORDS.get(count - 3).map(|word| (*word).to_owned());
+            let word = word.unwrap_or_else(|| count.to_string());
+            format!("all {word} have passed their checks")
+        }
+        _ => "each of its units has passed its checks".to_owned(),
+    }
+}
+
+/// The end of the sheet of `proposal`: how the person gives the answer that
+/// they are about to sign, or where it is only shown the yes, the command
+/// that gives every word where some are `cut`, and the other answers. Of an
+/// answered proposal the command of every word alone, and on the full sheet
+/// the id.
+fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool) -> Page {
+    let commands = &look.commands;
+    let mut end = Page::new();
+    if proposal.waits() {
+        end.blank();
+        let answers = match look.answering {
+            None => {
+                let approve = format!("Approve it with your key: {}", commands.approve);
+                end.push(Item::new(State::Waits, approve).bold());
+                [&commands.send_back, &commands.drop]
+            }
+            Some((given, _)) => {
+                let (does, others) = match given {
+                    Given::Approved => ("approve", [&commands.send_back, &commands.drop]),
+                    Given::SentBack => ("send it back", [&commands.approve, &commands.drop]),
+                    Given::Dropped => ("drop it", [&commands.approve, &commands.send_back]),
+                };
+                if look.asks_touch {
+                    let touch = format!("Touch your key to {does}.");
+                    end.push(Item::new(State::Waits, touch).bold());
+                    let leaves = "Ctrl-C leaves, and nothing changes.";
+                    pages::add(&mut end, Weight::Dim, 2, leaves);
+                }
+                others
+            }
+        };
+        if cut {
+            end.push(Command::new(EVERY, pages::pieces(&commands.every)).inset(2));
+        }
+        let [one, other] = answers;
+        let one = Command::new("Not like this: ", pages::pieces(one));
+        end.push(pages::or(one, " or ", other).inset(2));
+    } else if cut {
+        end.blank();
+        end.push(Command::new(EVERY, pages::pieces(&commands.every)));
+    }
+    if look.full {
+        end.blank();
+        pages::add(&mut end, Weight::Dim, 0, &proposal.proposal);
+    }
+    end
+}
+
+/// What stands before the command that prints every word, on a sheet that
 /// leaves some out, a rule's statement among them.
-const MORE: &str = "The agents get more words than are shown here. To read them all:";
+const EVERY: &str = "Every word that the agents get: ";
 
 /// Whether the short sheet gives `answer`: it has notes.
 fn tells(answer: &Signed) -> bool {
@@ -656,7 +820,7 @@ fn part_of(
     look: &Look<'_>,
     several: bool,
 ) -> (String, Value) {
-    let (width, full) = (look.width, look.full);
+    let full = look.full;
     let owner = part.part.owner.as_deref();
     let (state, state_json) = part_state_words(part.state);
     let bolts: Vec<String> = part
@@ -683,7 +847,7 @@ fn part_of(
     );
     let wanted_by = of.and_then(|of| of.owner.as_deref());
     if let (Some(member), true) = (wanted_by, several) {
-        text.push_str(&under("    wanted by: ", member, width));
+        text.push_str(&labelled("    wanted by: ", member));
     }
     for (label, items) in [
         ("intents", &part.part.intents),
@@ -693,7 +857,7 @@ fn part_of(
         if !full && (label != "units" || !several) {
             continue;
         }
-        text.push_str(&under(&format!("    {label}: "), &items.join(", "), width));
+        text.push_str(&labelled(&format!("    {label}: "), &items.join(", ")));
     }
     let answer = part.answer.as_ref().map(|answer| {
         let (word, _) = answer_word(answer.answer);
@@ -723,7 +887,7 @@ fn part_of(
         if let Some(signed) = logged {
             let Signed { args, key, .. } = signed;
             let notes = args["notes"].as_str().unwrap_or_default();
-            text.push_str(&under("    notes: ", notes, width));
+            text.push_str(&labelled("    notes: ", notes));
             if full {
                 text.push_str(&signed_by("    ", signed));
             }
@@ -758,19 +922,23 @@ fn answer_word(answer: Given) -> (&'static str, &'static str) {
 /// lines, why no answer counts on the drive now and from when the ledger is,
 /// and in its JSON as `unread_ledger` and `ledger_as_last_read`; as it is
 /// where the ledger was read just now, and to its end.
-pub fn with_ledger(mut sheet: Answer, told: &Told, width: usize) -> Answer {
-    sheet.text.insert_str(0, &ledger_lines(told, width));
+pub fn with_ledger(mut sheet: Answer, told: &Told) -> Answer {
+    if let Some(page) = ledger_page(told) {
+        sheet.first(page);
+    }
     told.put(&mut sheet.json);
     sheet
 }
 
-/// What a member is told of the drive's ledger, each on a line of its own that
-/// begins with `!`.
-pub fn ledger_lines(told: &Told, width: usize) -> String {
-    let lines = told.lines().into_iter();
-    lines
-        .map(|line| under("! ", &shown(&line), width))
-        .collect()
+/// What a member is told of the drive's ledger, each as a line that waits for
+/// them; none where the ledger was read just now, and to its end.
+pub fn ledger_page(told: &Told) -> Option<Page> {
+    let lines = told.lines();
+    let mut page = Page::new();
+    for line in &lines {
+        page.push(Item::new(State::Waits, shown(line)));
+    }
+    (!lines.is_empty()).then_some(page)
 }
 
 /// The sheet of the proposal `id` that the store never took: its id marked
@@ -779,14 +947,17 @@ pub fn ledger_lines(told: &Told, width: usize) -> String {
 /// (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 pub fn never_taken(id: &str, over: &[PassedOver], plan: &Plan, client: &str) -> Answer {
     let section = passed::section(over, Some(plan), client);
-    Answer {
-        text: format!("proposal {id}   passed over, never taken\n{}", section.text),
-        json: json!({
+    let words = format!("proposal {id}   passed over, never taken");
+    let mut answer = Answer::new(
+        pages::plain(&words),
+        json!({
             "proposal": id,
             "state": "passed-over",
             "passed_over": section.json,
         }),
-    }
+    );
+    answer.then(section.page);
+    answer
 }
 
 /// The line of the full sheet that names the key of an answer, which the
@@ -823,7 +994,7 @@ fn answer_of(signed: &Signed, look: &Look<'_>) -> (String, Value) {
     let text = format!(
         "answer: {}{reading}\n{}{by}",
         answer.replace('-', " "),
-        under("notes: ", notes, look.width)
+        labelled("notes: ", notes)
     );
     let json = json!({
         "answer": answer,
@@ -871,14 +1042,14 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
         format!("   parts: {}", parts_text.join(", "))
     };
     let text = format!(
-        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}{parts_words}\n",
+        "{}   {state}   {}   adds {adds}, changes {changes}, moves {moves}, drops {drops}   due: {}{parts_words}",
         proposal.proposal,
         proposal.repositories.join(", "),
         due(&columns.reasons)
     );
-    Answer {
-        text,
-        json: json!({
+    Answer::new(
+        pages::plain(&text),
+        json!({
             "proposal": proposal.proposal,
             "state": state_json,
             "repositories": proposal.repositories,
@@ -889,7 +1060,7 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
             "reasons": reasons_json(&columns.reasons),
             "parts": parts_json,
         }),
-    }
+    )
 }
 
 /// Each bolt of `repository` that the sheet shows: those that the
@@ -905,6 +1076,32 @@ fn bolts_of<'a>(
     };
     let bolts = proposed.bolt_changes.iter();
     bolts.filter(move |bolt| bolt.repository == repository && is_shown(&bolt.bolt))
+}
+
+/// The units of `proposed` in `repository` that are in `bolt`, or in none, in
+/// its order.
+fn units_in<'a>(
+    proposed: &'a Proposed,
+    repository: &str,
+    bolt: Option<&String>,
+) -> Vec<&'a ProposedUnit> {
+    let units = proposed.units.iter();
+    let units = units.filter(|unit| unit.repository == repository && unit.bolt.as_ref() == bolt);
+    units.collect()
+}
+
+/// The number of each unit of the sheet of `proposal`, by its id, in the
+/// order in which the sheet gives them.
+fn numbers(proposal: &Proposal, proposed: &Proposed) -> BTreeMap<String, usize> {
+    let mut numbers = BTreeMap::new();
+    for repository in &proposal.repositories {
+        let bolts = bolts_of(proposed, repository);
+        let bolts = bolts.map(|shown| Some(&shown.bolt)).chain([None]);
+        for unit in bolts.flat_map(|bolt| units_in(proposed, repository, bolt)) {
+            numbers.insert(unit.id.clone(), numbers.len() + 1);
+        }
+    }
+    numbers
 }
 
 /// The name of the unit `id`, as the proposal or the plan holds it, else
@@ -930,9 +1127,16 @@ fn moved_from<'a>(proposed: &'a Proposed, unit: &ProposedUnit) -> Option<&'a Cam
     proposed.unit_change(&unit.id)?.from.as_ref()
 }
 
-/// What the proposal changes of a unit, in words; none where it does not
-/// change it or nothing says how the plan held it.
+/// What the proposal changes of a unit, in words, its words and its points
+/// among them; none where it does not change it or nothing says how the plan
+/// held it.
 fn changed(proposed: &Proposed, unit: &ProposedUnit) -> Vec<String> {
+    changed_but(proposed, unit, false)
+}
+
+/// The same, where `short` with neither its words nor its points, which the
+/// short sheet says in places of their own.
+fn changed_but(proposed: &Proposed, unit: &ProposedUnit, short: bool) -> Vec<String> {
     let held = before(proposed, unit).filter(|_| unit.does == Does::Change);
     let Some(held) = held else {
         return Vec::new();
@@ -969,7 +1173,7 @@ fn changed(proposed: &Proposed, unit: &ProposedUnit) -> Vec<String> {
         said.push(format!("it keeps the new version of {}", listing(&newer)));
     }
     let (was, is) = (missing(&held.words), missing(&unit.words));
-    if was.1.trim() != is.1.trim() {
+    if was.1.trim() != is.1.trim() && !short {
         said.push("its words are new".to_owned());
     }
     if is.0.iter().any(|thing| !was.0.contains(thing)) {
@@ -980,23 +1184,13 @@ fn changed(proposed: &Proposed, unit: &ProposedUnit) -> Vec<String> {
     if held.kind != unit.kind {
         said.push(format!("it was a {}", held.kind));
     }
-    if held.points != unit.points {
+    if held.points != unit.points && !short {
         said.push(format!("it had {}", counted(held.points as usize, "point")));
     }
     if held.waits != unit.waits {
         said.push("it comes after other work".to_owned());
     }
     said
-}
-
-/// The mark of what the proposal does to a unit.
-fn mark(does: Does) -> &'static str {
-    match does {
-        Does::Add => "+",
-        Does::Change => "~",
-        Does::Move => ">",
-        Does::Drop => "-",
-    }
 }
 
 /// A name in plain words.
@@ -1044,99 +1238,36 @@ fn title_by_id(proposed: &Proposed, plan: &Plan, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-/// `words` after `lead`, broken between two words where a line would pass
-/// `width` columns, each line under the start of the first and its own
-/// indent. A word longer than a line stands whole on its own.
-pub(crate) fn under(lead: &str, words: &str, width: usize) -> String {
-    let indent = " ".repeat(lead.chars().count());
-    let mut lead = lead;
-    let mut text = String::new();
-    for line in words.lines() {
-        let own = &line[..line.len() - line.trim_start().len()];
-        let mut rest = line.trim();
-        loop {
-            let room = width.saturating_sub(indent.len() + own.chars().count());
-            // Where the character past the room starts, if the rest passes it.
-            let piece = match rest.char_indices().nth(room) {
-                None => rest,
-                Some((past, next)) => {
-                    let fits = if next.is_whitespace() {
-                        Some(past)
-                    } else {
-                        rest[..past].rfind(char::is_whitespace)
-                    };
-                    let end = fits.or_else(|| rest.find(char::is_whitespace));
-                    &rest[..end.unwrap_or(rest.len())]
-                }
-            };
-            text.push_str(format!("{lead}{own}{}", piece.trim_end()).trim_end());
-            text.push('\n');
-            lead = &indent;
-            rest = rest[piece.len()..].trim_start();
-            if rest.is_empty() {
-                break;
+/// The first two lines that `look` makes of `text` at `inset`, blank lines
+/// aside, the second ending with `...` where there is more; none where there is
+/// no more.
+pub(crate) fn first_two(text: &str, inset: usize, look: &weir_terminal::Look) -> Option<String> {
+    let rows = |text: &str| -> Vec<String> {
+        let mut page = Page::new();
+        pages::add(&mut page, Weight::Plain, inset, text);
+        let rows = page.render(look);
+        // The look leaves the first column of a page empty.
+        let rows = rows.lines().filter(|row| !row.trim().is_empty());
+        rows.map(|row| row[1 + inset..].to_owned()).collect()
+    };
+    let all = rows(text);
+    let [first, second, _, ..] = &all[..] else {
+        return None;
+    };
+    let mut kept = second.as_str();
+    loop {
+        let ended = format!("{}...", kept.trim_end_matches(['.', ',', ';', ':']));
+        match kept.rsplit_once(char::is_whitespace) {
+            Some((less, _)) if !less.trim().is_empty() && rows(&ended).len() > 1 => {
+                kept = less.trim_end();
             }
+            _ => return Some(format!("{first}\n{ended}")),
         }
     }
-    text
-}
-
-/// The first two lines of `text`, blank lines aside, the second ending with
-/// `...` within `width` columns where there is more; none where there is no
-/// more.
-fn first_two(text: &str, width: usize) -> Option<String> {
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let (first, second) = (lines.next()?, lines.next()?);
-    lines.next()?;
-    Some(format!("{first}\n{}\n", ended(second, width)))
-}
-
-/// `line` ending with `...` within `width` columns, cut between two words.
-fn ended(mut line: &str, width: usize) -> String {
-    while line.chars().count() + 3 > width {
-        match line.rsplit_once(char::is_whitespace) {
-            Some((kept, _)) if !kept.trim().is_empty() => line = kept.trim_end(),
-            _ => break,
-        }
-    }
-    format!("{}...", line.trim_end_matches(['.', ',', ';', ':']))
-}
-
-/// The first two sentences of `text`, or all of it where it has no more. A
-/// sentence ends at its mark before a space, or at an empty line.
-fn two_sentences(text: &str) -> &str {
-    let text = text.trim();
-    let mut start = 0;
-    let mut ended = 0;
-    for (at, c) in text.char_indices() {
-        let past = at + c.len_utf8();
-        let end = match c {
-            '.' | '!' | '?' => {
-                let rest = text[past..].trim_start_matches(['"', '\'', ')', '`', '*', '”', '’']);
-                let ends = rest.starts_with(char::is_whitespace);
-                ends.then(|| text.len() - rest.len())
-            }
-            '\n' => {
-                let next = text[past..].lines().next().unwrap_or_default();
-                next.trim().is_empty().then_some(at)
-            }
-            _ => None,
-        };
-        let Some(end) = end.filter(|end| *end > start && !text[start..*end].trim().is_empty())
-        else {
-            continue;
-        };
-        ended += 1;
-        if ended == 2 {
-            return &text[..end];
-        }
-        start = end;
-    }
-    text
 }
 
 /// `text` with no empty line.
-fn with_no_empty_line(text: &str) -> String {
+pub(crate) fn with_no_empty_line(text: &str) -> String {
     let lines: Vec<&str> = text
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -1162,6 +1293,13 @@ impl Words {
             body: opened(rest).1.to_owned(),
         }
     }
+
+    /// The title and every word, with what is missing where `lacking`.
+    fn whole(&self, lacking: bool) -> String {
+        let lacks = self.missing.iter().filter(|_| lacking);
+        let lacks: String = lacks.map(|thing| format!("{MISSING}{thing}\n")).collect();
+        format!("{lacks}{}\n\n{}", self.title, self.body.trim())
+    }
 }
 
 /// The words of `unit` as the plan held it before the proposal, where `unit`
@@ -1173,18 +1311,9 @@ fn words_before(proposed: &Proposed, unit: &ProposedUnit) -> Option<Words> {
     differs.then_some(was)
 }
 
-/// A unit's kind and its points, in words, and what the proposal does to a
-/// unit that the plan holds.
-fn kind_words(unit: &ProposedUnit) -> String {
-    let does = match unit.does {
-        Does::Add => "",
-        Does::Change => "   changed",
-        Does::Move => "   moved",
-        Does::Drop => "   dropped",
-    };
-    let points = counted(unit.points as usize, "point");
-    format!("{}, {points}{does}", unit.kind)
-}
+/// The columns that a unit's number takes in the look, under whose title its
+/// words stand.
+const NUMBER: usize = 3;
 
 /// What each unit of a sheet is drawn with.
 struct Drawing<'a> {
@@ -1196,160 +1325,172 @@ struct Drawing<'a> {
     /// Whether every unit is for each intent that the sheet names.
     are_alike: bool,
     look: &'a Look<'a>,
-    /// The column that the longest title ends at, past which each unit's
-    /// kind stands.
-    column: usize,
+    /// The number of each unit, by its id.
+    numbers: BTreeMap<String, usize>,
     /// Whether the sheet leaves out some of a unit's words or its rules'
     /// statements.
     cut: bool,
 }
 
+/// The goal of `shown`, or its name in plain words where it has none.
+fn goal_of(shown: &BoltChange) -> String {
+    match shown.goal.trim().trim_end_matches('.') {
+        "" => title(&shown.name),
+        goal => goal.to_owned(),
+    }
+}
+
+/// The kind and the points of `unit`, in words.
+fn kind_words(unit: &ProposedUnit) -> String {
+    format!("{}, {}", unit.kind, counted(unit.points as usize, "point"))
+}
+
 impl Drawing<'_> {
-    /// `unit` under `indent`: a line for each thing that its words say is
-    /// missing, then its mark, title, kind and points on a line, and under
-    /// them its words, what the proposal changes of it, where it moved from,
-    /// what it comes after and its rules.
-    fn unit(&mut self, indent: &str, unit: &ProposedUnit) -> String {
-        let (width, full) = (self.look.width, self.look.full);
-        let lead = format!("{indent}{} ", mark(unit.does));
-        let now = Words::of(&unit.words, &unit.name);
-        let named = &now.title;
-        let kind = kind_words(unit);
-        let row = format!("{lead}{named}");
-        let row = format!("{row:<column$}   {kind}", column = self.column);
-        let mut text = String::new();
-        for thing in &now.missing {
-            text.push_str(&under(&format!("{indent}! missing: "), thing, width));
-        }
-        if row.chars().count() <= width {
-            text.push_str(&format!("{row}\n"));
+    /// Adds the bolt `shown` of `repository` to `page`: its goal, and under it
+    /// whether it is new, and its name, and on the full sheet its id and its
+    /// owner.
+    fn bolt(&self, page: &mut Page, standing: &Standing, repository: &str, shown: &BoltChange) {
+        put(page, &goal_of(shown));
+        let made = if shown.is == BoltIs::New {
+            "new"
         } else {
-            text.push_str(&under(&lead, &format!("{named}\n{kind}"), width));
-        }
-        let indent = format!("{indent}    ");
-        let labelled =
-            |label: &str, words: &str| under(&format!("{indent}{label}: "), words, width);
-        if full {
-            text.push_str(&labelled("unit", &format!("{}, {}", unit.name, unit.id)));
-        }
-        let before = words_before(self.proposed, unit);
-        let compared = before.and_then(|was| self.change(&was, &now));
-        if let Some(Change::Shown { was, now }) = &compared {
-            text.push_str(&labelled("was", was));
-            text.push_str(&labelled("now", now));
-        } else {
-            let words = under(&indent, &now.body, width);
-            match first_two(&words, width) {
-                Some(two) if !full => {
-                    self.cut = true;
-                    text.push_str(&two);
-                }
-                _ if full => text.push_str(&words),
-                // An empty line between two lines says nothing.
-                _ => words
-                    .lines()
-                    .filter(|line| !line.is_empty())
-                    .for_each(|line| text.push_str(&format!("{line}\n"))),
-            }
-            if matches!(compared, Some(Change::Past)) {
-                text.push_str(&under(
-                    &indent,
-                    "The change is further on in its words.",
-                    width,
+            "open"
+        };
+        let mut named = format!("{made} bolt {}", shown.name);
+        if self.look.full {
+            named.push_str(&format!(", {}", shown.bolt));
+            if standing.owner(&shown.bolt).is_some() {
+                named.push_str(&format!(
+                    "\n{}",
+                    owner_words(standing, &shown.bolt, repository)
                 ));
             }
         }
-        if let (Some(purpose), false) = (self.purposes.get(unit.id.as_str()), self.are_alike) {
-            for intent in &purpose.intents {
-                let named = intent.words.as_deref().unwrap_or(&intent.intent);
-                text.push_str(&labelled("for", &shown(named)));
+        pages::add(page, Weight::Dim, 0, &named);
+    }
+
+    /// What stands beside the title of `unit`: what the proposal does to it,
+    /// or of one that it adds the kind and the points.
+    fn note(&self, unit: &ProposedUnit) -> String {
+        match unit.does {
+            Does::Add => kind_words(unit),
+            Does::Change => {
+                let held = before(self.proposed, unit).map(|held| held.points);
+                match held.filter(|held| *held != unit.points) {
+                    Some(held) => {
+                        let points = counted(unit.points as usize, "point");
+                        format!("changed: {points}, was {held}")
+                    }
+                    None => "changed".to_owned(),
+                }
+            }
+            Does::Move => match moved_from(self.proposed, unit) {
+                Some(CameFrom {
+                    bolt: Some(id),
+                    name,
+                }) => {
+                    let held = self.plan.bolt(id);
+                    let goal = held.map(|bolt| bolt.goal.trim().trim_end_matches('.'));
+                    let goal = goal.filter(|goal| !goal.is_empty()).map(str::to_owned);
+                    let from = goal.unwrap_or_else(|| title(name.as_deref().unwrap_or(id)));
+                    format!("moved here from {from}")
+                }
+                Some(CameFrom { bolt: None, .. }) => "moved here from no bolt".to_owned(),
+                None => "moved here".to_owned(),
+            },
+            Does::Drop => "dropped".to_owned(),
+        }
+    }
+
+    /// Adds `unit` to `page`: each thing that its words say is missing, its
+    /// number, its title and what the proposal does to it, and under them its
+    /// words, what else the proposal changes of it, its rules and what it comes
+    /// after.
+    fn unit(&mut self, page: &mut Page, unit: &ProposedUnit) {
+        let full = self.look.full;
+        let now = Words::of(&unit.words, &unit.name);
+        let number = self.numbers.get(&unit.id).copied().unwrap_or_default();
+        for thing in &now.missing {
+            page.push(Item::new(State::Waits, format!("missing: {thing}")));
+        }
+        page.push(Item::numbered(number, &now.title).note(self.note(unit)));
+        if full {
+            let mut named = format!("unit: {}, {}", unit.name, unit.id);
+            if unit.does != Does::Add {
+                named.push_str(&format!(", {}", kind_words(unit)));
+            }
+            pages::add(page, Weight::Dim, NUMBER, &named);
+        }
+        let mut text = String::new();
+        let mut say = |label: &str, words: &str| {
+            text.push_str(&labelled(&format!("{label}: "), words));
+        };
+        let before = words_before(self.proposed, unit);
+        if let (Some(was), true) = (&before, full) {
+            let is_lacking = was.missing != now.missing;
+            say("was", &was.whole(is_lacking));
+            say("now", &now.whole(is_lacking));
+        } else {
+            let two = first_two(&now.body, NUMBER, &self.look.terminal).filter(|_| !full);
+            self.cut |= two.is_some();
+            text = match two {
+                Some(two) => two,
+                None if full => now.body.clone(),
+                // An empty line between two lines says nothing.
+                None => with_no_empty_line(&now.body),
+            };
+            text.push('\n');
+            let is_new = |was: &Words| was.title != now.title || was.body.trim() != now.body.trim();
+            if before.as_ref().is_some_and(is_new) {
+                self.cut = true;
+                let every = &self.look.commands.every;
+                text.push_str(&format!("Its words are new too. \"{every}\" shows both.\n"));
             }
         }
-        let changed = changed(self.proposed, unit);
+        let mut say = |label: &str, words: &str| {
+            text.push_str(&labelled(&format!("{label}: "), words));
+        };
+        if let (Some(purpose), false) = (self.purposes.get(unit.id.as_str()), self.are_alike) {
+            for intent in &purpose.intents {
+                say("for", intent.words.as_deref().unwrap_or(&intent.intent));
+            }
+        }
+        let changed = changed_but(self.proposed, unit, !full);
         if !changed.is_empty() {
-            text.push_str(&labelled("changed", &changed.join("; ")));
-        }
-        if let Some(CameFrom { name: from, .. }) = moved_from(self.proposed, unit) {
-            let from = from.as_deref().map_or_else(|| "no bolt".to_owned(), title);
-            text.push_str(&labelled("from", &from));
-        }
-        let waits: Vec<String> = unit
-            .waits
-            .iter()
-            .map(|id| title_by_id(self.proposed, self.plan, id))
-            .collect();
-        if !waits.is_empty() {
-            text.push_str(&labelled("after", &waits.join(", ")));
+            say("changed", &changed.join("; "));
         }
         if full {
             for claim in &unit.claims {
-                text.push_str(&labelled("rule", claim));
+                text.push_str(&labelled("rule: ", claim));
                 if let Some(statement) = self.statements.said.get(claim) {
-                    text.push_str(&under(&format!("{indent}    "), statement, width));
+                    text.push_str(&labelled("    ", statement));
                 }
             }
         } else if !unit.claims.is_empty() {
             self.cut = true;
             let names: Vec<&str> = unit.claims.iter().map(|claim| unversioned(claim)).collect();
-            text.push_str(&labelled("rules", &names.join(", ")));
+            say(
+                if names.len() == 1 { "rule" } else { "rules" },
+                &names.join(", "),
+            );
         }
-        text
+        if let Some(after) = self.after(unit) {
+            text.push_str(&format!("after {after}\n"));
+        }
+        pages::add(page, Weight::Plain, NUMBER, &text);
     }
 
-    /// What the proposal changes of a unit's words, from `was` to `now`: whole
-    /// on the full sheet, else the title and the first two sentences, each
-    /// where it changed. Where only what is missing changed, the short sheet
-    /// has nothing to compare: what is missing now stands above the unit, and
-    /// the line of what changed says the rest.
-    fn change(&mut self, was: &Words, now: &Words) -> Option<Change> {
-        if self.look.full {
-            let is_lacking = was.missing != now.missing;
-            let whole = |words: &Words| {
-                let lacks = words.missing.iter().filter(|_| is_lacking);
-                let lacks: String = lacks.map(|thing| format!("{MISSING}{thing}\n")).collect();
-                format!("{lacks}{}\n\n{}", words.title, words.body.trim())
-            };
-            return Some(Change::Shown {
-                was: whole(was),
-                now: whole(now),
-            });
-        }
-        let is_retitled = was.title != now.title;
-        if !is_retitled && was.body.trim() == now.body.trim() {
-            return None;
-        }
-        let (before, after) = (two_sentences(&was.body), two_sentences(&now.body));
-        let is_reworded = before != after;
-        // Words that stay as they were are left out under a new title.
-        let is_whole = before == was.body.trim() && after == now.body.trim() && is_reworded;
-        self.cut |= !is_whole;
-        if !is_retitled && !is_reworded {
-            return Some(Change::Past);
-        }
-        let side = |title: &str, sentences: &str| {
-            let title = is_retitled.then(|| title.to_owned());
-            let sentences = Some(with_no_empty_line(sentences))
-                .filter(|sentences| is_reworded && !sentences.is_empty());
-            let lines: Vec<String> = title.into_iter().chain(sentences).collect();
-            if lines.is_empty() {
-                "no words".to_owned()
-            } else {
-                lines.join("\n")
-            }
-        };
-        Some(Change::Shown {
-            was: side(&was.title, before),
-            now: side(&now.title, after),
-        })
+    /// The units that `unit` comes after: each by its number on the sheet, and
+    /// then each that is not on it by its title; none where it waits for none.
+    fn after(&self, unit: &ProposedUnit) -> Option<String> {
+        let number = |id: &String| self.numbers.get(id).copied();
+        let mut numbers: Vec<usize> = unit.waits.iter().filter_map(number).collect();
+        numbers.sort_unstable();
+        let others = unit.waits.iter().filter(|id| number(id).is_none());
+        let others = others.map(|id| title_by_id(self.proposed, self.plan, id));
+        let named: Vec<String> = numbers.iter().map(usize::to_string).chain(others).collect();
+        (!named.is_empty()).then(|| listing(&named))
     }
-}
-
-/// What a sheet shows of the change of a unit's words.
-enum Change {
-    /// The words as they were and as they are now.
-    Shown { was: String, now: String },
-    /// The change is past what the short sheet gives.
-    Past,
 }
 
 /// `units` as JSON, each unit that a unit waits for by its id and its

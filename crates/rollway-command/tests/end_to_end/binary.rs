@@ -594,7 +594,14 @@ fn a_pass_with_a_stand_in_flume() {
     let path = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
 
     let passed = Command::new(program())
-        .args(["--json", "run", "--recipient", "boomdrive/planner"])
+        .args([
+            "--json",
+            "run",
+            "--recipient",
+            "boomdrive/planner",
+            "--priority",
+            "5",
+        ])
         .env("PATH", std::env::join_paths(path).unwrap())
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
@@ -614,17 +621,17 @@ fn a_pass_with_a_stand_in_flume() {
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
     // The bolt's launch gives the id that its merge is asked for by.
     let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
-    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --id {id}");
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --priority 5 --id {id}");
     assert_eq!(
-        asked.lines().collect::<Vec<_>>(),
-        [
-            "launches --json --drive local --after 0",
-            "clone --json boomdrivedev/rollway",
-            &of_the_bolt,
-            "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
-            "launches --json --drive local --after 20",
-        ]
-    );
+            asked.lines().collect::<Vec<_>>(),
+            [
+                "launches --json --drive local --after 0",
+                "clone --json boomdrivedev/rollway",
+                &of_the_bolt,
+                "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
+                "launches --json --drive local --after 20",
+            ]
+        );
     let children = std::fs::read_dir(home.join("state/rollway/children")).unwrap();
     assert_eq!(children.count(), 0);
 

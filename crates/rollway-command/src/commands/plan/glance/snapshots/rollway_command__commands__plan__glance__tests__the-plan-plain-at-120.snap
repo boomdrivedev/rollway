@@ -1,0 +1,43 @@
+---
+source: crates/rollway-command/src/commands/plan/glance/tests.rs
+expression: look(120)
+---
+ Your plan                                            6 done, 3 at work, 5 to come, 1 came back
+
+ waits for you  8 wait on you
+   Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for it
+      rollway run --follow
+   Build this unit?                rollway approve
+   Send this to main? A chain holds in a storm  rollway approve --bolt a-chain
+   An agent asks a question        rollway show an-oil
+   A merge came back               rollway show a-lighter-shank
+   A bolt came back                rollway status
+   A unit came back                rollway status
+   A bolt landed without its unit  rollway show a-ladder
+
+ lantern                                                                                 1 done
+   waits for you  The lamp burns one kind of oil                                       asks you
+   at work        A lens throws the light twice as far                                  at work
+   at work        A flint lights the lamp                                            checks run
+   next           A hook holds the lamp                                                    next
+   next           A shade turns the light down                      after A hook holds the lamp
+   next           A guard keeps a hand from the glass    after A hook holds the lamp and 1 more
+                  while the lamp burns
+   next           A spare lamp hangs beside the first                            after its bolt
+
+ anchor                                                                                  5 done
+   waits for you  A chain holds in a storm                                       needs approval
+   failed         The anchor is lighter                                               came back
+   at work        The rope stays dry                                                 checks run
+   at work        A bell rings in fog                          came back, and an agent mends it
+   next           A float marks the anchor                                    goes to main next
+
+ harbor
+   failed         A ladder goes down to the water                    its bolt landed without it
+   failed         A sign names the harbor                                             came back
+
+ Passed over
+   A spare lamp stands by: bolt a-spare-lamp is manual, and a manual bolt keeps its policy
+   Who took each, and where: rollway --json plan
+
+ One unit: rollway show <name>   the done ones: rollway plan --done

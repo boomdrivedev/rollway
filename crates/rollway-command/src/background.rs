@@ -30,8 +30,9 @@ use tokio::time::Instant;
 use weir_resident::children::OWNER;
 use weir_resident::store::DriveId;
 
-use crate::commands::follow::{Change, Doing};
+use crate::commands::follow::Change;
 use crate::commands::moment;
+use crate::commands::record::{Doing, Now, Works};
 use crate::flume::OwnTask;
 use crate::store::open::store_id;
 
@@ -200,7 +201,7 @@ impl Read {
 /// What an agent does, as a line holds it.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Does {
+struct DoesOne {
     unit: String,
     stage: String,
     began_at: Option<String>,
@@ -210,10 +211,10 @@ struct Does {
     description: Option<String>,
 }
 
-impl From<&Doing> for Does {
-    fn from(doing: &Doing) -> Does {
+impl From<&Doing> for DoesOne {
+    fn from(doing: &Doing) -> DoesOne {
         let own = doing.waits.as_ref();
-        Does {
+        DoesOne {
             unit: doing.unit.clone(),
             stage: doing.stage.clone(),
             began_at: doing.began.map(moment),
@@ -224,20 +225,60 @@ impl From<&Doing> for Does {
     }
 }
 
-impl From<Does> for Doing {
-    fn from(does: Does) -> Doing {
-        let read = |at: Option<String>| OffsetDateTime::parse(&at?, &Rfc3339).ok();
+impl From<DoesOne> for Doing {
+    fn from(does: DoesOne) -> Doing {
         let own = OwnTask {
             description: does.description,
-            since: read(does.since_at),
+            since: read_moment(does.since_at),
         };
         Doing {
             unit: does.unit,
             stage: does.stage,
-            began: read(does.began_at),
+            began: read_moment(does.began_at),
             waits: does.waits.then_some(own),
         }
     }
+}
+
+/// What the agents do, and what waits, as a line holds it. A line of an
+/// earlier version holds `doing` alone.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Does {
+    doing: Vec<DoesOne>,
+    asks_you: usize,
+    asks_an_agent: usize,
+    on_hold: usize,
+    idle_since_at: Option<String>,
+}
+
+impl From<&Now> for Does {
+    fn from(now: &Now) -> Does {
+        Does {
+            doing: now.doing.iter().map(DoesOne::from).collect(),
+            asks_you: now.asks_you,
+            asks_an_agent: now.asks_an_agent,
+            on_hold: now.on_hold,
+            idle_since_at: now.idle_since.map(moment),
+        }
+    }
+}
+
+impl From<Does> for Now {
+    fn from(does: Does) -> Now {
+        Now {
+            doing: does.doing.into_iter().map(Doing::from).collect(),
+            asks_you: does.asks_you,
+            asks_an_agent: does.asks_an_agent,
+            on_hold: does.on_hold,
+            idle_since: read_moment(does.idle_since_at),
+        }
+    }
+}
+
+/// The moment `at` in RFC 3339, or none for any other words.
+fn read_moment(at: Option<String>) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(&at?, &Rfc3339).ok()
 }
 
 /// A line of the file.
@@ -245,8 +286,11 @@ impl From<Does> for Doing {
 pub enum Line {
     /// The run read Rollway's store. No window prints it.
     Read(Read),
-    /// What the agents do now. No window prints it.
-    Doing(Vec<Doing>),
+    /// How much the run works on. A window opens with it, and prints none of it
+    /// as JSON.
+    Opens(Works),
+    /// What the places do now. No window prints it.
+    Now(Now),
     /// A record of the run, with its JSON as it stands.
     Record(Box<Change>, Value),
     /// The run's last value: its answer, or its `error`.
@@ -266,9 +310,11 @@ impl Line {
             change.map(|change| Line::Record(Box::new(change), value.clone()))
         } else if has("read") {
             Read::deserialize(&value["read"]).ok().map(Line::Read)
+        } else if has("works") {
+            Works::deserialize(&value["works"]).ok().map(Line::Opens)
         } else if has("doing") {
-            let does = Vec::<Does>::deserialize(&value["doing"]).ok();
-            does.map(|does| Line::Doing(does.into_iter().map(Doing::from).collect()))
+            let does = Does::deserialize(&value).ok();
+            does.map(|does| Line::Now(Now::from(does)))
         } else if has("done") || has("error") {
             Some(Line::Last(value.clone()))
         } else {
@@ -332,8 +378,8 @@ pub struct Lines {
     file: Option<File>,
     /// Whether the file ends in the middle of a line.
     is_torn: bool,
-    /// What the agents do, as it was written last.
-    doing: Option<Vec<Doing>>,
+    /// What the places do, as it was written last.
+    now: Option<Now>,
 }
 
 impl Lines {
@@ -342,8 +388,14 @@ impl Lines {
             folder: folder.clone(),
             file: None,
             is_torn: false,
-            doing: None,
+            now: None,
         }
+    }
+
+    /// Writes how much the run works on, as what the agents do too, which a
+    /// window of an earlier version passes over.
+    pub fn opens(&mut self, works: &Works) {
+        self.write(&json!({ "doing": [], "works": works }));
     }
 
     /// Writes how far the run read Rollway's store. The first one begins a
@@ -371,14 +423,13 @@ impl Lines {
         }
     }
 
-    /// Writes what the agents do now, where that changed.
-    pub fn doing(&mut self, doing: &[Doing]) {
-        if self.doing.as_deref() == Some(doing) {
+    /// Writes what the places do now, where that changed.
+    pub fn now(&mut self, now: &Now) {
+        if self.now.as_ref() == Some(now) {
             return;
         }
-        let does: Vec<Does> = doing.iter().map(Does::from).collect();
-        self.write(&json!({ "doing": does }));
-        self.doing = Some(doing.to_vec());
+        self.write(&json!(Does::from(now)));
+        self.now = Some(now.clone());
     }
 
     /// Writes `value`, a record or the run's last value.
@@ -693,7 +744,7 @@ mod tests {
         std::fs::read_to_string(folder.lines()).unwrap()
     }
 
-    /// Each kind of line is read back as it was written, and what the agents
+    /// Each kind of line is read back as it was written, and what the places
     /// do is written where it changed.
     #[test]
     fn the_lines_of_each_kind() {
@@ -724,8 +775,26 @@ mod tests {
             let (done, failed) = (json!({"done": true}), json!({"error": {"message": "why"}}));
             let mut lines = Lines::of(&folder);
             lines.read(&read(9));
-            lines.doing(&doing);
-            lines.doing(&doing);
+            let now = Now {
+                doing: doing.to_vec(),
+                asks_you: 1,
+                asks_an_agent: 2,
+                on_hold: 3,
+                idle_since: None,
+            };
+            let idle = Now {
+                asks_you: 1,
+                idle_since: at(90),
+                ..Now::default()
+            };
+            let works = Works {
+                at_work: 1,
+                to_come: 2,
+            };
+            lines.opens(&works);
+            lines.now(&now);
+            lines.now(&now);
+            lines.now(&idle);
             lines.write(&value);
             lines.write(&done);
             lines.write(&failed);
@@ -733,13 +802,15 @@ mod tests {
                 Reader::of(&folder).new_lines(),
                 [
                     Line::Read(read(9)),
-                    Line::Doing(doing.to_vec()),
+                    Line::Opens(works),
+                    Line::Now(now),
+                    Line::Now(idle),
                     Line::Record(Box::new(record), value),
                     Line::Last(done),
                     Line::Last(failed),
                 ]
             );
-            let does: Value = serde_json::from_str(text(&folder).lines().nth(1).unwrap()).unwrap();
+            let does: Value = serde_json::from_str(text(&folder).lines().nth(2).unwrap()).unwrap();
             assert_eq!(
                 does["doing"][1],
                 json!({

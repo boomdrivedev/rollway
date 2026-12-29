@@ -28,6 +28,7 @@ use rollway_rules::act::Approve;
 use rollway_rules::signed::made;
 use rollway_rules::{judge, Act};
 use serde_json::json;
+use weir_terminal::{Page, Weight, Words};
 
 use super::idle::Idle;
 use super::starts::Starts;
@@ -38,6 +39,7 @@ use super::{
 };
 use crate::events::v1;
 use crate::ledger;
+use crate::pages;
 use crate::sign;
 use crate::store::drive_store::Reached;
 
@@ -129,18 +131,23 @@ pub async fn approve(
     let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let starts = Starts::of(host, (standing, standing), None);
-    let words = format!(
-        "{}This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.\n",
-        starts.asked(host.width),
-        bolt.name, bolt.bolt, bolt.repository
-    );
+    let mut told = Page::new();
+    starts.ask(&mut told);
+    told.push(Words::new(
+        Weight::Plain,
+        format!(
+            "This approves bolt {} ({}) of {} at {artifact}, {from}, as {approver}. The key {fingerprint} signs it now.",
+            bolt.name, bolt.bolt, bolt.repository
+        ),
+    ));
     let approved = (v1::BoltApproved::NAME, args);
     let event = signing::signed(
+        host,
         signer.as_ref(),
         &head,
         &[],
         approved,
-        &words,
+        &[told],
         "the approval",
     )?;
     let reached = host.store.write(&event).await?;
@@ -158,15 +165,13 @@ pub async fn approve(
         return Ok(Written::alone(waits_for_cloud(&act, next, args)));
     }
     args["from_before"] = starts.json();
-    let answer = Answer {
-        text: format!(
-            "Approved, signed at {}. The bolt {} can land at {}.\n",
-            time_of_day(now, host.offset),
-            bolt.name,
-            &artifact[..7]
-        ),
-        json: args,
-    };
+    let yes = format!(
+        "Approved, signed at {}. The bolt {} can land at {}.",
+        time_of_day(now, host.offset),
+        bolt.name,
+        &artifact[..7]
+    );
+    let answer = Answer::new(pages::plain(&yes), args);
     // On a drive with the cloud the broker asks for the merge.
     if host.store.syncing().is_some() {
         return Ok(Written::alone(answer));
@@ -192,6 +197,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
     use crate::commands::Outcome;
     use crate::sign::fingerprint;
@@ -305,9 +311,11 @@ mod tests {
                  Start it: rollway run --follow\n"
             );
             assert_eq!(
-                answer.text,
-                "Approved, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
+                answer.text(),
+                flat(
+                    "Approved, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
                  See it: rollway run --follow\n"
+                )
             );
             assert_eq!(answer.json["key"], fingerprint(&key));
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
@@ -362,7 +370,7 @@ mod tests {
                     (!fails && !has_cloud).then_some(4)
                 );
                 assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
-                let text = written.returned().text;
+                let text = written.returned().text();
                 assert_eq!(
                     text.contains("Nothing started: no program."),
                     fails,
@@ -382,9 +390,12 @@ mod tests {
             the_bolt(&host, Some("manual")).await;
             let approved = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
             let approved = approved.await.unwrap();
-            let told = keys.told();
+            let told = flat(&keys.told());
             let also = "This also starts 2 units that you approved before: first, second.\n";
-            assert!(told.starts_with(&format!("{also}This approves")), "{told}");
+            assert!(
+                told.starts_with(&flat(&format!("{also}This approves"))),
+                "{told}"
+            );
             assert_eq!(approved.json["from_before"][0]["name"], "first");
         });
     }
@@ -407,9 +418,9 @@ mod tests {
             let args = approved(&host, &bolt).await.unwrap();
             assert_eq!(args["artifact"], json!(second));
             assert!(
-                keys.told().contains("where unit second landed"),
+                flat(&keys.told()).contains("where unit second landed"),
                 "{}",
-                keys.told()
+                flat(&keys.told())
             );
         });
     }
@@ -512,9 +523,9 @@ mod tests {
             let signature = SshSig::from_pem(args["signature"].as_str().unwrap()).unwrap();
             assert_eq!(signature.namespace(), "rollway");
             key.verify("rollway", &bytes, &signature).unwrap();
-            let told = keys.told();
+            let told = flat(&keys.told());
             for named in ["the-bolt", ROLLWAY, HEAD, "member-7f3a"] {
-                assert!(told.contains(named), "{named}: {told}");
+                assert!(told.contains(&flat(named)), "{named}: {told}");
             }
         });
     }

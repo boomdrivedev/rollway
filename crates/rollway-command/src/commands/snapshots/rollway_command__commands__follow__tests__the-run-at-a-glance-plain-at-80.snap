@@ -1,0 +1,23 @@
+---
+source: crates/rollway-command/src/commands/follow.rs
+expression: run
+---
+ started   List what came out today  from bolt/a-shop-window
+ code      List what came out today  a Claude writes, with your words
+ started   Bake the rye at ten  from bolt/bread-by-noon
+ propose   Bake the rye at ten  a Claude plans, with your words and the rule
+ bread-names-its-flour
+ code      List what came out today  wrote: feat: list the loaves of the day
+ code      List what came out today  done, 1 commit in 3 min 40 s
+ checks    List what came out today  Sluice tests it
+ sent back List what came out today  check-static failed; check-openspec
+ failed: could not run, no host took it; why: sluice wait 7
+ code      List what came out today  a Claude mends it, second try
+ landed    List what came out today  on the bolt, 5f1c0ae
+ apply     Bake the rye at ten  3 of 9 tasks done
+ waits     Bake the rye at ten  asks you: "Does the rye cool on the rack or in
+ the tin?": flume retry change--rye --stage apply --words "<your answer>" \
+            --repository /clones/bakery
+ started   Count the crates at the gate  from main
+ held      Count the crates at the gate  by example/planner, until it is
+ started: The orchard gets no new crates before Monday. Then it goes on.

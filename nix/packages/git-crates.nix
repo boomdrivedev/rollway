@@ -111,6 +111,10 @@
     rev = "a0c35e905f68204ee019336e1aa685d06b20773c";
     hash = "sha256-2vmUGbIgqVt1TeBrlwTn2JUwTqX/jh1KJLx/Pyyio24=";
   };
+  "weir-terminal-0.0.0" = {
+    rev = "a0c35e905f68204ee019336e1aa685d06b20773c";
+    hash = "sha256-2vmUGbIgqVt1TeBrlwTn2JUwTqX/jh1KJLx/Pyyio24=";
+  };
   "weir-tree-0.0.0" = {
     rev = "a0c35e905f68204ee019336e1aa685d06b20773c";
     hash = "sha256-2vmUGbIgqVt1TeBrlwTn2JUwTqX/jh1KJLx/Pyyio24=";
