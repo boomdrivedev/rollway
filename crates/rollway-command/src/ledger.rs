@@ -1490,7 +1490,7 @@ pub(crate) mod own {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::given::Given;
     use super::own::{plain, Log, MACHINE};
     use super::*;
@@ -1731,6 +1731,15 @@ mod tests {
         let timber = Script::default();
         timber.ledger(answer);
         of_computer(data, &local(), &timber, &words())
+    }
+
+    /// The size of each head of the store of the drive `local` in the
+    /// computer's own ledger that timber answers with `answer`.
+    pub(crate) fn sizes_of_own_heads(answer: Answer) -> Vec<u64> {
+        let data = tempfile::tempdir().unwrap();
+        let ledger = read_own(data.path(), answer).unwrap_or_else(|why| panic!("{why}"));
+        let heads = ledger.own_heads().expect("the computer's own ledger");
+        heads.iter().map(|own| own.head.size).collect()
     }
 
     /// This computer's own ledger, of plain keys alone: its owner's keys are of

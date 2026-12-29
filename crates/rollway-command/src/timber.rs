@@ -36,17 +36,18 @@ const TIMBER: &str = "timber";
 /// state.
 const SOCKET: &str = "timber/drive-store.sock";
 
-/// The first protocol of the socket that answers the two questions.
-const PROTOCOL: u64 = 12;
-
-/// The first protocol of the socket that takes a store's head.
-const TAKES_HEADS: u64 = 13;
+/// The first protocol of the socket whose answers have the form that this
+/// build reads, to the two questions and to a store's head.
+const PROTOCOL: u64 = 15;
 
 /// The command that takes a store's head, as a person writes it.
 const HEAD: &str = "timber ledger head";
 
 /// The version of the document that this build reads. A field can be added
-/// within it, and none is taken away.
+/// within it, and none is taken away. The document is timber's one answer
+/// form: `answer`, `"ok"`, with its `value`, or `error`, whose `kind` says
+/// which of timber's three it is and whose `message` says why
+/// (every-tool-prints-an-error-in-one-json-form).
 const VERSION: u64 = 1;
 
 /// How long the socket has for its whole answer, before the command is asked.
@@ -101,8 +102,8 @@ pub enum Answer {
     Given(Value),
     /// The computer has no ledger, or no key that signs, in timber's words.
     Absent(String),
-    /// timber did not answer, or could not read it, with why. There may be
-    /// one.
+    /// timber did not answer, refused, or could not read it, with why. There
+    /// may be one.
     Unread(String),
 }
 
@@ -194,7 +195,7 @@ impl Give for OnHost {
         let asked = json!({"store_head": head});
         let socket = self.socket.as_deref();
         socket
-            .and_then(|socket| on_socket(socket, TAKES_HEADS, &asked, TAKES_FOR))
+            .and_then(|socket| on_socket(socket, &asked, TAKES_FOR))
             .and_then(|document| taken(&document))
             .unwrap_or_else(|| given_to_command(&*self.run, head))
     }
@@ -234,20 +235,20 @@ impl Read for Until {
 /// answer came.
 fn by_socket(socket: &Path, question: Question) -> Option<Answer> {
     let asked = json!({"question": question.word()});
-    read(&on_socket(socket, PROTOCOL, &asked, SOCKET_FOR)?)
+    read(&on_socket(socket, &asked, SOCKET_FOR)?)
 }
 
 /// What the process that serves on `socket` answers to the line `asked`
 /// within `within`, its greeting counted in, or none where nothing listens
-/// there, its protocol is older than `protocol`, or it ended first.
-fn on_socket(socket: &Path, protocol: u64, asked: &Value, within: Duration) -> Option<Value> {
+/// there, its protocol is older than [`PROTOCOL`], or it ended first.
+fn on_socket(socket: &Path, asked: &Value, within: Duration) -> Option<Value> {
     let started = Instant::now();
     let stream = UnixStream::connect(socket).ok()?;
     stream.set_write_timeout(Some(within)).ok()?;
     let ends = started + within.min(SOCKET_FOR);
     let mut lines = BufReader::new(Until { stream, ends });
     let hello = line(&mut lines)?;
-    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < protocol {
+    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < PROTOCOL {
         return None;
     }
     writeln!(lines.get_mut().stream, "{asked}").ok()?;
@@ -344,64 +345,77 @@ pub fn plain(text: &str) -> String {
     plain
 }
 
-/// The answer that `document` holds, or none where it is no answer of
-/// timber's.
-fn read(document: &Value) -> Option<Answer> {
-    let answer = document["answer"].as_str()?;
-    if let Some(why) = of_another_version(document["version"].as_u64()?) {
-        return Some(Answer::Unread(why));
+/// A document of timber's, by its one answer form.
+enum Form<'a> {
+    Given(&'a Value),
+    /// An error of the kind `kind`, with timber's words.
+    Not {
+        kind: &'a str,
+        words: String,
+    },
+    /// A document of another version, with what the person does.
+    OtherVersion(String),
+}
+
+/// The form of `document`, or none where it is no answer of timber's. Only
+/// what it says decides, and no exit code does.
+fn form(document: &Value) -> Option<Form<'_>> {
+    let version = document["version"].as_u64()?;
+    if version != VERSION {
+        return Some(Form::OtherVersion(format!(
+            "this computer's timber answers in version {version} of its form, and this Rollway reads version {VERSION}: update Rollway"
+        )));
     }
-    let words = words_of(document, answer);
-    Some(match answer {
-        "ok" => Answer::Given(document["value"].clone()),
-        "absent" => Answer::Absent(words),
-        _ => Answer::Unread(words),
+    if let Some(error) = document.get("error") {
+        return Some(Form::Not {
+            kind: error["kind"].as_str()?,
+            words: one_line(error["message"].as_str()?),
+        });
+    }
+    if document["answer"] != "ok" {
+        return None;
+    }
+    document.get("value").map(Form::Given)
+}
+
+/// timber's words as one line: its own reason, and after a colon the words of
+/// the source that it asked, which it gives from the second line on.
+fn one_line(words: &str) -> String {
+    plain(&words.trim_end().replacen('\n', ": ", 1))
+}
+
+/// The answer that `document` holds, or none where it is no answer of
+/// timber's. A kind that this build does not know is no absence.
+fn read(document: &Value) -> Option<Answer> {
+    Some(match form(document)? {
+        Form::Given(value) => Answer::Given(value.clone()),
+        Form::Not {
+            kind: "absent",
+            words,
+        } => Answer::Absent(words),
+        Form::Not { words, .. } | Form::OtherVersion(words) => Answer::Unread(words),
     })
 }
 
 /// The answer to a head that `document` holds, or none where it is no answer
-/// of timber's.
+/// of timber's. Beside its `error`, timber gives a `warning` that says for the
+/// person why the head is not in the ledger, and as `last` the ledger's newest
+/// head of the store, where it holds one.
 fn taken(document: &Value) -> Option<Taken> {
-    let answer = document["answer"].as_str()?;
-    if let Some(why) = of_another_version(document["version"].as_u64()?) {
-        return Some(Taken::Unread(why));
-    }
-    let why = || {
-        let warning = document["warning"].as_str().map(plain);
-        warning.unwrap_or_else(|| words_of(document, answer))
+    let (kind, words) = match form(document)? {
+        Form::Given(_) => return Some(Taken::Held),
+        Form::OtherVersion(why) => return Some(Taken::Unread(why)),
+        Form::Not { kind, words } => (kind, words),
     };
-    Some(match answer {
-        "ok" => Taken::Held,
+    let why = document["warning"].as_str().map_or(words, plain);
+    Some(match kind {
         "absent" => Taken::NoLedger,
         "refused" => Taken::Refused {
-            why: why(),
+            why,
             last: HeldHead::deserialize(&document["last"]).ok(),
         },
-        _ => Taken::Unread(why()),
+        _ => Taken::Unread(why),
     })
-}
-
-/// Why a document of the version `version` does not read, or none where it
-/// does.
-fn of_another_version(version: u64) -> Option<String> {
-    (version != VERSION).then(|| {
-        format!(
-            "this computer's timber answers in version {version} of its form, and this Rollway reads version {VERSION}: update Rollway"
-        )
-    })
-}
-
-/// The words of the answer `answer` that `document` holds.
-fn words_of(document: &Value, answer: &str) -> String {
-    let why = &document[answer];
-    let words = why["what"].as_str().map_or_else(
-        || format!("timber answers {answer}"),
-        |what| match why["said"].as_str() {
-            Some(said) => format!("{what}: {said}"),
-            None => what.to_owned(),
-        },
-    );
-    plain(&words)
 }
 
 /// The key that signs for the person on this computer, as timber names it.
@@ -519,66 +533,241 @@ mod tests {
         }
     }
 
-    const NONE: &str = r#"{"version":1,"answer":"absent","absent":{"what":"it has none"}}"#;
+    const NONE: &str =
+        r#"{"version":1,"error":{"kind":"absent","message":"it has none","next":[]}}"#;
 
-    /// Each way that timber's command can end: its answer, or why there is
-    /// none, and only timber's own `absent` says that there is no ledger.
+    /// A command that ends with no answer that reads: why there is none, and
+    /// never that there is no ledger, whatever its exit code says.
     #[test]
-    fn each_end_of_the_command() {
-        let unread = |why: &str| Answer::Unread(why.to_owned());
+    fn each_end_of_the_command_with_no_answer() {
+        const NO_ANSWER: &str = "`timber ledger entries` gave no answer that Rollway reads";
         let cases = [
             (
-                Some((0, r#"{"version":1,"answer":"ok","value":{"entries":[]},"more":1}"#, "")),
-                Answer::Given(json!({"entries": []})),
-            ),
-            (Some((4, NONE, "")), Answer::Absent("it has none".to_owned())),
-            (
-                Some((
-                    3,
-                    r#"{"version":1,"answer":"unreadable","unreadable":{"what":"the ledger","said":"it holds no entry"}}"#,
-                    "",
-                )),
-                unread("the ledger: it holds no entry"),
-            ),
-            (
                 Some((0, r#"{"version":2,"answer":"ok","value":{}}"#, "")),
-                unread("this computer's timber answers in version 2 of its form, and this Rollway reads version 1: update Rollway"),
+                "this computer's timber answers in version 2 of its form, and this Rollway reads version 1: update Rollway",
             ),
             (
                 Some((2, "", "error: unrecognized subcommand 'entries'\n")),
-                unread("this computer's timber is too old to answer `timber ledger entries`: update timber"),
+                "this computer's timber is too old to answer `timber ledger entries`: update timber",
             ),
             (
                 Some((1, "{\"version\":1,", "it broke\n")),
-                unread("`timber ledger entries` gave no answer that Rollway reads: it broke"),
+                "`timber ledger entries` gave no answer that Rollway reads: it broke",
+            ),
+            (Some((4, "", "")), NO_ANSWER),
+            (Some((0, r#"{"version":1,"answer":"ok"}"#, "")), NO_ANSWER),
+            (
+                Some((4, r#"{"version":1,"error":{"kind":"absent"}}"#, "")),
+                NO_ANSWER,
+            ),
+            (
+                Some((4, r#"{"version":1,"error":{"kind":"moved","message":"why"}}"#, "")),
+                "why",
             ),
             (
                 None,
-                unread("timber, which keeps it, is not on this computer's PATH: install timber"),
+                "timber, which keeps it, is not on this computer's PATH: install timber",
             ),
         ];
-        for (says, expected) in cases {
-            assert_eq!(by_command(&Says(says), Question::Ledger), expected);
+        for (says, why) in cases {
+            let answer = by_command(&Says(says), Question::Ledger);
+            assert_eq!(answer, Answer::Unread(why.to_owned()), "{says:?}");
         }
+        // The document decides against an exit code that says another thing.
+        let absent = by_command(&Says(Some((0, NONE, ""))), Question::Ledger);
+        assert_eq!(absent, Answer::Absent("it has none".to_owned()));
     }
 
     /// timber's words reach a terminal as one line that controls nothing,
     /// whether they come in its document or as the command's errors.
     #[test]
     fn timbers_words_control_no_terminal() {
-        let told = |document: &str| read(&serde_json::from_str(document).unwrap()).unwrap();
-        let what = r#"{"what":"entry\u001b[2J 2","said":"a\nb\u202ec\u0007"}"#;
-        let words = r"entry\u{1b}[2J 2: a b\u{202e}c\u{7}".to_owned();
-        let absent = format!(r#"{{"version":1,"answer":"absent","absent":{what}}}"#);
-        assert_eq!(told(&absent), Answer::Absent(words.clone()));
-        let unread = format!(r#"{{"version":1,"answer":"unreadable","unreadable":{what}}}"#);
-        assert_eq!(told(&unread), Answer::Unread(words));
+        for (kind, is_absent) in [("absent", true), ("unreadable", false)] {
+            let message = "entry\u{1b}[2J 2\na\nb\u{202e}c\u{7}";
+            let document = json!({"version": 1, "error": {"kind": kind, "message": message}});
+            let words = r"entry\u{1b}[2J 2: a b\u{202e}c\u{7}".to_owned();
+            let expected = match is_absent {
+                true => Answer::Absent(words),
+                false => Answer::Unread(words),
+            };
+            assert_eq!(read(&document), Some(expected));
+        }
+        let error = json!({"kind": "refused", "message": "no"});
+        let refused = json!({"version": 1, "error": error, "warning": "not in it: \u{1b}no"});
+        let why = r"not in it: \u{1b}no".to_owned();
+        assert_eq!(taken(&refused), Some(Taken::Refused { why, last: None }));
 
         let errors = Says(Some((1, "", "it broke\u{1b}[31m\nat once\n")));
         let Answer::Unread(why) = by_command(&errors, Question::Ledger) else {
             panic!("a command that broke gave an answer");
         };
         assert!(why.ends_with(r"it broke\u{1b}[31m at once"), "{why}");
+    }
+
+    /// What timber's own program printed, which the task
+    /// `command:timber-answers` writes and no hand does.
+    #[derive(Deserialize)]
+    struct Printed {
+        cases: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        by: String,
+        asked: String,
+        answer: String,
+        hello: Option<String>,
+        exit: Option<i32>,
+        printed: String,
+    }
+
+    impl Case {
+        /// timber on a computer where it answers as it did then: its process
+        /// on the socket with no program on the `PATH`, or its command with no
+        /// process. `then` asks it.
+        fn timber<T>(self, then: impl FnOnce(&OnHost) -> T) -> T {
+            let Some(hello) = self.hello else {
+                let exit = self.exit.expect("a command's exit code");
+                return then(&OnHost {
+                    socket: None,
+                    run: Box::new(Says(Some((exit, self.printed.leak(), "")))),
+                });
+            };
+            let folder = tempfile::tempdir().unwrap();
+            let socket = folder.path().join("s");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let serves = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.write_all(hello.as_bytes()).unwrap();
+                let mut asked = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut asked);
+                let _ = stream.write_all(self.printed.as_bytes());
+            });
+            let answered = then(&OnHost {
+                socket: Some(socket),
+                run: Box::new(Says(None)),
+            });
+            serves.join().unwrap();
+            answered
+        }
+    }
+
+    /// Each answer that timber's own program printed, by its command and on
+    /// its socket, is read as what it is, whole.
+    #[test]
+    fn each_answer_that_timber_printed() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/timber/answers.json");
+        let printed = std::fs::read_to_string(file).unwrap();
+        let printed: Printed = serde_json::from_str(&printed).unwrap();
+        let mut read = Vec::new();
+        for case in printed.cases {
+            let (by, asked, answer) = (case.by.clone(), case.asked.clone(), case.answer.clone());
+            let name = format!("{by}: {asked}: {answer}");
+            match asked.as_str() {
+                "ledger" => {
+                    let given = case.timber(|timber| timber.ask(Question::Ledger));
+                    is_of_the_ledger(&answer, given, &name);
+                }
+                "signing-key" => {
+                    let key = case.timber(|timber| signing_key(timber));
+                    is_of_the_key(&answer, key, &name);
+                }
+                "head" => {
+                    let taken = case.timber(|timber| timber.give(&a_head()));
+                    is_of_a_head(&answer, taken, &name);
+                }
+                _ => panic!("{name}"),
+            }
+            read.push((by, asked, answer));
+        }
+        // None is missing, so no answer goes unread.
+        let mut every = Vec::new();
+        for by in ["command", "socket"] {
+            for (asked, answers) in [
+                ("ledger", &["ok", "absent", "unreadable"][..]),
+                ("signing-key", &["ok", "absent", "unreadable"]),
+                (
+                    "head",
+                    &[
+                        "ok",
+                        "ok-after-the-last",
+                        "refused-with-a-last",
+                        "refused-with-no-last",
+                        "absent",
+                        "unreadable",
+                    ],
+                ),
+            ] {
+                every.extend(
+                    answers
+                        .iter()
+                        .map(|answer| (by.to_owned(), asked.to_owned(), (*answer).to_owned())),
+                );
+            }
+        }
+        read.sort();
+        every.sort();
+        assert_eq!(read, every);
+    }
+
+    /// The ledger of the examples holds the owner's key, the machine's and
+    /// two heads of Rollway's store, and Rollway counts by it.
+    fn is_of_the_ledger(answer: &str, given: Answer, name: &str) {
+        match (answer, given) {
+            ("ok", given @ Answer::Given(_)) => {
+                let sizes = crate::ledger::tests::sizes_of_own_heads(given);
+                assert_eq!(sizes, [1, 2], "{name}");
+            }
+            ("absent", Answer::Absent(why)) => {
+                assert!(why.contains("timber init --key"), "{name}: {why}");
+            }
+            ("unreadable", Answer::Unread(why)) => is_timbers(&why, name),
+            (_, given) => panic!("{name}: {given:?}"),
+        }
+    }
+
+    fn is_of_the_key(answer: &str, key: Result<SigningKey, String>, name: &str) {
+        match (answer, key) {
+            ("ok", Ok(key)) => {
+                assert_eq!(key.name, "the owner's key", "{name}");
+                assert!(key.file.is_absolute(), "{name}: {key:?}");
+                let public = crate::sign::PublicKey::from_openssh(&key.key);
+                assert!(public.is_ok(), "{name}: {key:?}");
+            }
+            ("absent", Err(why)) => {
+                assert!(why.starts_with("timber names no key"), "{name}: {why}");
+                assert!(why.contains("timber init --key"), "{name}: {why}");
+            }
+            ("unreadable", Err(why)) => {
+                assert!(why.contains("is not known"), "{name}: {why}");
+                is_timbers(&why, name);
+            }
+            (_, key) => panic!("{name}: {key:?}"),
+        }
+    }
+
+    fn is_of_a_head(answer: &str, taken: Taken, name: &str) {
+        match (answer, taken) {
+            ("ok" | "ok-after-the-last", Taken::Held) | ("absent", Taken::NoLedger) => {}
+            ("refused-with-a-last", Taken::Refused { why, last }) => {
+                assert!(why.contains("is not in the ledger: "), "{name}: {why}");
+                assert_eq!(last.map(|last| last.size), Some(2), "{name}");
+            }
+            ("refused-with-no-last", Taken::Refused { why, last }) => {
+                assert!(why.contains("is not in the ledger: "), "{name}: {why}");
+                assert_eq!(last, None, "{name}");
+            }
+            ("unreadable", Taken::Unread(why)) => is_timbers(&why, name),
+            (_, taken) => panic!("{name}: {taken:?}"),
+        }
+    }
+
+    /// `why` is timber's own reason, and not Rollway's for an answer that did
+    /// not come or did not read.
+    fn is_timbers(why: &str, name: &str) {
+        for ours in ["install timber", "update", "gave no answer"] {
+            assert!(!why.contains(ours), "{name}: {why}");
+        }
     }
 
     /// What answers on a socket that says `hello` and then answers the
@@ -625,58 +814,12 @@ mod tests {
         }
     }
 
-    /// Each end of the command that takes a head: taken, no ledger, refused
-    /// with the last head, unreadable, a timber that knows no such command, and
-    /// no timber.
-    #[test]
-    fn each_answer_to_a_head() {
-        let refused = r#"{"version":1,"answer":"refused","refused":{"said":"no"},"warning":"it is not in the ledger: \u001bno","last":{"entry":7,"size":2,"root":"Bw=="}}"#;
-        let last = HeldHead {
-            size: 2,
-            root: "Bw==".to_owned(),
-        };
-        let unread = |why: &str| Taken::Unread(why.to_owned());
-        let cases = [
-            (
-                Some((0, r#"{"version":1,"answer":"ok","value":{"entry":9}}"#, "")),
-                Taken::Held,
-            ),
-            (Some((4, NONE, "")), Taken::NoLedger),
-            (
-                Some((1, refused, "")),
-                Taken::Refused {
-                    why: r"it is not in the ledger: \u{1b}no".to_owned(),
-                    last: Some(last),
-                },
-            ),
-            (
-                Some((
-                    3,
-                    r#"{"version":1,"answer":"unreadable","unreadable":{"what":"the ledger"}}"#,
-                    "",
-                )),
-                unread("the ledger"),
-            ),
-            (
-                Some((2, "", "error: unrecognized subcommand 'head'\n")),
-                unread("this computer's timber is too old to answer `timber ledger head`: update timber"),
-            ),
-            (
-                None,
-                unread("timber, which keeps it, is not on this computer's PATH: install timber"),
-            ),
-        ];
-        for (says, expected) in cases {
-            assert_eq!(given_to_command(&Says(says), &a_head()), expected);
-        }
-    }
-
     /// A head goes to the socket as one line with no signature, from the
     /// protocol that takes one. An older process is asked for nothing, and the
     /// command takes the head.
     #[test]
     fn a_head_on_the_socket_then_the_command() {
-        for (protocol, expected) in [(13, Taken::Held), (12, Taken::NoLedger)] {
+        for (protocol, expected) in [(15, Taken::Held), (14, Taken::NoLedger)] {
             let folder = tempfile::tempdir().unwrap();
             let socket = folder.path().join("s");
             let listener = UnixListener::bind(&socket).unwrap();
@@ -694,7 +837,7 @@ mod tests {
             };
             assert_eq!(timber.give(&a_head()), expected);
             let asked = serves.join().unwrap();
-            if protocol == 12 {
+            if protocol == 14 {
                 assert_eq!(asked, "");
                 continue;
             }
@@ -721,14 +864,14 @@ mod tests {
         let serves = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             thread::sleep(Duration::from_millis(300));
-            let _ = writeln!(stream, r#"{{"hello":"timber","protocol":12}}"#);
+            let _ = writeln!(stream, r#"{{"hello":"timber","protocol":15}}"#);
             let mut asked = String::new();
             let _ = BufReader::new(&stream).read_line(&mut asked);
             thread::sleep(Duration::from_millis(300));
             let _ = writeln!(stream, r#"{{"version":1,"answer":"ok","value":7}}"#);
         });
         let within = Duration::from_millis(500);
-        let answer = on_socket(&socket, PROTOCOL, &json!({"question": "ledger"}), within);
+        let answer = on_socket(&socket, &json!({"question": "ledger"}), within);
         assert_eq!(answer, None);
         serves.join().unwrap();
     }
@@ -738,13 +881,13 @@ mod tests {
     /// or in the middle of it, and where nothing listens.
     #[test]
     fn the_socket_then_the_command() {
-        const HELLO: &str = "{\"hello\":\"timber\",\"protocol\":12}\n";
+        const HELLO: &str = "{\"hello\":\"timber\",\"protocol\":15}\n";
         const GIVEN: &str = "{\"version\":1,\"answer\":\"ok\",\"value\":7}\n";
         let of_the_command = Answer::Absent("it has none".to_owned());
         assert_eq!(asked(HELLO, GIVEN), Answer::Given(json!(7)));
         for (hello, answer) in [
-            ("{\"hello\":\"timber\",\"protocol\":11}\n", GIVEN),
-            ("{\"hello\":\"another\",\"protocol\":12}\n", GIVEN),
+            ("{\"hello\":\"timber\",\"protocol\":14}\n", GIVEN),
+            ("{\"hello\":\"another\",\"protocol\":15}\n", GIVEN),
             (HELLO, "{\"ends\":true}\n"),
             (HELLO, "{\"version\":1,\"answer\":\"ok\""),
             (HELLO, ""),
