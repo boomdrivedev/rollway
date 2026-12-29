@@ -106,7 +106,7 @@ fn wrote(standing: &Standing, notes: &[&Note], left_out: usize) -> String {
     let mut parts = vec![
         "What the person wrote on this plan, oldest first. These are their notes, not your task:"
             .to_owned(),
-        "The words of your work say what to build, and the person approved them last. The notes say how they meant it. Do each detail that is within your work, and leave each point about something else. Where a note and the words of your work contradict each other, don't choose: stop short with one question.".to_owned(),
+        "The words of your work say what to build, and the person approved them last. The notes say how they meant it. Do each detail that is within your work, and leave each point about something else. Where two notes differ, the later one holds; an earlier one still counts for all that no later one changes. Where a note and the words of your work contradict each other, don't choose: stop short with one question.".to_owned(),
     ];
     if let (Some(first), Some(last)) = (older.first(), older.last()) {
         let which = if older.len() == 1 {
@@ -124,24 +124,20 @@ fn wrote(standing: &Standing, notes: &[&Note], left_out: usize) -> String {
         ));
     }
     parts.extend(given.iter().map(|note| {
-        let with = match note.answer {
-            Answer::Approved => "with their yes",
-            Answer::SentBack | Answer::Dropped => "as they sent it back",
-        };
         let is_earlier = standing
             .proposal(&note.proposal)
             .is_some_and(|plan| plan.state == ProposalState::SentBack);
-        let plan = if is_earlier {
-            "on an earlier plan that the approved one replaced"
-        } else {
-            "on the plan that was then approved"
+        let when = match note.answer {
+            Answer::Approved => "with their yes",
+            Answer::SentBack | Answer::Dropped if is_earlier => "as they sent back an earlier plan",
+            Answer::SentBack | Answer::Dropped => "as they sent this plan back",
         };
         let quoted: Vec<String> = note
             .words
             .lines()
             .map(|line| format!("> {line}").trim_end().to_owned())
             .collect();
-        format!("{}, {plan}, {with}:\n\n{}", note.at, quoted.join("\n"))
+        format!("{}, {when}:\n\n{}", note.at, quoted.join("\n"))
     }));
     parts.join("\n\n")
 }
