@@ -3,10 +3,13 @@
 //! WebAssembly module of `rollway-brief`, whose `waiting` a cloud calls, is
 //! held to the same cases in bun (crates/brief/tests/wasm/cases.test.mjs).
 
-use rollway_rules::waiting::{
-    waiting, waiting_json, Accepted, Binds, Elaboration, Given, OfElaboration, VersionIs,
-};
+use proptest::collection::vec;
+use proptest::prelude::*;
+use rollway_rules::waiting::{waiting, waiting_json, Accepted, Answered, Binds, Given, Unanswered};
 use serde_json::{json, Value};
+use time::{Duration, OffsetDateTime};
+
+const REPOSITORIES: [&str; 2] = ["trial/greeter", "trial/mailer"];
 
 #[test]
 fn each_case_gives_its_answer() {
@@ -18,49 +21,78 @@ fn each_case_gives_its_answer() {
     });
 }
 
-/// The signed rules of an elaboration start together or not at all: for each
-/// way in which its three rules can stand, all of them start where none waits
-/// for its answer, and none does while one waits.
-#[test]
-fn the_signed_rules_of_an_elaboration_start_together() {
-    use VersionIs::{Accepted as Signed, Proposed, Rejected, Superseded, Withdrawn};
-    let every = [Proposed, Signed, Rejected, Withdrawn, Superseded];
-    for n in 0..every.len().pow(3) {
-        let stands = [every[n % 5], every[n / 5 % 5], every[n / 25]];
-        let names = ["a@000000000001", "b@000000000002", "c@000000000003"];
-        let of = names.iter().zip(stands);
-        let of_rules = of.clone().map(|(rule, is)| OfElaboration {
-            rule: (*rule).to_owned(),
-            is,
-        });
-        let signed = of.filter(|(_, is)| *is == Signed);
-        let signed: Vec<&str> = signed.map(|(rule, _)| *rule).collect();
-        let rules = signed.iter().map(|rule| Accepted {
-            rule: (*rule).to_owned(),
-            binds: Binds::WholeSystem,
-            accepted_in: None,
-            intents: Vec::new(),
-            held_in: Vec::new(),
-            judged: Vec::new(),
-            older_than_broker: false,
-        });
-        let given = Given {
-            rules: rules.collect(),
-            repositories: vec!["trial/greeter".to_owned()],
-            elaborations: vec![Elaboration {
-                rules: of_rules.collect(),
-            }],
-            ..Given::default()
-        };
-        let start = waiting(&given).start;
-        let start: Vec<&str> = start.iter().map(|one| one.rule.as_str()).collect();
-        let due = if stands.contains(&Proposed) {
-            Vec::new()
+/// Whatever members answered and when, and whatever still waits for an answer, a
+/// rule with nothing else in its way starts now, or at the one time that the
+/// answer names, a minute from now at the latest. All of them start together.
+fn starts_within_a_minute(signed: &[u8], unanswered: &[bool]) -> Result<(), TestCaseError> {
+    let asked_at = OffsetDateTime::from_unix_timestamp(1_798_448_400).unwrap();
+    let binds = |n: usize| {
+        if n % 3 == 2 {
+            Binds::WholeSystem
         } else {
-            signed
-        };
-        assert_eq!(start, due, "{stands:?}");
+            Binds::Repositories(vec![REPOSITORIES[n % 3].to_owned()])
+        }
+    };
+    let signed = signed.iter().enumerate();
+    let signed = signed.map(|(n, ago)| Answered {
+        rule: format!("signed-{n}@000000000001"),
+        binds: binds(n),
+        at: asked_at - Duration::seconds(i64::from(*ago)),
+    });
+    let answered: Vec<Answered> = signed.collect();
+    let rules = answered.iter().map(|one| Accepted {
+        rule: one.rule.clone(),
+        binds: one.binds.clone(),
+        accepted_in: None,
+        intents: Vec::new(),
+        held_in: Vec::new(),
+        judged: Vec::new(),
+        older_than_broker: false,
+    });
+    let waits = unanswered.iter().enumerate().filter(|(_, waits)| **waits);
+    let waits = waits.map(|(n, _)| Unanswered {
+        rule: format!("waits-{n}@000000000001"),
+        binds: binds(n),
+    });
+    let mut given = Given {
+        rules: rules.collect(),
+        repositories: REPOSITORIES.map(str::to_owned).to_vec(),
+        unanswered: waits.collect(),
+        answered,
+        asked_at: Some(asked_at),
+        ..Given::default()
+    };
+    let mut answer = waiting(&given);
+    if let Some(starts_at) = answer.starts_at {
+        prop_assert!(!given.unanswered.is_empty());
+        prop_assert!(answer.start.is_empty());
+        prop_assert!(asked_at < starts_at && starts_at <= asked_at + Duration::MINUTE);
+        given.asked_at = Some(starts_at);
+        answer = waiting(&given);
     }
+    prop_assert_eq!(answer.starts_at, None);
+    prop_assert_eq!(answer.start.len(), answer.rules.len());
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn a_rule_starts_within_a_minute(
+        signed in vec(0..=150_u8, 1..6),
+        unanswered in vec(any::<bool>(), 0..4),
+    ) {
+        starts_within_a_minute(&signed, &unanswered)?;
+    }
+}
+
+/// A time that is not RFC 3339 is refused, and never read as none.
+#[test]
+fn a_time_of_another_form() {
+    let given = json!({
+        "rules": [], "repositories": [], "units": [], "runs": [],
+        "asked_at": 1_798_448_400,
+    });
+    assert!(waiting_json(&given.to_string()).is_err());
 }
 
 /// An end of a run that nobody knows is refused, and never read as one that

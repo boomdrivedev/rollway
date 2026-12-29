@@ -210,10 +210,7 @@ gives as missing.
 Rollway answers with each claim at its version and the run's place. It
 also says which of the claims are planned already, which an earlier run
 found to need no work, and which another run plans now; `--json` gives
-them as `already`. Where a claim's elaboration has other rules that still
-wait for an answer, it says `Later: after the other rules of its
-elaboration`, with their names, and plans the claim now all the same;
-`--json` gives those claims as `later`. Tell the member all of it. The plan does not change until a member answers the
+them as `already`. Tell the member all of it. The plan does not change until a member answers the
 proposal that the run makes.
 
 The run plans for the intents that the claims name in Boom, and the

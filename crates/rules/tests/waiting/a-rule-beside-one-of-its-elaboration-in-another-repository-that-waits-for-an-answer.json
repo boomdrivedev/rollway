@@ -1,0 +1,62 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "intents": ["in-progress"]
+      }
+    ],
+    "repositories": ["trial/greeter", "trial/mailer"],
+    "units": [],
+    "runs": [],
+    "elaborations": [
+      {
+        "rules": [
+          {
+            "rule": "the-greeting-names-its-reader@3a91c0d2e8f4"
+          },
+          {
+            "rule": "the-greeting-is-stored-once@7be204c91d35"
+          }
+        ]
+      }
+    ],
+    "unanswered": [
+      {
+        "rule": "the-greeting-is-stored-once@7be204c91d35",
+        "binds": {
+          "repositories": ["trial/mailer"]
+        }
+      }
+    ],
+    "answered": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "at": "2026-12-28T09:00:00Z"
+      }
+    ],
+    "asked_at": "2026-12-28T09:00:01Z"
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [],
+    "starts_at": "2026-12-28T09:01:00Z",
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits",
+        "held": {
+          "by": ["the-greeting-is-stored-once@7be204c91d35"],
+          "ends_at": "2026-12-28T09:01:00Z"
+        }
+      }
+    ]
+  }
+}

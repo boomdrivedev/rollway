@@ -29,16 +29,32 @@
       {
         "rules": [
           {
-            "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
-            "is": "accepted"
+            "rule": "the-greeting-names-its-reader@3a91c0d2e8f4"
           },
           {
-            "rule": "a-greeting-falls-back-to-friend@77c1d4e09b2a",
-            "is": "proposed"
+            "rule": "a-greeting-falls-back-to-friend@77c1d4e09b2a"
           }
         ]
       }
-    ]
+    ],
+    "unanswered": [
+      {
+        "rule": "a-greeting-falls-back-to-friend@77c1d4e09b2a",
+        "binds": {
+          "repositories": ["trial/ledger"]
+        }
+      }
+    ],
+    "answered": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "at": "2026-12-28T09:00:00Z"
+      }
+    ],
+    "asked_at": "2026-12-28T09:00:01Z"
   },
   "answer": {
     "goes_on": false,
