@@ -1,0 +1,134 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "acme/atlas",
+          "name": "greeting",
+          "goal": "The goal of greeting.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "acme/atlas",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "first",
+          "kind": "change",
+          "words": "Greet each reader by name.",
+          "points": 3,
+          "claims": ["a-greeting-has-a-default@77c1d4e09b2a"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "acme/atlas": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "00000000000000000000000000000001",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000001",
+            "repository": "acme/atlas",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "first",
+            "kind": "change",
+            "words": "Greet each reader by name.",
+            "points": 3,
+            "claims": ["a-greeting-has-a-default@77c1d4e09b2a"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "approved",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": "mbr-ada",
+                "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
+                "bolts": ["b0000000000000000000000000000001"],
+                "units": ["a0000000000000000000000000000001"]
+              }
+            ]
+          }
+        ],
+        "answers": [
+          {
+            "owner": "mbr-ada",
+            "answer": "approved",
+            "changes": 0,
+            "part_hash": ""
+          }
+        ]
+      },
+      {
+        "proposal": "00000000000000000000000000000002",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000002",
+            "repository": "acme/atlas",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "second",
+            "kind": "change",
+            "words": "Say good day in the evening too.",
+            "points": 3,
+            "claims": ["a-greeting-has-a-default@77c1d4e09b2a"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "dropped",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": "mbr-ada",
+                "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
+                "bolts": ["b0000000000000000000000000000001"],
+                "units": ["a0000000000000000000000000000002"]
+              }
+            ]
+          }
+        ],
+        "answers": [
+          {
+            "owner": "mbr-ada",
+            "answer": "dropped",
+            "changes": 0,
+            "part_hash": ""
+          }
+        ]
+      }
+    ],
+    "written": {
+      "notes": [
+        {
+          "proposal": "00000000000000000000000000000002",
+          "on": {
+            "part": "mbr-ada"
+          },
+          "answer": "sent-back",
+          "at": "2026-12-20T09:00:00Z",
+          "words": "Words on the plan that was dropped."
+        }
+      ]
+    }
+  },
+  "unit": "a0000000000000000000000000000001",
+  "drive": "local"
+}

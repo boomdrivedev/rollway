@@ -9,7 +9,10 @@ use rollway_rules::counted::{
     StoreHead, Uncounted, NAMESPACE,
 };
 use rollway_rules::signed::{act_hash, made, part_hash, signed_bytes, Maker, ReadUpTo};
-use rollway_rules::{judge_event_json, Act, PartState, ProposalState, Rule, Standing, UnitState};
+use rollway_rules::{
+    judge_event_json, judge_json, unit_brief_json, Act, PartState, ProposalState, Rule, Standing,
+    UnitState, Written,
+};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 use weir_sign::PublicKey;
@@ -1052,4 +1055,98 @@ fn a_ledger_whose_keys_are_not_complete() {
     let judged: Value = serde_json::from_str(&judged.unwrap()).unwrap();
     assert_eq!(judged["verdict"]["refused"]["rule"], "act-not-judged");
     assert_eq!(judged["member"], Value::Null);
+}
+
+/// Ada sends a plan back with words, a computer writes others in her name, and
+/// she says yes with words: the brief of the plan's unit holds both of hers,
+/// the older first, and nothing of the others, nor of the plan beside it. An
+/// act judged with no signature keeps what the standing holds, and adds none.
+#[test]
+fn what_a_member_wrote_reaches_the_brief() {
+    let [_, key, _] = keys();
+    let mut store = Store::new();
+    let mut text = serde_json::to_string(&store.standing).unwrap();
+    let mut last = None;
+    let ledger_text = serde_json::to_string(&ledger()).unwrap();
+    for (n, answer, words, counts) in [
+        (1, "sent-back", "Tidy the shelf too.", true),
+        (1, "sent-back", "A computer's words.", false),
+        (2, "sent-back", "Words on another plan.", true),
+        (1, "approved", "Yes, the shelf first.", true),
+    ] {
+        let mut args = store.of_part(n, None, answer, last.clone(), &key);
+        args["notes"] = json!(words);
+        if counts {
+            args = signed(&key, args);
+        }
+        let event = json!({"name": PART, "args": args}).to_string();
+        let place = json!({
+            "drive": DRIVE, "number": store.number + 1,
+            "head": head(store.number), "last_acts": store.last_acts,
+        });
+        let judged = judge_event_json(&text, &event, &place.to_string(), &ledger_text).unwrap();
+        let judged: Value = serde_json::from_str(&judged).unwrap();
+        assert_eq!(store.takes(PART, &args).is_ok(), counts, "{judged}");
+        let taken = &judged["verdict"]["taken"];
+        assert_eq!(taken.is_object(), counts, "{judged}");
+        if counts {
+            last = Some(act_hash(&args));
+            text = taken.to_string();
+        }
+    }
+    let brief = unit_brief_json(&text, &id(0xc1), DRIVE, None).unwrap();
+    let older = brief.find("> Tidy the shelf too.").unwrap();
+    assert!(older < brief.find("> Yes, the shelf first.").unwrap());
+    assert!(!brief.contains("A computer's words."), "{brief}");
+    assert!(!brief.contains("Words on another plan."), "{brief}");
+
+    let mut unsigned = store.of_part(2, None, "sent-back", last, &key);
+    unsigned["notes"] = json!("Nobody signed these words.");
+    let event = json!({"name": PART, "args": unsigned}).to_string();
+    let judged: Value = serde_json::from_str(&judge_json(&text, &event).unwrap()).unwrap();
+    let before: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(judged["taken"]["written"], before["written"]);
+}
+
+/// A plan sent back whole, and the one made for it by its reason: the unit of
+/// the second has the words on the first. A reason that names a plan nobody
+/// sent back gives none.
+#[test]
+fn a_plan_made_for_one_that_was_sent_back() {
+    let mut store = Store::new();
+    let mut written = Written::default();
+    let [_, key, _] = keys();
+    let whole = |store: &Store, n: u8, answer: &str, words: &str, last| {
+        let units = store.standing.yes_units(&id(n), 0).unwrap();
+        let units = (answer == "approved").then_some(units);
+        let own = json!({
+            "proposal": id(n), "answer": answer, "changes": 0,
+            "units": units.unwrap_or_default(), "notes": words, "at": "2026-12-10T10:00:00Z",
+        });
+        let maker = store.maker(DRIVE, last);
+        signed(
+            &key,
+            made(&store.standing, "ProposalAnswered", own, &maker).unwrap(),
+        )
+    };
+    let back = whole(&store, 1, "sent-back", "Tidy the shelf too.", None);
+    assert_eq!(store.takes(YES, &back), Ok(()));
+    written.keep(&store.standing, YES, &back);
+    let mut again = making(3, "acme/site");
+    again["reasons"] = json!([
+        {"why": "proposal-back", "link": id(1)},
+        {"why": "proposal-back", "link": id(2)},
+        {"why": "proposal-back", "link": null},
+    ]);
+    assert_eq!(store.takes("v1.ProposalMade", &again), Ok(()));
+    written.keep(&store.standing, "v1.ProposalMade", &again);
+    assert_eq!(written.follows, BTreeMap::from([(id(3), vec![id(1)])]));
+
+    let yes = whole(&store, 3, "approved", "", Some(act_hash(&back)));
+    assert_eq!(store.takes(YES, &yes), Ok(()));
+    written.keep(&store.standing, YES, &yes);
+    let unit = store.standing.plan.unit(&id(0xc3)).unwrap();
+    let notes = written.on_unit(&store.standing, unit);
+    let words: Vec<&str> = notes.iter().map(|note| note.words.as_str()).collect();
+    assert_eq!(words, ["Tidy the shelf too."]);
 }
