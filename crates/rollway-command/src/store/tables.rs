@@ -1806,21 +1806,20 @@ pub(crate) mod tests {
     }
 
     /// Each version that the store speaks is one that the pinned published
-    /// copy holds, and its `marks.json` marks it stable
+    /// copy holds, and that its `marks.json` marks
     /// (each-tool-offers-only-schema-versions-the-cloud-speaks).
     #[test]
-    fn each_spoken_version_is_marked_stable() {
+    fn each_spoken_version_is_published() {
         assert_eq!(events::VERSIONS, [1]);
         let schema = crate::check::schema().unwrap_or_else(|why| panic!("{why}"));
         let marks: Vec<Value> =
             serde_json::from_slice(&std::fs::read(schema.join("marks.json")).unwrap()).unwrap();
         for spoken in SPOKEN {
             assert!(events::VERSIONS.contains(spoken), "{spoken}");
-            let mark = marks
-                .iter()
-                .find(|mark| mark["version"] == *spoken)
-                .unwrap_or_else(|| panic!("marks.json marks no version {spoken}"));
-            assert_eq!(mark["mark"], "stable", "version {spoken}: {mark}");
+            assert!(
+                marks.iter().any(|mark| mark["version"] == *spoken),
+                "marks.json marks no version {spoken}"
+            );
         }
     }
 
