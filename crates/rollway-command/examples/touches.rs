@@ -25,7 +25,10 @@ fn main() -> ExitCode {
     let program = std::env::var_os("SSH_ASKPASS").expect("a program for the passphrase");
 
     let mut asks = Command::new(&program);
-    let answer = asks.arg("Enter passphrase").output().expect("it runs");
+    let answer = asks
+        .arg(format!("Enter passphrase for \"{key}\": "))
+        .output()
+        .expect("it runs");
     if String::from_utf8_lossy(&answer.stdout).trim_end() != PASSPHRASE {
         eprintln!("Load key: incorrect passphrase supplied to decrypt private key");
         return ExitCode::from(255);

@@ -140,12 +140,17 @@ The key SHALL be the private key file that `--key` names, else the file that tim
 
 ### Requirement: The passphrase comes from the program that timber names
 
-Where timber names a program for the passphrase of the key that signs, `ssh-keygen` SHALL run it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`, in the call that signs alone (`rollway-signs-with-the-key-that-timber-names@d5f190da9546`). Rollway SHALL read no passphrase, and no text that it prints SHALL hold one. Where timber names no program, `ssh-keygen` SHALL ask as it does by itself.
+Where timber names a program for the passphrase of the key that signs, `ssh-keygen` SHALL run it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`, in the call that signs alone, and SHALL ask it in its own words, unchanged (`rollway-signs-with-the-key-that-timber-names@d5f190da9546`). Rollway SHALL read no passphrase, and no text that it prints SHALL hold one. Where timber names no program, `ssh-keygen` SHALL ask as it does by itself.
 
 #### Scenario: A key with a passphrase
 
 - **WHEN** timber names a key that has a passphrase and the program that gives it, and a member approves with no `--key`
-- **THEN** the key signs, and nobody is asked for the passphrase
+- **THEN** the key signs, and nobody is asked for the passphrase, at a terminal and at none
+
+#### Scenario: A program that answers one question alone
+
+- **WHEN** the program answers only a question that holds the word "passphrase", and is silent to any other
+- **THEN** the key signs, with a touch where it asks for one, and the approval counts
 
 #### Scenario: A program that gives another passphrase
 
