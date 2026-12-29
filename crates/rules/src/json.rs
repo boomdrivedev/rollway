@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
-use crate::brief::{unit_brief, Serves};
+use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
@@ -23,6 +23,7 @@ use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
 use crate::signed::{self, Log, Maker};
 use crate::verdict::{Refusal, Rule, Verdict};
+use crate::written::Written;
 
 /// An event as the log holds it: its name, such as `v1.UnitAdded`, and its
 /// arguments.
@@ -32,21 +33,61 @@ struct Event {
     args: serde_json::Value,
 }
 
+/// What people wrote on the plans of a standing, as the standing's text holds
+/// it beside the standing: absent from one written before the rules kept it.
+#[derive(Deserialize)]
+struct Beside {
+    #[serde(default)]
+    written: Written,
+}
+
+/// A standing with what people wrote on its plans, which is left out of the
+/// text where nobody wrote a word, so that such a standing reads as it did.
+#[derive(Serialize)]
+struct Kept<'a> {
+    #[serde(flatten)]
+    standing: &'a Standing,
+    #[serde(skip_serializing_if = "Written::is_empty")]
+    written: &'a Written,
+}
+
+/// A [`Verdict`] whose standing keeps what people wrote on its plans.
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Answered<'a> {
+    Taken(Kept<'a>),
+    Refused(&'a Refusal),
+}
+
+impl<'a> Answered<'a> {
+    fn of(verdict: &'a Verdict, written: &'a Written) -> Answered<'a> {
+        match verdict {
+            Verdict::Taken(standing) => Answered::Taken(Kept { standing, written }),
+            Verdict::Refused(refusal) => Answered::Refused(refusal),
+        }
+    }
+}
+
 /// Judges the act whose text is `act`, an event as the log holds it,
 /// against the standing whose text is `standing`. It reads no signature, so
 /// it says whether the plan takes an act and never that the act counts:
 /// [`judge_event_json`] judges an event that a store holds. It gives the verdict's
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
-/// "offer" } }`, or the words that say why a text cannot be read.
+/// "offer" } }`, or the words that say why a text cannot be read. The standing
+/// that it leaves keeps the words of people that `standing` holds, and takes
+/// none of the act's, which nothing says a person wrote.
 pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+    let (standing, written) = read_kept(standing)?;
     let event: Event = serde_json::from_str(act).map_err(|error| unread("the act", &error))?;
     let act =
         Act::from_event(&event.name, event.args).map_err(|unreadable| unreadable.to_string())?;
     // The verdict holds only strings, numbers, lists and maps keyed by
     // strings, which serde_json always writes.
-    Ok(serde_json::to_string_pretty(&verdict(&standing, &act))
-        .expect("a verdict is always written as JSON"))
+    let verdict = verdict(&standing, &act);
+    Ok(
+        serde_json::to_string_pretty(&Answered::of(&verdict, &written))
+            .expect("a verdict is always written as JSON"),
+    )
 }
 
 /// Judges the event of a store whose text is `event`, with its signature,
@@ -68,7 +109,8 @@ pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
 /// of `{ "verdict", "key", "member", "last_act" }`: the verdict as
 /// [`judge_json`] gives it, the fingerprint of the key that the event's
 /// signature names, the member who signed it, and the hash to keep as that
-/// member's last act, each null where there is none. An event that does not
+/// member's last act, each null where there is none. The standing of a taken
+/// answer keeps its notes, by which [`unit_brief_json`] gives them. An event that does not
 /// read is refused under `unreadable`, and the caller goes on to the next.
 /// The words that say why a text cannot be read are of the caller's own three:
 /// the standing, the place and the ledger.
@@ -78,16 +120,21 @@ pub fn judge_event_json(
     place: &str,
     ledger: &str,
 ) -> Result<String, String> {
-    let mut standing = read_standing(standing)?;
+    let (mut standing, mut written) = read_kept(standing)?;
     let place: Place =
         serde_json::from_str(place).map_err(|error| unread("the event's place", &error))?;
     let ledger: Ledger =
         serde_json::from_str(ledger).map_err(|error| unread("the ledger", &error))?;
     ledger.reads()?;
     let judged = match serde_json::from_str::<Event>(event) {
-        Ok(event) => judge_event(&mut standing, &event.name, &event.args, &place, &|key| {
-            ledger.holder(key)
-        }),
+        Ok(event) => {
+            let holders = |key: &_| ledger.holder(key);
+            let judged = judge_event(&mut standing, &event.name, &event.args, &place, &holders);
+            if judged.taken.is_ok() {
+                written.keep(&standing, &event.name, &event.args);
+            }
+            judged
+        }
         Err(error) => Judged {
             checked: None,
             taken: Err(Refusal::new(Rule::Unreadable, unread("the event", &error))),
@@ -99,7 +146,7 @@ pub fn judge_event_json(
     };
     let checked = judged.checked.as_ref();
     let answer = serde_json::json!({
-        "verdict": verdict,
+        "verdict": Answered::of(&verdict, &written),
         "key": checked.and_then(|checked| checked.key.as_ref()),
         "member": checked.and_then(|checked| checked.member.as_ref()),
         "last_act": checked.and_then(|checked| checked.last_act.as_ref()),
@@ -258,14 +305,16 @@ pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
 /// of the plan of the standing whose text is `standing`: Markdown, not JSON,
 /// or the words that say why there is none. `serves` is the text of the
 /// intents of the unit's claims as Boom holds them, a list of
-/// `{ "intent", "words" }`, or none where nobody asked Boom.
+/// `{ "intent", "words" }`, or none where nobody asked Boom. The brief holds
+/// what people wrote on the unit's plan where [`judge_event_json`] left the
+/// standing's text.
 pub fn unit_brief_json(
     standing: &str,
     unit: &str,
     drive: &str,
     serves: Option<&str>,
 ) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+    let (standing, written) = read_kept(standing)?;
     let held = standing.plan.unit(unit);
     let held = held.ok_or_else(|| format!("the plan holds no unit {unit}"))?;
     let serves: Option<Vec<Serves>> = serves
@@ -273,7 +322,8 @@ pub fn unit_brief_json(
             serde_json::from_str(text).map_err(|error| unread("the unit's intents", &error))
         })
         .transpose()?;
-    Ok(unit_brief(&standing, held, drive, serves.as_deref()))
+    let serves = serves.as_deref();
+    Ok(unit_brief_with(&standing, &written, held, drive, serves))
 }
 
 /// Makes the act on a proposal whose name is `act`, such as
@@ -318,6 +368,15 @@ pub fn check_act_json(standing: &str, act: &str, log: &str) -> Result<String, St
 /// cannot be read, which the judge and the two readings give alike.
 fn read_standing(standing: &str) -> Result<Standing, String> {
     serde_json::from_str(standing).map_err(|error| unread("the standing", &error))
+}
+
+/// The standing whose text is `standing`, with what people wrote on its plans,
+/// or the words that say why it cannot be read.
+fn read_kept(standing: &str) -> Result<(Standing, Written), String> {
+    let held = read_standing(standing)?;
+    let beside = serde_json::from_str::<Beside>(standing);
+    let beside = beside.map_err(|error| unread("the standing", &error))?;
+    Ok((held, beside.written))
 }
 
 /// The pretty text of a reading's entries. They hold only strings,

@@ -160,8 +160,9 @@ pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
 
 /// Gives the brief of the launch on `drive`, by its id, of the unit whose id
 /// is `unit`, of the plan of the standing whose JSON text is `standing`: the
-/// Markdown that the launch carries, with the unit's words, its claims, its
-/// bolt's name and the path to the rest
+/// Markdown that the launch carries, with the unit's words, what people wrote
+/// on its plan where `judge_event` left the standing, its claims, its bolt's
+/// name and the path to the rest
 /// (a-units-launch-carries-only-its-unit). `serves`, which a host can leave
 /// out, is the JSON text of the intents of the unit's claims as Boom holds
 /// them, a list of `{ "intent", "words" }`. Without it the brief names the

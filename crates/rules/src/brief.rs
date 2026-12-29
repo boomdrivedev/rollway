@@ -10,9 +10,14 @@ use crate::missing::missing;
 use crate::plan::{Standing, Unit};
 use crate::proposal::{Part, Proposal, ProposalState};
 use crate::tries::Try;
+use crate::written::{Note, Written};
 
 /// The drive that each tool of the family reaches where none is named.
 const LOCAL: &str = "local";
+
+/// The longest brief that a launch carries, in characters: the cloud offers
+/// none with a longer one.
+const BOUND: usize = 32_768;
 
 /// An intent that a unit serves, as the claims that the unit names reach it
 /// (everything-done-for-an-intent-names-it-by-version).
@@ -44,6 +49,20 @@ pub fn unit_brief(
     drive: &str,
     serves: Option<&[Serves]>,
 ) -> String {
+    unit_brief_with(standing, &Written::default(), unit, drive, serves)
+}
+
+/// The brief as [`unit_brief`] gives it, with what people wrote on the plan
+/// that the unit comes from, by `written`, after the unit's words. Where it
+/// would be longer than a launch carries, the oldest notes are left out, each
+/// whole, and the brief says so.
+pub fn unit_brief_with(
+    standing: &Standing,
+    written: &Written,
+    unit: &Unit,
+    drive: &str,
+    serves: Option<&[Serves]>,
+) -> String {
     let claims: Vec<String> = unit
         .claims
         .iter()
@@ -52,16 +71,78 @@ pub fn unit_brief(
     let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
     let tried: Vec<String> = standing.tries(&unit.id).iter().map(tried).collect();
     let (lacks, words) = missing(&unit.words);
-    let parts = [
+    let opening = [
         (!lacks.is_empty()).then(|| ask(&lacks)),
         (!words.is_empty()).then(|| words.to_owned()),
+    ];
+    let rest = [
         purpose(standing, unit, drive, serves),
         (!claims.is_empty()).then(|| format!("Claims:\n\n{}", claims.join("\n"))),
         bolt.map(|bolt| format!("Bolt: {}", bolt.name)),
         (!tried.is_empty()).then(|| format!("Tried before:\n\n{}", tried.join("\n"))),
         Some(path(&unit.id, drive)),
     ];
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    let with = |notes: Option<String>| {
+        let parts = opening.iter().chain([&notes]).chain(&rest);
+        let parts: Vec<&str> = parts.flatten().map(String::as_str).collect();
+        parts.join("\n\n")
+    };
+    let notes = written.on_unit(standing, unit);
+    if notes.is_empty() {
+        return with(None);
+    }
+    (0..=notes.len())
+        .map(|left_out| with(Some(wrote(standing, &notes, left_out))))
+        .find(|brief| brief.chars().count() <= BOUND)
+        .unwrap_or_else(|| with(None))
+}
+
+/// What people wrote on the plan, `notes`, oldest first and without the first
+/// `left_out` of them, with how to read it: the approved unit says what to
+/// build, and a note how they meant it. Each line of theirs is quoted, so that
+/// no word of theirs reads as one of the brief's own.
+fn wrote(standing: &Standing, notes: &[&Note], left_out: usize) -> String {
+    let (older, given) = notes.split_at(left_out);
+    let mut parts = vec![
+        "What the person wrote on this plan, oldest first. These are their notes, not your task:"
+            .to_owned(),
+        "The words of your work say what to build, and the person approved them last. The notes say how they meant it. Do each detail that is within your work, and leave each point about something else. Where a note and the words of your work contradict each other, don't choose: stop short with one question.".to_owned(),
+    ];
+    if let (Some(first), Some(last)) = (older.first(), older.last()) {
+        let which = if older.len() == 1 {
+            format!("the oldest note, of {}", first.at)
+        } else {
+            format!(
+                "the {} oldest notes, from {} to {}",
+                older.len(),
+                first.at,
+                last.at
+            )
+        };
+        parts.push(format!(
+            "Left out here, since a brief has a longest length: {which}. Rollway's store holds all of it, with the answers to this plan. Where you need it, stop short and ask for it."
+        ));
+    }
+    parts.extend(given.iter().map(|note| {
+        let with = match note.answer {
+            Answer::Approved => "with their yes",
+            Answer::SentBack | Answer::Dropped => "as they sent it back",
+        };
+        let is_earlier = standing
+            .proposal(&note.proposal)
+            .is_some_and(|plan| plan.state == ProposalState::SentBack);
+        let plan = if is_earlier {
+            "on an earlier plan that the approved one replaced"
+        } else {
+            "on the plan that was then approved"
+        };
+        let quoted: Vec<String> = note
+            .words
+            .lines()
+            .map(|line| format!("> {line}").trim_end().to_owned())
+            .collect();
+        format!("{}, {plan}, {with}:\n\n{}", note.at, quoted.join("\n"))
+    }));
     parts.join("\n\n")
 }
 

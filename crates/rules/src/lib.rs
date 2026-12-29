@@ -48,9 +48,10 @@ pub mod verdict;
 pub mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod written;
 
 pub use act::{Act, Unreadable};
-pub use brief::{unit_brief, Serves};
+pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{
     BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
 };
@@ -72,3 +73,4 @@ pub use proposal::{
 pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};
+pub use written::{Note, On, Written};
