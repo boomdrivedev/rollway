@@ -646,12 +646,16 @@ mod tests {
 
     /// The process that gives a head gets the command of the drive, and leads
     /// its own process group from its start, before it runs a line of its own.
+    /// The system says the group and `ps` does not: `ps` runs as root, and the
+    /// sandbox of a sluice run on a Mac starts no such program. The process
+    /// lives until its file is gone, so that it has a group to ask for.
     #[test]
     fn the_process_of_a_head_leads_its_own_group() {
         use std::os::unix::fs::PermissionsExt as _;
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("rollway");
-        let script = "#!/bin/sh\necho $$ $(ps -o pgid= -p $$) \"$@\" > new\nmv new said\n";
+        let script = "#!/bin/sh\necho $$ \"$@\" > new\nmv new said\n\
+                      while [ -e said ]; do sleep 0.05; done\n";
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let heads = folder.path().join("heads");
@@ -665,8 +669,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         let said: Vec<&str> = said.split_whitespace().collect();
-        assert_eq!(said[0], said[1]);
-        assert_eq!(said[2..], ["--drive", "local", "give-head"]);
+        let process = rustix::process::Pid::from_raw(said[0].parse().unwrap());
+        assert!(process.is_some(), "it names no process");
+        assert_eq!(rustix::process::getpgid(process).ok(), process);
+        assert_eq!(said[1..], ["--drive", "local", "give-head"]);
+        std::fs::remove_file(heads.join("said")).unwrap();
     }
 
     fn read(yes: i64) -> Read {
