@@ -33,8 +33,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-member-signs",
           "goal": "A member signs each answer.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [
@@ -101,8 +100,13 @@
         "question": 1,
         "repository": "boomdrivedev/rollway",
         "ask": "version",
-        "claim": "members-sign-every-act@0c1d2e3f4a5b",
-        "statement": "Each act of a member is signed by their key.",
+        "rules": [
+          {
+            "names": "members-sign-every-act@0a0a0a0a0a0a",
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key."
+          }
+        ],
         "unit": {
           "name": "amend-this",
           "bolt": "a-member-signs",
@@ -112,7 +116,6 @@
           "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
           "waits": []
         },
-        "names": "members-sign-every-act@0a0a0a0a0a0a",
         "bolts": [
           {
             "name": "a-member-signs",
@@ -151,8 +154,13 @@
         "question": 2,
         "repository": "boomdrivedev/rollway",
         "ask": "version",
-        "claim": "members-sign-every-act@0c1d2e3f4a5b",
-        "statement": "Each act of a member is signed by their key.",
+        "rules": [
+          {
+            "names": "members-sign-every-act@0a0a0a0a0a0a",
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key."
+          }
+        ],
         "unit": {
           "name": "cancel-this",
           "bolt": "a-member-signs",
@@ -162,7 +170,6 @@
           "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
           "waits": []
         },
-        "names": "members-sign-every-act@0a0a0a0a0a0a",
         "bolts": [
           {
             "name": "a-member-signs",
@@ -201,8 +208,13 @@
         "question": 3,
         "repository": "boomdrivedev/rollway",
         "ask": "version",
-        "claim": "members-sign-every-act@0c1d2e3f4a5b",
-        "statement": "Each act of a member is signed by their key.",
+        "rules": [
+          {
+            "names": "members-sign-every-act@0a0a0a0a0a0a",
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key."
+          }
+        ],
         "unit": {
           "name": "keep-this",
           "bolt": "a-member-signs",
@@ -212,7 +224,6 @@
           "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
           "waits": []
         },
-        "names": "members-sign-every-act@0a0a0a0a0a0a",
         "bolts": [
           {
             "name": "a-member-signs",
@@ -251,8 +262,13 @@
         "question": 4,
         "repository": "boomdrivedev/rollway",
         "ask": "version",
-        "claim": "members-sign-every-act@0c1d2e3f4a5b",
-        "statement": "Each act of a member is signed by their key.",
+        "rules": [
+          {
+            "names": "members-sign-every-act@0a0a0a0a0a0a",
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key."
+          }
+        ],
         "unit": {
           "name": "split-this",
           "bolt": "a-member-signs",
@@ -262,7 +278,6 @@
           "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
           "waits": []
         },
-        "names": "members-sign-every-act@0a0a0a0a0a0a",
         "bolts": [
           {
             "name": "a-member-signs",

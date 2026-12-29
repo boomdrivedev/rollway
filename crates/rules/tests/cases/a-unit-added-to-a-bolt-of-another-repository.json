@@ -7,16 +7,14 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [],
@@ -30,6 +28,10 @@
   "act": {
     "name": "v1.UnitAdded",
     "args": {
+      "format": "rollway-act/1",
+      "act": "UnitAdded",
+      "drive": "local",
+      "bolt_hash": "580b9c816d3a3edb937e21a25d31a099eae4adb70046d33e71e576aeb0f45e2d",
       "unit": {
         "id": "a0000000000000000000000000000001",
         "repository": "boomdrivedev/rollway",
@@ -42,7 +44,12 @@
         "waits": []
       },
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
-      "at": "2026-12-11T09:00:00Z"
+      "at": "2026-12-11T09:00:00Z",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null
     }
   }
 }

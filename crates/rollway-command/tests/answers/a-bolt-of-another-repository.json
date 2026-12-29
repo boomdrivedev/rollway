@@ -51,16 +51,14 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-member-signs",
           "goal": "A member signs each answer.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/boom",
           "name": "claims-are-kept",
           "goal": "Each claim is kept.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

@@ -54,7 +54,7 @@ A start SHALL ask the person's key for one signature, by the key and the form of
 #### Scenario: One touch
 
 - **WHEN** a person starts a unit
-- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the unit goes to main by itself, and no sheet, and the store gains `v1.ProposalMade` and `v5.ProposalPartAnswered` before the unit's start
+- **THEN** the key signs once, what it was told holds the kind, the repository, the words and, with no bolt, that the unit goes to main by itself, and no sheet, and the store gains `v1.ProposalMade` and `v1.ProposalPartAnswered` before the unit's start
 
 #### Scenario: No touch
 

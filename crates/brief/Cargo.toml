@@ -18,6 +18,8 @@ serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 weir-drive-id.workspace = true
+# The times by which a rule waits for more answers, read and written as RFC 3339.
+time = { workspace = true, features = ["serde-well-known"] }
 
 # The WebAssembly module's bindings for a JavaScript host.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

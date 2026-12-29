@@ -12,32 +12,28 @@ input_file: crates/rules/tests/cases/the-owner-stays-once-the-yes-makes-the-bolt
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000009",
           "repository": "boomdrivedev/rollway",
           "name": "the-page-draws-a-proposal",
           "goal": "The the page draws a proposal lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

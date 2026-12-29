@@ -41,7 +41,7 @@ impl Idle {
         let plan = &standing.plan;
         let is_merged_next = |bolt: &&Bolt| {
             let is_let_through = bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty();
-            bolt.is_open() && !bolt.held && plan.has_ended_units(&bolt.bolt) && is_let_through
+            bolt.is_open() && plan.has_ended_units(&bolt.bolt) && is_let_through
         };
         let with_turn = turns(standing).into_iter();
         let started = plan.units.iter();

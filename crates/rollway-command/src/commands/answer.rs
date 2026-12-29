@@ -16,7 +16,7 @@
 //! steps of [`signing`] that an approval of a bolt shares, with no store
 //! open while the key waits for its touch
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it). It writes
-//! `v5.ProposalPartAnswered`, which the rules judge again at the head. It
+//! `v1.ProposalPartAnswered`, which the rules judge again at the head. It
 //! names the proposal and the part by the hashes that the member read, so an
 //! answer to a proposal that changed since is refused, and says so.
 //!
@@ -31,9 +31,9 @@
 use std::path::Path;
 
 use livestore_schema::Event as _;
-use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit};
+use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit, Read};
 use rollway_rules::records::Places;
-use rollway_rules::signed::made;
+use rollway_rules::signed::{made, part_hash, proposal_hash};
 use rollway_rules::{
     judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
 };
@@ -49,7 +49,7 @@ use super::{
     moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused, FOLLOW,
     PROPOSALS,
 };
-use crate::events::{v5, Event};
+use crate::events::{v1, Event};
 use crate::flume;
 use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
@@ -249,16 +249,19 @@ impl<'a> Judged<'a> {
                 .unwrap_or_default(),
             Answering::SendBack | Answering::Drop => Vec::new(),
         };
+        let part = part_hash(standing, proposal, owner.as_deref());
+        // The rules judge it here on the standing that it reads, which is the
+        // newest, and refuse a proposal or a part that is not made before
+        // they read its hash.
         let act = Act::AnswerPart(AnswerPart {
             proposal: proposal.to_owned(),
-            proposal_hash: None,
-            part_hash: None,
+            proposal_hash: proposal_hash(standing, proposal).unwrap_or_default(),
+            part_hash: part.unwrap_or_default(),
             owner: owner.clone(),
             answer: answering.given(),
             changes,
             units: units.clone(),
-            // The rules judge it here on the standing that it reads.
-            read_up_to: None,
+            read_up_to: Read { number: u64::MAX },
         });
         let mut after = standing.clone();
         judge(&mut after, &act)?;
@@ -273,7 +276,7 @@ impl<'a> Judged<'a> {
         })
     }
 
-    /// The answer's `v5.ProposalPartAnswered` with the notes `notes`, at
+    /// The answer's `v1.ProposalPartAnswered` with the notes `notes`, at
     /// `at`, signed by `signer` as [`signing::signed`] says, for one write
     /// with the events `before` at `head`: it tells the key's holder `words`.
     pub(super) fn signed(
@@ -296,7 +299,7 @@ impl<'a> Judged<'a> {
         let maker = head.acts.maker(Some(signer.public_key()));
         let args =
             made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
-        let event = (v5::ProposalPartAnswered::NAME, args);
+        let event = (v1::ProposalPartAnswered::NAME, args);
         signing::signed(signer, head, before, event, words, "the answer")
     }
 }
@@ -627,18 +630,18 @@ mod tests {
         ];
         support::write(
             host,
-            "v5.ProposalPartsSet",
+            "v1.ProposalPartsSet",
             json!({"proposal": proposal, "change": 0, "parts": parts, "at": AT}),
         )
         .await;
         proposal
     }
 
-    /// The arguments of the last `v5.ProposalPartAnswered` of `proposal` that the
+    /// The arguments of the last `v1.ProposalPartAnswered` of `proposal` that the
     /// store's log holds.
     async fn answered(host: &Host, proposal: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event(v5::ProposalPartAnswered::NAME, "proposal", proposal))
+            .reading(|reading| reading.event(v1::ProposalPartAnswered::NAME, "proposal", proposal))
             .await
             .unwrap()
     }
@@ -675,7 +678,7 @@ mod tests {
     }
 
     /// A yes of a proposal of one part with `--notes "Yes."`: the store
-    /// holds one `v5.ProposalPartAnswered`, approved, naming the part's owner, none,
+    /// holds one `v1.ProposalPartAnswered`, approved, naming the part's owner, none,
     /// reading the proposal's last change, with the notes, and the plan
     /// holds the bolt open with its two units queued.
     #[test]
@@ -699,7 +702,7 @@ mod tests {
             assert_eq!(answer.json["state"], "approved");
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.ProposalPartAnswered"]
+                ["v1.ProposalMade", "v1.ProposalPartAnswered"]
             );
             let args = answered(&host, &proposal).await.unwrap();
             assert_eq!(args["answer"], "approved");
@@ -877,7 +880,8 @@ mod tests {
             let begun = begins(&mut host, false);
             let first = id(0xc1);
             support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
-            let started = json!({"unit": first, "place": PLACE, "branch": "main", "at": AT});
+            let started =
+                json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
             support::write(&host, "v1.UnitStarted", started).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
             waits["waits"] = json!([first]);
@@ -1051,13 +1055,13 @@ mod tests {
             }
             let bolt = id(0xb1);
             let policy = json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": AT});
-            support::write(&host, "v2.BoltPolicySet", policy).await;
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             is(&host, 5).await;
             let approved = json!({
                 "bolt": bolt, "artifact": "a".repeat(40), "approver": ADA, "at": AT,
                 "signature": SIGNATURE,
             });
-            support::write(&host, "v2.BoltApproved", approved).await;
+            support::write(&host, "v1.BoltApproved", approved).await;
             is(&host, 7).await;
 
             let whole = id(0xa9);
@@ -1183,6 +1187,8 @@ mod tests {
         let (store, cloud) = support::synced(&kit).await;
         host.store = store;
         let proposal = waiting(&host).await;
+        // Read before the answer, which holds the store until its push ends.
+        let (read, _) = host.store.read().await.unwrap();
         let pushes = cloud.pushes_of(TOKEN).len();
         cloud.hold_pushes_of(TOKEN);
         let first = async {
@@ -1198,6 +1204,7 @@ mod tests {
                     "signature": null,
                     "at": AT,
                 });
+                let points = support::as_made(&read, 1, "v1.ProposalChanged", points);
                 cloud.write("v1.ProposalChanged", points);
             } else {
                 let part = json!({
@@ -1205,7 +1212,7 @@ mod tests {
                     "units": [id(0xc1), id(0xc2)],
                 });
                 let set = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
-                cloud.write("v5.ProposalPartsSet", set);
+                cloud.write("v1.ProposalPartsSet", set);
             }
             cloud.let_pushes_go(TOKEN);
         };
@@ -1338,7 +1345,7 @@ mod tests {
     }
 
     /// A send back of `SAM`'s part of a proposal of two parts: the store
-    /// holds one `v5.ProposalPartAnswered`, sent back, naming `SAM` and no unit,
+    /// holds one `v1.ProposalPartAnswered`, sent back, naming `SAM` and no unit,
     /// the proposal waits, and the plan stands as it stood.
     #[test]
     fn a_proposal_sent_back() {
@@ -1369,7 +1376,7 @@ mod tests {
     }
 
     /// A yes of `ADA`'s part of a proposal of two parts, with `--part`
-    /// naming `ADA`: the store holds one `v5.ProposalPartAnswered` of `ADA`'s part,
+    /// naming `ADA`: the store holds one `v1.ProposalPartAnswered` of `ADA`'s part,
     /// the answer says that the proposal waits on the other part, and the
     /// plan stands as it stood.
     #[test]
@@ -1466,7 +1473,7 @@ mod tests {
             assert_eq!(keys.signatures(), 0);
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.ProposalPartsSet"]
+                ["v1.ProposalMade", "v1.ProposalPartsSet"]
             );
         });
     }
@@ -1499,7 +1506,7 @@ mod tests {
     }
 
     /// A yes of a proposal of `ADA`'s part and a part of no owner with
-    /// `--part none`: the store holds one `v5.ProposalPartAnswered` whose `owner`
+    /// `--part none`: the store holds one `v1.ProposalPartAnswered` whose `owner`
     /// is null, naming the unit of the part of no owner.
     #[test]
     fn the_part_of_no_owner() {
@@ -1521,8 +1528,8 @@ mod tests {
                 support::logged(&kit).await,
                 [
                     "v1.ProposalMade",
-                    "v5.ProposalPartsSet",
-                    "v5.ProposalPartAnswered"
+                    "v1.ProposalPartsSet",
+                    "v1.ProposalPartAnswered"
                 ]
             );
             let args = answered(&host, &proposal).await.unwrap();

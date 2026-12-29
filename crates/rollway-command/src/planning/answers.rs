@@ -497,10 +497,7 @@ pub fn checked(
             clashes.push(Clash::new(
                 Kind::CrossesContext,
                 [number],
-                format!(
-                    "the change of {} in question {number} crosses a context's edge: {why}",
-                    question.claim
-                ),
+                format!("the change in question {number} crosses a context's edge: {why}"),
             ));
         }
     }
@@ -886,7 +883,7 @@ fn draft(
                     words: place.words.clone(),
                     points: place.points,
                     waits: sorted(&place.waits),
-                    claims: vec![question.claim.clone()],
+                    claims: question.claim.iter().cloned().collect(),
                     questions: vec![number],
                 },
                 repository,
@@ -923,10 +920,12 @@ fn draft(
                 clashes.push(Clash::new(Kind::NameUnknown, [number], words));
             }
             let Some(unit) = queued(standing, repository, named) else {
-                // It began after the run asked. Where it names the rule as it
+                // It began after the run asked. Where it names each rule as it
                 // is due, nothing else is left of the question.
-                let is_done =
-                    has_begun(named).is_some_and(|unit| unit.claims.contains(&question.claim));
+                let is_done = has_begun(named).is_some_and(|unit| {
+                    let mut rules = question.rules.iter();
+                    rules.all(|rule| unit.claims.contains(&rule.claim))
+                });
                 if matches!(version, Version::Move(_)) && is_done {
                     work.begun.push(Begun {
                         unit: named.to_owned(),

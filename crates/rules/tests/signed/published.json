@@ -78,7 +78,7 @@
     },
     {
       "number": 38,
-      "name": "v5.ProposalPartsSet",
+      "name": "v1.ProposalPartsSet",
       "args": {
         "proposal": "89f0cad36ea1fe11fd97be48c0be6a84",
         "change": 0,
@@ -100,7 +100,7 @@
     },
     {
       "number": 39,
-      "name": "v5.ProposalChanged",
+      "name": "v1.ProposalChanged",
       "args": {
         "format": "rollway-act/1",
         "act": "ProposalChanged",
@@ -125,7 +125,7 @@
     },
     {
       "number": 40,
-      "name": "v5.ProposalPartAnswered",
+      "name": "v1.ProposalPartAnswered",
       "args": {
         "format": "rollway-act/1",
         "act": "ProposalPartAnswered",

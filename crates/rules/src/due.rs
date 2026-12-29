@@ -124,10 +124,10 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     due
 }
 
-/// Whether something can be due of `bolt`: it is open, nobody holds it, and it
-/// waits for no answer.
+/// Whether something can be due of `bolt`: it is open, and it waits for
+/// no answer.
 fn is_at_work(bolt: &Bolt) -> bool {
-    bolt.is_open() && !bolt.held && !bolt.came_back
+    bolt.is_open() && !bolt.came_back
 }
 
 fn is_in(unit: &Unit, bolt: &str) -> bool {
@@ -141,7 +141,7 @@ pub fn waits_for_approval(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
 }
 
 /// Whether the merge of `bolt` at `place` waits for nothing, or for an
-/// approval alone: the bolt is open, not held and not back, its units have ended, and
+/// approval alone: the bolt is open and not back, its units have ended, and
 /// nobody has asked for its merge.
 fn is_ready(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
     is_at_work(bolt) && place.stage == BoltStage::BranchCreated && plan.has_ended_units(&bolt.bolt)

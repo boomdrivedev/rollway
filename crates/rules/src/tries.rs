@@ -138,30 +138,71 @@ impl Standing {
         found.into_iter().collect()
     }
 
+    /// The hash of the bolt `id` as the plan holds it, by which a move of it
+    /// and a unit added to it name what their maker read: that of
+    /// [`Standing::work_hash`] with no dependents, since neither act takes a
+    /// unit with it. None where the plan holds no such bolt.
+    pub fn bolt_hash(&self, id: &str) -> Option<String> {
+        self.plan.bolt(id).map(hash_of_bolt)
+    }
+
     /// The hash of `work` as the plan holds it, with each unit that a
     /// removal of it takes: none where the plan does not hold it.
     pub fn work_hash(&self, work: &Work) -> Option<String> {
         let held = match work.kind {
             WorkType::Unit => whole(self.plan.unit(&work.id)?),
-            WorkType::Bolt => {
-                let bolt = self.plan.bolt(&work.id)?;
-                json!({
-                    "bolt": bolt.bolt,
-                    "repository": bolt.repository,
-                    "name": bolt.name,
-                    "goal": bolt.goal,
-                })
-            }
+            WorkType::Bolt => whole_bolt(self.plan.bolt(&work.id)?),
         };
         let dependents = self.dependents(work);
         let dependents = dependents.iter().filter_map(|id| self.plan.unit(id));
-        Some(sha256(&canonical(&json!({
-            "format": "rollway-work/1",
-            "type": work.kind,
-            "work": held,
-            "dependents": dependents.map(whole).collect::<Vec<_>>(),
-        }))))
+        Some(hash(work.kind, held, dependents.map(whole).collect()))
     }
+}
+
+/// The hash of the work `held` of the type `kind` with its `dependents`, in
+/// the form `rollway-work/1`.
+fn hash(kind: WorkType, held: Value, dependents: Vec<Value>) -> String {
+    sha256(&canonical(&json!({
+        "format": "rollway-work/1",
+        "type": kind,
+        "work": held,
+        "dependents": dependents,
+    })))
+}
+
+/// The hash of `bolt` with no dependents.
+fn hash_of_bolt(bolt: &Bolt) -> String {
+    hash(WorkType::Bolt, whole_bolt(bolt), Vec::new())
+}
+
+/// `bolt` as the hash of an act on it holds it.
+fn whole_bolt(bolt: &Bolt) -> Value {
+    json!({
+        "bolt": bolt.bolt,
+        "repository": bolt.repository,
+        "name": bolt.name,
+        "goal": bolt.goal,
+    })
+}
+
+/// That the maker of an act that names `bolt` by the hash `named` read it as
+/// the plan holds it.
+pub(crate) fn bolt_unchanged(bolt: &Bolt, named: &str) -> Result<(), Refusal> {
+    changed_since(&bolt_words(bolt), named, &hash_of_bolt(bolt))
+}
+
+/// That the work `words`, which an act names by the hash `named`, still has
+/// that hash: `held` is its hash now.
+fn changed_since(words: &str, named: &str, held: &str) -> Result<(), Refusal> {
+    if named == held {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::WorkChangedSince,
+        format!(
+            "{words} is not as the maker of this act read it: the act names it by the hash {named}, and its hash is {held}; read it again"
+        ),
+    ))
 }
 
 /// `unit` as the hash of a removal holds it.
@@ -417,15 +458,7 @@ fn as_read(standing: &Standing, named: &str, remove: &Remove) -> Result<Vec<Stri
         ));
     }
     let held = standing.work_hash(&remove.work).unwrap_or_default();
-    if held != remove.work_hash {
-        return Err(Refusal::new(
-            Rule::WorkChangedSince,
-            format!(
-                "{named} is not as the maker of this act read it: the act names it by the hash {}, and its hash is {held}; read it again",
-                remove.work_hash
-            ),
-        ));
-    }
+    changed_since(named, &remove.work_hash, &held)?;
     Ok(dependents)
 }
 
@@ -464,7 +497,6 @@ fn drop_bolt(plan: &mut Plan, id: &str) {
         return;
     };
     bolt.state = BoltState::Dropped;
-    bolt.held = false;
     bolt.came_back = false;
     let repository = bolt.repository.clone();
     plan.dequeue(&repository, id);

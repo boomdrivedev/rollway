@@ -1,5 +1,25 @@
 // Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
+///A member's act, signed: an armored SSH signature in the namespace `rollway`, by the member's passkey or security key, over the RFC 8785 JSON, in UTF-8, of the event's arguments without `signature`. Nothing is signed that the event does not hold, and the event holds nothing but the signature that is not signed. The key that the signature carries names the member, by the Account's ledger.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct ActSignature(pub ::std::string::String);
+impl ::std::ops::Deref for ActSignature {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ActSignature> for ::std::string::String {
+    fn from(value: ActSignature) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for ActSignature {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
 ///A member's answer: approved, sent back, or dropped.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub enum Answer {
@@ -17,6 +37,46 @@ pub struct AnsweredUnit {
     pub claims: ::std::vec::Vec<Record>,
     pub unit: Id,
 }
+///An approver's act, signed: an armored SSH signature in the namespace `rollway`, by the approver's passkey itself in OpenSSH's `webauthn-sk` form or by a security key, each a key that the ledger holds for them, over the RFC 8785 canonical JSON of the event's arguments without `signature`.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct ApproverSignature(pub ::std::string::String);
+impl ::std::ops::Deref for ApproverSignature {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ApproverSignature> for ::std::string::String {
+    fn from(value: ApproverSignature) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for ApproverSignature {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///The number of an attempt at a unit or a bolt, from 1. A retry is the next attempt.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Attempt(pub i64);
+impl ::std::ops::Deref for Attempt {
+    type Target = i64;
+    fn deref(&self) -> &i64 {
+        &self.0
+    }
+}
+impl ::std::convert::From<Attempt> for i64 {
+    fn from(value: Attempt) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<i64> for Attempt {
+    fn from(value: i64) -> Self {
+        Self(value)
+    }
+}
 ///A bolt that a proposal touches: its id, its repository, its name, its goal, and whether the proposal makes it new or adds to it open.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct Bolt {
@@ -27,6 +87,66 @@ pub struct Bolt {
     ///Whether the proposal makes the bolt, or touches an open one.
     pub new: bool,
     pub repository: Repository,
+}
+///An approver approved one head of a manual bolt, signed with their passkey or security key. The bolt lands at that head alone, and `artifact`, the head, is the hash of what they read. It is a signed act of the form `rollway-act/1`: the approver signs every field of it but `signature`.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltApproved")]
+pub struct BoltApproved {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: BoltApprovedAct,
+    ///The approver who signed it, by their member id.
+    pub approver: Member,
+    ///The artifact it lets through: the bolt's head commit, by its full id.
+    pub artifact: Revision,
+    ///When it was approved.
+    pub at: Time,
+    pub bolt: Id,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: BoltApprovedFormat,
+    pub read_up_to: ReadUpTo,
+    pub signature: ApproverSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
+}
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum BoltApprovedAct {
+    BoltApproved,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum BoltApprovedFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///The launch of a bolt created its branch, so the bolt's units can start from it: read from the launch of the bolt's place in flume's store of the drive.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltBranchCreated")]
+pub struct BoltBranchCreated {
+    ///When the branch was created.
+    pub at: Time,
+    ///The bolt.
+    pub bolt: Id,
+    ///The bolt's branch.
+    pub branch: Branch,
+    ///The bolt's launch, which created the branch.
+    pub launch: LaunchId,
+    ///The number in flume's store of the drive of the place's launch, its `v9.PlaceLaunched`, that this was read from.
+    pub seq: Seq,
 }
 ///A bolt closed: its branch landed, with each of its units merged or dropped.
 #[derive(
@@ -46,7 +166,27 @@ pub struct BoltClosed {
     ///The revision its close landed as.
     pub revision: Revision,
 }
-///A member held a bolt, in their own name and with no signature: no unit of it starts until it is released.
+///The bolt as the plan holds it, by its hash as `work_hash` gives a bolt's, with `dependents` empty: its `bolt`, `repository`, `name` and `goal`, and none of its units. An act on a bolt that changed after its maker read it is refused, since the hash is then another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct BoltHash(pub ::std::string::String);
+impl ::std::ops::Deref for BoltHash {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<BoltHash> for ::std::string::String {
+    fn from(value: BoltHash) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for BoltHash {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///The cancel of a request to merge a bolt was requested, since a member set the bolt to `manual` or a unit joined it. It has come to pass once the request's status is `canceled`, and the merge can come before it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -54,15 +194,62 @@ pub struct BoltClosed {
     Clone,
     Debug
 )]
-#[event(name = "v1.BoltHeld")]
-pub struct BoltHeld {
-    ///When it was held.
+#[event(name = "v1.BoltMergeCancelRequested")]
+pub struct BoltMergeCancelRequested {
+    ///When the cancel was requested.
     pub at: Time,
+    ///The bolt.
     pub bolt: Id,
-    ///The member's id.
-    pub by: ::std::string::String,
+    ///The bolt's launch.
+    pub launch: LaunchId,
+    ///The number of the request that it cancels.
+    pub request_number: RequestNumber,
 }
-///A member or an agent moved a bolt in its repository's line: a member's move carries their signature and no place, and an agent's its place and no signature.
+///The merge of a bolt's branch was requested, at the commit that its writer judged. A request made again under its number is the same request.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltMergeRequested")]
+pub struct BoltMergeRequested {
+    ///When it was requested.
+    pub at: Time,
+    ///The bolt.
+    pub bolt: Id,
+    ///The commit of the bolt's branch that the writer judged, by its full id.
+    pub head: Revision,
+    ///The bolt's launch.
+    pub launch: LaunchId,
+    pub request_number: RequestNumber,
+}
+///The status of a request to merge a bolt changed, read from flume's store of the drive, so that Rollway's rules read it from the plan's own store. Its writer copies a status that changes what the rules can do: `canceled`, `merged`, `head-changed`, `rejected` or `failed`. The newest status of a request stands.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltMergeStatusChanged")]
+pub struct BoltMergeStatusChanged {
+    ///When the status changed.
+    pub at: Time,
+    ///The bolt.
+    pub bolt: Id,
+    ///The bolt's launch.
+    pub launch: LaunchId,
+    pub request_number: RequestNumber,
+    ///The number in flume's store of the drive of the `v9.MergeStatusChanged` that this was read from.
+    pub seq: Seq,
+    pub status: MergeStatus,
+    ///flume's words for the status, or null.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub words: ::std::option::Option<::std::string::String>,
+}
+///A member or an agent moved a bolt in its repository's line. A member's move carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the bolt by its hash, and how far the agent had read, as a member's does. A member's move is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -72,20 +259,42 @@ pub struct BoltHeld {
 )]
 #[event(name = "v1.BoltMoved")]
 pub struct BoltMoved {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: BoltMovedAct,
     ///The bolt of its repository it now comes after in line, or null for the line's head.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub after: ::std::option::Option<::std::string::String>,
     ///When it was moved.
     pub at: Time,
+    ///The bolt that moves.
     pub bolt: Id,
-    ///The place of the agent that made the act, or null where a member made it.
+    pub bolt_hash: BoltHash,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: BoltMovedFormat,
+    ///The place of the agent that made the move, by its id in flume's store, or null where a member made it.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub place: ::std::option::Option<::std::string::String>,
-    ///The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.
+    pub read_up_to: ReadUpTo,
+    ///The member's signature, as `shared.schema.json#/$defs/act_signature` gives it, where a member made the move, or null where an agent made it.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub signature: ::std::option::Option<::std::string::String>,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first, and for an agent's move.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
 }
-///A member released a held bolt, in their own name and with no signature.
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum BoltMovedAct {
+    BoltMoved,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum BoltMovedFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///Rollway took a bolt's owner from it because the member who owned it left the Account, by the entry of the account's ledger that removed them. The bolt and its open units have no owner and are everyone's, and each approval the member gave still counts. Rollway writes it in place of a `v1.BoltOwnerSet` naming no owner, and a reader takes it as the bolt's newest owner, none.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -93,13 +302,83 @@ pub struct BoltMoved {
     Clone,
     Debug
 )]
-#[event(name = "v1.BoltReleased")]
-pub struct BoltReleased {
-    ///When it was released.
+#[event(name = "v1.BoltOwnerRemoved")]
+pub struct BoltOwnerRemoved {
+    ///When Rollway took the owner.
     pub at: Time,
     pub bolt: Id,
-    ///The member's id.
+    ///The bolt's branch, the one Rollway asks flume to run its units from.
+    pub branch: Branch,
+    ///The entry of the account's ledger that removed the member.
+    pub entry: Entry,
+    ///The member who owned the bolt and left the Account, by their id.
+    pub member: Member,
+    ///The bolt's repository.
+    pub repository: Repository,
+    ///Each open unit of the bolt, which has no owner and is everyone's with it; empty where none is open.
+    pub units: ::std::vec::Vec<UnownedUnit>,
+}
+///Rollway set a bolt's owner, a member or none, when it made the bolt or a plan changed it. The bolt's units take that owner.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltOwnerSet")]
+pub struct BoltOwnerSet {
+    ///When Rollway set it.
+    pub at: Time,
+    pub bolt: Id,
+    ///The bolt's branch, the one Rollway asks flume to run its units from.
+    pub branch: Branch,
+    pub from: OwnerSource,
+    ///The intent whose owner the bolt took, where `from` is `intent`, or null.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub intent: ::std::option::Option<::std::string::String>,
+    ///The member who owns the bolt, by their id, or null for none.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub owner: ::std::option::Option<::std::string::String>,
+    ///The bolt's repository.
+    pub repository: Repository,
+}
+///A member or an agent set a bolt's promotion policy, with no signature. The host that wrote the event gives who set it. A bolt with no such event takes its branch's policy.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BoltPolicySet")]
+pub struct BoltPolicySet {
+    ///When it was set.
+    pub at: Time,
+    pub bolt: Id,
+    ///Who set it: a member's id, or the id of the place whose agent set it.
     pub by: ::std::string::String,
+    pub policy: Policy,
+}
+///How many entries of Boom's store of the drive a planning run's brief was read after, from 0: the number of the newest entry it read. A repository's point is the greatest of the `v1.RepositoriesPlanned` that name it, and the repository is due when Boom's list of what does not hold there changed at an entry after it.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct BoomPoint(pub i64);
+impl ::std::ops::Deref for BoomPoint {
+    type Target = i64;
+    fn deref(&self) -> &i64 {
+        &self.0
+    }
+}
+impl ::std::convert::From<BoomPoint> for i64 {
+    fn from(value: BoomPoint) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<i64> for BoomPoint {
+    fn from(value: i64) -> Self {
+        Self(value)
+    }
 }
 ///A branch, by its name in git.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -152,7 +431,27 @@ pub enum Change {
         unit: Unit,
     },
 }
-///A member answered an intent's next elaboration, signed by their key: approved it, sent it back or dropped it.
+///The drive whose store holds a signed act, by its id, or `local` where the store is a host's own. So an act of one drive is none in another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Drive(pub ::std::string::String);
+impl ::std::ops::Deref for Drive {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<Drive> for ::std::string::String {
+    fn from(value: Drive) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for Drive {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///A member answered an intent's next elaboration: approved it, sent it back or dropped it. An answer to an elaboration that is not as the member read it is refused, since `elaboration_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -162,13 +461,58 @@ pub enum Change {
 )]
 #[event(name = "v1.ElaborationAnswered")]
 pub struct ElaborationAnswered {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: ElaborationAnsweredAct,
     pub answer: Answer,
     ///When it was answered.
     pub at: Time,
+    pub drive: Drive,
+    ///The elaboration that it answers.
     pub elaboration: Id,
+    pub elaboration_hash: ElaborationHash,
+    ///The form of the signed act, with its version.
+    pub format: ElaborationAnsweredFormat,
     ///The member's notes, empty where they wrote none.
     pub notes: Words,
-    pub signature: Signature,
+    pub read_up_to: ReadUpTo,
+    pub signature: ActSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
+    ///What the yes starts, or null for a send back and a drop, which start nothing: the SHA-256, 64 lowercase hexadecimal characters, of the RFC 8785 canonical JSON, in UTF-8, of the object that holds `subject`, `intents`, `kind` and `repository`, `questions` and `answers` where the card had questions, and `note` where the member wrote one. A yes whose `starts` is null does not count. `subject` is the elaboration's name, as the card shows it. `intents` is a list of each intent that it covers, `<name>@<version>`, in the order of the elaboration's own `intents`, also where there is one. `kind` has its source and its version, such as `boomdrive/research@4`, and `repository` is `<owner>/<name>`. `questions` is the SHA-256, written the same way, of the canonical JSON of the questions' `set`, and `answers` their `answers`, both as version 1 of `formats/questions` gives them. Where the member left every question empty, `answers` is an empty object. `note` is what `notes` holds, left out only where that is empty. For example, `{"intents":["checkout-in-under-a-minute@7c41d0e2a9b3"],"kind":"boomdrive/research@4","repository":"acme/shop","subject":"A faster checkout"}` gives `9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6`, `{"answers":{"who":{"options":["second-person"]}},"intents":["refunds-reach-the-buyer@51f7d3e8a2c6","checkout-in-under-a-minute@7c41d0e2a9b3"],"kind":"boomdrive/ruling@7","questions":"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877","repository":"acme/shop","subject":"Who checks a refund"}` gives `378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957`, `{"answers":{},"intents":["refunds-reach-the-buyer@51f7d3e8a2c6"],"kind":"boomdrive/ruling@7","questions":"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877","repository":"acme/shop","subject":"Who checks a refund"}` gives `4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4`, and `{"intents":["the-shop-has-one-rule-on-phone-orders@9e02c4b7d1f3"],"kind":"boomdrive/ruling@7","note":"Tell the baker first.","repository":"acme/shop","subject":"Orders by phone"}` gives `b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090`.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub starts: ::std::option::Option<::std::string::String>,
+}
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ElaborationAnsweredAct {
+    ElaborationAnswered,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ElaborationAnsweredFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///An intent's next elaboration as its last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-elaboration/1`; `elaboration`, its id; `subject`; `intents`, in the order of the elaboration's own event, which nobody sorts; and `kind`, as that event names it, with no version. No repository is in it. For example, `{"elaboration":"0c5e7a1b2d3f4a5b6c7d8e9f00112233","format":"rollway-elaboration/1","intents":["refunds-reach-the-buyer@51f7d3e8a2c6","checkout-in-under-a-minute@7c41d0e2a9b3"],"kind":"ruling","subject":"Who checks a refund"}` gives `6f66cf9297a65b1b0a5a4f30fe71794b40e629956b7429b6b80664e4ab08bc55`.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct ElaborationHash(pub ::std::string::String);
+impl ::std::ops::Deref for ElaborationHash {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ElaborationHash> for ::std::string::String {
+    fn from(value: ElaborationHash) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for ElaborationHash {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
 }
 ///Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.
 #[derive(
@@ -183,13 +527,35 @@ pub struct ElaborationProposed {
     ///When it was proposed.
     pub at: Time,
     pub elaboration: Id,
-    ///The intent, as Boom cites it.
-    pub intent: Record,
+    ///The intents that the elaboration covers, one or more, each as Boom cites it.
+    pub intents: ::std::vec::Vec<Record>,
     ///The kind the elaboration runs as.
     pub kind: Kind,
     ///The place of the planning run or the agent that proposed it, or null where none did.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub place: ::std::option::Option<::std::string::String>,
+    ///The elaboration in one line, what it is about: the name that each surface shows of it.
+    pub subject: ::std::string::String,
+}
+///An entry of the account's ledger, by its leaf's digest as the ledger writes an entry's: `sha256:` and 64 lowercase hexadecimal digits.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Entry(pub ::std::string::String);
+impl ::std::ops::Deref for Entry {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<Entry> for ::std::string::String {
+    fn from(value: Entry) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for Entry {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
 }
 ///The id Rollway gives a proposal, a bolt, a unit or an elaboration: 32 lowercase hexadecimal digits, made at random by the host that makes the object.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -231,6 +597,64 @@ impl ::std::convert::From<::std::string::String> for Kind {
         Self(value)
     }
 }
+///The id of a launch of the plan: `lch-` and the first 32 hexadecimal digits of the SHA-256 digest of a text in UTF-8, `unit:<drive>:<unit>:<n>` for a unit or a chore, or `bolt:<drive>:<bolt>:<n>` for a bolt. The drive, the unit and the bolt are each by their id, and n is the number of the attempt, in decimal, from 1. So a launch asked for again within one attempt has one id, and a retry has a new one.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct LaunchId(pub ::std::string::String);
+impl ::std::ops::Deref for LaunchId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<LaunchId> for ::std::string::String {
+    fn from(value: LaunchId) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for LaunchId {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///A member, by their id.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Member(pub ::std::string::String);
+impl ::std::ops::Deref for Member {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<Member> for ::std::string::String {
+    fn from(value: Member) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for Member {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///The status of a request to merge a branch. `queued`: the branch is in the merge queue. `canceled`: the request was canceled before it merged. `merged`: the merge came before the cancel. `blocked`: nothing was queued, since a place on the branch has not ended. `head-changed`: nothing was queued, since the branch stands at another commit than the request names. `rejected`: nothing was queued, for the reason that the event gives. `failed`: the merge conflicted or failed, and its fixes are past their bound.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum MergeStatus {
+    #[serde(rename = "queued")]
+    Queued,
+    #[serde(rename = "canceled")]
+    Canceled,
+    #[serde(rename = "merged")]
+    Merged,
+    #[serde(rename = "blocked")]
+    Blocked,
+    #[serde(rename = "head-changed")]
+    HeadChanged,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "failed")]
+    Failed,
+}
 ///A bolt's or a unit's name, in kebab case, as its branch names it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -247,6 +671,49 @@ impl ::std::convert::From<Name> for ::std::string::String {
     }
 }
 impl ::std::convert::From<::std::string::String> for Name {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///Where a bolt's owner came from: `drive`, the member the drive names for new bolts in the bolt's repository; `intent`, the owner of the intent the bolt comes from; `plan`, the member a proposal named or its answerer chose.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum OwnerSource {
+    #[serde(rename = "drive")]
+    Drive,
+    #[serde(rename = "intent")]
+    Intent,
+    #[serde(rename = "plan")]
+    Plan,
+}
+///One part of a proposal: the work of one owner's intents, which takes its own yes. Each unit is in the part of the owner of the intent it comes from.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub struct Part {
+    ///Each bolt it touches. A bolt that holds units of two parts is in each.
+    pub bolts: ::std::vec::Vec<Id>,
+    ///The intents its work comes from, each by its version; empty for work of no intent.
+    pub intents: ::std::vec::Vec<Record>,
+    ///The owner of the intents its work comes from, by their id, or null for work of no owner, such as a chore from a signal. The owner names the part, and never who may answer it.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub owner: ::std::option::Option<::std::string::String>,
+    ///Each unit it touches.
+    pub units: ::std::vec::Vec<Id>,
+}
+///A part of a proposal as the proposal's last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-part/1`; `proposal`, the proposal's id; `owner`, the part's owner, or null; `intents`, in the order of their text; and the part's `bolts` and `units`, each whole and in its order as `proposal_hash` has them. A field with no value is null, and a list with none is empty: neither is left out. A unit that no part names is in the part of no owner.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct PartHash(pub ::std::string::String);
+impl ::std::ops::Deref for PartHash {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<PartHash> for ::std::string::String {
+    fn from(value: PartHash) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for PartHash {
     fn from(value: ::std::string::String) -> Self {
         Self(value)
     }
@@ -291,7 +758,15 @@ impl ::std::convert::From<i64> for Points {
         Self(value)
     }
 }
-///A member answered a proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version.
+///A bolt's promotion policy: `auto` lands it once its required checks pass, and `manual` also waits for an approval of its head.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum Policy {
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "manual")]
+    Manual,
+}
+///A member answered a whole proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -301,19 +776,41 @@ impl ::std::convert::From<i64> for Points {
 )]
 #[event(name = "v1.ProposalAnswered")]
 pub struct ProposalAnswered {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: ProposalAnsweredAct,
     pub answer: Answer,
     ///When it was answered.
     pub at: Time,
     ///The number of the last change the member read, or 0 for none.
     pub changes: i64,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: ProposalAnsweredFormat,
     ///The member's notes, empty where they wrote none.
     pub notes: Words,
+    ///The proposal that it answers.
     pub proposal: Id,
-    pub signature: Signature,
+    pub proposal_hash: ProposalHash,
+    pub read_up_to: ReadUpTo,
+    pub signature: ActSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
     ///Each unit the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.
     pub units: ::std::vec::Vec<AnsweredUnit>,
 }
-///A member or an agent changed a proposal that waits for an answer, by one act: a member's act carries their signature and no place, and an agent's its place and no signature.
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalAnsweredAct {
+    ProposalAnswered,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalAnsweredFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///A member or an agent changed a proposal that waits for an answer, by one act. A member's change carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the proposal by its hash, and how far the agent had read, as a member's does. A change of a proposal that changed after its maker read it is refused, since `proposal_hash` is then another. A member's change is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -323,18 +820,60 @@ pub struct ProposalAnswered {
 )]
 #[event(name = "v1.ProposalChanged")]
 pub struct ProposalChanged {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: ProposalChangedAct,
     ///When it was made.
     pub at: Time,
     pub change: Change,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: ProposalChangedFormat,
     ///The change's number, from 1 in the proposal's order.
     pub number: i64,
-    ///The place of the agent that made the act, or null where a member made it.
+    ///The place of the agent that made the change, by its id in flume's store, or null where a member made it.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub place: ::std::option::Option<::std::string::String>,
+    ///The proposal that it changes.
     pub proposal: Id,
-    ///The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.
+    pub proposal_hash: ProposalHash,
+    pub read_up_to: ReadUpTo,
+    ///The member's signature, as `shared.schema.json#/$defs/act_signature` gives it, where a member made the change, or null where an agent made it.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub signature: ::std::option::Option<::std::string::String>,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first, and for an agent's change.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
+}
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalChangedAct {
+    ProposalChanged,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalChangedFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///A proposal as its last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-proposal/1`; `proposal`, the proposal's id; `repositories`, in the order of their text; `changes`, the number of the proposal's last change, or 0; `bolts`, in the order of their ids, each with `bolt`, `repository`, `name`, `goal` and `new`; and `units`, in the order of their ids, each with `does`, `id`, `repository`, `bolt`, `name`, `kind`, `words`, `points`, `claims` and `waits`, its claims and its waits in the order of their text. A field with no value is null, and a list with none is empty: neither is left out. The order is that of the bytes. The proposal's answers and its parts are not in it, so an answer to one part refuses no answer to another; nor are its reasons, its point and its place, which no event changes.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct ProposalHash(pub ::std::string::String);
+impl ::std::ops::Deref for ProposalHash {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ProposalHash> for ::std::string::String {
+    fn from(value: ProposalHash) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for ProposalHash {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
 }
 ///A planning run or an agent proposed a change to the plan: the repositories it covers, why each is due, each bolt it touches, new or open, and each unit it adds, changes, moves or drops, as it leaves them. It waits for a member's answer.
 #[derive(
@@ -362,6 +901,72 @@ pub struct ProposalMade {
     pub repositories: ::std::vec::Vec<Repository>,
     ///Each unit it touches.
     pub units: ::std::vec::Vec<ProposedUnit>,
+}
+///A member answered one part of a proposal, signed by their key: approved it, sent it back or dropped it, having read the proposal's changes up to the number it names. Any member with access answers any part. A yes names each unit of the part it makes or changes with the claims the unit makes hold, and the plan changes once every part has a yes, in one change. A send back returns the proposal to the planner, and each part that the planner leaves as it was keeps its yes. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ProposalPartAnswered")]
+pub struct ProposalPartAnswered {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: ProposalPartAnsweredAct,
+    pub answer: Answer,
+    ///When it was answered.
+    pub at: Time,
+    ///The number of the last change the member read, or 0 for none.
+    pub changes: i64,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: ProposalPartAnsweredFormat,
+    ///The member's notes, empty where they wrote none.
+    pub notes: Words,
+    ///The owner of the part it answers, by their id, or null for the part of no owner. The owner names the part, and never who may answer it.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub owner: ::std::option::Option<::std::string::String>,
+    pub part_hash: PartHash,
+    ///The proposal whose part it answers.
+    pub proposal: Id,
+    pub proposal_hash: ProposalHash,
+    pub read_up_to: ReadUpTo,
+    pub signature: ActSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
+    ///Each unit of the part that the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.
+    pub units: ::std::vec::Vec<AnsweredUnit>,
+}
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalPartAnsweredAct {
+    ProposalPartAnswered,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ProposalPartAnsweredFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///Rollway set a proposal's parts, one for each owner of the intents its work comes from, as of one of its changes. Each unit is in the part of the owner of the intent it comes from, and a bolt that holds units of two parts is in each. A proposal of one owner's work has one part, and a reader takes a proposal's newest parts.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ProposalPartsSet")]
+pub struct ProposalPartsSet {
+    ///When Rollway set them.
+    pub at: Time,
+    ///The number of the proposal's last change that the parts follow, or 0 for the proposal as made.
+    pub change: i64,
+    ///Each part, one for each owner.
+    pub parts: ::std::vec::Vec<Part>,
+    pub proposal: Id,
 }
 ///A unit that a proposal touches, as the proposal leaves it, and what the proposal does to it: adds it, changes it, moves it, or drops it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -393,6 +998,14 @@ pub enum ProposedUnitDoes {
     Move,
     #[serde(rename = "drop")]
     Drop,
+}
+///How far the signer had read this store when they signed: the number of the newest event they had read, and the head of the store's hash tree there.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub struct ReadUpTo {
+    ///The root of the store's hash tree over the events up to that number: 64 lowercase hexadecimal digits.
+    pub head: ::std::string::String,
+    ///The number of the newest event of the store that the signer had read, or 0 for an empty log.
+    pub number: i64,
 }
 ///Why a proposal is due: a claim stopped holding, a member asked, a signal named the repository, a proposal came back, or a unit came back, with a link to it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -437,6 +1050,25 @@ impl ::std::convert::From<::std::string::String> for Record {
         Self(value)
     }
 }
+///A planning run planned these repositories, from a brief read after the entries of Boom's store that `boom_point` counts. The run writes it with its result alone: in one commit with the proposal, the joined changes and the next elaborations that it writes, after them, or by itself where it proposes nothing, and never at its launch or on its failure.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.RepositoriesPlanned")]
+pub struct RepositoriesPlanned {
+    ///When the run wrote it.
+    pub at: Time,
+    pub boom_point: BoomPoint,
+    ///The planning run's place, or null where its brief named none.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub place: ::std::option::Option<::std::string::String>,
+    ///Each repository the run planned, whether it proposed work there or nothing.
+    pub repositories: ::std::vec::Vec<Repository>,
+}
 ///A repository, as flume's store names it: `owner/name` on its forge.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -454,6 +1086,26 @@ impl ::std::convert::From<Repository> for ::std::string::String {
 }
 impl ::std::convert::From<::std::string::String> for Repository {
     fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///The number of a request to merge a bolt's branch, from 1 for each launch of the bolt. A request made again under its number is the same request.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct RequestNumber(pub i64);
+impl ::std::ops::Deref for RequestNumber {
+    type Target = i64;
+    fn deref(&self) -> &i64 {
+        &self.0
+    }
+}
+impl ::std::convert::From<RequestNumber> for i64 {
+    fn from(value: RequestNumber) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<i64> for RequestNumber {
+    fn from(value: i64) -> Self {
         Self(value)
     }
 }
@@ -477,23 +1129,23 @@ impl ::std::convert::From<::std::string::String> for Revision {
         Self(value)
     }
 }
-///A member's act, signed: an armored SSH signature in the namespace `rollway`, by the member's signing key, over the RFC 8785 canonical JSON of the event's arguments without `signature`. The key it carries names the member, by the key log of the drive's Account.
+///The number of an event in flume's store of the drive, from 1: the event that this one was read from.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
-pub struct Signature(pub ::std::string::String);
-impl ::std::ops::Deref for Signature {
-    type Target = ::std::string::String;
-    fn deref(&self) -> &::std::string::String {
+pub struct Seq(pub i64);
+impl ::std::ops::Deref for Seq {
+    type Target = i64;
+    fn deref(&self) -> &i64 {
         &self.0
     }
 }
-impl ::std::convert::From<Signature> for ::std::string::String {
-    fn from(value: Signature) -> Self {
+impl ::std::convert::From<Seq> for i64 {
+    fn from(value: Seq) -> Self {
         value.0
     }
 }
-impl ::std::convert::From<::std::string::String> for Signature {
-    fn from(value: ::std::string::String) -> Self {
+impl ::std::convert::From<i64> for Seq {
+    fn from(value: i64) -> Self {
         Self(value)
     }
 }
@@ -534,7 +1186,7 @@ pub struct Unit {
     pub waits: ::std::vec::Vec<Id>,
     pub words: Words,
 }
-///A member added a unit to an open bolt, signed by their key.
+///A member added a unit to an open bolt. The act holds the unit whole, and names the bolt, `unit.bolt`, as the member read it, by `bolt_hash`. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -544,29 +1196,34 @@ pub struct Unit {
 )]
 #[event(name = "v1.UnitAdded")]
 pub struct UnitAdded {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: UnitAddedAct,
     ///When it was added.
     pub at: Time,
-    pub signature: Signature,
+    pub bolt_hash: BoltHash,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: UnitAddedFormat,
+    pub read_up_to: ReadUpTo,
+    pub signature: ActSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
     ///The unit, whole, whose bolt is open.
     pub unit: Unit,
 }
-///A unit in flight was dropped: the place that ran it was dropped.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.UnitDropped")]
-pub struct UnitDropped {
-    ///When it was dropped.
-    pub at: Time,
-    ///The place whose drop ended it.
-    pub place: PlaceId,
-    pub unit: Id,
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum UnitAddedAct {
+    UnitAdded,
 }
-///A unit merged: sluice landed its change.
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum UnitAddedFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///A unit merged: sluice landed its change. Read from the place's end in flume's store of the drive.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -582,9 +1239,11 @@ pub struct UnitMerged {
     pub branch: Branch,
     ///The revision sluice landed it as.
     pub revision: Revision,
+    ///The number in flume's store of the drive of the place's end, its `v1.PlaceEnded` whose outcome is `landed`, that the merge was read from.
+    pub seq: Seq,
     pub unit: Id,
 }
-///A unit started in flume's place, from the branch Rollway named.
+///A unit started in flume's place, from the branch Rollway named: read from the place's launch in flume's store of the drive.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -600,6 +1259,14 @@ pub struct UnitStarted {
     pub branch: Branch,
     ///flume's place that runs it.
     pub place: PlaceId,
+    ///The number in flume's store of the drive of the place's launch, its `PlaceLaunched`, that the start was read from.
+    pub seq: Seq,
+    pub unit: Id,
+}
+///An open unit of a bolt left with no owner: its id and its name.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub struct UnownedUnit {
+    pub name: Name,
     pub unit: Id,
 }
 ///Words a person or an agent wrote: a unit's words, a bolt's goal, or an answer's notes.
@@ -622,6 +1289,185 @@ impl ::std::convert::From<::std::string::String> for Words {
         Self(value)
     }
 }
+///A piece of work of the plan: a unit or a bolt, by its type and the id Rollway gives it. A chore is a unit.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub struct Work {
+    pub id: ::std::string::String,
+    #[serde(rename = "type")]
+    pub type_: WorkType,
+}
+///A launch of the plan ended. `landed` and `done` leave the work merged: it landed, or the branch already held its change. `dropped`, `refused` and `canceled` bring the work back, and it then waits for a retry or a removal. Each field that an end has not is null.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WorkAttemptFinished")]
+pub struct WorkAttemptFinished {
+    ///When it ended.
+    pub at: Time,
+    ///The branch that the merge put the work on, or null for an end that landed nothing.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub branch: ::std::option::Option<::std::string::String>,
+    ///The head of the branch that flume kept, by its full id, or null where flume kept none.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub head: ::std::option::Option<::std::string::String>,
+    ///The launch that ended.
+    pub launch: LaunchId,
+    ///How it ended: flume's `landed`, `done`, `dropped` or `refused`, or `canceled`, an offer that a member canceled before a machine took it.
+    pub outcome: WorkAttemptFinishedOutcome,
+    ///The commit that the merge put it at, by its full id, or null for an end that landed nothing.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub revision: ::std::option::Option<::std::string::String>,
+    ///The number in flume's store of the drive of the end that this was read from. It is null for the two ends that flume's store holds no event of: a launch that `flume launch` refused, and an offer that a member canceled. The writer then gives the words itself.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub seq: ::std::option::Option<i64>,
+    ///flume's words for the end, or the writer's own where flume's store holds no event of it, or null.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub words: ::std::option::Option<::std::string::String>,
+    ///What ended.
+    pub work: Work,
+}
+///How it ended: flume's `landed`, `done`, `dropped` or `refused`, or `canceled`, an offer that a member canceled before a machine took it.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WorkAttemptFinishedOutcome {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "dropped")]
+    Dropped,
+    #[serde(rename = "refused")]
+    Refused,
+    #[serde(rename = "canceled")]
+    Canceled,
+}
+///A unit or a bolt of the plan started: the launch that will run it, by the id made for it, the number of the attempt, and the branch it starts from. It is written before the launch is asked for, so it names no place. A reader finds the work's launch, its place and its end by the launch's id alone. A chore starts as a unit does.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WorkAttemptStarted")]
+pub struct WorkAttemptStarted {
+    ///When it started.
+    pub at: Time,
+    pub attempt: Attempt,
+    ///The branch it starts from: a bolt's base, the bolt's branch for a unit in one, or a chore's base.
+    pub branch: Branch,
+    ///The launch that will run it.
+    pub launch: LaunchId,
+    ///What starts.
+    pub work: Work,
+}
+///A unit or a bolt as the plan holds it, with each unit that goes with it, by one hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-work/1`; `type`, `unit` or `bolt`; `work`, for a unit its `id`, `repository`, `bolt`, `name`, `kind`, `words`, `points`, `claims` and `waits`, its claims and its waits in the order of their text, and for a bolt its `bolt`, `repository`, `name` and `goal`; and `dependents`, each unit that the event's `dependents` names, whole as a unit of `work` is, in the order of their ids. A field with no value is null, and a list with none is empty: neither is left out. Where the work stands, its owner, its landing policy and its place in line are not in it.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct WorkHash(pub ::std::string::String);
+impl ::std::ops::Deref for WorkHash {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<WorkHash> for ::std::string::String {
+    fn from(value: WorkHash) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for WorkHash {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///A member removed a unit or a bolt from the plan, with each unit that goes with it, signed by their key: work that came back, or work that never started. The key that signed it names the member. A removal is refused where the work, or a unit that goes with it, changed after the member read it, since `work_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WorkRemoved")]
+pub struct WorkRemoved {
+    ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+    pub act: WorkRemovedAct,
+    ///When it was signed.
+    pub at: Time,
+    ///Each unit that goes with the work, by its id, and empty where none does. For a unit: each queued unit that waits for it, one that waits through another among them too. For a bolt: each of its units that is queued, and each that came back.
+    pub dependents: ::std::vec::Vec<Id>,
+    pub drive: Drive,
+    ///The form of the signed act, with its version.
+    pub format: WorkRemovedFormat,
+    ///The launch whose end the removal answers, or null for work that never started.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub launch: ::std::option::Option<::std::string::String>,
+    pub read_up_to: ReadUpTo,
+    pub signature: ActSignature,
+    ///The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signers_last_act: ::std::option::Option<::std::string::String>,
+    ///What is removed.
+    pub work: Work,
+    pub work_hash: WorkHash,
+}
+///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WorkRemovedAct {
+    WorkRemoved,
+}
+///The form of the signed act, with its version.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WorkRemovedFormat {
+    #[serde(rename = "rollway-act/1")]
+    RollwayAct1,
+}
+///A member or an agent asked for work to be tried again. It answers one of two things: a launch that ended with nothing merged, and then `request_number` is null; or a bolt's request to merge that has the status `failed` or `rejected`, whose launch has not ended, and then `request_number` is that request's number. A request that comes twice, or late, names an end or a failure that has its answer, and does nothing. Exactly one of `member` and `place` is given, and the other is null. It carries no signature.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WorkRetryRequested")]
+pub struct WorkRetryRequested {
+    ///When it was asked.
+    pub at: Time,
+    ///The launch that it answers: the one that ended, or the bolt's that has not.
+    pub launch: LaunchId,
+    ///The member who asked, by their id, or null where an agent asked.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub member: ::std::option::Option<::std::string::String>,
+    ///The place of the agent that asked, by its id in flume's store, or null where a member asked.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub place: ::std::option::Option<::std::string::String>,
+    ///The number of the bolt's request to merge that failed or was rejected, or null where it answers a launch that ended.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub request_number: ::std::option::Option<i64>,
+    ///Words that go into the brief of the next attempt, or null.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub words: ::std::option::Option<::std::string::String>,
+    ///What is to be tried again.
+    pub work: Work,
+}
+///`WorkType`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WorkType {
+    #[serde(rename = "unit")]
+    Unit,
+    #[serde(rename = "bolt")]
+    Bolt,
+}
+impl ::livestore_schema::SchemaType for ActSignature {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Answer {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals(["approved", "sent-back", "dropped"])
@@ -638,6 +1484,16 @@ impl ::livestore_schema::SchemaType for AnsweredUnit {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for ApproverSignature {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for Attempt {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <i64 as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Bolt {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -647,6 +1503,36 @@ impl ::livestore_schema::SchemaType for Bolt {
             ("new", <bool as ::livestore_schema::SchemaType>::schema()),
             ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for BoltApprovedAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["BoltApproved"])
+    }
+}
+impl ::livestore_schema::SchemaType for BoltApprovedFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for BoltHash {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for BoltMovedAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["BoltMoved"])
+    }
+}
+impl ::livestore_schema::SchemaType for BoltMovedFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for BoomPoint {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <i64 as ::livestore_schema::SchemaType>::schema()
     }
 }
 impl ::livestore_schema::SchemaType for Branch {
@@ -713,6 +1599,31 @@ impl ::livestore_schema::SchemaType for Change {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for Drive {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for ElaborationAnsweredAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["ElaborationAnswered"])
+    }
+}
+impl ::livestore_schema::SchemaType for ElaborationAnsweredFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for ElaborationHash {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for Entry {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Id {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
@@ -723,7 +1634,58 @@ impl ::livestore_schema::SchemaType for Kind {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
+impl ::livestore_schema::SchemaType for LaunchId {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for Member {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for MergeStatus {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "queued",
+            "canceled",
+            "merged",
+            "blocked",
+            "head-changed",
+            "rejected",
+            "failed",
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for Name {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for OwnerSource {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["drive", "intent", "plan"])
+    }
+}
+impl ::livestore_schema::SchemaType for Part {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            ("bolts", <::std::vec::Vec<Id> as ::livestore_schema::SchemaType>::schema()),
+            (
+                "intents",
+                <::std::vec::Vec<Record> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "owner",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("units", <::std::vec::Vec<Id> as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for PartHash {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
@@ -736,6 +1698,46 @@ impl ::livestore_schema::SchemaType for PlaceId {
 impl ::livestore_schema::SchemaType for Points {
     fn schema() -> ::livestore_schema::ValueSchema {
         <i64 as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for Policy {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["auto", "manual"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalAnsweredAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["ProposalAnswered"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalAnsweredFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalChangedAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["ProposalChanged"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalChangedFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalHash {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalPartAnsweredAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["ProposalPartAnswered"])
+    }
+}
+impl ::livestore_schema::SchemaType for ProposalPartAnsweredFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
     }
 }
 impl ::livestore_schema::SchemaType for ProposedUnit {
@@ -765,6 +1767,17 @@ impl ::livestore_schema::SchemaType for ProposedUnit {
 impl ::livestore_schema::SchemaType for ProposedUnitDoes {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals(["add", "change", "move", "drop"])
+    }
+}
+impl ::livestore_schema::SchemaType for ReadUpTo {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "head",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("number", <i64 as ::livestore_schema::SchemaType>::schema()),
+        ])
     }
 }
 impl ::livestore_schema::SchemaType for Reason {
@@ -801,14 +1814,19 @@ impl ::livestore_schema::SchemaType for Repository {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
+impl ::livestore_schema::SchemaType for RequestNumber {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <i64 as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Revision {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
-impl ::livestore_schema::SchemaType for Signature {
+impl ::livestore_schema::SchemaType for Seq {
     fn schema() -> ::livestore_schema::ValueSchema {
-        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+        <i64 as ::livestore_schema::SchemaType>::schema()
     }
 }
 impl ::livestore_schema::SchemaType for Time {
@@ -839,9 +1857,66 @@ impl ::livestore_schema::SchemaType for Unit {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for UnitAddedAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["UnitAdded"])
+    }
+}
+impl ::livestore_schema::SchemaType for UnitAddedFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for UnownedUnit {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            ("name", <Name as ::livestore_schema::SchemaType>::schema()),
+            ("unit", <Id as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for Words {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for Work {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            ("id", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
+            ("type", <WorkType as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for WorkAttemptFinishedOutcome {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "landed",
+            "done",
+            "dropped",
+            "refused",
+            "canceled",
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for WorkHash {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for WorkRemovedAct {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["WorkRemoved"])
+    }
+}
+impl ::livestore_schema::SchemaType for WorkRemovedFormat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["rollway-act/1"])
+    }
+}
+impl ::livestore_schema::SchemaType for WorkType {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["unit", "bolt"])
     }
 }
 /// The text of each file of the version, as the schema's folder
@@ -849,60 +1924,108 @@ impl ::livestore_schema::SchemaType for Words {
 pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
     number: 1,
     shared: ::std::option::Option::Some(
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What version 1's events share: the id Rollway gives each of its objects, a repository, flume's place, a record of Boom's, a kind, a name, words, points, a revision, a branch, a time, an answer, a member's signature, why a proposal is due, a bolt and a unit as a proposal names them, a unit as the yes makes it, and a change to a waiting proposal.\",\n  \"$defs\": {\n    \"id\": {\n      \"description\": \"The id Rollway gives a proposal, a bolt, a unit or an elaboration: 32 lowercase hexadecimal digits, made at random by the host that makes the object.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"repository\": {\n      \"description\": \"A repository, as flume's store names it: `owner/name` on its forge.\",\n      \"type\": \"string\",\n      \"maxLength\": 200,\n      \"pattern\": \"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$\"\n    },\n    \"place_id\": {\n      \"description\": \"A place, by its id in flume's store: the 32 hexadecimal digits of its launch's trace.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"record\": {\n      \"description\": \"A record of Boom's, a claim or an intent, as Boom cites it: its name in kebab case, `@` and its version, 12 lowercase hexadecimal digits. It never holds the record's words, which Boom keeps.\",\n      \"type\": \"string\",\n      \"maxLength\": 300,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*@[0-9a-f]{12}$\"\n    },\n    \"kind\": {\n      \"description\": \"A kind, by the name the drive gives it and with no version: the launch picks the kind's version.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200,\n      \"pattern\": \"^[^@]+$\"\n    },\n    \"name\": {\n      \"description\": \"A bolt's or a unit's name, in kebab case, as its branch names it.\",\n      \"type\": \"string\",\n      \"maxLength\": 200,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*$\"\n    },\n    \"words\": {\n      \"description\": \"Words a person or an agent wrote: a unit's words, a bolt's goal, or an answer's notes.\",\n      \"type\": \"string\",\n      \"maxLength\": 8000\n    },\n    \"points\": {\n      \"description\": \"A unit's estimate in Flume's points, from 0 to 100, whose scale Rollway's rules check.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"revision\": {\n      \"description\": \"A commit, by its full id as sluice names it: 40 hexadecimal digits for SHA-1, or 64 for SHA-256.\",\n      \"type\": \"string\",\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"branch\": {\n      \"description\": \"A branch, by its name in git.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    },\n    \"time\": {\n      \"description\": \"A moment, in RFC 3339 in UTC.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"answer\": {\n      \"description\": \"A member's answer: approved, sent back, or dropped.\",\n      \"type\": \"string\",\n      \"enum\": [\"approved\", \"sent-back\", \"dropped\"]\n    },\n    \"signature\": {\n      \"description\": \"A member's act, signed: an armored SSH signature in the namespace `rollway`, by the member's signing key, over the RFC 8785 canonical JSON of the event's arguments without `signature`. The key it carries names the member, by the key log of the drive's Account.\",\n      \"type\": \"string\",\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"reason\": {\n      \"description\": \"Why a proposal is due: a claim stopped holding, a member asked, a signal named the repository, a proposal came back, or a unit came back, with a link to it.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"why\", \"link\"],\n      \"properties\": {\n        \"why\": {\n          \"description\": \"What made the repository due.\",\n          \"type\": \"string\",\n          \"enum\": [\"not-holding\", \"asked\", \"signal\", \"proposal-back\", \"unit-back\"]\n        },\n        \"link\": {\n          \"description\": \"What it names: the claim that stopped holding, as a record; the ask, the signal, or the proposal or unit that came back, as its source gives it; or null where it names none.\",\n          \"type\": [\"string\", \"null\"],\n          \"minLength\": 1,\n          \"maxLength\": 2000\n        }\n      }\n    },\n    \"bolt\": {\n      \"description\": \"A bolt that a proposal touches: its id, its repository, its name, its goal, and whether the proposal makes it new or adds to it open.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"bolt\", \"repository\", \"name\", \"goal\", \"new\"],\n      \"properties\": {\n        \"bolt\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"goal\": {\n          \"description\": \"What the bolt delivers once its units have merged.\",\n          \"$ref\": \"#/$defs/words\"\n        },\n        \"new\": {\n          \"description\": \"Whether the proposal makes the bolt, or touches an open one.\",\n          \"type\": \"boolean\"\n        }\n      }\n    },\n    \"unit\": {\n      \"description\": \"A unit: its id, its repository, its bolt or null for a chore, its name, its kind, its words, its points, the claims it makes hold, and the units it waits for.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\n        \"id\",\n        \"repository\",\n        \"bolt\",\n        \"name\",\n        \"kind\",\n        \"words\",\n        \"points\",\n        \"claims\",\n        \"waits\"\n      ],\n      \"properties\": {\n        \"id\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"bolt\": {\n          \"description\": \"The bolt of its repository that it is in, or null for a chore.\",\n          \"type\": [\"string\", \"null\"],\n          \"pattern\": \"^[0-9a-f]{32}$\"\n        },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"kind\": { \"$ref\": \"#/$defs/kind\" },\n        \"words\": { \"$ref\": \"#/$defs/words\" },\n        \"points\": { \"$ref\": \"#/$defs/points\" },\n        \"claims\": {\n          \"description\": \"The claims it makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        },\n        \"waits\": {\n          \"description\": \"The units it waits for.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        }\n      }\n    },\n    \"proposed_unit\": {\n      \"description\": \"A unit that a proposal touches, as the proposal leaves it, and what the proposal does to it: adds it, changes it, moves it, or drops it.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\n        \"does\",\n        \"id\",\n        \"repository\",\n        \"bolt\",\n        \"name\",\n        \"kind\",\n        \"words\",\n        \"points\",\n        \"claims\",\n        \"waits\"\n      ],\n      \"properties\": {\n        \"does\": {\n          \"description\": \"What the proposal does to the unit.\",\n          \"type\": \"string\",\n          \"enum\": [\"add\", \"change\", \"move\", \"drop\"]\n        },\n        \"id\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"bolt\": {\n          \"description\": \"The bolt of its repository that it is in, or null for a chore.\",\n          \"type\": [\"string\", \"null\"],\n          \"pattern\": \"^[0-9a-f]{32}$\"\n        },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"kind\": { \"$ref\": \"#/$defs/kind\" },\n        \"words\": { \"$ref\": \"#/$defs/words\" },\n        \"points\": { \"$ref\": \"#/$defs/points\" },\n        \"claims\": {\n          \"description\": \"The claims it makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        },\n        \"waits\": {\n          \"description\": \"The units it waits for.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        }\n      }\n    },\n    \"answered_unit\": {\n      \"description\": \"A unit that a proposal's yes makes or changes, with the claims it makes hold, each by its version.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"unit\", \"claims\"],\n      \"properties\": {\n        \"unit\": { \"$ref\": \"#/$defs/id\" },\n        \"claims\": {\n          \"description\": \"The claims the unit makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        }\n      }\n    },\n    \"change\": {\n      \"description\": \"One member's or agent's act on a waiting proposal: move a unit to a bolt of its repository or make it a chore, make a new bolt, rename a unit or a bolt, change a unit's kind, points or waits, drop a unit, or add new work that joins the proposal.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"bolt\"],\n          \"properties\": {\n            \"act\": { \"const\": \"move\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"bolt\": {\n              \"description\": \"The bolt of its repository it moves to, or null to make it a chore.\",\n              \"type\": [\"string\", \"null\"],\n              \"pattern\": \"^[0-9a-f]{32}$\"\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"bolt\", \"repository\", \"name\", \"goal\"],\n          \"properties\": {\n            \"act\": { \"const\": \"new-bolt\" },\n            \"bolt\": { \"$ref\": \"#/$defs/id\" },\n            \"repository\": { \"$ref\": \"#/$defs/repository\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" },\n            \"goal\": { \"$ref\": \"#/$defs/words\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"name\"],\n          \"properties\": {\n            \"act\": { \"const\": \"rename-unit\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"bolt\", \"name\"],\n          \"properties\": {\n            \"act\": { \"const\": \"rename-bolt\" },\n            \"bolt\": { \"$ref\": \"#/$defs/id\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"kind\"],\n          \"properties\": {\n            \"act\": { \"const\": \"kind\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"kind\": { \"$ref\": \"#/$defs/kind\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"points\"],\n          \"properties\": {\n            \"act\": { \"const\": \"points\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"points\": { \"$ref\": \"#/$defs/points\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"waits\"],\n          \"properties\": {\n            \"act\": { \"const\": \"waits\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"waits\": {\n              \"type\": \"array\",\n              \"items\": { \"$ref\": \"#/$defs/id\" }\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\"],\n          \"properties\": {\n            \"act\": { \"const\": \"drop\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\"],\n          \"properties\": {\n            \"act\": { \"const\": \"add\" },\n            \"unit\": {\n              \"description\": \"The new work, whole, which joins the waiting proposal marked as added.\",\n              \"$ref\": \"#/$defs/unit\"\n            }\n          }\n        }\n      ]\n    }\n  }\n}\n",
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What Rollway's events share: the id Rollway gives each of its objects, a repository, flume's place, a record of Boom's, a kind, a name, words, points, a revision, a branch, a time, a member, an answer, an approver's signature and that of an act that a member signs whole, why a proposal is due, a bolt and a unit as a proposal names them, a unit as the yes makes it, a change to a waiting proposal, one part of a proposal, the number of an event of flume's store, a bolt's promotion policy and where its owner came from, how far a planning run read Boom's store, an entry of the account's ledger, an open unit of a bolt left with no owner, a launch of the plan, a unit or a bolt, an attempt, a request to merge with its number and how it stands, a drive, how far a signer had read, and the hash of a proposal, of a part, of work, of a bolt and of an elaboration.\",\n  \"$defs\": {\n    \"id\": {\n      \"description\": \"The id Rollway gives a proposal, a bolt, a unit or an elaboration: 32 lowercase hexadecimal digits, made at random by the host that makes the object.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"repository\": {\n      \"description\": \"A repository, as flume's store names it: `owner/name` on its forge.\",\n      \"type\": \"string\",\n      \"maxLength\": 200,\n      \"pattern\": \"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$\"\n    },\n    \"place_id\": {\n      \"description\": \"A place, by its id in flume's store: the 32 hexadecimal digits of its launch's trace.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"record\": {\n      \"description\": \"A record of Boom's, a claim or an intent, as Boom cites it: its name in kebab case, `@` and its version, 12 lowercase hexadecimal digits. It never holds the record's words, which Boom keeps.\",\n      \"type\": \"string\",\n      \"maxLength\": 300,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*@[0-9a-f]{12}$\"\n    },\n    \"kind\": {\n      \"description\": \"A kind, by the name the drive gives it and with no version: the launch picks the kind's version.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200,\n      \"pattern\": \"^[^@]+$\"\n    },\n    \"name\": {\n      \"description\": \"A bolt's or a unit's name, in kebab case, as its branch names it.\",\n      \"type\": \"string\",\n      \"maxLength\": 200,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*$\"\n    },\n    \"words\": {\n      \"description\": \"Words a person or an agent wrote: a unit's words, a bolt's goal, or an answer's notes.\",\n      \"type\": \"string\",\n      \"maxLength\": 8000\n    },\n    \"points\": {\n      \"description\": \"A unit's estimate in Flume's points, from 0 to 100, whose scale Rollway's rules check.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"revision\": {\n      \"description\": \"A commit, by its full id as sluice names it: 40 hexadecimal digits for SHA-1, or 64 for SHA-256.\",\n      \"type\": \"string\",\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"branch\": {\n      \"description\": \"A branch, by its name in git.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    },\n    \"time\": {\n      \"description\": \"A moment, in RFC 3339 in UTC.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"answer\": {\n      \"description\": \"A member's answer: approved, sent back, or dropped.\",\n      \"type\": \"string\",\n      \"enum\": [\"approved\", \"sent-back\", \"dropped\"]\n    },\n    \"reason\": {\n      \"description\": \"Why a proposal is due: a claim stopped holding, a member asked, a signal named the repository, a proposal came back, or a unit came back, with a link to it.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"why\", \"link\"],\n      \"properties\": {\n        \"why\": {\n          \"description\": \"What made the repository due.\",\n          \"type\": \"string\",\n          \"enum\": [\"not-holding\", \"asked\", \"signal\", \"proposal-back\", \"unit-back\"]\n        },\n        \"link\": {\n          \"description\": \"What it names: the claim that stopped holding, as a record; the ask, the signal, or the proposal or unit that came back, as its source gives it; or null where it names none.\",\n          \"type\": [\"string\", \"null\"],\n          \"minLength\": 1,\n          \"maxLength\": 2000\n        }\n      }\n    },\n    \"bolt\": {\n      \"description\": \"A bolt that a proposal touches: its id, its repository, its name, its goal, and whether the proposal makes it new or adds to it open.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"bolt\", \"repository\", \"name\", \"goal\", \"new\"],\n      \"properties\": {\n        \"bolt\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"goal\": {\n          \"description\": \"What the bolt delivers once its units have merged.\",\n          \"$ref\": \"#/$defs/words\"\n        },\n        \"new\": {\n          \"description\": \"Whether the proposal makes the bolt, or touches an open one.\",\n          \"type\": \"boolean\"\n        }\n      }\n    },\n    \"unit\": {\n      \"description\": \"A unit: its id, its repository, its bolt or null for a chore, its name, its kind, its words, its points, the claims it makes hold, and the units it waits for.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\n        \"id\",\n        \"repository\",\n        \"bolt\",\n        \"name\",\n        \"kind\",\n        \"words\",\n        \"points\",\n        \"claims\",\n        \"waits\"\n      ],\n      \"properties\": {\n        \"id\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"bolt\": {\n          \"description\": \"The bolt of its repository that it is in, or null for a chore.\",\n          \"type\": [\"string\", \"null\"],\n          \"pattern\": \"^[0-9a-f]{32}$\"\n        },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"kind\": { \"$ref\": \"#/$defs/kind\" },\n        \"words\": { \"$ref\": \"#/$defs/words\" },\n        \"points\": { \"$ref\": \"#/$defs/points\" },\n        \"claims\": {\n          \"description\": \"The claims it makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        },\n        \"waits\": {\n          \"description\": \"The units it waits for.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        }\n      }\n    },\n    \"proposed_unit\": {\n      \"description\": \"A unit that a proposal touches, as the proposal leaves it, and what the proposal does to it: adds it, changes it, moves it, or drops it.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\n        \"does\",\n        \"id\",\n        \"repository\",\n        \"bolt\",\n        \"name\",\n        \"kind\",\n        \"words\",\n        \"points\",\n        \"claims\",\n        \"waits\"\n      ],\n      \"properties\": {\n        \"does\": {\n          \"description\": \"What the proposal does to the unit.\",\n          \"type\": \"string\",\n          \"enum\": [\"add\", \"change\", \"move\", \"drop\"]\n        },\n        \"id\": { \"$ref\": \"#/$defs/id\" },\n        \"repository\": { \"$ref\": \"#/$defs/repository\" },\n        \"bolt\": {\n          \"description\": \"The bolt of its repository that it is in, or null for a chore.\",\n          \"type\": [\"string\", \"null\"],\n          \"pattern\": \"^[0-9a-f]{32}$\"\n        },\n        \"name\": { \"$ref\": \"#/$defs/name\" },\n        \"kind\": { \"$ref\": \"#/$defs/kind\" },\n        \"words\": { \"$ref\": \"#/$defs/words\" },\n        \"points\": { \"$ref\": \"#/$defs/points\" },\n        \"claims\": {\n          \"description\": \"The claims it makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        },\n        \"waits\": {\n          \"description\": \"The units it waits for.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        }\n      }\n    },\n    \"answered_unit\": {\n      \"description\": \"A unit that a proposal's yes makes or changes, with the claims it makes hold, each by its version.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"unit\", \"claims\"],\n      \"properties\": {\n        \"unit\": { \"$ref\": \"#/$defs/id\" },\n        \"claims\": {\n          \"description\": \"The claims the unit makes hold, each by its version.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        }\n      }\n    },\n    \"change\": {\n      \"description\": \"One member's or agent's act on a waiting proposal: move a unit to a bolt of its repository or make it a chore, make a new bolt, rename a unit or a bolt, change a unit's kind, points or waits, drop a unit, or add new work that joins the proposal.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"bolt\"],\n          \"properties\": {\n            \"act\": { \"const\": \"move\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"bolt\": {\n              \"description\": \"The bolt of its repository it moves to, or null to make it a chore.\",\n              \"type\": [\"string\", \"null\"],\n              \"pattern\": \"^[0-9a-f]{32}$\"\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"bolt\", \"repository\", \"name\", \"goal\"],\n          \"properties\": {\n            \"act\": { \"const\": \"new-bolt\" },\n            \"bolt\": { \"$ref\": \"#/$defs/id\" },\n            \"repository\": { \"$ref\": \"#/$defs/repository\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" },\n            \"goal\": { \"$ref\": \"#/$defs/words\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"name\"],\n          \"properties\": {\n            \"act\": { \"const\": \"rename-unit\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"bolt\", \"name\"],\n          \"properties\": {\n            \"act\": { \"const\": \"rename-bolt\" },\n            \"bolt\": { \"$ref\": \"#/$defs/id\" },\n            \"name\": { \"$ref\": \"#/$defs/name\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"kind\"],\n          \"properties\": {\n            \"act\": { \"const\": \"kind\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"kind\": { \"$ref\": \"#/$defs/kind\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"points\"],\n          \"properties\": {\n            \"act\": { \"const\": \"points\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"points\": { \"$ref\": \"#/$defs/points\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\", \"waits\"],\n          \"properties\": {\n            \"act\": { \"const\": \"waits\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" },\n            \"waits\": {\n              \"type\": \"array\",\n              \"items\": { \"$ref\": \"#/$defs/id\" }\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\"],\n          \"properties\": {\n            \"act\": { \"const\": \"drop\" },\n            \"unit\": { \"$ref\": \"#/$defs/id\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"unit\"],\n          \"properties\": {\n            \"act\": { \"const\": \"add\" },\n            \"unit\": {\n              \"description\": \"The new work, whole, which joins the waiting proposal marked as added.\",\n              \"$ref\": \"#/$defs/unit\"\n            }\n          }\n        }\n      ]\n    },\n    \"seq\": {\n      \"description\": \"The number of an event in flume's store of the drive, from 1: the event that this one was read from.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"policy\": {\n      \"description\": \"A bolt's promotion policy: `auto` lands it once its required checks pass, and `manual` also waits for an approval of its head.\",\n      \"type\": \"string\",\n      \"enum\": [\"auto\", \"manual\"]\n    },\n    \"member\": {\n      \"description\": \"A member, by their id.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"approver_signature\": {\n      \"description\": \"An approver's act, signed: an armored SSH signature in the namespace `rollway`, by the approver's passkey itself in OpenSSH's `webauthn-sk` form or by a security key, each a key that the ledger holds for them, over the RFC 8785 canonical JSON of the event's arguments without `signature`.\",\n      \"type\": \"string\",\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"boom_point\": {\n      \"description\": \"How many entries of Boom's store of the drive a planning run's brief was read after, from 0: the number of the newest entry it read. A repository's point is the greatest of the `v1.RepositoriesPlanned` that name it, and the repository is due when Boom's list of what does not hold there changed at an entry after it.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"owner_source\": {\n      \"description\": \"Where a bolt's owner came from: `drive`, the member the drive names for new bolts in the bolt's repository; `intent`, the owner of the intent the bolt comes from; `plan`, the member a proposal named or its answerer chose.\",\n      \"type\": \"string\",\n      \"enum\": [\"drive\", \"intent\", \"plan\"]\n    },\n    \"part\": {\n      \"description\": \"One part of a proposal: the work of one owner's intents, which takes its own yes. Each unit is in the part of the owner of the intent it comes from.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"owner\", \"intents\", \"bolts\", \"units\"],\n      \"properties\": {\n        \"owner\": {\n          \"description\": \"The owner of the intents its work comes from, by their id, or null for work of no owner, such as a chore from a signal. The owner names the part, and never who may answer it.\",\n          \"type\": [\"string\", \"null\"],\n          \"minLength\": 1,\n          \"maxLength\": 200\n        },\n        \"intents\": {\n          \"description\": \"The intents its work comes from, each by its version; empty for work of no intent.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/record\" }\n        },\n        \"bolts\": {\n          \"description\": \"Each bolt it touches. A bolt that holds units of two parts is in each.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        },\n        \"units\": {\n          \"description\": \"Each unit it touches.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"#/$defs/id\" }\n        }\n      }\n    },\n    \"entry\": {\n      \"description\": \"An entry of the account's ledger, by its leaf's digest as the ledger writes an entry's: `sha256:` and 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"unowned_unit\": {\n      \"description\": \"An open unit of a bolt left with no owner: its id and its name.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"unit\", \"name\"],\n      \"properties\": {\n        \"unit\": { \"$ref\": \"#/$defs/id\" },\n        \"name\": { \"$ref\": \"#/$defs/name\" }\n      }\n    },\n    \"launch_id\": {\n      \"description\": \"The id of a launch of the plan: `lch-` and the first 32 hexadecimal digits of the SHA-256 digest of a text in UTF-8, `unit:<drive>:<unit>:<n>` for a unit or a chore, or `bolt:<drive>:<bolt>:<n>` for a bolt. The drive, the unit and the bolt are each by their id, and n is the number of the attempt, in decimal, from 1. So a launch asked for again within one attempt has one id, and a retry has a new one.\",\n      \"type\": \"string\",\n      \"pattern\": \"^lch-[0-9a-f]{32}$\"\n    },\n    \"work\": {\n      \"description\": \"A piece of work of the plan: a unit or a bolt, by its type and the id Rollway gives it. A chore is a unit.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"type\", \"id\"],\n      \"properties\": {\n        \"type\": {\n          \"type\": \"string\",\n          \"enum\": [\"unit\", \"bolt\"]\n        },\n        \"id\": { \"type\": \"string\", \"pattern\": \"^[0-9a-f]{32}$\" }\n      }\n    },\n    \"attempt\": {\n      \"description\": \"The number of an attempt at a unit or a bolt, from 1. A retry is the next attempt.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"request_number\": {\n      \"description\": \"The number of a request to merge a bolt's branch, from 1 for each launch of the bolt. A request made again under its number is the same request.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"merge_status\": {\n      \"description\": \"The status of a request to merge a branch. `queued`: the branch is in the merge queue. `canceled`: the request was canceled before it merged. `merged`: the merge came before the cancel. `blocked`: nothing was queued, since a place on the branch has not ended. `head-changed`: nothing was queued, since the branch stands at another commit than the request names. `rejected`: nothing was queued, for the reason that the event gives. `failed`: the merge conflicted or failed, and its fixes are past their bound.\",\n      \"type\": \"string\",\n      \"enum\": [\"queued\", \"canceled\", \"merged\", \"blocked\", \"head-changed\", \"rejected\", \"failed\"]\n    },\n    \"drive\": {\n      \"description\": \"The drive whose store holds a signed act, by its id, or `local` where the store is a host's own. So an act of one drive is none in another.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200,\n      \"pattern\": \"^[A-Za-z0-9_-]+$\"\n    },\n    \"read_up_to\": {\n      \"description\": \"How far the signer had read this store when they signed: the number of the newest event they had read, and the head of the store's hash tree there.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"number\", \"head\"],\n      \"properties\": {\n        \"number\": {\n          \"description\": \"The number of the newest event of the store that the signer had read, or 0 for an empty log.\",\n          \"type\": \"integer\",\n          \"minimum\": 0,\n          \"maximum\": 9007199254740991\n        },\n        \"head\": {\n          \"description\": \"The root of the store's hash tree over the events up to that number: 64 lowercase hexadecimal digits.\",\n          \"type\": \"string\",\n          \"pattern\": \"^[0-9a-f]{64}$\"\n        }\n      }\n    },\n    \"act_signature\": {\n      \"description\": \"A member's act, signed: an armored SSH signature in the namespace `rollway`, by the member's passkey or security key, over the RFC 8785 JSON, in UTF-8, of the event's arguments without `signature`. Nothing is signed that the event does not hold, and the event holds nothing but the signature that is not signed. The key that the signature carries names the member, by the Account's ledger.\",\n      \"type\": \"string\",\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"proposal_hash\": {\n      \"description\": \"A proposal as its last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-proposal/1`; `proposal`, the proposal's id; `repositories`, in the order of their text; `changes`, the number of the proposal's last change, or 0; `bolts`, in the order of their ids, each with `bolt`, `repository`, `name`, `goal` and `new`; and `units`, in the order of their ids, each with `does`, `id`, `repository`, `bolt`, `name`, `kind`, `words`, `points`, `claims` and `waits`, its claims and its waits in the order of their text. A field with no value is null, and a list with none is empty: neither is left out. The order is that of the bytes. The proposal's answers and its parts are not in it, so an answer to one part refuses no answer to another; nor are its reasons, its point and its place, which no event changes.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"part_hash\": {\n      \"description\": \"A part of a proposal as the proposal's last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-part/1`; `proposal`, the proposal's id; `owner`, the part's owner, or null; `intents`, in the order of their text; and the part's `bolts` and `units`, each whole and in its order as `proposal_hash` has them. A field with no value is null, and a list with none is empty: neither is left out. A unit that no part names is in the part of no owner.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"work_hash\": {\n      \"description\": \"A unit or a bolt as the plan holds it, with each unit that goes with it, by one hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-work/1`; `type`, `unit` or `bolt`; `work`, for a unit its `id`, `repository`, `bolt`, `name`, `kind`, `words`, `points`, `claims` and `waits`, its claims and its waits in the order of their text, and for a bolt its `bolt`, `repository`, `name` and `goal`; and `dependents`, each unit that the event's `dependents` names, whole as a unit of `work` is, in the order of their ids. A field with no value is null, and a list with none is empty: neither is left out. Where the work stands, its owner, its landing policy and its place in line are not in it.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"bolt_hash\": {\n      \"description\": \"The bolt as the plan holds it, by its hash as `work_hash` gives a bolt's, with `dependents` empty: its `bolt`, `repository`, `name` and `goal`, and none of its units. An act on a bolt that changed after its maker read it is refused, since the hash is then another.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"elaboration_hash\": {\n      \"description\": \"An intent's next elaboration as its last change leaves it, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-elaboration/1`; `elaboration`, its id; `subject`; `intents`, in the order of the elaboration's own event, which nobody sorts; and `kind`, as that event names it, with no version. No repository is in it. For example, `{\\\"elaboration\\\":\\\"0c5e7a1b2d3f4a5b6c7d8e9f00112233\\\",\\\"format\\\":\\\"rollway-elaboration/1\\\",\\\"intents\\\":[\\\"refunds-reach-the-buyer@51f7d3e8a2c6\\\",\\\"checkout-in-under-a-minute@7c41d0e2a9b3\\\"],\\\"kind\\\":\\\"ruling\\\",\\\"subject\\\":\\\"Who checks a refund\\\"}` gives `6f66cf9297a65b1b0a5a4f30fe71794b40e629956b7429b6b80664e4ab08bc55`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{64}$\",\n      \"examples\": [\"6f66cf9297a65b1b0a5a4f30fe71794b40e629956b7429b6b80664e4ab08bc55\"]\n    }\n  }\n}\n",
     ),
     files: &[
+        (
+            "BoltApproved",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt approved\",\n  \"description\": \"An approver approved one head of a manual bolt, signed with their passkey or security key. The bolt lands at that head alone, and `artifact`, the head, is the hash of what they read. It is a signed act of the form `rollway-act/1`: the approver signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"bolt\",\n    \"artifact\",\n    \"approver\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"BoltApproved\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"artifact\": {\n      \"description\": \"The artifact it lets through: the bolt's head commit, by its full id.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"approver\": {\n      \"description\": \"The approver who signed it, by their member id.\",\n      \"$ref\": \"shared.schema.json#/$defs/member\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/approver_signature\" },\n    \"at\": { \"description\": \"When it was approved.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"BoltApproved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"artifact\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"approver\": \"member-7f3a\",\n      \"read_up_to\": {\n        \"number\": 18,\n        \"head\": \"eb12f94392938319605cb4c48c0d5dc8658f9e0a850964a4739eb2004a7c4098\"\n      },\n      \"signers_last_act\": \"8c86c2d7fa9ee2ea8a83a93c4d701e653c0a11744762f95658651d40160b5dac\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgU1fJ0V/FtxgsIMmNSpD6BSrrmU\\nzk2sA51n7a+QFuR10AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEASGz3J+U2eN67w+hDlkdlVvb5CUN8G3qxy1hjAJq6cTpDRT86vIKMSlgx7ae\\n+vXK8zG2aLQHl0j25L9jsFQegB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-12T09:30:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "BoltBranchCreated",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt's branch created\",\n  \"description\": \"The launch of a bolt created its branch, so the bolt's units can start from it: read from the launch of the bolt's place in flume's store of the drive.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"launch\", \"branch\", \"seq\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"description\": \"The bolt.\", \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The bolt's launch, which created the branch.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"branch\": { \"description\": \"The bolt's branch.\", \"$ref\": \"shared.schema.json#/$defs/branch\" },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the place's launch, its `v9.PlaceLaunched`, that this was read from.\",\n      \"$ref\": \"shared.schema.json#/$defs/seq\"\n    },\n    \"at\": {\n      \"description\": \"When the branch was created.\",\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"seq\": 103,\n      \"at\": \"2026-12-24T09:01:00Z\"\n    }\n  ]\n}\n",
+        ),
         (
             "BoltClosed",
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt closed\",\n  \"description\": \"A bolt closed: its branch landed, with each of its units merged or dropped.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"branch\", \"revision\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"branch\": {\n      \"description\": \"The branch its close landed on.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"revision\": {\n      \"description\": \"The revision its close landed as.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"at\": { \"description\": \"When it closed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"at\": \"2026-12-12T16:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
-            "BoltHeld",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt held\",\n  \"description\": \"A member held a bolt, in their own name and with no signature: no unit of it starts until it is released.\",\n  \"x-permission\": \"boomdrive.rail.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"by\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"by\": { \"description\": \"The member's id.\", \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 },\n    \"at\": { \"description\": \"When it was held.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"by\": \"member-7f3a\",\n      \"at\": \"2026-12-10T12:00:00Z\"\n    }\n  ]\n}\n",
+            "BoltMergeCancelRequested",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"The cancel of a bolt's merge requested\",\n  \"description\": \"The cancel of a request to merge a bolt was requested, since a member set the bolt to `manual` or a unit joined it. It has come to pass once the request's status is `canceled`, and the merge can come before it.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"launch\", \"request_number\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"description\": \"The bolt.\", \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The bolt's launch.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"request_number\": {\n      \"description\": \"The number of the request that it cancels.\",\n      \"$ref\": \"shared.schema.json#/$defs/request_number\"\n    },\n    \"at\": {\n      \"description\": \"When the cancel was requested.\",\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 1,\n      \"at\": \"2026-12-24T11:25:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "BoltMergeRequested",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt's merge requested\",\n  \"description\": \"The merge of a bolt's branch was requested, at the commit that its writer judged. A request made again under its number is the same request.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"launch\", \"request_number\", \"head\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"description\": \"The bolt.\", \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The bolt's launch.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"request_number\": { \"$ref\": \"shared.schema.json#/$defs/request_number\" },\n    \"head\": {\n      \"description\": \"The commit of the bolt's branch that the writer judged, by its full id.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"at\": { \"description\": \"When it was requested.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 1,\n      \"head\": \"056c3fe5cfcbc85096f914c1e68d74ea88856225\",\n      \"at\": \"2026-12-24T11:21:00Z\"\n    },\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 2,\n      \"head\": \"056c3fe5cfcbc85096f914c1e68d74ea88856225\",\n      \"at\": \"2026-12-24T11:27:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "BoltMergeStatusChanged",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"The status of a bolt's merge changed\",\n  \"description\": \"The status of a request to merge a bolt changed, read from flume's store of the drive, so that Rollway's rules read it from the plan's own store. Its writer copies a status that changes what the rules can do: `canceled`, `merged`, `head-changed`, `rejected` or `failed`. The newest status of a request stands.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"launch\", \"request_number\", \"status\", \"words\", \"seq\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"description\": \"The bolt.\", \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The bolt's launch.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"request_number\": { \"$ref\": \"shared.schema.json#/$defs/request_number\" },\n    \"status\": { \"$ref\": \"shared.schema.json#/$defs/merge_status\" },\n    \"words\": {\n      \"description\": \"flume's words for the status, or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the `v9.MergeStatusChanged` that this was read from.\",\n      \"$ref\": \"shared.schema.json#/$defs/seq\"\n    },\n    \"at\": { \"description\": \"When the status changed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 1,\n      \"status\": \"canceled\",\n      \"words\": null,\n      \"seq\": 122,\n      \"at\": \"2026-12-24T11:26:00Z\"\n    },\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 1,\n      \"status\": \"head-changed\",\n      \"words\": \"The branch stands at f8e29370a232, and the request names 056c3fe5cfcb.\",\n      \"seq\": 120,\n      \"at\": \"2026-12-24T11:22:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "BoltMoved",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt moved in line\",\n  \"description\": \"A member or an agent moved a bolt in its repository's line: a member's move carries their signature and no place, and an agent's its place and no signature.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"after\", \"place\", \"signature\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"after\": {\n      \"description\": \"The bolt of its repository it now comes after in line, or null for the line's head.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"place\": {\n      \"description\": \"The place of the agent that made the act, or null where a member made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"signature\": {\n      \"description\": \"The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"at\": { \"description\": \"When it was moved.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\",\n      \"after\": null,\n      \"place\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEALunIn9RlH+NKZaEA76zA0QtoHT7LYxLXq4GYzsggqt8gYatkgefZbl+68ru\\nD3R6VtAKm5UC49G//gKA6T42sO\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T11:10:00Z\"\n    },\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"after\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"signature\": null,\n      \"at\": \"2026-12-10T11:11:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt moved in line\",\n  \"description\": \"A member or an agent moved a bolt in its repository's line. A member's move carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the bolt by its hash, and how far the agent had read, as a member's does. A member's move is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"bolt\",\n    \"bolt_hash\",\n    \"after\",\n    \"place\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"BoltMoved\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"bolt\": { \"description\": \"The bolt that moves.\", \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"bolt_hash\": { \"$ref\": \"shared.schema.json#/$defs/bolt_hash\" },\n    \"after\": {\n      \"description\": \"The bolt of its repository it now comes after in line, or null for the line's head.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"place\": {\n      \"description\": \"The place of the agent that made the move, by its id in flume's store, or null where a member made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first, and for an agent's move.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": {\n      \"description\": \"The member's signature, as `shared.schema.json#/$defs/act_signature` gives it, where a member made the move, or null where an agent made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"at\": { \"description\": \"When it was moved.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"BoltMoved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"bolt\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\",\n      \"bolt_hash\": \"717b3b4d8e68c610c6796fc93e8397375f7e00bf218b6cbdf2c0669977a60e53\",\n      \"after\": null,\n      \"place\": null,\n      \"read_up_to\": {\n        \"number\": 6,\n        \"head\": \"b69fa80c8acd7e16ea473a69b42a06d70b5bfba6175af7d025b18bd85cf3e78d\"\n      },\n      \"signers_last_act\": \"4e4002c7c07abd6ab97495f49914d7f4045d51aebdf730debdc1ce9c84dce9ed\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEALunIn9RlH+NKZaEA76zA0QtoHT7LYxLXq4GYzsggqt8gYatkgefZbl+68ru\\nD3R6VtAKm5UC49G//gKA6T42sO\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T11:10:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"BoltMoved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"bolt_hash\": \"8439fc77a4702b6c79fb87c4af36f2ccd2b4d4f6d8d7a786b1d72af144eb8fbf\",\n      \"after\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"read_up_to\": {\n        \"number\": 7,\n        \"head\": \"504c3bdffff8cc0c5af74ca768c7b53446a263b78da40258fff56a1c730b79a7\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": null,\n      \"at\": \"2026-12-10T11:11:00Z\"\n    }\n  ]\n}\n",
         ),
         (
-            "BoltReleased",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt released\",\n  \"description\": \"A member released a held bolt, in their own name and with no signature.\",\n  \"x-permission\": \"boomdrive.rail.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"by\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"by\": { \"description\": \"The member's id.\", \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 },\n    \"at\": { \"description\": \"When it was released.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"by\": \"member-7f3a\",\n      \"at\": \"2026-12-10T12:30:00Z\"\n    }\n  ]\n}\n",
+            "BoltOwnerRemoved",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt's owner removed\",\n  \"description\": \"Rollway took a bolt's owner from it because the member who owned it left the Account, by the entry of the account's ledger that removed them. The bolt and its open units have no owner and are everyone's, and each approval the member gave still counts. Rollway writes it in place of a `v1.BoltOwnerSet` naming no owner, and a reader takes it as the bolt's newest owner, none.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"repository\", \"branch\", \"member\", \"entry\", \"units\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"repository\": {\n      \"description\": \"The bolt's repository.\",\n      \"$ref\": \"shared.schema.json#/$defs/repository\"\n    },\n    \"branch\": {\n      \"description\": \"The bolt's branch, the one Rollway asks flume to run its units from.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"member\": {\n      \"description\": \"The member who owned the bolt and left the Account, by their id.\",\n      \"$ref\": \"shared.schema.json#/$defs/member\"\n    },\n    \"entry\": {\n      \"description\": \"The entry of the account's ledger that removed the member.\",\n      \"$ref\": \"shared.schema.json#/$defs/entry\"\n    },\n    \"units\": {\n      \"description\": \"Each open unit of the bolt, which has no owner and is everyone's with it; empty where none is open.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/unowned_unit\" }\n    },\n    \"at\": {\n      \"description\": \"When Rollway took the owner.\",\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"repository\": \"acme/site\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"entry\": \"sha256:4d1f8a2c6b9e0d3f7a5c1e8b2d6f0a4c9e3b7d1f5a8c2e6b0d4f9a3c7e1b5d82\",\n      \"units\": [\n        { \"unit\": \"554bbe2532433dc4b4c79ab0d4fa6780\", \"name\": \"write-the-rows\" }\n      ],\n      \"at\": \"2026-12-14T11:00:00Z\"\n    },\n    {\n      \"bolt\": \"2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b\",\n      \"repository\": \"acme/shop\",\n      \"branch\": \"bolt/a-cart-keeps-its-items\",\n      \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"entry\": \"sha256:4d1f8a2c6b9e0d3f7a5c1e8b2d6f0a4c9e3b7d1f5a8c2e6b0d4f9a3c7e1b5d82\",\n      \"units\": [],\n      \"at\": \"2026-12-14T11:00:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "BoltOwnerSet",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt's owner set\",\n  \"description\": \"Rollway set a bolt's owner, a member or none, when it made the bolt or a plan changed it. The bolt's units take that owner.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"repository\", \"branch\", \"owner\", \"from\", \"intent\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"repository\": {\n      \"description\": \"The bolt's repository.\",\n      \"$ref\": \"shared.schema.json#/$defs/repository\"\n    },\n    \"branch\": {\n      \"description\": \"The bolt's branch, the one Rollway asks flume to run its units from.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"owner\": {\n      \"description\": \"The member who owns the bolt, by their id, or null for none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"from\": { \"$ref\": \"shared.schema.json#/$defs/owner_source\" },\n    \"intent\": {\n      \"description\": \"The intent whose owner the bolt took, where `from` is `intent`, or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 300,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*@[0-9a-f]{12}$\"\n    },\n    \"at\": { \"description\": \"When Rollway set it.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"repository\": \"acme/site\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"owner\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"from\": \"drive\",\n      \"intent\": null,\n      \"at\": \"2026-12-14T09:00:00Z\"\n    },\n    {\n      \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n      \"repository\": \"acme/site\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"owner\": null,\n      \"from\": \"plan\",\n      \"intent\": null,\n      \"at\": \"2026-12-14T10:00:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "BoltPolicySet",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A bolt's policy set\",\n  \"description\": \"A member or an agent set a bolt's promotion policy, with no signature. The host that wrote the event gives who set it. A bolt with no such event takes its branch's policy.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"bolt\", \"policy\", \"by\", \"at\"],\n  \"properties\": {\n    \"bolt\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"policy\": { \"$ref\": \"shared.schema.json#/$defs/policy\" },\n    \"by\": {\n      \"description\": \"Who set it: a member's id, or the id of the place whose agent set it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"at\": { \"description\": \"When it was set.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"policy\": \"manual\",\n      \"by\": \"member-7f3a\",\n      \"at\": \"2026-12-12T09:00:00Z\"\n    },\n    {\n      \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n      \"policy\": \"manual\",\n      \"by\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-12T09:05:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ElaborationAnswered",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration answered\",\n  \"description\": \"A member answered an intent's next elaboration, signed by their key: approved it, sent it back or dropped it.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"answer\", \"notes\", \"signature\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"answer\": \"approved\",\n      \"notes\": \"\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBQ2WTAFspK/GC+2tPWL5z84xJnci0cpXv2UxXIsXzPpXbbV2GTOyk7B07vee\\nbUqZnfBS3TCRsQYJvi8XB4MSkM\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T10:05:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration answered\",\n  \"description\": \"A member answered an intent's next elaboration: approved it, sent it back or dropped it. An answer to an elaboration that is not as the member read it is refused, since `elaboration_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"elaboration\",\n    \"elaboration_hash\",\n    \"answer\",\n    \"starts\",\n    \"notes\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"ElaborationAnswered\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"elaboration\": {\n      \"description\": \"The elaboration that it answers.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"elaboration_hash\": { \"$ref\": \"shared.schema.json#/$defs/elaboration_hash\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"starts\": {\n      \"description\": \"What the yes starts, or null for a send back and a drop, which start nothing: the SHA-256, 64 lowercase hexadecimal characters, of the RFC 8785 canonical JSON, in UTF-8, of the object that holds `subject`, `intents`, `kind` and `repository`, `questions` and `answers` where the card had questions, and `note` where the member wrote one. A yes whose `starts` is null does not count. `subject` is the elaboration's name, as the card shows it. `intents` is a list of each intent that it covers, `<name>@<version>`, in the order of the elaboration's own `intents`, also where there is one. `kind` has its source and its version, such as `boomdrive/research@4`, and `repository` is `<owner>/<name>`. `questions` is the SHA-256, written the same way, of the canonical JSON of the questions' `set`, and `answers` their `answers`, both as version 1 of `formats/questions` gives them. Where the member left every question empty, `answers` is an empty object. `note` is what `notes` holds, left out only where that is empty. For example, `{\\\"intents\\\":[\\\"checkout-in-under-a-minute@7c41d0e2a9b3\\\"],\\\"kind\\\":\\\"boomdrive/research@4\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"A faster checkout\\\"}` gives `9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6`, `{\\\"answers\\\":{\\\"who\\\":{\\\"options\\\":[\\\"second-person\\\"]}},\\\"intents\\\":[\\\"refunds-reach-the-buyer@51f7d3e8a2c6\\\",\\\"checkout-in-under-a-minute@7c41d0e2a9b3\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"questions\\\":\\\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Who checks a refund\\\"}` gives `378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957`, `{\\\"answers\\\":{},\\\"intents\\\":[\\\"refunds-reach-the-buyer@51f7d3e8a2c6\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"questions\\\":\\\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Who checks a refund\\\"}` gives `4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4`, and `{\\\"intents\\\":[\\\"the-shop-has-one-rule-on-phone-orders@9e02c4b7d1f3\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"note\\\":\\\"Tell the baker first.\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Orders by phone\\\"}` gives `b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090`.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\",\n      \"examples\": [\n        \"9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6\",\n        \"378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957\",\n        \"4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4\",\n        \"b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090\"\n      ]\n    },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ElaborationAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"elaboration_hash\": \"55db38a9cef8ebfba4e022278ae45e08cbe8173060de39ce170dfa6a51b5023f\",\n      \"answer\": \"approved\",\n      \"starts\": \"3ce797ea1ca10768cfc1bf9ae19b275b288f19a2d76fa33b1edb12a6a8eea885\",\n      \"notes\": \"\",\n      \"read_up_to\": {\n        \"number\": 4,\n        \"head\": \"6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBQ2WTAFspK/GC+2tPWL5z84xJnci0cpXv2UxXIsXzPpXbbV2GTOyk7B07vee\\nbUqZnfBS3TCRsQYJvi8XB4MSkM\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T10:05:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ElaborationAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"elaboration_hash\": \"55db38a9cef8ebfba4e022278ae45e08cbe8173060de39ce170dfa6a51b5023f\",\n      \"answer\": \"dropped\",\n      \"starts\": null,\n      \"notes\": \"Not now.\",\n      \"read_up_to\": {\n        \"number\": 4,\n        \"head\": \"6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBQ2WTAFspK/GC+2tPWL5z84xJnci0cpXv2UxXIsXzPpXbbV2GTOyk7B07vee\\nbUqZnfBS3TCRsQYJvi8XB4MSkM\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T10:05:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ElaborationProposed",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration proposed\",\n  \"description\": \"Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"intent\", \"kind\", \"place\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"intent\": {\n      \"description\": \"The intent, as Boom cites it.\",\n      \"$ref\": \"shared.schema.json#/$defs/record\"\n    },\n    \"kind\": {\n      \"description\": \"The kind the elaboration runs as.\",\n      \"$ref\": \"shared.schema.json#/$defs/kind\"\n    },\n    \"place\": {\n      \"description\": \"The place of the planning run or the agent that proposed it, or null where none did.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"at\": { \"description\": \"When it was proposed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"intent\": \"members-sign-every-act@5e6f7a8b9c0d\",\n      \"kind\": \"elaboration\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-10T10:00:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration proposed\",\n  \"description\": \"Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"subject\", \"intents\", \"kind\", \"place\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"subject\": {\n      \"description\": \"The elaboration in one line, what it is about: the name that each surface shows of it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 80,\n      \"pattern\": \"^[^\\\\r\\\\n]+$\",\n      \"examples\": [\"?\", \"Which acts a member signs, with which of their keys, and what a page says of all\"]\n    },\n    \"intents\": {\n      \"description\": \"The intents that the elaboration covers, one or more, each as Boom cites it.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/record\" }\n    },\n    \"kind\": {\n      \"description\": \"The kind the elaboration runs as.\",\n      \"$ref\": \"shared.schema.json#/$defs/kind\"\n    },\n    \"place\": {\n      \"description\": \"The place of the planning run or the agent that proposed it, or null where none did.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"at\": { \"description\": \"When it was proposed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"subject\": \"Which acts a member signs, and with which key\",\n      \"intents\": [\"members-sign-every-act@5e6f7a8b9c0d\"],\n      \"kind\": \"elaboration\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-10T10:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ProposalAnswered",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A proposal answered\",\n  \"description\": \"A member answered a proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"proposal\", \"answer\", \"changes\", \"units\", \"notes\", \"signature\", \"at\"],\n  \"properties\": {\n    \"proposal\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"changes\": {\n      \"description\": \"The number of the last change the member read, or 0 for none.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"units\": {\n      \"description\": \"Each unit the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/answered_unit\" }\n    },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"answer\": \"approved\",\n      \"changes\": 4,\n      \"units\": [\n        {\n          \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n          \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"]\n        },\n        {\n          \"unit\": \"9f1e2d3c4b5a69788796a5b4c3d2e1f0\",\n          \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"]\n        },\n        {\n          \"unit\": \"1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e2b\",\n          \"claims\": [\"a-promotion-names-its-claims@6a7b8c9d0e1f\"]\n        },\n        {\n          \"unit\": \"3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e\",\n          \"claims\": [\"an-owner-adds-and-removes-a-key@2d3e4f5a6b7c\"]\n        }\n      ],\n      \"notes\": \"\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T09:30:00Z\"\n    },\n    {\n      \"proposal\": \"e1f2a3b4c5d6e7f8091a2b3c4d5e6f70\",\n      \"answer\": \"sent-back\",\n      \"changes\": 0,\n      \"units\": [],\n      \"notes\": \"Make it a unit of the parser's bolt.\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAkUO4rDe4fgjnZk+8lHpNTPxdB+ygAPukhf30p3mbHNK17l387XRDE01R0TH\\nD59GTWV1tYuIxqPUJGcD++7WcG\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T09:31:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A proposal answered\",\n  \"description\": \"A member answered a whole proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"proposal\",\n    \"proposal_hash\",\n    \"answer\",\n    \"changes\",\n    \"units\",\n    \"notes\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"ProposalAnswered\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"proposal\": {\n      \"description\": \"The proposal that it answers.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"proposal_hash\": { \"$ref\": \"shared.schema.json#/$defs/proposal_hash\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"changes\": {\n      \"description\": \"The number of the last change the member read, or 0 for none.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"units\": {\n      \"description\": \"Each unit the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/answered_unit\" }\n    },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"89f0cad36ea1fe11fd97be48c0be6a84\",\n      \"proposal_hash\": \"c00cc71bc7c356cf77060abae2867b0fae28d3a101f01b902372783e00b54a70\",\n      \"answer\": \"approved\",\n      \"changes\": 1,\n      \"units\": [\n        {\n          \"unit\": \"554bbe2532433dc4b4c79ab0d4fa6780\",\n          \"claims\": [\"an-export-holds-one-row-for-each-line@3f1c7a9e5b20\"]\n        },\n        {\n          \"unit\": \"c03bb9317777ad1c77de97aebe4b6ce5\",\n          \"claims\": [\"an-export-names-each-column@8d2e4b6a0c17\"]\n        },\n        {\n          \"unit\": \"0da36c53606008af74355ed27a3d33a7\",\n          \"claims\": []\n        },\n        {\n          \"unit\": \"65f92dbf610eeb7edd9da14bf4580e10\",\n          \"claims\": []\n        }\n      ],\n      \"notes\": \"\",\n      \"read_up_to\": {\n        \"number\": 39,\n        \"head\": \"c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178\"\n      },\n      \"signers_last_act\": \"82f4efb5f9e0fc65f7ec710a494dc7b5d5a1b1b4b95b264eaf963a8ea489b804\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T08:58:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"2fd9179810631d97511d5664a8befe75\",\n      \"proposal_hash\": \"d2a58a83eb9d8456827251efaede203d8b7256eff2ca6e6e7ad6866eb68e371a\",\n      \"answer\": \"sent-back\",\n      \"changes\": 0,\n      \"units\": [],\n      \"notes\": \"Fix the header in the same chore.\",\n      \"read_up_to\": {\n        \"number\": 40,\n        \"head\": \"f399a2ea0b04022e108b92f7929afe6b6c4f5571af8921da86b24059bb43df0f\"\n      },\n      \"signers_last_act\": \"d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T09:10:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ProposalChanged",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A change to a waiting proposal\",\n  \"description\": \"A member or an agent changed a proposal that waits for an answer, by one act: a member's act carries their signature and no place, and an agent's its place and no signature.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"proposal\", \"number\", \"change\", \"place\", \"signature\", \"at\"],\n  \"properties\": {\n    \"proposal\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"number\": {\n      \"description\": \"The change's number, from 1 in the proposal's order.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"change\": { \"$ref\": \"shared.schema.json#/$defs/change\" },\n    \"place\": {\n      \"description\": \"The place of the agent that made the act, or null where a member made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"signature\": {\n      \"description\": \"The member's signature, as `shared.schema.json#/$defs/signature` gives it, where a member made the act, or null where an agent made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"at\": { \"description\": \"When it was made.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"number\": 1,\n      \"change\": { \"act\": \"points\", \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\", \"points\": 5 },\n      \"place\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAECI/oQYVL1D88P91wp7xwLltlyvqdV3ehRB3jX7DqGRCjHl+dt7wJo4LfJ+Me\\nBCiUramPD9tlYFq7OVFsO7mA0B\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T09:10:00Z\"\n    },\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"number\": 2,\n      \"change\": {\n        \"act\": \"add\",\n        \"unit\": {\n          \"id\": \"3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e\",\n          \"repository\": \"boomdrivedev/boomdrive-cloud\",\n          \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n          \"name\": \"a-keys-add-and-removal\",\n          \"kind\": \"change\",\n          \"words\": \"A key's add and its removal, each signed by an owner.\",\n          \"points\": 3,\n          \"claims\": [\"an-owner-adds-and-removes-a-key@2d3e4f5a6b7c\"],\n          \"waits\": [\"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\"]\n        }\n      },\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"signature\": null,\n      \"at\": \"2026-12-10T09:12:00Z\"\n    },\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"number\": 3,\n      \"change\": {\n        \"act\": \"new-bolt\",\n        \"bolt\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\",\n        \"repository\": \"boomdrivedev/boomdrive-cloud\",\n        \"name\": \"an-owner-manages-the-keys\",\n        \"goal\": \"An owner adds and removes each member's key.\"\n      },\n      \"place\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAkqzQhVdraEI2FCnrCTMaqlvnO92N9B0mGWkkIC+Z93slq+roKHYwj2POJpx\\n9B/eS3qw2uyThDpGEdr3M/YSAO\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T09:14:00Z\"\n    },\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"number\": 4,\n      \"change\": {\n        \"act\": \"move\",\n        \"unit\": \"3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e\",\n        \"bolt\": \"7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d\"\n      },\n      \"place\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAMD7p9Va7Bh5iff3fh6UNAPK3BgFnSmjwTuD6lHZoEe0QcYRAI8VNGyQDp5v\\nod/aUlQGRGXgiT8qIijBkZIZMG\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T09:15:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A proposal changed\",\n  \"description\": \"A member or an agent changed a proposal that waits for an answer, by one act. A member's change carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the proposal by its hash, and how far the agent had read, as a member's does. A change of a proposal that changed after its maker read it is refused, since `proposal_hash` is then another. A member's change is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"proposal\",\n    \"proposal_hash\",\n    \"number\",\n    \"change\",\n    \"place\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"ProposalChanged\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"proposal\": {\n      \"description\": \"The proposal that it changes.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"proposal_hash\": { \"$ref\": \"shared.schema.json#/$defs/proposal_hash\" },\n    \"number\": {\n      \"description\": \"The change's number, from 1 in the proposal's order.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"change\": { \"$ref\": \"shared.schema.json#/$defs/change\" },\n    \"place\": {\n      \"description\": \"The place of the agent that made the change, by its id in flume's store, or null where a member made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first, and for an agent's change.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": {\n      \"description\": \"The member's signature, as `shared.schema.json#/$defs/act_signature` gives it, where a member made the change, or null where an agent made it.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 4000,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n[A-Za-z0-9+/=\\n]+\\n-----END SSH SIGNATURE-----\\n?$\"\n    },\n    \"at\": { \"description\": \"When it was made.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalChanged\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"89f0cad36ea1fe11fd97be48c0be6a84\",\n      \"proposal_hash\": \"ed62b8768685639746e800327c6025ef3ea083219119e845ba66fbced1dcec3b\",\n      \"number\": 1,\n      \"change\": {\n        \"act\": \"points\",\n        \"unit\": \"c03bb9317777ad1c77de97aebe4b6ce5\",\n        \"points\": 2\n      },\n      \"place\": null,\n      \"read_up_to\": {\n        \"number\": 38,\n        \"head\": \"fdd49a2e440ba6d61b3c14a716d9fbcd3160940e782f4fc4778fb914dc14452c\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T08:55:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalChanged\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"89f0cad36ea1fe11fd97be48c0be6a84\",\n      \"proposal_hash\": \"c00cc71bc7c356cf77060abae2867b0fae28d3a101f01b902372783e00b54a70\",\n      \"number\": 2,\n      \"change\": {\n        \"act\": \"add\",\n        \"unit\": {\n          \"id\": \"6c15caa7f5cbda3e908bf66b8347e6ca\",\n          \"repository\": \"acme/site\",\n          \"bolt\": \"a2fd697b8fc88845934e3ac225cbf08d\",\n          \"name\": \"show-the-date\",\n          \"kind\": \"change\",\n          \"words\": \"Show when each export was made.\",\n          \"points\": 1,\n          \"claims\": [],\n          \"waits\": [\"554bbe2532433dc4b4c79ab0d4fa6780\"]\n        }\n      },\n      \"place\": \"c2498615d2f47c625219c26200f608c1\",\n      \"read_up_to\": {\n        \"number\": 39,\n        \"head\": \"c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": null,\n      \"at\": \"2026-12-24T08:57:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ProposalMade",
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A proposal made\",\n  \"description\": \"A planning run or an agent proposed a change to the plan: the repositories it covers, why each is due, each bolt it touches, new or open, and each unit it adds, changes, moves or drops, as it leaves them. It waits for a member's answer.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"proposal\", \"repositories\", \"place\", \"point\", \"reasons\", \"bolts\", \"units\", \"at\"],\n  \"properties\": {\n    \"proposal\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"repositories\": {\n      \"description\": \"The repositories it covers, one or more.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/repository\" }\n    },\n    \"place\": {\n      \"description\": \"The place of the planning run or the agent that made it, or null where none did.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"point\": {\n      \"description\": \"How many events of Rollway's store it was made after.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"reasons\": {\n      \"description\": \"Why each repository is due.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/reason\" }\n    },\n    \"bolts\": {\n      \"description\": \"Each bolt it touches.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/bolt\" }\n    },\n    \"units\": {\n      \"description\": \"Each unit it touches.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/proposed_unit\" }\n    },\n    \"at\": { \"description\": \"When it was made.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"repositories\": [\"boomdrivedev/boomdrive-cloud\", \"boomdrivedev/timber\"],\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"point\": 41,\n      \"reasons\": [\n        { \"why\": \"not-holding\", \"link\": \"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\" },\n        { \"why\": \"asked\", \"link\": null }\n      ],\n      \"bolts\": [\n        {\n          \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n          \"repository\": \"boomdrivedev/boomdrive-cloud\",\n          \"name\": \"a-member-signs-with-a-passkey\",\n          \"goal\": \"Every act a member signs is signed with their passkey.\",\n          \"new\": true\n        },\n        {\n          \"bolt\": \"2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b\",\n          \"repository\": \"boomdrivedev/timber\",\n          \"name\": \"a-promotion-names-its-claims\",\n          \"goal\": \"A promotion names the claims it makes hold.\",\n          \"new\": true\n        }\n      ],\n      \"units\": [\n        {\n          \"does\": \"add\",\n          \"id\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n          \"repository\": \"boomdrivedev/boomdrive-cloud\",\n          \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n          \"name\": \"the-page-signs-accept-with-the-passkey\",\n          \"kind\": \"change\",\n          \"words\": \"The page signs a member's accept with their passkey.\",\n          \"points\": 3,\n          \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"],\n          \"waits\": []\n        },\n        {\n          \"does\": \"add\",\n          \"id\": \"9f1e2d3c4b5a69788796a5b4c3d2e1f0\",\n          \"repository\": \"boomdrivedev/boomdrive-cloud\",\n          \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n          \"name\": \"send-back-and-drop-sign-the-same-way\",\n          \"kind\": \"change\",\n          \"words\": \"Send back and Drop sign as Accept does.\",\n          \"points\": 2,\n          \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"],\n          \"waits\": [\"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\"]\n        },\n        {\n          \"does\": \"add\",\n          \"id\": \"1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e2b\",\n          \"repository\": \"boomdrivedev/timber\",\n          \"bolt\": \"2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b\",\n          \"name\": \"a-promotion-names-its-claims\",\n          \"kind\": \"change\",\n          \"words\": \"Each promotion names the claims its version makes hold.\",\n          \"points\": 5,\n          \"claims\": [\"a-promotion-names-its-claims@6a7b8c9d0e1f\"],\n          \"waits\": []\n        }\n      ],\n      \"at\": \"2026-12-10T09:00:00Z\"\n    },\n    {\n      \"proposal\": \"e1f2a3b4c5d6e7f8091a2b3c4d5e6f70\",\n      \"repositories\": [\"boomdrivedev/flume\"],\n      \"place\": null,\n      \"point\": 57,\n      \"reasons\": [\n        { \"why\": \"signal\", \"link\": \"https://github.com/boomdrivedev/flume/issues/12\" }\n      ],\n      \"bolts\": [],\n      \"units\": [\n        {\n          \"does\": \"add\",\n          \"id\": \"6b8d0f2a4c6e8b1d3f5a7c9e0b2d4f6a\",\n          \"repository\": \"boomdrivedev/flume\",\n          \"bolt\": null,\n          \"name\": \"move-to-the-next-version-of-its-parser\",\n          \"kind\": \"chore\",\n          \"words\": \"Move to the next version of its parser.\",\n          \"points\": 1,\n          \"claims\": [],\n          \"waits\": []\n        }\n      ],\n      \"at\": \"2026-12-10T09:05:00Z\"\n    }\n  ]\n}\n",
         ),
         (
-            "UnitAdded",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit added to an open bolt\",\n  \"description\": \"A member added a unit to an open bolt, signed by their key.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"signature\", \"at\"],\n  \"properties\": {\n    \"unit\": {\n      \"description\": \"The unit, whole, whose bolt is open.\",\n      \"$ref\": \"shared.schema.json#/$defs/unit\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/signature\" },\n    \"at\": { \"description\": \"When it was added.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"unit\": {\n        \"id\": \"5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e5b\",\n        \"repository\": \"boomdrivedev/boomdrive-cloud\",\n        \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n        \"name\": \"the-page-shows-who-signed\",\n        \"kind\": \"change\",\n        \"words\": \"The page shows the member whose key signed each act.\",\n        \"points\": 2,\n        \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"],\n        \"waits\": [\"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\"]\n      },\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBJBtDqT3hgl4Ykz4DwjtMiMqqhaaadaBz0tr2P6QbHtD7gSXRy8NIDpbwF7+\\nYPT0TBn89EpRm1zI/GgU1vBRkM\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T11:00:00Z\"\n    }\n  ]\n}\n",
+            "ProposalPartAnswered",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A part of a proposal answered\",\n  \"description\": \"A member answered one part of a proposal, signed by their key: approved it, sent it back or dropped it, having read the proposal's changes up to the number it names. Any member with access answers any part. A yes names each unit of the part it makes or changes with the claims the unit makes hold, and the plan changes once every part has a yes, in one change. A send back returns the proposal to the planner, and each part that the planner leaves as it was keeps its yes. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"proposal\",\n    \"proposal_hash\",\n    \"owner\",\n    \"part_hash\",\n    \"answer\",\n    \"changes\",\n    \"units\",\n    \"notes\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"ProposalPartAnswered\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"proposal\": {\n      \"description\": \"The proposal whose part it answers.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"proposal_hash\": { \"$ref\": \"shared.schema.json#/$defs/proposal_hash\" },\n    \"owner\": {\n      \"description\": \"The owner of the part it answers, by their id, or null for the part of no owner. The owner names the part, and never who may answer it.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"part_hash\": { \"$ref\": \"shared.schema.json#/$defs/part_hash\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"changes\": {\n      \"description\": \"The number of the last change the member read, or 0 for none.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"units\": {\n      \"description\": \"Each unit of the part that the yes makes or changes, with the claims it makes hold; empty for a send back or a drop.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/answered_unit\" }\n    },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalPartAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"89f0cad36ea1fe11fd97be48c0be6a84\",\n      \"proposal_hash\": \"c00cc71bc7c356cf77060abae2867b0fae28d3a101f01b902372783e00b54a70\",\n      \"owner\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"part_hash\": \"3eb1e6f177fe411e83ddd3c220492fe478bfec9c05100daea245a5d757cfe98d\",\n      \"answer\": \"approved\",\n      \"changes\": 1,\n      \"units\": [\n        {\n          \"unit\": \"554bbe2532433dc4b4c79ab0d4fa6780\",\n          \"claims\": [\"an-export-holds-one-row-for-each-line@3f1c7a9e5b20\"]\n        },\n        {\n          \"unit\": \"c03bb9317777ad1c77de97aebe4b6ce5\",\n          \"claims\": [\"an-export-names-each-column@8d2e4b6a0c17\"]\n        },\n        {\n          \"unit\": \"0da36c53606008af74355ed27a3d33a7\",\n          \"claims\": []\n        },\n        {\n          \"unit\": \"65f92dbf610eeb7edd9da14bf4580e10\",\n          \"claims\": []\n        }\n      ],\n      \"notes\": \"\",\n      \"read_up_to\": {\n        \"number\": 39,\n        \"head\": \"c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178\"\n      },\n      \"signers_last_act\": \"82f4efb5f9e0fc65f7ec710a494dc7b5d5a1b1b4b95b264eaf963a8ea489b804\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T08:58:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ProposalPartAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"proposal\": \"2fd9179810631d97511d5664a8befe75\",\n      \"proposal_hash\": \"d2a58a83eb9d8456827251efaede203d8b7256eff2ca6e6e7ad6866eb68e371a\",\n      \"owner\": null,\n      \"part_hash\": \"9454b556e7a808ed6aef5016a99ff690cc353f93974be8daa2001c384e27dc36\",\n      \"answer\": \"sent-back\",\n      \"changes\": 0,\n      \"units\": [],\n      \"notes\": \"Fix the header in the same chore.\",\n      \"read_up_to\": {\n        \"number\": 40,\n        \"head\": \"f399a2ea0b04022e108b92f7929afe6b6c4f5571af8921da86b24059bb43df0f\"\n      },\n      \"signers_last_act\": \"d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T09:10:00Z\"\n    }\n  ]\n}\n",
         ),
         (
-            "UnitDropped",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit dropped\",\n  \"description\": \"A unit in flight was dropped: the place that ran it was dropped.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"place\", \"at\"],\n  \"properties\": {\n    \"unit\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"place\": {\n      \"description\": \"The place whose drop ended it.\",\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"at\": { \"description\": \"When it was dropped.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"unit\": \"9f1e2d3c4b5a69788796a5b4c3d2e1f0\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"at\": \"2026-12-11T11:00:00Z\"\n    }\n  ]\n}\n",
+            "ProposalPartsSet",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A proposal's parts set\",\n  \"description\": \"Rollway set a proposal's parts, one for each owner of the intents its work comes from, as of one of its changes. Each unit is in the part of the owner of the intent it comes from, and a bolt that holds units of two parts is in each. A proposal of one owner's work has one part, and a reader takes a proposal's newest parts.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"proposal\", \"change\", \"parts\", \"at\"],\n  \"properties\": {\n    \"proposal\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"change\": {\n      \"description\": \"The number of the proposal's last change that the parts follow, or 0 for the proposal as made.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"parts\": {\n      \"description\": \"Each part, one for each owner.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/part\" }\n    },\n    \"at\": { \"description\": \"When Rollway set them.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"proposal\": \"5d2c8e1f0a9b4c3d7e6f1a2b3c4d5e6f\",\n      \"change\": 0,\n      \"parts\": [\n        {\n          \"owner\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n          \"intents\": [\"every-act-is-signed-with-a-passkey@4b6d8f0a2c1e\"],\n          \"bolts\": [\"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\"],\n          \"units\": [\"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\"]\n        },\n        {\n          \"owner\": \"mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18\",\n          \"intents\": [\"a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d\"],\n          \"bolts\": [\"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\", \"2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b\"],\n          \"units\": [\"9f1e2d3c4b5a69788796a5b4c3d2e1f0\", \"1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e2b\"]\n        }\n      ],\n      \"at\": \"2026-12-14T09:00:00Z\"\n    },\n    {\n      \"proposal\": \"e1f2a3b4c5d6e7f8091a2b3c4d5e6f70\",\n      \"change\": 0,\n      \"parts\": [\n        {\n          \"owner\": null,\n          \"intents\": [],\n          \"bolts\": [],\n          \"units\": [\"6b8d0f2a4c6e8b1d3f5a7c9e0b2d4f6a\"]\n        }\n      ],\n      \"at\": \"2026-12-14T09:05:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "RepositoriesPlanned",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Repositories planned\",\n  \"description\": \"A planning run planned these repositories, from a brief read after the entries of Boom's store that `boom_point` counts. The run writes it with its result alone: in one commit with the proposal, the joined changes and the next elaborations that it writes, after them, or by itself where it proposes nothing, and never at its launch or on its failure.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repositories\", \"place\", \"boom_point\", \"at\"],\n  \"properties\": {\n    \"repositories\": {\n      \"description\": \"Each repository the run planned, whether it proposed work there or nothing.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/repository\" }\n    },\n    \"place\": {\n      \"description\": \"The planning run's place, or null where its brief named none.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"boom_point\": { \"$ref\": \"shared.schema.json#/$defs/boom_point\" },\n    \"at\": { \"description\": \"When the run wrote it.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"repositories\": [\"boomdrivedev/boomdrive-cloud\", \"boomdrivedev/timber\"],\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"boom_point\": 4725,\n      \"at\": \"2026-12-10T09:00:00Z\"\n    },\n    {\n      \"repositories\": [\"boomdrivedev/flume\"],\n      \"place\": null,\n      \"boom_point\": 0,\n      \"at\": \"2026-12-10T09:05:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "UnitAdded",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit added to an open bolt\",\n  \"description\": \"A member added a unit to an open bolt. The act holds the unit whole, and names the bolt, `unit.bolt`, as the member read it, by `bolt_hash`. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"unit\",\n    \"bolt_hash\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"UnitAdded\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"unit\": {\n      \"description\": \"The unit, whole, whose bolt is open.\",\n      \"$ref\": \"shared.schema.json#/$defs/unit\"\n    },\n    \"bolt_hash\": { \"$ref\": \"shared.schema.json#/$defs/bolt_hash\" },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was added.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"UnitAdded\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"unit\": {\n        \"id\": \"5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e5b\",\n        \"repository\": \"boomdrivedev/boomdrive-cloud\",\n        \"bolt\": \"8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e\",\n        \"name\": \"the-page-shows-who-signed\",\n        \"kind\": \"change\",\n        \"words\": \"The page shows the member whose key signed each act.\",\n        \"points\": 2,\n        \"claims\": [\"a-member-signs-every-act-with-a-passkey@0c1d2e3f4a5b\"],\n        \"waits\": [\"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\"]\n      },\n      \"bolt_hash\": \"8439fc77a4702b6c79fb87c4af36f2ccd2b4d4f6d8d7a786b1d72af144eb8fbf\",\n      \"read_up_to\": {\n        \"number\": 5,\n        \"head\": \"4a8a6a317a7d9f89d796453e97da71e7a0308e1521035945d0ea6169a694a37a\"\n      },\n      \"signers_last_act\": \"32dfd198cb5ea3ae514b95106da59e8dd7df00f094fac73d7b5a29b61188a94a\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBJBtDqT3hgl4Ykz4DwjtMiMqqhaaadaBz0tr2P6QbHtD7gSXRy8NIDpbwF7+\\nYPT0TBn89EpRm1zI/GgU1vBRkM\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T11:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "UnitMerged",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit merged\",\n  \"description\": \"A unit merged: sluice landed its change.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"branch\", \"revision\", \"at\"],\n  \"properties\": {\n    \"unit\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"branch\": {\n      \"description\": \"The branch sluice landed it on.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"revision\": {\n      \"description\": \"The revision sluice landed it as.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"at\": { \"description\": \"When it merged.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n      \"branch\": \"bolt/a-member-signs-with-a-passkey\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"at\": \"2026-12-11T10:00:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit merged\",\n  \"description\": \"A unit merged: sluice landed its change. Read from the place's end in flume's store of the drive.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"branch\", \"revision\", \"at\", \"seq\"],\n  \"properties\": {\n    \"unit\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"branch\": {\n      \"description\": \"The branch sluice landed it on.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"revision\": {\n      \"description\": \"The revision sluice landed it as.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"at\": { \"description\": \"When it merged.\", \"$ref\": \"shared.schema.json#/$defs/time\" },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the place's end, its `v1.PlaceEnded` whose outcome is `landed`, that the merge was read from.\",\n      \"$ref\": \"shared.schema.json#/$defs/seq\"\n    }\n  },\n  \"examples\": [\n    {\n      \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n      \"branch\": \"bolt/a-member-signs-with-a-passkey\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"at\": \"2026-12-11T10:00:00Z\",\n      \"seq\": 31\n    }\n  ]\n}\n",
         ),
         (
             "UnitStarted",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit started\",\n  \"description\": \"A unit started in flume's place, from the branch Rollway named.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"place\", \"branch\", \"at\"],\n  \"properties\": {\n    \"unit\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"place\": {\n      \"description\": \"flume's place that runs it.\",\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"branch\": { \"description\": \"The branch it starts from.\", \"$ref\": \"shared.schema.json#/$defs/branch\" },\n    \"at\": { \"description\": \"When it started.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"branch\": \"bolt/a-member-signs-with-a-passkey\",\n      \"at\": \"2026-12-10T13:00:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit started\",\n  \"description\": \"A unit started in flume's place, from the branch Rollway named: read from the place's launch in flume's store of the drive.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"unit\", \"place\", \"branch\", \"at\", \"seq\"],\n  \"properties\": {\n    \"unit\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"place\": {\n      \"description\": \"flume's place that runs it.\",\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"branch\": { \"description\": \"The branch it starts from.\", \"$ref\": \"shared.schema.json#/$defs/branch\" },\n    \"at\": { \"description\": \"When it started.\", \"$ref\": \"shared.schema.json#/$defs/time\" },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the place's launch, its `PlaceLaunched`, that the start was read from.\",\n      \"$ref\": \"shared.schema.json#/$defs/seq\"\n    }\n  },\n  \"examples\": [\n    {\n      \"unit\": \"c3e5a7b9d1f2a4c6e8b0d2f4a6c8e1b3\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"branch\": \"bolt/a-member-signs-with-a-passkey\",\n      \"at\": \"2026-12-10T13:00:00Z\",\n      \"seq\": 20\n    }\n  ]\n}\n",
+        ),
+        (
+            "WorkAttemptFinished",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An attempt at a unit or a bolt finished\",\n  \"description\": \"A launch of the plan ended. `landed` and `done` leave the work merged: it landed, or the branch already held its change. `dropped`, `refused` and `canceled` bring the work back, and it then waits for a retry or a removal. Each field that an end has not is null.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"work\", \"launch\", \"outcome\", \"branch\", \"revision\", \"head\", \"words\", \"seq\", \"at\"],\n  \"properties\": {\n    \"work\": { \"description\": \"What ended.\", \"$ref\": \"shared.schema.json#/$defs/work\" },\n    \"launch\": {\n      \"description\": \"The launch that ended.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"outcome\": {\n      \"description\": \"How it ended: flume's `landed`, `done`, `dropped` or `refused`, or `canceled`, an offer that a member canceled before a machine took it.\",\n      \"type\": \"string\",\n      \"enum\": [\"landed\", \"done\", \"dropped\", \"refused\", \"canceled\"]\n    },\n    \"branch\": {\n      \"description\": \"The branch that the merge put the work on, or null for an end that landed nothing.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 255\n    },\n    \"revision\": {\n      \"description\": \"The commit that the merge put it at, by its full id, or null for an end that landed nothing.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"head\": {\n      \"description\": \"The head of the branch that flume kept, by its full id, or null where flume kept none.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"words\": {\n      \"description\": \"flume's words for the end, or the writer's own where flume's store holds no event of it, or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the end that this was read from. It is null for the two ends that flume's store holds no event of: a launch that `flume launch` refused, and an offer that a member canceled. The writer then gives the words itself.\",\n      \"type\": [\"integer\", \"null\"],\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"at\": { \"description\": \"When it ended.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"554bbe2532433dc4b4c79ab0d4fa6780\" },\n      \"launch\": \"lch-7034704878bf24b504bbad616e392bb4\",\n      \"outcome\": \"landed\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"revision\": \"16bc47d7376ede038af5e871c58aaaaf0277606f\",\n      \"head\": null,\n      \"words\": null,\n      \"seq\": 107,\n      \"at\": \"2026-12-24T09:40:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"c03bb9317777ad1c77de97aebe4b6ce5\" },\n      \"launch\": \"lch-9ff5ace8b34aa3f1a6b413bf3caaae5b\",\n      \"outcome\": \"dropped\",\n      \"branch\": null,\n      \"revision\": null,\n      \"head\": \"af11981ea066f1c2a50b6eb92f0930a98e75888a\",\n      \"words\": \"A person dropped the place: the export writes one row for each order, and the brief asks for one row for each line.\",\n      \"seq\": 111,\n      \"at\": \"2026-12-24T10:20:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"c03bb9317777ad1c77de97aebe4b6ce5\" },\n      \"launch\": \"lch-d61ee6289bc8b6f7c80277f9c2c4475e\",\n      \"outcome\": \"landed\",\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"revision\": \"056c3fe5cfcbc85096f914c1e68d74ea88856225\",\n      \"head\": null,\n      \"words\": null,\n      \"seq\": 115,\n      \"at\": \"2026-12-24T11:10:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"0da36c53606008af74355ed27a3d33a7\" },\n      \"launch\": \"lch-4aabd9c3fca053f6223cd91e69eecca9\",\n      \"outcome\": \"refused\",\n      \"branch\": null,\n      \"revision\": null,\n      \"head\": null,\n      \"words\": \"a place of acme/site, flume/change@1 and link-the-export already stands: 4d1c0b7e9a2f\",\n      \"seq\": 118,\n      \"at\": \"2026-12-24T11:12:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"bolt\", \"id\": \"a2fd697b8fc88845934e3ac225cbf08d\" },\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"outcome\": \"landed\",\n      \"branch\": \"main\",\n      \"revision\": \"9f909fa1ca637809f4d3a8a5c9b871a31edb7e2b\",\n      \"head\": null,\n      \"words\": null,\n      \"seq\": 125,\n      \"at\": \"2026-12-24T13:20:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"216da57d6bd58fe45f68dd972215660b\" },\n      \"launch\": \"lch-3c6a2c164f26abc87b344eeb6b9a0a02\",\n      \"outcome\": \"done\",\n      \"branch\": null,\n      \"revision\": null,\n      \"head\": null,\n      \"words\": \"The branch main already holds the change.\",\n      \"seq\": 131,\n      \"at\": \"2026-12-24T13:50:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"0da36c53606008af74355ed27a3d33a7\" },\n      \"launch\": \"lch-4aabd9c3fca053f6223cd91e69eecca9\",\n      \"outcome\": \"canceled\",\n      \"branch\": null,\n      \"revision\": null,\n      \"head\": null,\n      \"words\": \"A member canceled the launch before a machine took it.\",\n      \"seq\": null,\n      \"at\": \"2026-12-24T11:15:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "WorkAttemptStarted",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An attempt at a unit or a bolt started\",\n  \"description\": \"A unit or a bolt of the plan started: the launch that will run it, by the id made for it, the number of the attempt, and the branch it starts from. It is written before the launch is asked for, so it names no place. A reader finds the work's launch, its place and its end by the launch's id alone. A chore starts as a unit does.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"work\", \"launch\", \"attempt\", \"branch\", \"at\"],\n  \"properties\": {\n    \"work\": { \"description\": \"What starts.\", \"$ref\": \"shared.schema.json#/$defs/work\" },\n    \"launch\": {\n      \"description\": \"The launch that will run it.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"attempt\": { \"$ref\": \"shared.schema.json#/$defs/attempt\" },\n    \"branch\": {\n      \"description\": \"The branch it starts from: a bolt's base, the bolt's branch for a unit in one, or a chore's base.\",\n      \"$ref\": \"shared.schema.json#/$defs/branch\"\n    },\n    \"at\": { \"description\": \"When it started.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"work\": { \"type\": \"bolt\", \"id\": \"a2fd697b8fc88845934e3ac225cbf08d\" },\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"attempt\": 1,\n      \"branch\": \"main\",\n      \"at\": \"2026-12-24T09:00:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"554bbe2532433dc4b4c79ab0d4fa6780\" },\n      \"launch\": \"lch-7034704878bf24b504bbad616e392bb4\",\n      \"attempt\": 1,\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"at\": \"2026-12-24T09:02:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"c03bb9317777ad1c77de97aebe4b6ce5\" },\n      \"launch\": \"lch-9ff5ace8b34aa3f1a6b413bf3caaae5b\",\n      \"attempt\": 1,\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"at\": \"2026-12-24T10:00:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"c03bb9317777ad1c77de97aebe4b6ce5\" },\n      \"launch\": \"lch-d61ee6289bc8b6f7c80277f9c2c4475e\",\n      \"attempt\": 2,\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"at\": \"2026-12-24T10:25:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"0da36c53606008af74355ed27a3d33a7\" },\n      \"launch\": \"lch-4aabd9c3fca053f6223cd91e69eecca9\",\n      \"attempt\": 1,\n      \"branch\": \"bolt/orders-exported-as-csv\",\n      \"at\": \"2026-12-24T11:11:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"216da57d6bd58fe45f68dd972215660b\" },\n      \"launch\": \"lch-3c6a2c164f26abc87b344eeb6b9a0a02\",\n      \"attempt\": 1,\n      \"branch\": \"main\",\n      \"at\": \"2026-12-24T13:30:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "WorkRemoved",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A unit or a bolt removed\",\n  \"description\": \"A member removed a unit or a bolt from the plan, with each unit that goes with it, signed by their key: work that came back, or work that never started. The key that signed it names the member. A removal is refused where the work, or a unit that goes with it, changed after the member read it, since `work_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"work\",\n    \"work_hash\",\n    \"launch\",\n    \"dependents\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"WorkRemoved\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"work\": { \"description\": \"What is removed.\", \"$ref\": \"shared.schema.json#/$defs/work\" },\n    \"work_hash\": { \"$ref\": \"shared.schema.json#/$defs/work_hash\" },\n    \"launch\": {\n      \"description\": \"The launch whose end the removal answers, or null for work that never started.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^lch-[0-9a-f]{32}$\"\n    },\n    \"dependents\": {\n      \"description\": \"Each unit that goes with the work, by its id, and empty where none does. For a unit: each queued unit that waits for it, one that waits through another among them too. For a bolt: each of its units that is queued, and each that came back.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/id\" }\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was signed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"WorkRemoved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"work\": { \"type\": \"unit\", \"id\": \"0da36c53606008af74355ed27a3d33a7\" },\n      \"work_hash\": \"4c74fa75be4bd1f53c94cd0192241d65032a17b60fceff364431b83728dc428a\",\n      \"launch\": \"lch-4aabd9c3fca053f6223cd91e69eecca9\",\n      \"dependents\": [\"65f92dbf610eeb7edd9da14bf4580e10\"],\n      \"read_up_to\": {\n        \"number\": 51,\n        \"head\": \"216183f81eabb9f53b6a164f7aad9a7b906ebae4d368e37a67eae84ddd7c85a9\"\n      },\n      \"signers_last_act\": \"d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T11:20:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"WorkRemoved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"work\": { \"type\": \"unit\", \"id\": \"65f92dbf610eeb7edd9da14bf4580e10\" },\n      \"work_hash\": \"b754bdd71bb9ed93251e8d7288b7c07103b79030d3cfa80a04c26fd548020223\",\n      \"launch\": null,\n      \"dependents\": [],\n      \"read_up_to\": {\n        \"number\": 51,\n        \"head\": \"216183f81eabb9f53b6a164f7aad9a7b906ebae4d368e37a67eae84ddd7c85a9\"\n      },\n      \"signers_last_act\": \"d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T11:20:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"WorkRemoved\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"work\": { \"type\": \"bolt\", \"id\": \"a2fd697b8fc88845934e3ac225cbf08d\" },\n      \"work_hash\": \"1b2767ba6daf278c128ea921a36d2f91fabab11dbed3b662d837e3362abd91cb\",\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"dependents\": [\"0da36c53606008af74355ed27a3d33a7\", \"65f92dbf610eeb7edd9da14bf4580e10\"],\n      \"read_up_to\": {\n        \"number\": 51,\n        \"head\": \"216183f81eabb9f53b6a164f7aad9a7b906ebae4d368e37a67eae84ddd7c85a9\"\n      },\n      \"signers_last_act\": \"d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\\nsnZjkl8iH7D2lfAeZJK7pqNwMB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-24T11:30:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "WorkRetryRequested",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A retry of a unit or a bolt requested\",\n  \"description\": \"A member or an agent asked for work to be tried again. It answers one of two things: a launch that ended with nothing merged, and then `request_number` is null; or a bolt's request to merge that has the status `failed` or `rejected`, whose launch has not ended, and then `request_number` is that request's number. A request that comes twice, or late, names an end or a failure that has its answer, and does nothing. Exactly one of `member` and `place` is given, and the other is null. It carries no signature.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"work\", \"launch\", \"request_number\", \"member\", \"place\", \"words\", \"at\"],\n  \"properties\": {\n    \"work\": {\n      \"description\": \"What is to be tried again.\",\n      \"$ref\": \"shared.schema.json#/$defs/work\"\n    },\n    \"launch\": {\n      \"description\": \"The launch that it answers: the one that ended, or the bolt's that has not.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"request_number\": {\n      \"description\": \"The number of the bolt's request to merge that failed or was rejected, or null where it answers a launch that ended.\",\n      \"type\": [\"integer\", \"null\"],\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"member\": {\n      \"description\": \"The member who asked, by their id, or null where an agent asked.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"place\": {\n      \"description\": \"The place of the agent that asked, by its id in flume's store, or null where a member asked.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"words\": {\n      \"description\": \"Words that go into the brief of the next attempt, or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"at\": { \"description\": \"When it was asked.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"c03bb9317777ad1c77de97aebe4b6ce5\" },\n      \"launch\": \"lch-9ff5ace8b34aa3f1a6b413bf3caaae5b\",\n      \"request_number\": null,\n      \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"place\": null,\n      \"words\": \"Keep one row for each line, and name the columns as the page names them.\",\n      \"at\": \"2026-12-24T10:24:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"unit\", \"id\": \"0da36c53606008af74355ed27a3d33a7\" },\n      \"launch\": \"lch-4aabd9c3fca053f6223cd91e69eecca9\",\n      \"request_number\": null,\n      \"member\": null,\n      \"place\": \"ec876e00580f184cc2e4d625f196e5e4\",\n      \"words\": null,\n      \"at\": \"2026-12-24T11:15:00Z\"\n    },\n    {\n      \"work\": { \"type\": \"bolt\", \"id\": \"a2fd697b8fc88845934e3ac225cbf08d\" },\n      \"launch\": \"lch-6791e0ed211b1408b6d9da87523872c6\",\n      \"request_number\": 1,\n      \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"place\": null,\n      \"words\": null,\n      \"at\": \"2026-12-24T12:20:00Z\"\n    }\n  ]\n}\n",
         ),
     ],
 };

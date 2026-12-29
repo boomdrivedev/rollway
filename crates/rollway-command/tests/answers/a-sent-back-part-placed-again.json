@@ -39,8 +39,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-member-signs",
           "goal": "A member signs each answer.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [],

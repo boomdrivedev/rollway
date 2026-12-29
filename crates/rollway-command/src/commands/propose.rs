@@ -1,6 +1,6 @@
 //! `rollway propose`: an agent's proposal from a draft, read from a file or
 //! standard input, resolved against the host's copy and written as one
-//! `v1.ProposalMade` and its `v5.ProposalPartsSet` in one write, judged by
+//! `v1.ProposalMade` and its `v1.ProposalPartsSet` in one write, judged by
 //! the rules at the head
 //! (an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name).
 //! A draft names no intent, so its proposal has one part of no owner, which
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
-use crate::events::{v5, Event};
+use crate::events::{v1, Event};
 use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::{ProposalColumns, Reason};
@@ -50,7 +50,7 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
 pub(super) struct Made {
     /// Its id.
     pub(super) proposal: String,
-    /// Its `v1.ProposalMade`, then its `v5.ProposalPartsSet` where it
+    /// Its `v1.ProposalMade`, then its `v1.ProposalPartsSet` where it
     /// touches a unit, which one write takes.
     pub(super) events: Vec<Event>,
     /// The standing that the events leave of the one that the draft was
@@ -148,7 +148,7 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     })
 }
 
-/// The `v5.ProposalPartsSet` at change 0 of the proposal that the
+/// The `v1.ProposalPartsSet` at change 0 of the proposal that the
 /// arguments `made` of its `v1.ProposalMade` make, at `at`: one part of no
 /// owner with no intent, every unit, and each bolt that holds a unit, each
 /// in the order of their ids; none where the proposal touches no unit.
@@ -166,7 +166,7 @@ fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
         .filter_map(|unit| unit["bolt"].as_str())
         .collect();
     Event::write(
-        v5::ProposalPartsSet::NAME,
+        v1::ProposalPartsSet::NAME,
         json!({
             "proposal": made["proposal"],
             "change": 0,
@@ -237,7 +237,7 @@ mod tests {
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
     /// its two units in it and the last unit in no bolt, each added, then one
-    /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
+    /// `v1.ProposalPartsSet` at change 0, written with it, whose one part
     /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
     #[test]
@@ -249,7 +249,7 @@ mod tests {
             assert_eq!(answer.json["proposal"], json!(made));
             assert_eq!(
                 support::logged(&kit).await,
-                ["v1.ProposalMade", "v5.ProposalPartsSet"]
+                ["v1.ProposalMade", "v1.ProposalPartsSet"]
             );
             let (standing, _) = host.store.read().await.unwrap();
             let proposal = standing.proposal(&made).unwrap();
@@ -423,8 +423,8 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
-            support::write(&host, "v1.BoltHeld", hold).await;
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": "member-7f3a", "at": AT});
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             let answer = propose(&mut host, Some(PLACE), None).await.unwrap();
             let made = answer.json["proposal"].as_str().unwrap().to_owned();
             let columns = host

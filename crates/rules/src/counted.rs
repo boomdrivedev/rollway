@@ -356,9 +356,9 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, a removal of work, and an approval of a bolt. No
-/// answer to an elaboration and no unit added counts today, as their one
-/// event names neither its drive nor what its member read.
+/// added to an open bolt, a removal of work, and an approval of a bolt. A
+/// change of a proposal and a move of a bolt can be an agent's, which carries
+/// no signature.
 pub fn takes_a_member(act: &Act) -> bool {
     matches!(
         act,
@@ -462,7 +462,7 @@ fn signed_by(
             // Nobody knows whose act it is, so it is held to all but its
             // member's act before it.
             let last = args["signers_last_act"].as_str();
-            formed(standing, (name, args), act, place, last)?;
+            formed(standing, (name, args), place, last)?;
             return Err(Uncounted::NotJudged { key: by, why });
         }
     };
@@ -476,7 +476,7 @@ fn signed_by(
     let unsure = holder
         .counts(place.number)
         .map_err(|why| format!("{why}: {by}, a key of {}", holder.member))?;
-    formed(standing, (name, args), act, place, last)?;
+    formed(standing, (name, args), place, last)?;
     if let Act::Approve(approve) = act {
         if approve.approver != holder.member {
             return Err(format!(
@@ -492,36 +492,22 @@ fn signed_by(
     }
 }
 
-/// That the act `act`, the event `name` with `args`, holds at `place` in all
+/// That the event `name` with `args` holds at `place` in all
 /// that needs no ledger, where `last` is its member's act before it: the form
-/// `rollway-act/1` and what it names, or an act that needs no such form.
+/// `rollway-act/1` and what it names.
 fn formed(
     standing: &Standing,
     (name, args): (&str, &Value),
-    act: &Act,
     place: &Place,
     last: Option<&str>,
 ) -> Result<(), String> {
-    if args["format"] == signed::FORMAT {
-        let log = Log {
-            drive: place.drive.clone(),
-            before: place.number.saturating_sub(1),
-            head: place.head.clone(),
-            signers_last_act: last.map(str::to_owned),
-        };
-        return signed::check(standing, name, args, &log);
-    }
-    match act {
-        Act::Answer(_) | Act::AnswerPart(_) | Act::AnswerElaboration(_) | Act::AddUnit(_) => Err(format!(
-            "it is no act of the form {}: it names neither its drive nor what it is about by its hash, so nothing says what its member read",
-            signed::FORMAT
-        )),
-        Act::Remove(_) => Err(format!(
-            "it is no act of the form {}: it names neither its drive nor how far its member had read",
-            signed::FORMAT
-        )),
-        _ => Ok(()),
-    }
+    let log = Log {
+        drive: place.drive.clone(),
+        before: place.number.saturating_sub(1),
+        head: place.head.clone(),
+        signers_last_act: last.map(str::to_owned),
+    };
+    signed::check(standing, name, args, &log)
 }
 
 /// An event judged with its signature.

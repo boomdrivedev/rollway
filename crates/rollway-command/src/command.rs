@@ -912,7 +912,7 @@ mod tests {
     use crate::store::drive_store::{ASKS, PULL_FOR};
     use crate::store::open::tests::{attach, ROLLWAYS};
 
-    /// The `v2.UnitStarted` of the unit `unit`, as the cloud's broker writes
+    /// The `v1.UnitStarted` of the unit `unit`, as the cloud's broker writes
     /// it.
     fn started(unit: &str, seq: i64) -> Value {
         json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
@@ -944,12 +944,12 @@ mod tests {
             let before = looked(&mut host, None).await;
             assert!(!before.text.contains("started"), "{}", before.text);
 
-            cloud.write("v2.UnitStarted", started(&first, 1));
+            cloud.write("v1.UnitStarted", started(&first, 1));
             let plan = looked(&mut host, None).await;
             assert_eq!(plan.text.matches("started").count(), 1, "{}", plan.text);
             assert_eq!(plan.json.get("as_last_read"), None);
 
-            cloud.write("v2.UnitStarted", started(&second, 2));
+            cloud.write("v1.UnitStarted", started(&second, 2));
             let shown = looked(&mut host, Some(&second)).await;
             assert!(shown.text.contains("started"), "{}", shown.text);
             assert_eq!(shown.json.get("as_last_read"), None);
@@ -973,7 +973,7 @@ mod tests {
             support::approved(&host, id(0xa1), &[], &[no_bolt(&unit, "tidy")]).await;
             let since = std::fs::read_to_string(kit.state().join("read/rollway_local")).unwrap();
             cloud.hold_pulls_of(TOKEN);
-            cloud.write("v2.UnitStarted", started(&unit, 1));
+            cloud.write("v1.UnitStarted", started(&unit, 1));
 
             host.store = store.pulling(bound);
             let begun = Instant::now();

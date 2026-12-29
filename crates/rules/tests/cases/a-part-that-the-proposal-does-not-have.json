@@ -7,8 +7,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [
@@ -93,9 +92,19 @@
     ]
   },
   "act": {
-    "name": "v5.PartAnswered",
+    "name": "v1.ProposalPartAnswered",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalPartAnswered",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "3e9e95f40179dc583687b0a54f55bc32f04fa922c94cb401860b750924eee4f0",
+      "part_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "owner": "mbr-3c5e7a9b-2d4f-4a6c-8e0b-1d3f5a7c9e2b",
       "answer": "approved",
       "changes": 0,

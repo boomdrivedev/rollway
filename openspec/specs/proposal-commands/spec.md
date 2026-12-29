@@ -7,12 +7,12 @@ How an agent proposes a change to a drive's plan with Rollway's commands, from a
 
 ### Requirement: An agent proposes from a draft
 
-`rollway propose` SHALL read a draft, JSON, from the file that it names, else from standard input. It SHALL write one `v1.ProposalMade` that the draft gives, and its `v5.ProposalPartsSet` at change 0 with one part of no owner that holds every unit and each bolt that holds a unit, in one write, judged by Rollway's rules at the head of the host's copy. It SHALL answer the proposal's id and its sheet.
+`rollway propose` SHALL read a draft, JSON, from the file that it names, else from standard input. It SHALL write one `v1.ProposalMade` that the draft gives, and its `v1.ProposalPartsSet` at change 0 with one part of no owner that holds every unit and each bolt that holds a unit, in one write, judged by Rollway's rules at the head of the host's copy. It SHALL answer the proposal's id and its sheet.
 
 #### Scenario: A draft across two repositories
 
 - **WHEN** an agent proposes a draft with a new bolt and its two units in `boomdrivedev/rollway` and a unit with no bolt in `boomdrivedev/flume`, on standard input
-- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the last unit in no bolt, each added, then one `v5.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three units, and the answer names the proposal's id
+- **THEN** the store holds one `v1.ProposalMade` that covers both repositories, with the bolt new, its two units in it and the last unit in no bolt, each added, then one `v1.ProposalPartsSet` at change 0 whose one part of no owner names no intent, the bolt and the three units, and the answer names the proposal's id
 
 ### Requirement: A draft names bolts and units by name, and Rollway gives each its id
 
@@ -167,7 +167,7 @@ The sheet's JSON SHALL give as `bolt_changes` and `unit_changes` what the rules'
 
 ### Requirement: A sheet says what goes to main by itself
 
-A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
+A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of each other bolt, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
 
 #### Scenario: A new bolt and a unit with no bolt
 
@@ -359,7 +359,7 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 ### Requirement: The list of proposals gives the acts passed over on proposals
 
-`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, its making, a change, a whole answer, a parts set or a part's answer, in its older or its newer event, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
+`rollway proposals` SHALL give, after the proposals that it lists, each act on a proposal that the store passed over, its making, a change, a whole answer, a parts set or a part's answer, whose proposal waits or is one that the store never took, in the store's order. Given `--all`, it SHALL give each act on a proposal that the store passed over.
 
 #### Scenario: A proposal made on two hosts
 
@@ -382,7 +382,7 @@ Where the proposal, as its changes leave it, puts a queued unit of the plan in a
 
 #### Scenario: A part's answer passed over
 
-- **WHEN** the store passed over a `v5.PartAnswered` of member A's part of a waiting proposal, taken on another host, and the proposal is shown
+- **WHEN** the store passed over a `v1.ProposalPartAnswered` of member A's part of a waiting proposal, taken on another host, and the proposal is shown
 - **THEN** the sheet gives A's part waiting with no answer, and that answer among its acts passed over, with its rule and the client id of the copy that took it
 
 ### Requirement: A proposal that the store never took is shown by its acts passed over

@@ -11,12 +11,12 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 #### Scenario: The module judges an act
 
-- **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a hold of that bolt
-- **THEN** `judge` gives JSON text whose verdict takes the hold, with the bolt held in the plan that it gives
+- **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a move of that bolt to the head of its line
+- **THEN** `judge` gives JSON text whose verdict takes the move, with the bolt first in the line of the plan that it gives
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's store as its log holds it: the event's `name`, such as `v2.BoltApproved`, `v5.ProposalChanged` or `v5.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
+The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
 
 #### Scenario: A change with its signature and its time
 
@@ -30,17 +30,17 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 #### Scenario: A bolt's owner with another branch and time
 
-- **WHEN** a `v4.BoltOwned` of an open bolt is judged once with one `branch` and `at`, and once with another `branch` and `at`
+- **WHEN** a `v1.BoltOwnerSet` of an open bolt is judged once with one `branch` and `at`, and once with another `branch` and `at`
 - **THEN** the two verdicts are equal
 
 #### Scenario: The module judges a bolt's owner
 
-- **WHEN** a JavaScript host gives the module's `judge` a plan with an open bolt and the JSON text of a `v4.BoltOwned` of that bolt
+- **WHEN** a JavaScript host gives the module's `judge` a plan with an open bolt and the JSON text of a `v1.BoltOwnerSet` of that bolt
 - **THEN** `judge` gives JSON text whose verdict takes the act, with the bolt's owner in the standing that it gives
 
 #### Scenario: A part's answer with its notes, signature and time
 
-- **WHEN** a `v5.PartAnswered` of a waiting proposal's one part is judged once with one `notes`, `signature` and `at`, and once with others
+- **WHEN** a `v1.ProposalPartAnswered` of a waiting proposal's one part is judged once with one `notes`, `signature` and `at`, and once with others
 - **THEN** the two verdicts are equal
 
 #### Scenario: The module judges a part's answer
@@ -50,12 +50,21 @@ The JSON text of an act SHALL be an event of version 1, 2, 4 or 5 of Rollway's s
 
 ### Requirement: The module makes and checks a signed act
 
-The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Each act of the form `rollway-act/1` SHALL be one that both take. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
 
 #### Scenario: An act made and checked in a JavaScript host
 
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
+
+### Requirement: The module gives what a yes starts
+
+The module SHALL give `starts`, which takes an elaboration as its card shows it and the accepts of intents that count. It SHALL give the text that is hashed, its digest, and each intent of the elaboration that no accept holds with that digest. A text with one of `questions` and `answers` and not the other, or with no intent, SHALL be refused.
+
+#### Scenario: The table of examples in a JavaScript host
+
+- **WHEN** a JavaScript host gives `starts` each example of `crates/rules/tests/starts/cases.json` with no accept
+- **THEN** it gives the example's text and digest, byte for byte, and each of the elaboration's intents as waited for
 
 ### Requirement: The module judges a store's event with its signature
 

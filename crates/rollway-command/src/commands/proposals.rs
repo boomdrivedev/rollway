@@ -151,8 +151,23 @@ mod tests {
                 "at": AT,
             });
             support::commit(&kit, "v1.ProposalAnswered", answer).await;
-            let hold = json!({"bolt": bolt, "by": "mbr-ada", "at": AT});
-            support::write(&host, "v1.BoltHeld", hold).await;
+            let (branch, revision) = ("bolt/the-bolt", "a".repeat(40));
+            for (name, args) in [
+                (
+                    "v1.UnitStarted",
+                    json!({"unit": id(0xc1), "place": support::PLACE, "branch": branch, "at": AT, "seq": 20}),
+                ),
+                (
+                    "v1.UnitMerged",
+                    json!({"unit": id(0xc1), "branch": branch, "revision": revision, "at": AT, "seq": 21}),
+                ),
+                (
+                    "v1.BoltClosed",
+                    json!({"bolt": bolt, "branch": branch, "revision": revision, "at": AT}),
+                ),
+            ] {
+                support::write(&host, name, args).await;
+            }
             support::made(
                 &host,
                 &waiting,
@@ -166,7 +181,7 @@ mod tests {
 
             let warned = support::warned(&mut host);
             let listed = proposals(&mut host, false).await.unwrap();
-            // Its bolt is held, so no run starts its unit.
+            // Its bolt has landed, so no run has anything of it to start.
             assert_eq!(warned.take(), "");
             assert_eq!(listed.json["run"]["next"], json!([]));
             assert_eq!(
@@ -330,7 +345,7 @@ mod tests {
             .await;
             support::write(
                 &host,
-                "v5.ProposalPartsSet",
+                "v1.ProposalPartsSet",
                 json!({
                     "proposal": proposal,
                     "change": 0,
@@ -352,7 +367,7 @@ mod tests {
             ] {
                 support::write(
                     &host,
-                    "v5.PartAnswered",
+                    "v1.ProposalPartAnswered",
                     json!({
                         "proposal": proposal,
                         "owner": owner,

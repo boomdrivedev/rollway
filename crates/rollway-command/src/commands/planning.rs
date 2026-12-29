@@ -27,7 +27,7 @@ use weir_resident::store::DriveId;
 use super::{moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
-use crate::events::{v1, v3, v5, Event};
+use crate::events::{v1, Event};
 use crate::flume;
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
@@ -140,8 +140,10 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
     }
     for due in &walked.elaborations {
         text.push_str(&format!(
-            "next elaboration of {}, run as {}\n",
-            due.intent, due.kind
+            "next elaboration of {}, run as {}: {}\n",
+            due.intents.join(" and "),
+            due.kind,
+            due.subject
         ));
     }
     for unplanned in &walked.unplanned {
@@ -212,11 +214,12 @@ pub struct ProposedParts {
     pub change: u64,
 }
 
-/// A next elaboration proposed, with its intent and its kind.
+/// A next elaboration proposed, with its subject, its intents and its kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedElaboration {
     pub elaboration: String,
-    pub intent: String,
+    pub subject: String,
+    pub intents: Vec<String>,
     pub kind: String,
 }
 
@@ -227,15 +230,15 @@ impl Proposed {
         let text = |field: &str| args[field].as_str().unwrap_or_default().to_owned();
         match event.name() {
             v1::ProposalMade::NAME => self.proposal = Some(text("proposal")),
-            v5::ProposalChanged::NAME => self.changes.push(Joined {
+            v1::ProposalChanged::NAME => self.changes.push(Joined {
                 proposal: text("proposal"),
                 number: args["number"].as_u64().unwrap_or_default(),
             }),
-            v5::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
+            v1::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
                 proposal: text("proposal"),
                 change: args["change"].as_u64().unwrap_or_default(),
             }),
-            v5::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
+            v1::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
                 bolt: text("bolt"),
                 owner: args["owner"].as_str().map(str::to_owned),
                 from: text("from"),
@@ -243,7 +246,13 @@ impl Proposed {
             }),
             v1::ElaborationProposed::NAME => self.elaborations.push(ProposedElaboration {
                 elaboration: text("elaboration"),
-                intent: text("intent"),
+                subject: text("subject"),
+                intents: args["intents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|intent| intent.as_str().map(str::to_owned))
+                    .collect(),
                 kind: text("kind"),
             }),
             _ => {}
@@ -393,7 +402,7 @@ fn with_planned(
     let Some((point, repositories)) = whole else {
         return composed;
     };
-    let event = v3::RepositoriesPlanned {
+    let event = v1::RepositoriesPlanned {
         at: at.to_owned().into(),
         // A brief that reads gives no greater one.
         boom_point: i64::try_from(point).unwrap_or(i64::MAX).into(),
@@ -610,8 +619,11 @@ fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
     }
     for elaboration in &written.elaborations {
         text.push_str(&format!(
-            "next elaboration {} of {} waits, to run as {}\n",
-            elaboration.elaboration, elaboration.intent, elaboration.kind
+            "next elaboration {} of {} waits, to run as {}: {}\n",
+            elaboration.elaboration,
+            elaboration.intents.join(" and "),
+            elaboration.kind,
+            elaboration.subject
         ));
     }
     text.push_str(&format!("committed {committed}\n"));
@@ -684,7 +696,7 @@ impl Held {
             let mut members = Vec::new();
             for proposal in standing.proposals.iter().filter(|each| each.waits()) {
                 let id = &proposal.proposal;
-                for args in reading.events(v5::ProposalChanged::NAME, "proposal", id)? {
+                for args in reading.events(v1::ProposalChanged::NAME, "proposal", id)? {
                     // A run's change names its place.
                     if args["place"].is_string() {
                         continue;
@@ -778,20 +790,22 @@ fn refused(planning: &Planning, refusals: Vec<String>) -> Refused {
 }
 
 /// What Boom gives of the drive's constitution and context map, and of each
-/// due rule of `found` with its narratives. A due rule that Boom does not
-/// give whole stops the run, which names it.
+/// due rule of `found` with its narratives, and of each rule that a question
+/// of `packets` gives. One of these rules that Boom does not give whole stops
+/// the run, which names it.
 fn from_boom(
     run: &dyn Run,
     brief: &Brief,
     due: &[find::Due],
     plans: &[OpenPlan],
+    packets: &Questions,
 ) -> Result<Drive, String> {
     let of = brief.drive.as_str();
     let mut drive = Drive::default();
-    let (needed, of_units) = find::cited(due, plans);
+    let (needed, of_units) = find::cited(due, plans, packets);
     for cited in needed {
         let whole = boom::whole(run, &cited, of).map_err(|why| {
-            format!("the run stops, since Boom does not give the due rule {cited} whole: {why}")
+            format!("the run stops, since Boom does not give the rule {cited} whole: {why}")
         })?;
         drive.read.insert(cited, whole);
     }
@@ -937,20 +951,14 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let held = Held::read(&store).await?;
     let plans = held.plans(&brief);
     let (due, unplanned) = find::due(&brief, &plans);
+    let mut packets = find::packets(&brief, &held.standing, held.point, &held.answers);
     let drive = if due.is_empty() {
         Drive::default()
     } else {
-        from_boom(&*planning.run, &brief, &due, &plans).map_err(Refused::Words)?
+        from_boom(&*planning.run, &brief, &due, &plans, &packets).map_err(Refused::Words)?
     };
+    find::compare(&mut packets, &due, &drive.read);
     let (changed, unread) = changed(planning, &plans);
-    let mut packets = find::packets(
-        &brief,
-        &held.standing,
-        held.point,
-        &held.answers,
-        &due,
-        &drive.read,
-    );
     let kinds = able(planning, &brief, &find::planned_in(&due, &packets))?;
     find::narrow(&mut packets, &kinds);
     let next = Next::of(&due, &packets);
@@ -1214,6 +1222,8 @@ mod tests {
     const ROLLWAY: &str = "boomdrivedev/rollway";
     const SIGNS: &str = "members-sign-every-act@0c1d2e3f4a5b";
     const TRUSTS: &str = "a-drive-trusts-its-acts@5e6f7a8b9c0d";
+    /// The subject of the next elaboration of [`TRUSTS`].
+    const TRUST: &str = "How a drive trusts an act";
     /// The member who owns `TRUSTS`.
     const SAM: &str = "mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a";
 
@@ -1322,7 +1332,9 @@ mod tests {
                     "intents": [{"intent": TRUSTS, "state": "in-progress", "owner": SAM}],
                 }],
             }],
-            "intents": [{"intent": TRUSTS, "state": "in-progress", "kind": "research"}],
+            "intents": [{
+                "intent": TRUSTS, "state": "in-progress", "kind": "research", "subject": TRUST,
+            }],
         })
     }
 
@@ -1351,7 +1363,7 @@ mod tests {
                 shown.stdout,
                 format!(
                     "asked 1 question of {ROLLWAY}\n\
-                     next elaboration of {TRUSTS}, run as research\n\
+                     next elaboration of {TRUSTS}, run as research: {TRUST}\n\
                      committed .rollway-planning/questions.json\n"
                 )
             );
@@ -1369,7 +1381,7 @@ mod tests {
             .unwrap();
             assert_eq!(questions.drive, "local");
             assert_eq!(questions.questions.len(), 1);
-            assert_eq!(questions.questions[0].claim, SIGNS);
+            assert_eq!(questions.questions[0].claim.as_deref(), Some(SIGNS));
             assert_eq!(questions.elaborations.len(), 1);
             assert_eq!(git(&folder, &["status", "--porcelain"]), "");
         });
@@ -1502,7 +1514,7 @@ mod tests {
             planned["claims"] = json!([BEFORE]);
             support::approved(&by_hand, support::id(0xa1), &[], &[planned]).await;
             cloud.write(
-                "v2.UnitStarted",
+                "v1.UnitStarted",
                 json!({
                     "unit": unit, "place": support::PLACE, "branch": "main", "at": support::AT, "seq": 1,
                 }),
@@ -1747,7 +1759,9 @@ mod tests {
 
             for _ in 0..2 {
                 let answer = propose(&mut host, &file).await.unwrap();
-                assert_eq!(answer.json["elaborations"][0]["intent"], TRUSTS);
+                let elaboration = &answer.json["elaborations"][0];
+                assert_eq!(elaboration["subject"], TRUST);
+                assert_eq!(elaboration["intents"], json!([TRUSTS]));
                 let (standing, _) = support::store(&kit).read().await.unwrap();
                 assert_eq!(
                     answer.json["proposal"],
@@ -1757,8 +1771,8 @@ mod tests {
                     support::logged(&kit).await,
                     [
                         "v1.ProposalMade",
-                        "v5.BoltOwnerSet",
-                        "v5.ProposalPartsSet",
+                        "v1.BoltOwnerSet",
+                        "v1.ProposalPartsSet",
                         "v1.ElaborationProposed"
                     ]
                 );
@@ -1798,7 +1812,7 @@ mod tests {
             assert_eq!(
                 grouped,
                 [
-                    vec!["v1.ProposalMade", "v5.BoltOwnerSet", "v5.ProposalPartsSet"],
+                    vec!["v1.ProposalMade", "v1.BoltOwnerSet", "v1.ProposalPartsSet"],
                     vec!["v1.ElaborationProposed"],
                 ]
             );
@@ -1811,8 +1825,8 @@ mod tests {
                 support::logged(&kit).await,
                 [
                     "v1.ProposalMade",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalPartsSet",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalPartsSet",
                     "v1.ElaborationProposed"
                 ]
             );
@@ -1823,7 +1837,7 @@ mod tests {
             assert_eq!(proposal.units[0].claims, [SIGNS]);
             let bolt = proposal.bolts[0].bolt.clone();
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", &bolt))
+                .reading(|reading| reading.event(v1::BoltOwnerSet::NAME, "bolt", &bolt))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -1857,7 +1871,7 @@ mod tests {
             );
             let set = support::store(&kit)
                 .reading(|reading| {
-                    reading.event(v5::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
+                    reading.event(v1::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
                 })
                 .await
                 .unwrap()
@@ -1878,13 +1892,15 @@ mod tests {
                 proposed["elaborations"][0]["elaboration"],
                 json!(standing.elaborations[0].elaboration)
             );
+            assert_eq!(standing.elaborations[0].subject, TRUST);
+            assert_eq!(standing.elaborations[0].intents, [TRUSTS]);
             assert_eq!(
                 shown.stdout,
                 format!(
                     "proposal {} is made\n\
                      bolt {bolt} is owned by {SAM}, from intent\n\
                      the parts of proposal {} are set at change 0\n\
-                     next elaboration {} of {TRUSTS} waits, to run as research\n\
+                     next elaboration {} of {TRUSTS} waits, to run as research: {TRUST}\n\
                      committed .rollway-planning/proposed.json\n",
                     proposal.proposal, proposal.proposal, standing.elaborations[0].elaboration
                 )
@@ -1951,10 +1967,10 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v5.ProposalChanged",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]]
             );
             let outcome = write(&mut host, composition).await;
@@ -1965,10 +1981,10 @@ mod tests {
                 [
                     "v1.ProposalMade",
                     "v1.ProposalChanged",
-                    "v5.ProposalChanged",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();
@@ -1983,7 +1999,7 @@ mod tests {
             };
             assert_eq!(added.bolt.as_ref(), Some(made));
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", made))
+                .reading(|reading| reading.event(v1::BoltOwnerSet::NAME, "bolt", made))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -2076,7 +2092,7 @@ mod tests {
             .await;
             support::commit(
                 &kit,
-                "v5.ProposalPartsSet",
+                "v1.ProposalPartsSet",
                 json!({
                     "proposal": proposal,
                     "change": 0,
@@ -2087,7 +2103,7 @@ mod tests {
             .await;
             support::commit(
                 &kit,
-                "v5.PartAnswered",
+                "v1.ProposalPartAnswered",
                 json!({
                     "proposal": proposal,
                     "owner": ada,
@@ -2140,9 +2156,9 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v5.ProposalChanged",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]]
             );
             let outcome = write(&mut host, composition).await;
@@ -2271,7 +2287,7 @@ mod tests {
             assert_eq!(support::logged(&kit).await, logged);
             let clash = &clashed["clashes"][0];
             assert_eq!(clash["clash"], "refused");
-            assert_eq!(clash["act"], "v5.ProposalChanged");
+            assert_eq!(clash["act"], "v1.ProposalChanged");
             assert_eq!(clash["rule"], "proposal-not-waiting");
             assert_eq!(clash["questions"], json!([2]));
             assert_eq!(
@@ -2281,8 +2297,8 @@ mod tests {
                     "v1.ProposalAnswered",
                     "v1.ProposalMade",
                     "v1.ProposalMade",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalPartsSet",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalPartsSet",
                 ]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();

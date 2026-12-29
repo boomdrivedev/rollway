@@ -39,7 +39,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start and each end from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a unit; where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@5`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
+| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@8`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they
@@ -86,21 +86,20 @@ to build, and what Boom doesn't say yet. Where no rule needs work, it says
 `Nothing to build:` and why. `--no-wait` and `--json` answer with the place that flume made.
 Each ask also says which of its claims are planned already, which an
 earlier planning run on the host found to need no work, and which another
-run plans now, and names the other rules of a claim's elaboration that
-still wait for an answer. It launches its run all the same, and makes no store where
+run plans now. It launches its run all the same, and makes no store where
 the drive has none:
 
 ```console
 $ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
 asked for work in boomdrivedev/trial-repo, to make hold:
   the-greeting-names-its-reader@3a91c0d2e8f4
-launched rollway/plan@5 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
+launched rollway/plan@8 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
 ```
 
 flume launches the kind at the version that the repository's lock or the
 host's records. Where neither does, the ask is refused and gives the
 command that locks it and the kind of a bolt's place,
-`flume kinds lock --host rollway/plan@5 rollway/bolt@1`.
+`flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
 
 **From an ask to main, by hand.** On a drive with no cloud, two commands
 take an ask to main, with no id to copy:
@@ -181,9 +180,12 @@ Rollway's data folder, `$XDG_DATA_HOME/rollway`, else
 `~/.local/share/rollway`, or its state folder, `$XDG_STATE_HOME/rollway`,
 else `~/.local/state/rollway`, whichever holds it: a new store that syncs
 is made in the state folder, and any other in the data folder. It is
-opened through weir-resident with the events of versions 1 to 5 of
-its schema in `boomdrivedev/schemas`, at the commit that `devenv.yaml`
-pins.
+opened through weir-resident with the events of its schema in
+`boomdrivedev/schemas`, at the commit that `devenv.yaml` pins. Rollway
+reads one form of each event. Where a store holds an event in another
+form, each command is refused and says what to do: move the store's
+folder to another place and start over with an empty plan, or, where the
+cloud keeps the drive, make a new drive.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`

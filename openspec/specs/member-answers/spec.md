@@ -7,22 +7,22 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v1.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
 
 #### Scenario: A yes
 
 - **WHEN** a member approves a waiting proposal of one part that makes a bolt with two units, with `--notes "Yes."`
-- **THEN** the store holds one `v5.ProposalPartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
+- **THEN** the store holds one `v1.ProposalPartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
 
 #### Scenario: A proposal sent back
 
 - **WHEN** a member sends one part of a waiting proposal of two parts back
-- **THEN** the store holds one `v5.ProposalPartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
+- **THEN** the store holds one `v1.ProposalPartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
 
 #### Scenario: The first yes of two parts
 
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
-- **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
+- **THEN** the store holds one `v1.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
 ### Requirement: An answered proposal's planning run waits on nobody
 
@@ -296,19 +296,28 @@ Where the cloud gave no head of the drive's ledger just now, the words told befo
 - **WHEN** a member approves a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
 - **THEN** the words told before the touch and the answer each name that time
 
-### Requirement: An answer of the older events does not count
+### Requirement: Each signed act of the store has one form
 
-`v1.ProposalAnswered`, `v5.PartAnswered`, `v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so none of them SHALL count. Each SHALL be passed over with its reason, and none SHALL stop the store.
+A whole answer, a part's answer, a change, a removal, an answer to an elaboration, a unit added, a move of a bolt and an approval of one SHALL each hold `format`, `rollway-act/1`, `act`, `drive`, `read_up_to`, `signers_last_act` and `signature` (`a-signed-act-links-only-what-is-fixed-when-it-is-signed`). A signed act that lacks the form, or whose form does not hold, SHALL not count, and SHALL not stop the store.
 
-#### Scenario: A signed answer of the older form
+#### Scenario: A copy of each act
 
-- **WHEN** a `v1.ProposalAnswered` that a member's key signed is judged
-- **THEN** it is passed over under `act-not-counted`, saying that nothing says what its member read, and the proposal waits
+- **WHEN** a member's signed unit, move, answer to an elaboration and approval each count, and the store's log then holds a copy of each
+- **THEN** each copy is passed over under `act-not-counted`, since the member has acted since, and the member's next act counts
 
-#### Scenario: A copied answer to an elaboration and a copied unit
+#### Scenario: An act of no form
 
-- **WHEN** the store's log holds a copy of a member's signed `v1.ElaborationAnswered` of a waiting elaboration, and one of their signed `v1.UnitAdded` in an open bolt
-- **THEN** each is passed over under `act-not-counted` with that reason, the elaboration waits, the plan holds no such unit, and the store goes on
+- **WHEN** a member signs a unit added, a move, an answer to an elaboration or an approval that names no form
+- **THEN** it is passed over under `act-not-counted`
+
+### Requirement: An act names what its member read by its hash
+
+A unit added and a move of a bolt SHALL name the bolt by `bolt_hash`, and an answer to an elaboration SHALL name it by `elaboration_hash`. An approval SHALL name its head by `artifact`, the commit's id, which is its hash. The rules SHALL make each hash, for the command line and for the module alike, and an act that names another SHALL not count.
+
+#### Scenario: A move by an agent
+
+- **WHEN** an agent moves a bolt by its place, with `signature` and `signers_last_act` null, and names the bolt by its hash
+- **THEN** the rules take it, and refuse the same move that names another hash
 
 ### Requirement: A key counts for the acts of its time
 
@@ -354,4 +363,4 @@ An answer command SHALL answer the part that `--part` names by its owner's membe
 #### Scenario: The part of no owner
 
 - **WHEN** a member approves a proposal of member A's part and a part of no owner, with `--part none`
-- **THEN** the store holds one `v5.ProposalPartAnswered` whose `owner` is null
+- **THEN** the store holds one `v1.ProposalPartAnswered` whose `owner` is null

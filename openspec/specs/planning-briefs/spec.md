@@ -19,6 +19,15 @@ The composition SHALL take what is due as JSON text: the `drive`, the `kinds` th
 - **WHEN** any due repositories, reasons, claims and intents in the brief's forms compose
 - **THEN** the reader of a brief reads the text, and gives each repository, reason, claim and intent that was given, each once
 
+### Requirement: A due intent gives its next elaboration's subject
+
+Each due intent SHALL give its `subject`, what its next elaboration is about, beside its `intent`, its `state` and its `kind`. One that is not one line of 1 to 80 characters SHALL be refused in words that name its field.
+
+#### Scenario: A subject of another form
+
+- **WHEN** a brief gives a due intent an empty subject, one of 81 characters, or one of two lines
+- **THEN** each is refused with words that name the intent's `subject` and its form
+
 ### Requirement: What is due is refused in words that name its field
 
 The composition SHALL refuse what is due where it is not JSON, holds a field that it does not take, lacks one, gives a field in another form than the brief's, or gives no repository and no intent. The words SHALL name the field as the caller gave it, at its place in the caller's lists.
@@ -209,7 +218,7 @@ A caller SHALL give the state `dropped-by-plan` for a unit that an approved prop
 
 ### Requirement: A rule that no run can plan now is later
 
-A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
+A rule that no unit, no run and no `v1.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
 
 #### Scenario: One rule found done and one later
 
@@ -294,11 +303,11 @@ A caller SHALL be able to give, for each rule, `older_than_broker`: whether its 
 
 ### Requirement: What else keeps an old rule back is said first
 
-Where an intent, a unit or a proposal keeps a run from planning a rule older than the drive's broker, `until` SHALL say that first. It SHALL say `a-member-asks` before the rest of the rule's elaboration, whose last answer starts nothing for it.
+Where an intent, a unit or a proposal keeps a run from planning a rule older than the drive's broker, `until` SHALL say that first. No rule that waits for its answer SHALL hold it back, since no answer starts anything for it.
 
-#### Scenario: An old rule whose elaboration waits
+#### Scenario: An old rule beside one that waits for its answer
 
-- **WHEN** a rule is older than the broker, and another rule of its elaboration waits for its answer
+- **WHEN** a rule is older than the broker, and a related rule waits for its answer
 - **THEN** the rule is later until a member asks
 
 #### Scenario: An old rule whose intent is done
@@ -320,42 +329,103 @@ A caller SHALL be able to give `older_than_broker` for each unit that is `sent-b
 - **WHEN** a part that names a rule older than the broker is sent back after the drive got its broker
 - **THEN** the rule is later until that proposal has ended, and the run that the send back starts is not kept back
 
-### Requirement: A rule is later until the rest of its elaboration is answered
+### Requirement: A rule waits for more answers a minute at most
 
-The rules of one elaboration are planned together. A rule that nothing took SHALL be later while another rule of an elaboration of it is `proposed`, and nothing SHALL be started for it. `until` SHALL then be `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each such rule by its version, once (`each-wait-names-whom-or-what-it-waits-on`).
+A rule that waits SHALL be held back while a related rule waits for a member's answer, and until one minute after the last answer among them at the latest (`planning-waits-for-more-answers-a-minute-at-most`). The rule's own accept is such an answer, and so are a send back and a drop. Where no related rule waits for an answer, nothing SHALL hold the rule back.
 
-#### Scenario: One of three rules not answered
+#### Scenario: The first of three rules
 
-- **WHEN** two rules of an elaboration are accepted, and the third still waits for its answer
-- **THEN** each of the two is later, `until` names the third, and nothing is started
+- **WHEN** a member signed the first of three rules of a repository a second ago, and the other two wait for their answers
+- **THEN** the first rule is held back by the other two until a minute after its accept, and nothing is started
 
-#### Scenario: The last answer
+#### Scenario: A rule that lies unanswered
 
-- **WHEN** a person accepts or rejects that third rule
-- **THEN** one start holds each signed rule of the elaboration that is not older than the drive's broker
+- **WHEN** a rule was accepted an hour ago, and another rule of its repository lies unanswered
+- **THEN** a run is started for the accepted rule
 
-#### Scenario: An ask before the last answer
+#### Scenario: No related rule that waits
 
-- **WHEN** a member asks for one of the two while the third waits, and the run of the ask goes on
-- **THEN** the rule is given as `planning`
-
-### Requirement: A caller gives the rules of each elaboration
-
-A caller SHALL be able to give each elaboration that a rule came from, with every rule that it proposed and how that version stands: `proposed`, `accepted`, `rejected`, `withdrawn` or `superseded`. A caller that gives none SHALL get no rule as later for its elaboration.
-
-#### Scenario: A caller that gives no elaboration
-
-- **WHEN** a caller gives an accepted rule and no elaboration
+- **WHEN** a rule was accepted a second ago, and no other rule of its repository or its elaboration waits for an answer
 - **THEN** a run is started for the rule
 
-### Requirement: What else keeps a rule back is said before its elaboration
+#### Scenario: Three rules signed forty seconds apart
 
-Where an intent, a unit or a proposal keeps a run from planning a rule, `until` SHALL say that and not the rest of its elaboration. A rule whose run failed SHALL be given as failed. A rule that a part sent back names SHALL never wait for its elaboration.
+- **WHEN** a member signs three rules of a repository forty seconds apart, and a fourth still waits for its answer
+- **THEN** one start holds the three, 140 seconds after the first accept
+
+### Requirement: A related rule shares a repository or an elaboration
+
+A related rule SHALL be one that covers a repository in which the rule waits, or that came of the same elaboration. A rule of the whole system SHALL count as one that covers every repository.
+
+#### Scenario: A rule of the whole system that waits for its answer
+
+- **WHEN** a rule of one repository was accepted a second ago, and a rule of the whole system waits for its answer
+- **THEN** the accepted rule is held back
+
+#### Scenario: A rule of the same elaboration in another repository
+
+- **WHEN** a rule was accepted a second ago, and another rule of its elaboration, which covers another repository alone, waits for its answer
+- **THEN** the accepted rule is held back
+
+### Requirement: The function says until when a rule is held back
+
+Where every rule that waits is held back and no run goes on, `start` SHALL be empty and `starts_at` SHALL give the first time at which one of them no longer is, so that a caller sets one timer. Each such rule SHALL then give `held`, with `by`, each related rule that waits for its answer, once and by its version, and `ends_at`, the end of its own minute (`each-wait-names-whom-or-what-it-waits-on`). In every other case neither SHALL be given.
+
+#### Scenario: Two minutes that end apart
+
+- **WHEN** the minutes of two rules of two repositories end at two times
+- **THEN** `starts_at` is the earlier of the two, and each rule gives its own `ends_at`
+
+#### Scenario: A minute that ends while a run goes on
+
+- **WHEN** a planning run goes on, and the minute of a rule that waits is over
+- **THEN** nothing is started, and neither `starts_at` nor `held` is given
+
+### Requirement: A run that starts takes every rule that waits
+
+Where one rule that waits is not held back, `start` SHALL hold every rule that waits, also one whose own minute is not over. A run that a part sent back or a member's ask starts SHALL wait for no minute: a rule that is held back is given as `waits`, and never as `later`, so that such a run takes it too.
+
+#### Scenario: A rule held back beside one that starts
+
+- **WHEN** a rule of one repository has a related rule that waits for its answer, and a rule of another repository has none
+- **THEN** one start holds both rules
 
 #### Scenario: A part sent back
 
-- **WHEN** a sent-back part names a rule, and another rule of its elaboration waits for its answer
-- **THEN** the rule is later until the proposal has ended, and the run that the send back starts is not kept back
+- **WHEN** a sent-back part names a rule, and another rule of the repository is held back
+- **THEN** the first is later until the proposal has ended, the second is given as `waits`, and the run that the send back starts is not kept back
+
+### Requirement: A caller gives what waits for an answer and the answers
+
+A caller SHALL be able to give `unanswered`, each version of a rule that waits for a member's answer; `answered`, each accept, send back and drop with the `at` of the signed answer; and `elaborations`, each elaboration that a rule came from with every rule that it proposed. The first two SHALL give what each rule binds. A version that was sent back, withdrawn or replaced waits for nobody, and a caller SHALL not give it as unanswered.
+
+#### Scenario: A version that was withdrawn
+
+- **WHEN** a rule was accepted a second ago, and the only other version of its elaboration was withdrawn
+- **THEN** the caller gives nothing as unanswered, and a run is started for the rule
+
+### Requirement: A caller gives the present time
+
+A caller SHALL be able to give `asked_at`, the present time by its clock, and the function SHALL read no clock. Each time SHALL be RFC 3339 (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). An answer ahead of `asked_at` SHALL count as one of `asked_at`. Where a caller gives no `asked_at`, or no answer among the related rules, nothing SHALL be held back.
+
+#### Scenario: An answer ahead of the clock
+
+- **WHEN** a rule's accept is five minutes ahead of the caller's clock, and a related rule waits for its answer
+- **THEN** the rule is held back until one minute after the caller's present time
+
+#### Scenario: A caller that gives no time
+
+- **WHEN** a caller gives an accepted rule and a related one that waits for its answer, and no `asked_at`
+- **THEN** a run is started for the accepted rule
+
+### Requirement: What else keeps a rule back is said before the minute
+
+Where an intent, a unit, a proposal or a missing ask keeps a run from planning a rule, the rule SHALL be later for that, and SHALL give no `held`. A rule whose run failed SHALL be given as failed.
+
+#### Scenario: A started unit on another version
+
+- **WHEN** a unit that has started names an older version of a rule, and a related rule waits for its answer
+- **THEN** the rule is later until that unit has ended
 
 ### Requirement: A rule is later until a started unit on another version has ended
 
@@ -405,7 +475,7 @@ For each state of a unit that names an older version of a due rule, and of the r
 
 ### Requirement: A repository that a run planned whole takes each rule accepted before
 
-The function SHALL take, for each repository of each `v3.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
+The function SHALL take, for each repository of each `v1.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
 
 #### Scenario: A rule accepted at the entry and one after it
 

@@ -518,7 +518,7 @@ mod tests {
             approved(&runs, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
             let by = support::PLACE;
             let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": support::AT});
-            support::write(&runs, "v2.BoltPolicySet", policy).await;
+            support::write(&runs, "v1.BoltPolicySet", policy).await;
             world.goes(
                 "change--first",
                 &[works(1), works(1), works(1), Step::Lands(A)],

@@ -7,8 +7,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [
@@ -40,7 +39,7 @@
     ]
   },
   "act": {
-    "name": "v5.BoltUnowned",
+    "name": "v1.BoltOwnerRemoved",
     "args": {
       "bolt": "b0000000000000000000000000000001",
       "repository": "boomdrivedev/rollway",

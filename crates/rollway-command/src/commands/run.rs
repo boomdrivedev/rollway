@@ -46,7 +46,7 @@ use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back,
 use super::follow::{Change, What};
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::commits;
-use crate::events::{v1, v2, v5, Event};
+use crate::events::{v1, Event};
 use crate::flume::{self, Launch, Unlaunched};
 use crate::intents::Intents;
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
@@ -497,8 +497,8 @@ impl Taken {
             }
         };
         let (branch, commit) = match &event {
-            Event::V2UnitStarted(start) => (Some(start.branch.0.clone()), None),
-            Event::V2UnitMerged(merge) => {
+            Event::UnitStarted(start) => (Some(start.branch.0.clone()), None),
+            Event::UnitMerged(merge) => {
                 (Some(merge.branch.0.clone()), Some(merge.revision.0.clone()))
             }
             _ => (None, None),
@@ -644,7 +644,7 @@ impl Plan {
         )?;
         let run = match how {
             UnitEnd::Merged { branch, commit } => Ok(UnitRun {
-                name: v2::UnitMerged::NAME,
+                name: v1::UnitMerged::NAME,
                 args: json!({
                     "unit": unit.id,
                     "branch": branch,
@@ -704,7 +704,7 @@ impl Plan {
     ) -> UnitRun {
         let attempt = self.standing.tries(&unit.id).len() + 1;
         UnitRun {
-            name: v5::WorkAttemptFinished::NAME,
+            name: v1::WorkAttemptFinished::NAME,
             args: json!({
                 "work": {"type": "unit", "id": unit.id},
                 "launch": launch_id(&self.drive, WorkType::Unit, &unit.id, attempt),
@@ -761,7 +761,7 @@ impl Plan {
         let act = Act::from_event(run.name, run.args).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
         let state = match &event {
-            Event::V2UnitStarted(start) => {
+            Event::UnitStarted(start) => {
                 self.runs.entered.remove(&start.unit.0);
                 self.runs.started.insert(
                     start.unit.0.clone(),
@@ -772,7 +772,7 @@ impl Plan {
                 );
                 UnitState::Started
             }
-            Event::V2UnitMerged(merge) => {
+            Event::UnitMerged(merge) => {
                 self.runs.started.remove(&merge.unit.0);
                 self.runs.entered.remove(&merge.unit.0);
                 UnitState::Merged
@@ -875,7 +875,7 @@ struct UnitRun {
 /// The start of `unit` that `record`, its launch `launch`, gives.
 fn started(unit: &Unit, launch: &Launched, record: &Record) -> UnitRun {
     UnitRun {
-        name: v2::UnitStarted::NAME,
+        name: v1::UnitStarted::NAME,
         args: json!({
             "unit": unit.id,
             "place": record.place,
@@ -1126,7 +1126,6 @@ pub(super) mod tests {
             name: name.into(),
             goal: format!("The goal of {name}."),
             state: BoltState::Open,
-            held: false,
             policy: None,
             approvals: Vec::new(),
             came_back: false,
@@ -1338,7 +1337,7 @@ mod records {
 
     fn start(number: i64) -> (&'static str, Value) {
         (
-            "v2.UnitStarted",
+            "v1.UnitStarted",
             json!({
                 "unit": id(0xc1),
                 "place": place(1),
@@ -1351,7 +1350,7 @@ mod records {
 
     fn merge(number: i64) -> (&'static str, Value) {
         (
-            "v2.UnitMerged",
+            "v1.UnitMerged",
             json!({
                 "unit": id(0xc1),
                 "branch": BASE,
@@ -1382,7 +1381,7 @@ mod records {
     /// The end of the first launch of `first`, by flume's record `number`.
     fn finish(number: i64, outcome: &str) -> (&'static str, Value) {
         (
-            "v5.WorkAttemptFinished",
+            "v1.WorkAttemptFinished",
             json!({
                 "work": {"type": "unit", "id": id(0xc1)},
                 "launch": launch_id("local", WorkType::Unit, &id(0xc1), 1),
@@ -1780,7 +1779,7 @@ mod pass {
                 flume.asked(),
                 ["launches 0", "clone", "launch first", "launches 5"]
             );
-            assert_eq!(runs(&kit).await, ["v2.UnitStarted"]);
+            assert_eq!(runs(&kit).await, ["v1.UnitStarted"]);
             let held = host
                 .store
                 .reading(|reading| Ok((reading.position()?, reading.runs()?)))
@@ -1838,7 +1837,7 @@ mod pass {
             support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
             let mut yes = support::yes_of(&host, &proposal, &support::a_key()).await;
             yes["notes"] = json!("Another's.");
-            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            support::commit(&kit, "v1.ProposalAnswered", yes).await;
             flume.holds(0, 5, &[]);
             let _ = run(&mut host, None).await;
             assert!(flume
@@ -1880,19 +1879,6 @@ mod pass {
             run(&mut host, None).await.unwrap();
             let asked = ["launches 0", "clone", "launch first", "launches 5"];
             assert_eq!(flume.asked(), asked);
-        });
-    }
-
-    #[test]
-    fn a_held_bolt() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, flume) = host(&kit);
-            one_unit(&host).await;
-            let hold = json!({"bolt": id(0xb1), "by": "mbr-ada", "at": support::AT});
-            write(&host, "v1.BoltHeld", hold).await;
-            flume.holds(0, 5, &[]);
-            run(&mut host, None).await.unwrap();
-            assert_eq!(flume.asked(), ["launches 0"]);
         });
     }
 
@@ -1978,7 +1964,7 @@ mod pass {
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(names(&answer, "started"), ["first"]);
             assert_eq!(flume.asked(), ["launches 0"]);
-            assert_eq!(runs(&kit).await, ["v2.UnitStarted"]);
+            assert_eq!(runs(&kit).await, ["v1.UnitStarted"]);
         });
     }
 
@@ -1993,7 +1979,7 @@ mod pass {
             let answer = run(&mut host, None).await.unwrap();
             assert!(answer.text.starts_with("nothing to do"), "{}", answer.text);
             assert_eq!(flume.asked(), ["launches 0", "launches 0"]);
-            assert_eq!(runs(&kit).await, ["v2.UnitStarted", "v2.UnitMerged"]);
+            assert_eq!(runs(&kit).await, ["v1.UnitStarted", "v1.UnitMerged"]);
         });
     }
 
@@ -2053,7 +2039,7 @@ mod pass {
                 "unit": first, "place": PLACE, "branch": "bolt/the-bolt",
                 "at": support::AT, "seq": 20,
             });
-            write(&host, "v2.UnitStarted", start).await;
+            write(&host, "v1.UnitStarted", start).await;
             flume.holds(0, 31, &[based(1, "the-bolt"), landed(31, PLACE)]);
             flume.unasked("the-bolt");
             flume.clones(Some(super::scripts::CLONE));

@@ -30,8 +30,9 @@ weir-sign.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
-# The moments that say which launch is of which unit, read from RFC 3339.
-time.workspace = true
+# The moments that say which launch is of which unit, read from RFC 3339, and
+# the times by which a rule waits for more answers, which are written too.
+time = { workspace = true, features = ["serde-well-known"] }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event and its name from.
 livestore-schema.workspace = true

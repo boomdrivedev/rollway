@@ -7,8 +7,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-drive-plans-in-rollway",
           "goal": "A drive plans with Rollway's commands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

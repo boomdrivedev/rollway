@@ -210,10 +210,7 @@ gives as missing.
 Rollway answers with each claim at its version and the run's place. It
 also says which of the claims are planned already, which an earlier run
 found to need no work, and which another run plans now; `--json` gives
-them as `already`. Where a claim's elaboration has other rules that still
-wait for an answer, it says `Later: after the other rules of its
-elaboration`, with their names, and plans the claim now all the same;
-`--json` gives those claims as `later`. Tell the member all of it. The plan does not change until a member answers the
+them as `already`. Tell the member all of it. The plan does not change until a member answers the
 proposal that the run makes.
 
 The run plans for the intents that the claims name in Boom, and the
@@ -373,7 +370,7 @@ flume. One call is one pass:
    branch, for each unit whose turn has come, and for the merge of each
    bolt whose units have ended. A unit's turn comes once each unit that it
    waits for has merged into its own bolt or has landed, while its bolt
-   has a branch and is not held.
+   has a branch.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.
@@ -439,7 +436,7 @@ unit that nothing started for another reason, with why, and the next pass
 asks for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@5 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -452,7 +449,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@5`, as `walk` and
+are the command stages of the flume kind `rollway/plan@8`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.

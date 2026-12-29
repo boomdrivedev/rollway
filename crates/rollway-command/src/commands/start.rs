@@ -33,7 +33,7 @@ use super::{
     bolt_named, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host, Outcome,
     Refused, PLAN,
 };
-use crate::events::v5;
+use crate::events::v1;
 use crate::sheet::{ledger_lines, shown, BY_ITSELF};
 use crate::sign;
 use crate::store::drive_store::Reached;
@@ -153,7 +153,7 @@ pub async fn start(
     // write is in the store that it reads. The unit has no intent, so with no
     // set it is in the part of no owner all the same
     // (a-proposal-takes-a-yes-for-each-owners-part).
-    events.retain(|event| event.name() != v5::ProposalPartsSet::NAME);
+    events.retain(|event| event.name() != v1::ProposalPartsSet::NAME);
     let yes = Judged::of(&after, Answering::Approve, &proposal, None)?;
     let signer = signing::signer(host, starting.key.as_deref(), "the start").await?;
     let fingerprint = sign::fingerprint(signer.public_key());
@@ -313,9 +313,9 @@ mod tests {
     const WORDS: &str = "Fix the typo in the README";
     /// The name of the first unit of [`WORDS`].
     const TYPO: &str = "fix-the-typo-in-the-readme-000000e0";
-    const EVENTS: [&str; 2] = ["v1.ProposalMade", "v5.ProposalPartAnswered"];
+    const EVENTS: [&str; 2] = ["v1.ProposalMade", "v1.ProposalPartAnswered"];
     /// The events of a unit that is proposed alone.
-    const PROPOSED: [&str; 2] = ["v1.ProposalMade", "v5.ProposalPartsSet"];
+    const PROPOSED: [&str; 2] = ["v1.ProposalMade", "v1.ProposalPartsSet"];
 
     /// A host with a flume of its own, a key made in software that its
     /// caller names, and ids whose last 8 digits differ.
@@ -570,7 +570,7 @@ mod tests {
             );
             let logged = support::logged(&kit).await;
             assert_eq!(logged[..2], EVENTS);
-            assert_eq!(logged[2..], ["v2.UnitStarted"]);
+            assert_eq!(logged[2..], ["v1.UnitStarted"]);
         });
     }
 
@@ -663,7 +663,7 @@ mod tests {
         let bolt = |id: &str, state: &str| {
             json!({
                 "bolt": id, "repository": ROLLWAY, "name": "the-bolt", "goal": "It holds.",
-                "state": state, "held": false,
+                "state": state,
             })
         };
         let mut standing = Standing::default();

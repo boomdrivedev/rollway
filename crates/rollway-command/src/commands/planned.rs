@@ -12,12 +12,12 @@ use weir_resident::children::Run;
 use super::ask::KIND;
 use super::follow::{Change, What};
 use super::Host;
-use crate::events::{v1, v5};
+use crate::events::v1;
 use crate::flume;
 use crate::store::drive_store::Reading;
 
-/// The events by which a planning run joins its work to a proposal.
-const CHANGES: [&str; 2] = [v5::ProposalChanged::NAME, v1::ProposalChanged::NAME];
+/// The event by which a planning run joins its work to a proposal.
+const CHANGE: &str = v1::ProposalChanged::NAME;
 
 /// The proposal that the planning run in `place` made, else the one that it
 /// changed, or none.
@@ -26,12 +26,8 @@ pub(super) fn proposal_of(reading: &Reading<'_>, place: &str) -> Result<Option<S
     if let Some(made) = made.find(|made| made.place.as_deref() == Some(place)) {
         return Ok(Some(made.proposal));
     }
-    for name in CHANGES {
-        if let Some(args) = reading.event(name, "place", place)? {
-            return Ok(args["proposal"].as_str().map(str::to_owned));
-        }
-    }
-    Ok(None)
+    let changed = reading.event(CHANGE, "place", place)?;
+    Ok(changed.and_then(|args| args["proposal"].as_str().map(str::to_owned)))
 }
 
 /// Whether a place made or changed the proposal `proposal`: one made by hand
@@ -42,13 +38,8 @@ pub(super) fn has_place(reading: &Reading<'_>, proposal: &str) -> Result<bool, S
     if made.any(|made| made.place.is_some()) {
         return Ok(true);
     }
-    for name in CHANGES {
-        let changes = reading.events(name, "proposal", proposal)?;
-        if changes.iter().any(|args| args["place"].is_string()) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let changes = reading.events(CHANGE, "proposal", proposal)?;
+    Ok(changes.iter().any(|args| args["place"].is_string()))
 }
 
 /// Whether the proposal `proposal` is answered whole: it is approved, sent
@@ -133,7 +124,7 @@ mod tests {
         says(
             &["launches", "--json", "--drive", "local", "--after", "0"],
             json!({"launches": {"last": 1, "launches": [{"number": 1, "place": PLACE, "launch": {
-                "name": "ask-1", "kind": "rollway/plan@5", "repository": ROLLWAY,
+                "name": "ask-1", "kind": "rollway/plan@8", "repository": ROLLWAY,
                 "base": "main", "launched_at": support::AT,
             }}]}}),
         );

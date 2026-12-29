@@ -12,6 +12,8 @@ use crate::commands::taken;
 
 /// The parts that a member sent back.
 mod back;
+/// What a rule leaves open.
+mod still_open;
 
 /// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
@@ -53,7 +55,11 @@ fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&s
 /// A Boom in which the rule `NAMES` binds `contexts`, and which does not
 /// give the claim `gone`.
 fn boom(contexts: &[&str], gone: &str) -> Scripted {
-    let boom = Scripted::default();
+    boom_after(Scripted::default(), contexts, gone)
+}
+
+/// That Boom, but for each call that `boom` answers already.
+fn boom_after(boom: Scripted, contexts: &[&str], gone: &str) -> Scripted {
     let registers = json!({"repositories": [
         {"name": "rollway", "remote": "github.com/boomdrivedev/rollway"},
     ]});
@@ -96,7 +102,7 @@ async fn planned(kit: &Kit) {
     support::approved(&host, support::id(0xa1), &bolts, &units).await;
     let started = json!({
         "unit": support::id(0xc2), "place": support::PLACE, "branch": "bolt/mails",
-        "at": support::AT,
+        "at": support::AT, "seq": 20,
     });
     support::write(&host, "v1.UnitStarted", started).await;
 }
@@ -306,8 +312,10 @@ fn the_ways_of_the_find() {
             assert_eq!(asked.len(), asks);
             for question in asked {
                 assert_eq!(question["unit"]["name"], "name-the-reader");
-                assert_eq!(question["names"], NAMES_OLD);
-                let differs = question["differs"].as_array().unwrap();
+                assert_eq!(question["rules"].as_array().unwrap().len(), 1);
+                assert_eq!(question["rules"][0]["names"], NAMES_OLD);
+                assert_eq!(question["rules"][0]["claim"], NAMES);
+                let differs = question["rules"][0]["differs"].as_array().unwrap();
                 assert!(differs.contains(&json!("+ In each mail.")), "{differs:?}");
                 assert_eq!(question.get("crosses"), None);
             }
@@ -631,6 +639,9 @@ fn a_change_across_a_contexts_edge() {
         assert_eq!(shown.exit, 3, "{shown:?}");
         let clashes = run_file(&run.folder, "clashes.json");
         assert_eq!(clashes["clashes"][0]["clash"], "crosses-context");
+        let words = clashes["clashes"][0]["words"].as_str().unwrap();
+        let why = "a-greeting-names-its-reader binds the contexts mail, greeting";
+        assert!(words.contains(why), "{words}");
         assert_eq!(run.changes(None).await.exit, 1);
         wrote(&run.folder, "settled.json", &json!({"answers": [keeps]}));
         let shown = run.changes(None).await;
@@ -769,7 +780,7 @@ fn a_run_of_every_due_rule_that_finds_nothing() {
             let again = run.changes(None).await;
             assert_eq!((again.exit, again.stdout), (0, shown.stdout));
             let (logged, to) = if is_every {
-                (vec!["v3.RepositoriesPlanned"], Some(POINT))
+                (vec!["v1.RepositoriesPlanned"], Some(POINT))
             } else {
                 (vec![], None)
             };
@@ -794,7 +805,7 @@ fn a_run_of_every_due_rule_that_proposes() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         let logged = support::logged(&kit).await;
-        assert_eq!(logged.last().unwrap(), "v3.RepositoriesPlanned");
+        assert_eq!(logged.last().unwrap(), "v1.RepositoriesPlanned");
         assert_eq!(planned_to(&kit).await, Some(POINT));
     });
 }
@@ -813,7 +824,7 @@ fn a_run_that_leaves_a_rule_for_later() {
             planned(&kit).await;
             let started = json!({
                 "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
-                "at": support::AT,
+                "at": support::AT, "seq": 20,
             });
             support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
             let boom = boom(&[], "none@000000000000");
@@ -956,7 +967,7 @@ fn a_rule_on_a_unit_of_a_waiting_proposal() {
         let dropped =
             rollway_rules::signed::made(&standing, "ProposalChanged", dropped, &maker).unwrap();
         let dropped = support::signed_by(&key, dropped);
-        support::write(&host, "v5.ProposalChanged", dropped).await;
+        support::write(&host, "v1.ProposalChanged", dropped).await;
 
         let boom = boom(&[], "none@000000000000");
         let mut run = run_on(&kit, worktree(&kit), &[STORED, LANGUAGE], boom);
@@ -1126,7 +1137,7 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let maker = acts.maker(Some(&key.public_key()));
         let yes = rollway_rules::signed::made(&standing, "ProposalPartAnswered", yes, &maker);
         let yes = support::signed_by(&key, yes.unwrap());
-        support::write(&host, "v5.ProposalPartAnswered", yes).await;
+        support::write(&host, "v1.ProposalPartAnswered", yes).await;
         let page = crate::commands::show::show(&mut host, Some("wish-well"), false);
         let page = page.await.unwrap();
         let says = format!(

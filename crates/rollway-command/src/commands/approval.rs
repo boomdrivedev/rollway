@@ -1,6 +1,6 @@
 //! `rollway approve --bolt`: an approver's approval of one head of a bolt,
 //! signed on the host by their own key as a member's answer is, and
-//! written as one `v2.BoltApproved`
+//! written as one `v1.BoltApproved`
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! an-approval-lets-through-only-the-artifact-it-names;
 //! rollway-approves-the-head-its-approver-gives-or-where-the-bolts-newest-unit-landed).
@@ -17,7 +17,7 @@
 //! and checks the signature, with no store open meanwhile
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
 //! rollway-signs-with-the-key-that-timber-names). It writes
-//! `v2.BoltApproved`, which the rules judge again at the head. On a drive
+//! `v1.BoltApproved`, which the rules judge again at the head. On a drive
 //! with no cloud it then starts the drive's run in the background, which
 //! asks for the merge, as an answer does ([`super::answer`]).
 
@@ -25,6 +25,7 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::Approve;
+use rollway_rules::signed::made;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
@@ -35,7 +36,7 @@ use super::{
     bolt_named, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host, Refused,
     PLAN,
 };
-use crate::events::v2;
+use crate::events::v1;
 use crate::ledger;
 use crate::sign;
 use crate::store::drive_store::Reached;
@@ -118,12 +119,14 @@ pub async fn approve(
     )
     .map_err(Refused::Words)?;
     let now = (host.clock)();
-    let args = json!({
+    let own = json!({
         "bolt": bolt.bolt,
         "artifact": artifact,
         "approver": approver,
         "at": moment(now),
     });
+    let maker = head.acts.maker(Some(signer.public_key()));
+    let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let starts = Starts::of(host, (standing, standing), None);
     let words = format!(
@@ -131,7 +134,7 @@ pub async fn approve(
         starts.asked(host.width),
         bolt.name, bolt.bolt, bolt.repository
     );
-    let approved = (v2::BoltApproved::NAME, args);
+    let approved = (v1::BoltApproved::NAME, args);
     let event = signing::signed(
         signer.as_ref(),
         &head,
@@ -240,7 +243,7 @@ mod tests {
         if let Some(policy) = policy {
             support::write(
                 host,
-                "v2.BoltPolicySet",
+                "v1.BoltPolicySet",
                 json!({"bolt": bolt, "policy": policy, "by": PLACE, "at": AT}),
             )
             .await;
@@ -248,25 +251,24 @@ mod tests {
         bolt
     }
 
-    /// Starts the unit `unit` and merges it at `revision`, the merge of
-    /// version `version`.
-    async fn landed(host: &Host, unit: &str, revision: &str, version: u8) {
-        let mut started = json!({"unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT});
-        let mut merged =
-            json!({"unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT});
-        if version == 2 {
-            started["seq"] = json!(20);
-            merged["seq"] = json!(21);
-        }
-        support::write(host, &format!("v{version}.UnitStarted"), started).await;
-        support::write(host, &format!("v{version}.UnitMerged"), merged).await;
+    /// Starts the unit `unit` and merges it at `revision`, read from the
+    /// events `seq` and `seq + 1` of flume's store.
+    async fn landed(host: &Host, unit: &str, revision: &str, seq: u64) {
+        let started = json!({
+            "unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT, "seq": seq,
+        });
+        let merged = json!({
+            "unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT, "seq": seq + 1,
+        });
+        support::write(host, v1::UnitStarted::NAME, started).await;
+        support::write(host, v1::UnitMerged::NAME, merged).await;
     }
 
-    /// The arguments of the last `v2.BoltApproved` of `bolt` that the
+    /// The arguments of the last `v1.BoltApproved` of `bolt` that the
     /// store's log holds.
     async fn approved(host: &Host, bolt: &str) -> Option<Value> {
         host.store
-            .reading(|reading| reading.event(v2::BoltApproved::NAME, "bolt", bolt))
+            .reading(|reading| reading.event(v1::BoltApproved::NAME, "bolt", bolt))
             .await
             .unwrap()
     }
@@ -285,7 +287,7 @@ mod tests {
 
     /// The host's copy of the ledger holds the approver's key for
     /// `member-7f3a`, and a manual bolt is approved with `--artifact` of a
-    /// full commit id: the store holds one `v2.BoltApproved` of the bolt
+    /// full commit id: the store holds one `v1.BoltApproved` of the bolt
     /// with that artifact and the approver `member-7f3a`, and the plan
     /// holds the bolt approved at that artifact by `member-7f3a`.
     #[test]
@@ -312,6 +314,11 @@ mod tests {
             let args = approved(&host, &bolt).await.unwrap();
             assert_eq!(args["artifact"], HEAD);
             assert_eq!(args["approver"], "member-7f3a");
+            assert_eq!(args["format"], "rollway-act/1");
+            assert_eq!(args["act"], "BoltApproved");
+            assert_eq!(args["drive"], "local");
+            assert_eq!(args["read_up_to"]["number"], 3);
+            assert_eq!(args["signers_last_act"], Value::Null);
             assert_eq!(args["at"], support::NOW);
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(
@@ -383,7 +390,7 @@ mod tests {
     }
 
     /// No `--artifact`, and two units of the bolt merged one after the
-    /// other, the second by version 2's merge: the approval's artifact is
+    /// other: the approval's artifact is
     /// the revision at which the second landed, and the key's holder is
     /// told so.
     #[test]
@@ -392,8 +399,8 @@ mod tests {
             let (mut host, keys, path, _) = host_with_key(&kit);
             let bolt = the_bolt(&host, Some("manual")).await;
             let (first, second) = ("a".repeat(40), "b".repeat(40));
-            landed(&host, &id(0xc1), &first, 1).await;
-            landed(&host, &id(0xc2), &second, 2).await;
+            landed(&host, &id(0xc1), &first, 20).await;
+            landed(&host, &id(0xc2), &second, 22).await;
             approve(&mut host, "the-bolt", None, None, Some(&path))
                 .await
                 .unwrap();

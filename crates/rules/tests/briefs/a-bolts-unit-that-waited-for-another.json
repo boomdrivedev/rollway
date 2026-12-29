@@ -7,16 +7,14 @@
           "repository": "acme/atlas",
           "name": "later",
           "goal": "The goal of later.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000001",
           "repository": "acme/atlas",
           "name": "greeting",
           "goal": "The goal of greeting.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [
