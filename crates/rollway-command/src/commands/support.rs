@@ -384,6 +384,16 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     signed_by(key, yes)
 }
 
+/// The arguments of the `v1.BoltApproved` with its own fields `own` where the
+/// host's store stands, signed by `key`.
+pub(crate) async fn approval_of(host: &Host, own: Value, key: &SoftKey) -> Value {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let maker = acts.maker(Some(&key.public_key()));
+    let yes = signed::made(&standing, "BoltApproved", own, &maker).unwrap();
+    signed_by(key, yes)
+}
+
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
 /// part of [`ADA`], who approves that part with her key; then the unit starts
 /// and merges, and the bolt closes.

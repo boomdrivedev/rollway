@@ -244,7 +244,6 @@ fn drawn(
     match bolt {
         Some(bolt) => {
             let state = match bolt.state {
-                BoltState::Open if bolt.held => "open   held",
                 BoltState::Open => "open",
                 BoltState::Closed => "closed",
                 BoltState::Dropped => "dropped",
@@ -294,7 +293,6 @@ fn drawn(
                 "name": bolt.name,
                 "goal": bolt.goal,
                 "state": bolt.state,
-                "held": bolt.held,
             })),
             "beside": listed(&beside),
             "merged_before": merged

@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: twenty-two events of Rollway's store, each read with
+//! next elaboration: nineteen events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -25,18 +25,12 @@ pub enum Act {
     AddUnit(AddUnit),
     /// `v1.BoltMoved`: a bolt moved in its repository's line.
     MoveBolt(MoveBolt),
-    /// `v1.BoltHeld`.
-    HoldBolt(OnBolt),
-    /// `v1.BoltReleased`.
-    ReleaseBolt(OnBolt),
     /// `v1.BoltClosed`.
     CloseBolt(OnBolt),
     /// `v1.UnitStarted`.
     StartUnit(OnUnit),
     /// `v1.UnitMerged`.
     MergeUnit(OnUnit),
-    /// `v1.UnitDropped`.
-    DropUnit(OnUnit),
     /// `v1.WorkAttemptFinished`: a launch of the plan's work ended
     /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
     FinishTry(FinishTry),
@@ -121,6 +115,9 @@ pub struct AnsweredUnit {
 /// The arguments of `v1.UnitAdded` that the rules read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddUnit {
+    /// The bolt that the unit names, as the act's maker read it, by
+    /// [`Standing::bolt_hash`](crate::Standing::bolt_hash).
+    pub bolt_hash: String,
     pub unit: NewUnit,
 }
 
@@ -128,6 +125,9 @@ pub struct AddUnit {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveBolt {
     pub bolt: String,
+    /// The bolt as the act's maker read it, by
+    /// [`Standing::bolt_hash`](crate::Standing::bolt_hash).
+    pub bolt_hash: String,
     /// The open bolt that it follows, or none for the head of the line.
     #[serde(deserialize_with = "present")]
     pub after: Option<String>,
@@ -241,7 +241,14 @@ pub struct ProposeElaboration {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerElaboration {
     pub elaboration: String,
+    /// The elaboration as its maker read it, by
+    /// [`crate::signed::elaboration_hash`].
+    pub elaboration_hash: String,
     pub answer: Answer,
+    /// What a yes starts, by [`crate::starts::Started::digest`], or none with
+    /// any other answer.
+    #[serde(deserialize_with = "present")]
+    pub starts: Option<String>,
 }
 
 /// The arguments of `v1.BoltPolicySet` that the rules read.
@@ -347,12 +354,9 @@ impl Act {
             v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
             v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
             v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
-            v1::BoltHeld::NAME => Act::HoldBolt(read(name, args)?),
-            v1::BoltReleased::NAME => Act::ReleaseBolt(read(name, args)?),
             v1::BoltClosed::NAME => Act::CloseBolt(read(name, args)?),
             v1::UnitStarted::NAME => Act::StartUnit(read(name, args)?),
             v1::UnitMerged::NAME => Act::MergeUnit(read(name, args)?),
-            v1::UnitDropped::NAME => Act::DropUnit(read(name, args)?),
             v1::WorkAttemptFinished::NAME => Act::FinishTry(read(name, args)?),
             v1::WorkRetryRequested::NAME => Act::Retry(read(name, args)?),
             v1::WorkRemoved::NAME => Act::Remove(read(name, args)?),

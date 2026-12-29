@@ -133,15 +133,11 @@ fn row(
             None,
             Some("/signature"),
         ],
-        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v1::BoltPolicySet::NAME => {
-            [None, Some("/bolt"), None, None, Some("/by"), None]
-        }
+        v1::BoltPolicySet::NAME => [None, Some("/bolt"), None, None, Some("/by"), None],
         v1::BoltClosed::NAME | v1::BoltOwnerSet::NAME | v1::BoltOwnerRemoved::NAME => {
             [None, Some("/bolt"), None, None, None, None]
         }
-        v1::UnitStarted::NAME | v1::UnitDropped::NAME => {
-            [None, None, Some("/unit"), Some("/place"), None, None]
-        }
+        v1::UnitStarted::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
         v1::UnitMerged::NAME => [None, None, Some("/unit"), None, None, None],
         v1::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
         v1::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],

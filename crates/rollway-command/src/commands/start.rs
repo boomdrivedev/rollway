@@ -663,7 +663,7 @@ mod tests {
         let bolt = |id: &str, state: &str| {
             json!({
                 "bolt": id, "repository": ROLLWAY, "name": "the-bolt", "goal": "It holds.",
-                "state": state, "held": false,
+                "state": state,
             })
         };
         let mut standing = Standing::default();

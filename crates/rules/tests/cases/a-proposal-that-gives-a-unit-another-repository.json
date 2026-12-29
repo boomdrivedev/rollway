@@ -7,16 +7,14 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

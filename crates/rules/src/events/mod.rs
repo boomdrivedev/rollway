@@ -9,7 +9,6 @@ pub const NAMES: &[&str] = &[
     "v1.BoltApproved",
     "v1.BoltBranchCreated",
     "v1.BoltClosed",
-    "v1.BoltHeld",
     "v1.BoltMergeCancelRequested",
     "v1.BoltMergeRequested",
     "v1.BoltMergeStatusChanged",
@@ -17,7 +16,6 @@ pub const NAMES: &[&str] = &[
     "v1.BoltOwnerRemoved",
     "v1.BoltOwnerSet",
     "v1.BoltPolicySet",
-    "v1.BoltReleased",
     "v1.ElaborationAnswered",
     "v1.ElaborationProposed",
     "v1.ProposalAnswered",
@@ -27,7 +25,6 @@ pub const NAMES: &[&str] = &[
     "v1.ProposalPartsSet",
     "v1.RepositoriesPlanned",
     "v1.UnitAdded",
-    "v1.UnitDropped",
     "v1.UnitMerged",
     "v1.UnitStarted",
     "v1.WorkAttemptFinished",
@@ -66,7 +63,6 @@ pub enum Event {
     BoltApproved(v1::BoltApproved),
     BoltBranchCreated(v1::BoltBranchCreated),
     BoltClosed(v1::BoltClosed),
-    BoltHeld(v1::BoltHeld),
     BoltMergeCancelRequested(v1::BoltMergeCancelRequested),
     BoltMergeRequested(v1::BoltMergeRequested),
     BoltMergeStatusChanged(v1::BoltMergeStatusChanged),
@@ -74,7 +70,6 @@ pub enum Event {
     BoltOwnerRemoved(v1::BoltOwnerRemoved),
     BoltOwnerSet(v1::BoltOwnerSet),
     BoltPolicySet(v1::BoltPolicySet),
-    BoltReleased(v1::BoltReleased),
     ElaborationAnswered(v1::ElaborationAnswered),
     ElaborationProposed(v1::ElaborationProposed),
     ProposalAnswered(v1::ProposalAnswered),
@@ -84,7 +79,6 @@ pub enum Event {
     ProposalPartsSet(v1::ProposalPartsSet),
     RepositoriesPlanned(v1::RepositoriesPlanned),
     UnitAdded(v1::UnitAdded),
-    UnitDropped(v1::UnitDropped),
     UnitMerged(v1::UnitMerged),
     UnitStarted(v1::UnitStarted),
     WorkAttemptFinished(v1::WorkAttemptFinished),
@@ -105,11 +99,6 @@ impl ::std::convert::From<v1::BoltBranchCreated> for Event {
 impl ::std::convert::From<v1::BoltClosed> for Event {
     fn from(event: v1::BoltClosed) -> Self {
         Event::BoltClosed(event)
-    }
-}
-impl ::std::convert::From<v1::BoltHeld> for Event {
-    fn from(event: v1::BoltHeld) -> Self {
-        Event::BoltHeld(event)
     }
 }
 impl ::std::convert::From<v1::BoltMergeCancelRequested> for Event {
@@ -145,11 +134,6 @@ impl ::std::convert::From<v1::BoltOwnerSet> for Event {
 impl ::std::convert::From<v1::BoltPolicySet> for Event {
     fn from(event: v1::BoltPolicySet) -> Self {
         Event::BoltPolicySet(event)
-    }
-}
-impl ::std::convert::From<v1::BoltReleased> for Event {
-    fn from(event: v1::BoltReleased) -> Self {
-        Event::BoltReleased(event)
     }
 }
 impl ::std::convert::From<v1::ElaborationAnswered> for Event {
@@ -197,11 +181,6 @@ impl ::std::convert::From<v1::UnitAdded> for Event {
         Event::UnitAdded(event)
     }
 }
-impl ::std::convert::From<v1::UnitDropped> for Event {
-    fn from(event: v1::UnitDropped) -> Self {
-        Event::UnitDropped(event)
-    }
-}
 impl ::std::convert::From<v1::UnitMerged> for Event {
     fn from(event: v1::UnitMerged) -> Self {
         Event::UnitMerged(event)
@@ -242,7 +221,6 @@ impl Event {
             Event::BoltApproved(_) => "v1.BoltApproved",
             Event::BoltBranchCreated(_) => "v1.BoltBranchCreated",
             Event::BoltClosed(_) => "v1.BoltClosed",
-            Event::BoltHeld(_) => "v1.BoltHeld",
             Event::BoltMergeCancelRequested(_) => "v1.BoltMergeCancelRequested",
             Event::BoltMergeRequested(_) => "v1.BoltMergeRequested",
             Event::BoltMergeStatusChanged(_) => "v1.BoltMergeStatusChanged",
@@ -250,7 +228,6 @@ impl Event {
             Event::BoltOwnerRemoved(_) => "v1.BoltOwnerRemoved",
             Event::BoltOwnerSet(_) => "v1.BoltOwnerSet",
             Event::BoltPolicySet(_) => "v1.BoltPolicySet",
-            Event::BoltReleased(_) => "v1.BoltReleased",
             Event::ElaborationAnswered(_) => "v1.ElaborationAnswered",
             Event::ElaborationProposed(_) => "v1.ElaborationProposed",
             Event::ProposalAnswered(_) => "v1.ProposalAnswered",
@@ -260,7 +237,6 @@ impl Event {
             Event::ProposalPartsSet(_) => "v1.ProposalPartsSet",
             Event::RepositoriesPlanned(_) => "v1.RepositoriesPlanned",
             Event::UnitAdded(_) => "v1.UnitAdded",
-            Event::UnitDropped(_) => "v1.UnitDropped",
             Event::UnitMerged(_) => "v1.UnitMerged",
             Event::UnitStarted(_) => "v1.UnitStarted",
             Event::WorkAttemptFinished(_) => "v1.WorkAttemptFinished",
@@ -275,7 +251,6 @@ impl Event {
             Event::BoltApproved(_) => 1,
             Event::BoltBranchCreated(_) => 1,
             Event::BoltClosed(_) => 1,
-            Event::BoltHeld(_) => 1,
             Event::BoltMergeCancelRequested(_) => 1,
             Event::BoltMergeRequested(_) => 1,
             Event::BoltMergeStatusChanged(_) => 1,
@@ -283,7 +258,6 @@ impl Event {
             Event::BoltOwnerRemoved(_) => 1,
             Event::BoltOwnerSet(_) => 1,
             Event::BoltPolicySet(_) => 1,
-            Event::BoltReleased(_) => 1,
             Event::ElaborationAnswered(_) => 1,
             Event::ElaborationProposed(_) => 1,
             Event::ProposalAnswered(_) => 1,
@@ -293,7 +267,6 @@ impl Event {
             Event::ProposalPartsSet(_) => 1,
             Event::RepositoriesPlanned(_) => 1,
             Event::UnitAdded(_) => 1,
-            Event::UnitDropped(_) => 1,
             Event::UnitMerged(_) => 1,
             Event::UnitStarted(_) => 1,
             Event::WorkAttemptFinished(_) => 1,
@@ -309,7 +282,6 @@ impl Event {
             Event::BoltApproved(event) => ::serde_json::to_value(event),
             Event::BoltBranchCreated(event) => ::serde_json::to_value(event),
             Event::BoltClosed(event) => ::serde_json::to_value(event),
-            Event::BoltHeld(event) => ::serde_json::to_value(event),
             Event::BoltMergeCancelRequested(event) => ::serde_json::to_value(event),
             Event::BoltMergeRequested(event) => ::serde_json::to_value(event),
             Event::BoltMergeStatusChanged(event) => ::serde_json::to_value(event),
@@ -317,7 +289,6 @@ impl Event {
             Event::BoltOwnerRemoved(event) => ::serde_json::to_value(event),
             Event::BoltOwnerSet(event) => ::serde_json::to_value(event),
             Event::BoltPolicySet(event) => ::serde_json::to_value(event),
-            Event::BoltReleased(event) => ::serde_json::to_value(event),
             Event::ElaborationAnswered(event) => ::serde_json::to_value(event),
             Event::ElaborationProposed(event) => ::serde_json::to_value(event),
             Event::ProposalAnswered(event) => ::serde_json::to_value(event),
@@ -327,7 +298,6 @@ impl Event {
             Event::ProposalPartsSet(event) => ::serde_json::to_value(event),
             Event::RepositoriesPlanned(event) => ::serde_json::to_value(event),
             Event::UnitAdded(event) => ::serde_json::to_value(event),
-            Event::UnitDropped(event) => ::serde_json::to_value(event),
             Event::UnitMerged(event) => ::serde_json::to_value(event),
             Event::UnitStarted(event) => ::serde_json::to_value(event),
             Event::WorkAttemptFinished(event) => ::serde_json::to_value(event),
@@ -421,9 +391,6 @@ impl Event {
                     .map(Event::BoltClosed)
                     .map_err(|_| unread())
             }
-            "v1.BoltHeld" => {
-                ::serde_json::from_value(args).map(Event::BoltHeld).map_err(|_| unread())
-            }
             "v1.BoltMergeCancelRequested" => {
                 ::serde_json::from_value(args)
                     .map(Event::BoltMergeCancelRequested)
@@ -457,11 +424,6 @@ impl Event {
             "v1.BoltPolicySet" => {
                 ::serde_json::from_value(args)
                     .map(Event::BoltPolicySet)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltReleased" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltReleased)
                     .map_err(|_| unread())
             }
             "v1.ElaborationAnswered" => {
@@ -507,11 +469,6 @@ impl Event {
             "v1.UnitAdded" => {
                 ::serde_json::from_value(args)
                     .map(Event::UnitAdded)
-                    .map_err(|_| unread())
-            }
-            "v1.UnitDropped" => {
-                ::serde_json::from_value(args)
-                    .map(Event::UnitDropped)
                     .map_err(|_| unread())
             }
             "v1.UnitMerged" => {
@@ -587,7 +544,6 @@ impl Event {
             Event::BoltClosed(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::BoltHeld(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::BoltMergeCancelRequested(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
@@ -607,9 +563,6 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::BoltPolicySet(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltReleased(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ElaborationAnswered(event) => {
@@ -637,9 +590,6 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::UnitAdded(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::UnitDropped(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::UnitMerged(event) => {

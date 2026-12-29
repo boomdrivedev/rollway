@@ -27,6 +27,10 @@ pub struct Started {
     /// asked nothing.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub answered: Option<Answered>,
+    /// What the member wrote to the agent with their yes, as they wrote it, or
+    /// empty where they wrote nothing: the `notes` of a yes to an elaboration.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 /// The questions of a card and their answers.
@@ -48,8 +52,9 @@ pub struct Accepted {
 
 impl Started {
     /// The text that is hashed: the RFC 8785 JSON of the subject, the intents,
-    /// the kind, the repository and, where the card had questions, the
-    /// questions and the answers, and no other key.
+    /// the kind, the repository, the questions and the answers where the card
+    /// had questions, and the note where the member wrote one, and no other
+    /// key.
     pub fn text(&self) -> String {
         String::from_utf8(canonical(&json!(self))).expect("a JSON text is UTF-8")
     }

@@ -109,10 +109,9 @@ pub(crate) const MERGE: &str = v1::UnitMerged::NAME;
 /// which raises the position in the store's tables once the rules took it as
 /// a run of a unit. A test holds them to the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const RUNS: [&str; 4] = [
+pub(crate) const RUNS: [&str; 3] = [
     v1::UnitStarted::NAME,
     v1::UnitMerged::NAME,
-    v1::UnitDropped::NAME,
     v1::WorkAttemptFinished::NAME,
 ];
 

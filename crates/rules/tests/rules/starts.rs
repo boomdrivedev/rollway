@@ -22,7 +22,7 @@ fn two() -> (Started, String) {
 #[test]
 fn each_example_gives_its_text_and_its_digest() {
     let examples = examples();
-    assert_eq!(examples.len(), 2);
+    assert_eq!(examples.len(), 4);
     for example in examples {
         let started: Started = serde_json::from_value(example["started"].clone()).unwrap();
         assert_eq!(
@@ -50,6 +50,16 @@ fn another_order_of_the_intents_is_another_digest() {
     let (mut started, digest) = two();
     started.intents.reverse();
     assert_ne!(started.digest(), digest);
+}
+
+/// A note is in the digest, and an empty one is as none.
+#[test]
+fn a_note_is_what_the_member_wrote() {
+    let (mut started, digest) = two();
+    started.note = "Tell the baker first.".into();
+    assert_ne!(started.digest(), digest);
+    started.note.clear();
+    assert_eq!(started.digest(), digest);
 }
 
 /// One yes to two new intents is two accepts, and the start waits for the

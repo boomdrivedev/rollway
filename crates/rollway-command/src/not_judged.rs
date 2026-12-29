@@ -23,6 +23,8 @@ fn named(acts: &[PassedOver]) -> String {
         "ProposalAnswered" | "ProposalPartAnswered" => "the answer to",
         "BoltApproved" => "the approval of",
         "WorkRemoved" => "the drop of",
+        "BoltMoved" => "the move of",
+        "UnitAdded" => "the adding of",
         _ => "the signed change of",
     };
     let on = passed::on(first, None::<&Plan>);

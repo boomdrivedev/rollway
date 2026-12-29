@@ -7,7 +7,7 @@
 //! owner names a bolt, a proposal that a part's answer approves or drops
 //! had a yes or a drop that stands of each of its parts, and the units
 //! whose turn has come are the starts that the rules take outside bolts that
-//! are held or came back. The crate's generator
+//! came back. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -15,11 +15,11 @@
 
 use proptest::prelude::*;
 use rollway_rules::act::{
-    Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, OnBolt, OnUnit, OwnBolt,
-    Propose, ProposeElaboration, Read, SetParts, SetPolicy,
+    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, MoveBolt,
+    OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, Read, SetParts, SetPolicy,
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
-use rollway_rules::signed::{part_hash, proposal_hash};
+use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
     judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
     Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
@@ -295,7 +295,7 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
     };
     let waits = |unit: &Unit| {
         let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
-        bolt.is_some_and(|bolt| bolt.held || bolt.came_back)
+        bolt.is_some_and(|bolt| bolt.came_back)
     };
     let given = turns(standing);
     for unit in &plan.units {
@@ -465,40 +465,48 @@ fn two_units_in_a_bolt() -> (Standing, Vec<String>) {
     (standing, units.into_iter().map(|unit| unit.unit).collect())
 }
 
-/// A hold of a held bolt is refused under its rule, and leaves the
-/// standing as it was.
+/// The first unit of an open bolt has its turn, and the second, which waits
+/// for it, has none.
 #[test]
-fn a_hold_of_a_held_bolt_changes_nothing() {
-    let (mut standing, _) = two_units_in_a_bolt();
-    let hold = Act::HoldBolt(OnBolt {
-        bolt: standing.plan.bolts[0].bolt.clone(),
-    });
-    judge(&mut standing, &hold).unwrap();
-    let before = standing.clone();
-    let refusal = judge(&mut standing, &hold).unwrap_err();
-    assert_eq!(refusal.rule, Rule::BoltHeld);
-    assert_eq!(standing, before);
+fn a_unit_that_waits_has_no_turn() {
+    let (standing, units) = two_units_in_a_bolt();
+    let given: Vec<&str> = turns(&standing).iter().map(|unit| &*unit.id).collect();
+    assert_eq!(given, units[..1]);
 }
 
-/// The first unit of an open bolt has its turn, and the second, which waits
-/// for it, has none; once the bolt is held neither has, and the rules still
-/// take the first one's start.
+/// A move of a bolt and a unit added to it each name the bolt by the hash
+/// that it had when their maker read it: refused once the bolt has another
+/// goal, and taken by the hash that it has now.
 #[test]
-fn a_held_bolts_unit_has_no_turn() {
+fn a_bolt_that_changed_since_it_was_read() {
     let (mut standing, units) = two_units_in_a_bolt();
-    let given = |standing: &Standing| -> Vec<String> {
-        turns(standing).iter().map(|unit| unit.id.clone()).collect()
+    let bolt = standing.plan.bolts[0].bolt.clone();
+    let mut added = standing.plan.unit(&units[0]).unwrap().clone();
+    added.id = "f".repeat(32);
+    added.name = "added".to_owned();
+    let acts = |hash: &str| {
+        let unit = serde_json::to_value(&added).unwrap();
+        [
+            Act::MoveBolt(MoveBolt {
+                bolt: bolt.clone(),
+                bolt_hash: hash.to_owned(),
+                after: None,
+            }),
+            Act::AddUnit(AddUnit {
+                bolt_hash: hash.to_owned(),
+                unit: serde_json::from_value(unit).unwrap(),
+            }),
+        ]
     };
-    assert_eq!(given(&standing), units[..1]);
-    let hold = Act::HoldBolt(OnBolt {
-        bolt: standing.plan.bolts[0].bolt.clone(),
-    });
-    judge(&mut standing, &hold).unwrap();
-    assert_eq!(given(&standing), Vec::<String>::new());
-    let start = Act::StartUnit(OnUnit {
-        unit: units[0].clone(),
-    });
-    judge(&mut standing, &start).unwrap();
+    let read = standing.bolt_hash(&bolt).unwrap();
+    standing.plan.bolt_mut(&bolt).unwrap().goal = "Another goal.".to_owned();
+    for act in &acts(&read) {
+        let refusal = judge(&mut standing.clone(), act).unwrap_err();
+        assert_eq!(refusal.rule, Rule::WorkChangedSince, "{}", refusal.words);
+    }
+    for act in &acts(&standing.bolt_hash(&bolt).unwrap()) {
+        judge(&mut standing.clone(), act).unwrap();
+    }
 }
 
 /// A bolt set manual refuses `auto` under its rule, and stays manual.
@@ -630,7 +638,15 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
     let mut fresh = Fresh::default();
     let first = fresh.elaboration();
     let second = fresh.elaboration();
-    let acts = [
+    let answers = |standing: &Standing, answer| {
+        Act::AnswerElaboration(AnswerElaboration {
+            elaboration: first.clone(),
+            elaboration_hash: elaboration_hash(standing, &first).unwrap_or_default(),
+            answer,
+            starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+        })
+    };
+    let proposals = [
         Act::ProposeElaboration(ProposeElaboration {
             elaboration: first.clone(),
             subject: "Which acts a member signs".to_owned(),
@@ -639,10 +655,6 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
                 .into(),
             kind: "research".to_owned(),
         }),
-        Act::AnswerElaboration(AnswerElaboration {
-            elaboration: first.clone(),
-            answer: Answer::Approved,
-        }),
         Act::ProposeElaboration(ProposeElaboration {
             elaboration: second.clone(),
             subject: "How a drive trusts an act".to_owned(),
@@ -650,15 +662,18 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
             kind: "elaboration".to_owned(),
         }),
     ];
-    for act in &acts {
+    for act in &proposals {
         let before = standing.clone();
         judge(&mut standing, act).unwrap();
         assert_eq!(elaborations_out_of_shape(&before, act, &standing), None);
+        if standing.elaborations.len() == 1 {
+            let before = standing.clone();
+            let yes = answers(&standing, Answer::Approved);
+            judge(&mut standing, &yes).unwrap();
+            assert_eq!(elaborations_out_of_shape(&before, &yes, &standing), None);
+        }
     }
-    let drop = Act::AnswerElaboration(AnswerElaboration {
-        elaboration: first.clone(),
-        answer: Answer::Dropped,
-    });
+    let drop = answers(&standing, Answer::Dropped);
     let refusal = judge(&mut standing, &drop).unwrap_err();
     assert_eq!(refusal.rule, Rule::ElaborationNotWaiting);
     let states: Vec<ElaborationState> = standing

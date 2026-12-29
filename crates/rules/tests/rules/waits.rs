@@ -27,7 +27,7 @@ fn id(n: u8) -> String {
 fn bolt(n: u8, name: &str) -> Value {
     json!({
         "bolt": id(n), "repository": HERE, "name": name, "goal": "A goal.",
-        "state": "open", "held": false,
+        "state": "open",
     })
 }
 
@@ -77,8 +77,9 @@ fn refuses(standing: &Standing, name: &str, args: Value) -> Refusal {
     judge(&mut standing.clone(), &act).unwrap_err()
 }
 
-fn added(unit: Value) -> Value {
-    json!({"unit": unit, "signature": "", "at": AT})
+fn added(standing: &Standing, unit: Value) -> Value {
+    let hash = standing.bolt_hash(unit["bolt"].as_str().unwrap());
+    json!({"bolt_hash": hash, "unit": unit, "signature": "", "at": AT})
 }
 
 fn proposed(mut unit: Value) -> Value {
@@ -118,7 +119,7 @@ fn a_wait_on_a_merge_into_another_open_bolt() {
     let mut standing = planned(&[]);
     let waits = unit(WAITS, Some(NEXT), "waits", &[BASE]);
     for (name, args) in [
-        ("v1.UnitAdded", added(waits.clone())),
+        ("v1.UnitAdded", added(&standing, waits.clone())),
         ("v1.ProposalMade", proposed(waits.clone())),
     ] {
         let refusal = refuses(&standing, name, args);
@@ -126,11 +127,13 @@ fn a_wait_on_a_merge_into_another_open_bolt() {
         assert_eq!(refusal.words, ways_on(), "{name}");
     }
     let in_first = unit(WAITS, Some(FIRST), "waits", &[BASE]);
-    takes(&mut standing.clone(), "v1.UnitAdded", added(in_first));
+    let in_first = added(&standing, in_first);
+    takes(&mut standing.clone(), "v1.UnitAdded", in_first);
     closes(&mut standing, FIRST);
     let proposal = proposed(waits.clone());
     takes(&mut standing.clone(), "v1.ProposalMade", proposal);
-    takes(&mut standing, "v1.UnitAdded", added(waits));
+    let waits = added(&standing, waits);
+    takes(&mut standing, "v1.UnitAdded", waits);
     takes(&mut standing, "v1.UnitStarted", start(WAITS));
 }
 

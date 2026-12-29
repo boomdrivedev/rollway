@@ -140,11 +140,11 @@ describe("the module gives a unit's brief as the machine's build does", () => {
   }
 });
 
-test("the module takes the hold of an open bolt, and gives the bolt held", () => {
-  const { standing, act } = read("a-bolt-held.json");
+test("the module takes the move of a bolt that the act names by its hash, and gives its line", () => {
+  const { standing, act } = read("a-bolt-moved-to-the-head-of-its-line.json");
   const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
-  const bolt = verdict.taken.plan.bolts.find((each) => each.bolt === act.args.bolt);
-  expect(bolt.held).toBe(true);
+  const { repository } = standing.plan.bolts.find((each) => each.bolt === act.args.bolt);
+  expect(verdict.taken.plan.lines[repository][0]).toBe(act.args.bolt);
 });
 
 test("the module throws an Error for an event of no act", () => {

@@ -327,8 +327,8 @@ pub fn unit_brief_json(
     Ok(unit_brief_with(&standing, &written, held, drive, serves))
 }
 
-/// Makes the act on a proposal whose name is `act`, such as
-/// `ProposalPartAnswered`, over the standing whose text is `standing`: `own`
+/// Makes the signed act whose name is `act`, such as `ProposalPartAnswered`
+/// or `ElaborationAnswered`, over the standing whose text is `standing`: `own`
 /// is the text of the act's own fields, and `maker` that of `{ "drive",
 /// "read_up_to": { "number", "head" }, "signers_last_act" }`. It gives the
 /// text of `{ "args", "signed" }`: the event's arguments with a null
@@ -367,7 +367,8 @@ pub fn check_act_json(standing: &str, act: &str, log: &str) -> Result<String, St
 
 /// What the yes to the elaboration whose text is `started` starts, `{
 /// "subject", "intents", "kind", "repository" }` with `questions` and
-/// `answers` where its card had questions, and what it still waits for.
+/// `answers` where its card had questions and `note` where the member wrote
+/// one, and what it still waits for.
 /// `accepts` is the text of a list of the accepts of intents that count, each
 /// `{ "intent", "starts" }`. It gives the text of `{ "text", "digest",
 /// "waits_for" }`: the text that is hashed, its digest, and each intent of the

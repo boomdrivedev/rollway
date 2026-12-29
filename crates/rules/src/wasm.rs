@@ -180,7 +180,7 @@ pub fn unit_brief(
         .map_err(|words| JsError::new(&words))
 }
 
-/// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over
+/// Makes the signed act `act`, such as `ProposalPartAnswered`, over
 /// the standing whose JSON text is `standing`, from the JSON text `own` of
 /// its own fields and the JSON text `maker` of `{ "drive", "read_up_to",
 /// "signers_last_act" }`. It gives the JSON text of `{ "args", "signed" }`:

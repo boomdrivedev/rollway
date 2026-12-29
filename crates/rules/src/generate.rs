@@ -27,7 +27,7 @@ use crate::act::{
 };
 use crate::events::v1;
 use crate::proposing::View;
-use crate::signed::{part_hash, proposal_hash, FORMAT};
+use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
     judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
@@ -49,8 +49,7 @@ pub const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 /// over no key.
 pub const SIGNATURE: &str =
     "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n";
-/// The member who holds and releases a bolt, and who sets a policy that no
-/// place sets.
+/// The member who sets a policy that no place sets.
 pub const MEMBER: &str = "member-7f3a";
 /// The approvers of a bolt's heads, each by their member id.
 pub const APPROVERS: [&str; 2] = [MEMBER, "member-91c2"];
@@ -240,15 +239,10 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         2 | 3 => change(standing, seed, fresh),
         4 => answer(standing, seed),
         5 => add_unit(standing, seed, fresh),
-        6 => Act::MoveBolt(MoveBolt {
+        6 | 7 => Act::MoveBolt(MoveBolt {
+            bolt_hash: bolt_hash_by(standing, seed, &bolt_id(seed.a)),
             bolt: bolt_id(seed.a),
             after: (!seed.c.is_multiple_of(3)).then(|| bolt_id(seed.b)),
-        }),
-        7 if seed.b.is_multiple_of(2) => Act::HoldBolt(OnBolt {
-            bolt: bolt_id(seed.a),
-        }),
-        7 => Act::ReleaseBolt(OnBolt {
-            bolt: bolt_id(seed.a),
         }),
         8 => Act::CloseBolt(OnBolt {
             bolt: bolt_id(seed.a),
@@ -256,10 +250,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         9 => Act::StartUnit(OnUnit {
             unit: unit_id(UnitState::Queued, seed.a),
         }),
-        10 => Act::MergeUnit(OnUnit {
-            unit: unit_id(UnitState::Started, seed.a),
-        }),
-        11 => Act::DropUnit(OnUnit {
+        10 | 11 => Act::MergeUnit(OnUnit {
             unit: unit_id(UnitState::Started, seed.a),
         }),
         12 => propose_elaboration(standing, seed, fresh),
@@ -408,6 +399,14 @@ fn no_hash() -> String {
 /// then that of another, as where it changed since the act's maker read it.
 fn hash_by(standing: &Standing, seed: &Seed, proposal: &str) -> String {
     let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
+    hash.unwrap_or_else(no_hash)
+}
+
+/// The hash by which an act of `seed` names the bolt `bolt`: now and then one
+/// that names nothing, as where the bolt changed since the act's maker read
+/// it.
+fn bolt_hash_by(standing: &Standing, seed: &Seed, bolt: &str) -> String {
+    let hash = standing.bolt_hash(bolt).filter(|_| seed.d % 16 != 15);
     hash.unwrap_or_else(no_hash)
 }
 
@@ -713,13 +712,19 @@ fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
     } else {
         pick(&waiting, seed.a).copied()
     };
+    let elaboration = answered.map_or_else(|| "c".repeat(32), |each| each.elaboration.clone());
+    let answer = match seed.b % 3 {
+        0 => Answer::Approved,
+        1 => Answer::SentBack,
+        _ => Answer::Dropped,
+    };
     Act::AnswerElaboration(AnswerElaboration {
-        elaboration: answered.map_or_else(|| "c".repeat(32), |each| each.elaboration.clone()),
-        answer: match seed.b % 3 {
-            0 => Answer::Approved,
-            1 => Answer::SentBack,
-            _ => Answer::Dropped,
-        },
+        elaboration_hash: elaboration_hash(standing, &elaboration)
+            .filter(|_| seed.d % 16 != 15)
+            .unwrap_or_else(no_hash),
+        elaboration,
+        answer,
+        starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
     })
 }
 
@@ -983,6 +988,7 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         Vec::new()
     };
     Act::AddUnit(AddUnit {
+        bolt_hash: bolt_hash_by(standing, seed, &bolt),
         unit: NewUnit {
             id: fresh.unit(),
             repository,
@@ -1021,17 +1027,21 @@ fn read_args(act: &impl Serialize) -> Value {
     serde_json::to_value(act).expect("an act writes as JSON")
 }
 
-/// The fields that the form `rollway-act/1` adds to `act`, an act on a
-/// proposal or a removal, and none for any other.
+/// The fields that the form `rollway-act/1` adds to `act`, an act that a
+/// member signs or could, and none for any other.
 fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, Value> {
     let name = match act {
         Act::Change(_) => "ProposalChanged",
         Act::Answer(_) => "ProposalAnswered",
         Act::AnswerPart(_) => "ProposalPartAnswered",
         Act::Remove(_) => "WorkRemoved",
+        Act::MoveBolt(_) => "BoltMoved",
+        Act::AddUnit(_) => "UnitAdded",
+        Act::AnswerElaboration(_) => "ElaborationAnswered",
+        Act::Approve(_) => "BoltApproved",
         _ => return Map::new(),
     };
-    let signed = by_member || !matches!(act, Act::Change(_));
+    let signed = by_member || !matches!(act, Act::Change(_) | Act::MoveBolt(_));
     let read = json!({"number": read_up_to(seed, fresh), "head": no_hash()});
     let last = (signed && fresh.events > 0).then(no_hash);
     let fields = [
@@ -1097,16 +1107,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(moved),
             json!({"place": place, "signature": signature, "at": at}),
         ),
-        Act::HoldBolt(on) => (
-            v1::BoltHeld::NAME,
-            read_args(on),
-            json!({"by": MEMBER, "at": at}),
-        ),
-        Act::ReleaseBolt(on) => (
-            v1::BoltReleased::NAME,
-            read_args(on),
-            json!({"by": MEMBER, "at": at}),
-        ),
         Act::CloseBolt(on) => {
             let name = standing
                 .plan
@@ -1127,11 +1127,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             v1::UnitMerged::NAME,
             read_args(on),
             json!({"branch": format!("unit/{}", on.unit), "revision": revision, "at": at}),
-        ),
-        Act::DropUnit(on) => (
-            v1::UnitDropped::NAME,
-            read_args(on),
-            json!({"place": PLACE, "at": at}),
         ),
         Act::FinishTry(end) => {
             let landed = end.outcome == Outcome::Landed;
@@ -1207,11 +1202,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);
-        let run = matches!(
-            act,
-            Act::StartUnit(_) | Act::MergeUnit(_) | Act::DropUnit(_)
-        );
-        if run {
+        if matches!(act, Act::StartUnit(_) | Act::MergeUnit(_)) {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
         args.extend(form(act, seed, fresh, by_member));

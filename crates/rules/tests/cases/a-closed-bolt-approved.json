@@ -7,32 +7,28 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000004",
           "repository": "boomdrivedev/rollway",
           "name": "the-workspace-is-seeded",
           "goal": "The the workspace is seeded lands.",
-          "state": "closed",
-          "held": false
+          "state": "closed"
         }
       ],
       "units": [
@@ -128,11 +124,19 @@
   "act": {
     "name": "v1.BoltApproved",
     "args": {
+      "format": "rollway-act/1",
+      "act": "BoltApproved",
+      "drive": "local",
       "bolt": "b0000000000000000000000000000004",
       "artifact": "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f",
       "approver": "member-7f3a",
       "at": "2026-12-12T09:00:00Z",
-      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n"
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null
     }
   }
 }

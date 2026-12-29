@@ -106,8 +106,8 @@ pub struct Plan {
     pub lines: BTreeMap<String, Vec<String>>,
 }
 
-/// A bolt of one repository: open or closed, and held or not while it is
-/// open, with its promotion policy and each approval of one of its heads.
+/// A bolt of one repository: open, closed or dropped, with its promotion
+/// policy and each approval of one of its heads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bolt {
     pub bolt: String,
@@ -115,7 +115,6 @@ pub struct Bolt {
     pub name: String,
     pub goal: String,
     pub state: BoltState,
-    pub held: bool,
     /// Its promotion policy, or none where no act set one, so that it
     /// takes its branch's
     /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).

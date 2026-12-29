@@ -38,7 +38,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, Bolt, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -47,7 +47,7 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 
 use super::back;
-use super::bolts::{approval_awaited, as_told, change_of, drops, Bolts};
+use super::bolts::{approval_awaited, as_told, drops, Bolts};
 use super::idle::Idle;
 use super::plan::name_in;
 use super::run::{has_no_cloud, pass, Clones, Made, Unmade};
@@ -1882,7 +1882,6 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
         let why = match why {
             Some((_, why)) => why.clone(),
-            None if bolt.is_some_and(|bolt| bolt.held) => "its bolt is held".to_owned(),
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -1906,11 +1905,6 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
             let head = place.head_commit.as_deref();
             of_bolt(&approval_awaited(host, bolt, head));
         }
-    }
-    let held = |bolt: &&Bolt| bolt.is_open() && bolt.held;
-    for bolt in standing.plan.bolts.iter().filter(held) {
-        let words = "it is held, so nothing of it starts or lands until a member releases it";
-        of_bolt(&change_of(bolt, What::Waits).with_words(words));
     }
     if left.is_empty() {
         let mut waiting = standing.proposals.iter();
@@ -3285,7 +3279,7 @@ mod tests {
             let yes = json!({
                 "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
             });
-            let yes = support::signed_by(&support::a_key(), yes);
+            let yes = support::approval_of(&host, yes, &support::a_key()).await;
             support::write(&host, "v1.BoltApproved", yes).await;
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
@@ -3302,23 +3296,6 @@ mod tests {
             Err(Refused::Words(words)) => words,
             outcome => panic!("{outcome:?}"),
         }
-    }
-
-    /// A held bolt whose units have landed is still open: the follow does
-    /// not end done, and names it.
-    #[test]
-    fn a_held_bolt_whose_units_have_landed() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            one_unit(&host).await;
-            world.goes("change--first", &[Step::Lands(A)]);
-            super::super::run::run(&mut host, None).await.unwrap();
-            let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--first");
-            let held = json!({"bolt": id(0xb1), "by": support::PLACE, "at": support::AT});
-            support::write(&host, "v1.BoltHeld", held).await;
-            let words = left(followed(&mut host).await.1);
-            assert!(words.contains("bolt/the-bolt: it is held"), "{words}");
-        });
     }
 
     /// A unit whose work was there already has merged, and says so in one

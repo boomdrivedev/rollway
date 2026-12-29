@@ -296,14 +296,28 @@ Where the cloud gave no head of the drive's ledger just now, the words told befo
 - **WHEN** a member approves a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
 - **THEN** the words told before the touch and the answer each name that time
 
-### Requirement: An act that names no drive and no hash does not count
+### Requirement: Each signed act of the store has one form
 
-`v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so neither SHALL count. Each SHALL be passed over with its reason, that nothing says what its member read, and neither SHALL stop the store.
+A whole answer, a part's answer, a change, a removal, an answer to an elaboration, a unit added, a move of a bolt and an approval of one SHALL each hold `format`, `rollway-act/1`, `act`, `drive`, `read_up_to`, `signers_last_act` and `signature` (`a-signed-act-links-only-what-is-fixed-when-it-is-signed`). A signed act that lacks the form, or whose form does not hold, SHALL not count, and SHALL not stop the store.
 
-#### Scenario: A copied answer to an elaboration and a copied unit
+#### Scenario: A copy of each act
 
-- **WHEN** the store's log holds a copy of a member's signed `v1.ElaborationAnswered` of a waiting elaboration, and one of their signed `v1.UnitAdded` in an open bolt
-- **THEN** each is passed over under `act-not-counted` with that reason, the elaboration waits, the plan holds no such unit, and the store goes on
+- **WHEN** a member's signed unit, move, answer to an elaboration and approval each count, and the store's log then holds a copy of each
+- **THEN** each copy is passed over under `act-not-counted`, since the member has acted since, and the member's next act counts
+
+#### Scenario: An act of no form
+
+- **WHEN** a member signs a unit added, a move, an answer to an elaboration or an approval that names no form
+- **THEN** it is passed over under `act-not-counted`
+
+### Requirement: An act names what its member read by its hash
+
+A unit added and a move of a bolt SHALL name the bolt by `bolt_hash`, and an answer to an elaboration SHALL name it by `elaboration_hash`. An approval SHALL name its head by `artifact`, the commit's id, which is its hash. The rules SHALL make each hash, for the command line and for the module alike, and an act that names another SHALL not count.
+
+#### Scenario: A move by an agent
+
+- **WHEN** an agent moves a bolt by its place, with `signature` and `signers_last_act` null, and names the bolt by its hash
+- **THEN** the rules take it, and refuse the same move that names another hash
 
 ### Requirement: A key counts for the acts of its time
 

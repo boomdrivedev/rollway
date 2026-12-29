@@ -182,7 +182,7 @@ fn host(act: &PassedOver, client: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::{Bolt, BoltState};
+    use rollway_rules::{Bolt, BoltState, Policy};
 
     use super::*;
     use crate::sign::soft::{Made, SoftKey};
@@ -201,8 +201,7 @@ mod tests {
                 name: "a-drive-plans-in-rollway".into(),
                 goal: "The drive plans in Rollway.".into(),
                 state: BoltState::Open,
-                held: true,
-                policy: None,
+                policy: Some(Policy::Manual),
                 approvals: Vec::new(),
                 came_back: false,
             }],
@@ -210,14 +209,17 @@ mod tests {
         }
     }
 
-    /// The second hold of the bolt `0b…b1`, by the member `m2`, taken on
+    /// The second policy of the bolt `0b…b1`, by the member `m2`, taken on
     /// another host.
-    fn a_hold() -> PassedOver {
+    fn a_policy() -> PassedOver {
         PassedOver {
             number: 4,
-            event: "v1.BoltHeld".into(),
-            rule: "bolt-held".into(),
-            words: format!("bolt {} (a-drive-plans-in-rollway) is held", id(0xb1)),
+            event: "v1.BoltPolicySet".into(),
+            rule: "bolt-manual".into(),
+            words: format!(
+                "bolt {} (a-drive-plans-in-rollway) is manual, and a manual bolt keeps its policy",
+                id(0xb1)
+            ),
             client: OTHER.into(),
             bolt: Some(id(0xb1)),
             member: Some("m2".into()),
@@ -230,12 +232,12 @@ mod tests {
     /// its JSON with the bolt's id, marked as no act of this host.
     #[test]
     fn an_act_by_a_member_on_another_host() {
-        let act = a_hold();
+        let act = a_policy();
         assert_eq!(
             lines(&act, Some(&plan()), THIS),
             format!(
-                "  4   v1.BoltHeld   bolt a-drive-plans-in-rollway   by member m2   on host {OTHER}\n\
-                 \x20     bolt-held: bolt {} (a-drive-plans-in-rollway) is held\n",
+                "  4   v1.BoltPolicySet   bolt a-drive-plans-in-rollway   by member m2   on host {OTHER}\n\
+                 \x20     bolt-manual: bolt {} (a-drive-plans-in-rollway) is manual, and a manual bolt keeps its policy\n",
                 id(0xb1)
             )
         );
@@ -243,7 +245,7 @@ mod tests {
             act_json(&act, THIS),
             json!({
                 "number": 4,
-                "event": "v1.BoltHeld",
+                "event": "v1.BoltPolicySet",
                 "proposal": null,
                 "bolt": id(0xb1),
                 "unit": null,
@@ -252,7 +254,7 @@ mod tests {
                 "key": null,
                 "client": OTHER,
                 "this_host": false,
-                "rule": "bolt-held",
+                "rule": "bolt-manual",
                 "words": act.words,
             })
         );
@@ -376,11 +378,11 @@ mod tests {
     fn an_act_on_a_bolt_the_plan_does_not_hold() {
         let act = PassedOver {
             bolt: Some(id(0xb9)),
-            ..a_hold()
+            ..a_policy()
         };
         assert!(
             lines(&act, Some(&plan()), THIS)
-                .contains(&format!("v1.BoltHeld   bolt {}   by", id(0xb9))),
+                .contains(&format!("v1.BoltPolicySet   bolt {}   by", id(0xb9))),
             "{}",
             lines(&act, Some(&plan()), THIS)
         );
@@ -391,11 +393,11 @@ mod tests {
     /// text and an empty list.
     #[test]
     fn a_section() {
-        let first = a_hold();
+        let first = a_policy();
         let second = PassedOver {
             number: 7,
             client: THIS.into(),
-            ..a_hold()
+            ..a_policy()
         };
         let drawn = section([&first, &second], Some(&plan()), THIS);
         assert_eq!(

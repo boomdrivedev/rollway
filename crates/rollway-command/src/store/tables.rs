@@ -41,7 +41,6 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("name"))
             .column(Column::text("goal"))
             .column(Column::text("state"))
-            .column(Column::boolean("held"))
             .column(Column::boolean("came_back"))
             .column(Column::integer("line").nullable())
             .column(Column::text("proposal").nullable())
@@ -406,7 +405,6 @@ const SHAPES: [Shape; 15] = [
             "name",
             "goal",
             "state",
-            "held",
             "line",
             "policy",
             "came_back",
@@ -583,7 +581,6 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 text(&bolt.name),
                 text(&bolt.goal),
                 word(&bolt.state),
-                boolean(bolt.held),
                 lines
                     .get(bolt.bolt.as_str())
                     .map_or(SqlValue::Null, |index| {
@@ -928,7 +925,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT bolt, repository, name, goal, state, held, line, policy, came_back FROM bolts ORDER BY bolt",
+        "SELECT bolt, repository, name, goal, state, line, policy, came_back FROM bolts ORDER BY bolt",
     )? {
         let id = text_of(table, &row, "bolt")?;
         let policy = match optional_of(table, &row, "policy")? {
@@ -940,7 +937,6 @@ pub fn standing<E: Display>(
             name: text_of(table, &row, "name")?,
             goal: text_of(table, &row, "goal")?,
             state: word_of::<BoltState>(table, &row, "state")?,
-            held: boolean_of(table, &row, "held")?,
             policy,
             approvals: approvals.remove(&id).unwrap_or_default(),
             came_back: boolean_of(table, &row, "came_back")?,
@@ -1543,7 +1539,7 @@ pub(crate) mod tests {
         self,
         tests::{build, folders},
     };
-    use crate::store::{materialize, query, spoken, MAKERS, SPOKEN};
+    use crate::store::{materialize, query, spoken, SPOKEN};
 
     /// The client id of another host's copy of the drive's store.
     pub(crate) const OTHER: &str = "9f86d081884c7d659a2feaa0c55ad015";
@@ -1709,23 +1705,45 @@ pub(crate) mod tests {
 
     /// `args` of the event `name` with each field of the form `rollway-act/1`
     /// that a test leaves out, as one who read the `read` events that leave
-    /// `standing` makes them. A proposal or a part that `standing` does not
-    /// hold gets a hash that no proposal has.
+    /// `standing` makes them. What `standing` does not hold gets a hash that
+    /// nothing has, and a yes to an elaboration starts some digest.
     pub(crate) fn as_made(standing: &Standing, read: u64, name: &str, mut args: Value) -> Value {
-        const ACTS: [&str; 3] = [
+        const ACTS: [&str; 7] = [
             "ProposalChanged",
             "ProposalAnswered",
             "ProposalPartAnswered",
+            "ElaborationAnswered",
+            "UnitAdded",
+            "BoltMoved",
+            "BoltApproved",
         ];
-        use rollway_rules::signed::{part_hash, proposal_hash};
+        use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
         let act = name.trim_start_matches("v1.");
         if !ACTS.contains(&act) || args.get("format").is_some() {
             return args;
         }
         let none = "0".repeat(64);
-        let proposal = args["proposal"].as_str().unwrap_or_default().to_owned();
-        let hash = proposal_hash(standing, &proposal);
-        args["proposal_hash"] = json!(hash.as_deref().unwrap_or(&none));
+        let named = |pointer: &str| {
+            let id = args.pointer(pointer).and_then(Value::as_str);
+            id.unwrap_or_default().to_owned()
+        };
+        let proposal = named("/proposal");
+        let (field, hash) = match act {
+            "ElaborationAnswered" => {
+                let hash = elaboration_hash(standing, &named("/elaboration"));
+                ("elaboration_hash", hash)
+            }
+            "UnitAdded" => ("bolt_hash", standing.bolt_hash(&named("/unit/bolt"))),
+            "BoltMoved" => ("bolt_hash", standing.bolt_hash(&named("/bolt"))),
+            _ => ("proposal_hash", proposal_hash(standing, &proposal)),
+        };
+        if act != "BoltApproved" {
+            args[field] = json!(hash.as_deref().unwrap_or(&none));
+        }
+        if act == "ElaborationAnswered" && args.get("starts").is_none() {
+            let starts = (args["answer"] == "approved").then(|| "5".repeat(64));
+            args["starts"] = json!(starts);
+        }
         if act == "ProposalPartAnswered" {
             let hash = part_hash(standing, &proposal, args["owner"].as_str());
             args["part_hash"] = json!(hash.as_deref().unwrap_or(&none));
@@ -1758,15 +1776,15 @@ pub(crate) mod tests {
     fn a_commit_of_another_version() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let hold = json!({"bolt": id(1), "by": "member-7f3a", "at": AT});
+            let policy = json!({"bolt": id(1), "policy": "manual", "by": "member-7f3a", "at": AT});
             let answer = store
                 .commit(vec![
-                    input("v1.BoltHeld", hold.clone()),
-                    EventInput::raw("v3.BoltHeld", hold),
+                    input("v1.BoltPolicySet", policy.clone()),
+                    EventInput::raw("v3.BoltPolicySet", policy),
                 ])
                 .await;
             let words = answer.expect_err("the commit was taken").to_string();
-            for named in ["rollway_local", "v3.BoltHeld", "the cloud speaks"] {
+            for named in ["rollway_local", "v3.BoltPolicySet", "the cloud speaks"] {
                 assert!(words.contains(named), "{named}: {words}");
             }
             assert_eq!(logged(&store), Vec::<String>::new());
@@ -1775,9 +1793,8 @@ pub(crate) mod tests {
         });
     }
 
-    /// The store speaks version 1, and a bolt's hold and its release each name
-    /// their maker by `by`, as the cloud names them; no other event names a
-    /// maker.
+    /// The store speaks version 1, and names no event whose maker its commit
+    /// checks.
     #[test]
     fn the_makers_of_the_stores_events() {
         let spoken = spoken();
@@ -1785,11 +1802,7 @@ pub(crate) mod tests {
             assert!(spoken.names.contains(name), "{name}");
         }
         assert_eq!(SPOKEN, [1]);
-        assert_eq!(
-            spoken.makers,
-            [("v1.BoltHeld", "by"), ("v1.BoltReleased", "by")]
-        );
-        assert_eq!(spoken.makers, MAKERS);
+        assert_eq!(spoken.makers, []);
     }
 
     /// Each version that the store speaks is one that the pinned published
@@ -2571,7 +2584,6 @@ pub(crate) mod tests {
             assert_eq!(bolts[0]["bolt"], json!(bolt));
             assert_eq!(bolts[0]["state"], "open");
             assert_eq!(bolts[0]["line"], 0);
-            assert_eq!(bolts[0]["held"], 0);
             assert_eq!(bolts[0]["proposal"], json!(proposal));
             let units = rows(&store, "units");
             assert_eq!(units.len(), 2, "{units:?}");
@@ -2832,8 +2844,8 @@ pub(crate) mod tests {
                     }),
                 ),
                 (
-                    "v1.BoltHeld",
-                    json!({"bolt": base, "by": "member-7f3a", "at": AT}),
+                    "v1.BoltPolicySet",
+                    json!({"bolt": base, "policy": "manual", "by": "member-7f3a", "at": AT}),
                 ),
             ]);
             for (name, args) in &events {
@@ -2848,7 +2860,8 @@ pub(crate) mod tests {
             let units = standing.plan.units.iter();
             let units: Vec<_> = units.map(|unit| unit.id.as_str()).collect();
             assert_eq!(units, [merged.as_str(), stays.as_str()]);
-            assert!(standing.plan.bolt(&base).unwrap().held);
+            let policy = standing.plan.bolt(&base).unwrap().policy;
+            assert_eq!(policy, Some(Policy::Manual));
             assert!(standing.plan.bolt(&other).is_none());
             let over = passed(&store);
             let over: Vec<_> = over
@@ -2868,10 +2881,10 @@ pub(crate) mod tests {
         });
     }
 
-    /// An open bolt held by a member on one host and again by a member on
-    /// another, and a waiting proposal changed by a change numbered 1 on
-    /// each host, each signed: `passed_over` holds the second hold under
-    /// `bolt-held`, with its bolt, its member and no place, and the second
+    /// An open bolt set manual by a member on one host and again by a member
+    /// on another, and a waiting proposal changed by a change numbered 1 on
+    /// each host, each signed: `passed_over` holds the second policy under
+    /// `bolt-manual`, with its bolt, its member and no place, and the second
     /// change under `change-out-of-order`, with its proposal, its signature
     /// and no place, each with the client id of the copy that committed it.
     #[test]
@@ -2895,7 +2908,7 @@ pub(crate) mod tests {
             committed(&store, "v1.ProposalAnswered", answer).await;
             let next = proposal_made(&waiting, &id(0xb2), &[unit(&second, &id(0xb2), "two", &[])]);
             committed(&store, "v1.ProposalMade", next).await;
-            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
+            let policy = |by: &str| json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
             let change = |points: u32| {
                 json!({
                     "proposal": waiting,
@@ -2906,10 +2919,10 @@ pub(crate) mod tests {
                     "at": AT,
                 })
             };
-            committed(&store, "v1.BoltHeld", hold("m1")).await;
+            committed(&store, "v1.BoltPolicySet", policy("m1")).await;
             let store = on_host(&kit, store, OTHER).await;
             committed(&store, "v1.ProposalChanged", change(5)).await;
-            committed(&store, "v1.BoltHeld", hold("m2")).await;
+            committed(&store, "v1.BoltPolicySet", policy("m2")).await;
             let store = on_host(&kit, store, &this).await;
             committed(&store, "v1.ProposalChanged", change(8)).await;
 
@@ -2919,8 +2932,8 @@ pub(crate) mod tests {
                 over[0],
                 PassedOver {
                     number: 6,
-                    event: "v1.BoltHeld".into(),
-                    rule: "bolt-held".into(),
+                    event: "v1.BoltPolicySet".into(),
+                    rule: "bolt-manual".into(),
                     words: over[0].words.clone(),
                     client: OTHER.into(),
                     bolt: Some(bolt.clone()),
@@ -2944,7 +2957,8 @@ pub(crate) mod tests {
             );
             assert!(over[1].words.contains(&waiting), "{}", over[1].words);
             let standing = held(&store);
-            assert!(standing.plan.bolt(&bolt).unwrap().held);
+            let set = standing.plan.bolt(&bolt).unwrap().policy;
+            assert_eq!(set, Some(Policy::Manual));
             assert_eq!(standing.proposal(&waiting).unwrap().changes.len(), 1);
         });
     }

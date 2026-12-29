@@ -43,7 +43,7 @@ fn planned() -> Standing {
         "plan": {
             "bolts": [{
                 "bolt": id(BOLT), "repository": "acme/atlas", "name": "greeting",
-                "goal": "A goal.", "state": "open", "held": false,
+                "goal": "A goal.", "state": "open",
             }],
             "units": [
                 unit(FIRST, "first", &[]),

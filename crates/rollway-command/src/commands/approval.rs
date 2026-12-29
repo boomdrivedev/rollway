@@ -25,6 +25,7 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::Approve;
+use rollway_rules::signed::made;
 use rollway_rules::{judge, Act};
 use serde_json::json;
 
@@ -118,12 +119,14 @@ pub async fn approve(
     )
     .map_err(Refused::Words)?;
     let now = (host.clock)();
-    let args = json!({
+    let own = json!({
         "bolt": bolt.bolt,
         "artifact": artifact,
         "approver": approver,
         "at": moment(now),
     });
+    let maker = head.acts.maker(Some(signer.public_key()));
+    let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let starts = Starts::of(host, (standing, standing), None);
     let words = format!(
@@ -312,6 +315,11 @@ mod tests {
             let args = approved(&host, &bolt).await.unwrap();
             assert_eq!(args["artifact"], HEAD);
             assert_eq!(args["approver"], "member-7f3a");
+            assert_eq!(args["format"], "rollway-act/1");
+            assert_eq!(args["act"], "BoltApproved");
+            assert_eq!(args["drive"], "local");
+            assert_eq!(args["read_up_to"]["number"], 3);
+            assert_eq!(args["signers_last_act"], Value::Null);
             assert_eq!(args["at"], support::NOW);
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(

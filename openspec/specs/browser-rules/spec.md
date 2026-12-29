@@ -11,8 +11,8 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 #### Scenario: The module judges an act
 
-- **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a hold of that bolt
-- **THEN** `judge` gives JSON text whose verdict takes the hold, with the bolt held in the plan that it gives
+- **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a move of that bolt to the head of its line
+- **THEN** `judge` gives JSON text whose verdict takes the move, with the bolt first in the line of the plan that it gives
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
@@ -50,7 +50,7 @@ The JSON text of an act SHALL be an event of version 1 of Rollway's store as its
 
 ### Requirement: The module makes and checks a signed act
 
-The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
+The module SHALL give `made_act`, which makes an act's arguments and the text that its member signs from a standing, the act's own fields and what its maker read, and `check_act`, which checks an act's arguments against the standing and the log before it and gives its hash and its signed text. Each act of the form `rollway-act/1` SHALL be one that both take. Both SHALL be the functions that the command line calls. Neither checks the signature, which `judge_event` does.
 
 #### Scenario: An act made and checked in a JavaScript host
 

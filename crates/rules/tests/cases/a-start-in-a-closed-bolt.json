@@ -7,8 +7,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-workspace-is-seeded",
           "goal": "The the workspace is seeded lands.",
-          "state": "closed",
-          "held": false
+          "state": "closed"
         }
       ],
       "units": [

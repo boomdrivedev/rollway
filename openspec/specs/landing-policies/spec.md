@@ -55,7 +55,7 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 
 ### Requirement: An approver approves one head of a bolt
 
-`rollway approve --bolt <bolt>` SHALL write one signed `v1.BoltApproved` of the bolt, with the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, as its `artifact`, and the member whom the host's copy of the account's ledger holds the signing key for as its `approver`. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
+`rollway approve --bolt <bolt>` SHALL write one signed `v1.BoltApproved` of the form `rollway-act/1`. Its `artifact` SHALL be the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, and its `approver` the member who holds the key in the host's copy of the account's ledger. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
 
 #### Scenario: A manual bolt approved at a head
 

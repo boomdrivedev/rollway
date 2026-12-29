@@ -873,47 +873,150 @@ fn a_yes_to_an_older_reading() {
     assert!(store.standing.proposals[0].waits());
 }
 
-/// A copied unit and a copied answer to an elaboration, each as a member
-/// signed it, are passed over, as each names neither its drive nor what its
-/// member read, and the store goes on: the member's next yes counts.
-#[test]
-fn a_copied_unit_and_a_copied_answer_to_an_elaboration() {
-    let [_, key, _] = keys();
+/// The first bolt in the plan by `key`'s yes, the unit `0xd1` to add to it,
+/// and the elaboration `0xe1` that waits.
+fn with_a_bolt_and_an_elaboration(key: &SoftKey) -> (Store, Value) {
     let mut store = Store::new();
-    let yes = store.yes(1, DRIVE, None, &key);
+    let yes = store.yes(1, DRIVE, None, key);
     assert_eq!(store.takes(YES, &yes), Ok(()));
-    let added = json!({
-        "unit": {
-            "does": "add", "id": id(0xd1), "repository": "acme/site", "bolt": id(0xb1),
-            "name": "added", "kind": "chore", "words": "Add.", "points": 1,
-            "claims": [], "waits": [],
-        },
-        "at": "2026-12-10T10:00:00Z",
-    });
-    let mut unsigned = added.clone();
-    unsigned["signature"] = Value::Null;
-    store.passes_over("v1.UnitAdded", &unsigned, "carries no signature");
-    let mut other = signed(&key, added.clone());
-    other["unit"]["words"] = json!("Add more.");
-    store.passes_over("v1.UnitAdded", &other, "signature does not verify");
-    let copied = signed(&key, added);
-    store.passes_over("v1.UnitAdded", &copied, "no act of the form");
-
     let proposed = json!({
         "elaboration": id(0xe1), "subject": "How a reader is greeted",
         "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
         "kind": "elaboration", "place": null, "at": "2026-12-10T10:05:00Z",
     });
     assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
-    let answer = json!({
-        "elaboration": id(0xe1), "answer": "approved", "notes": "",
-        "at": "2026-12-10T10:10:00Z",
+    let added = json!({
+        "unit": {
+            "id": id(0xd1), "repository": "acme/site", "bolt": id(0xb1),
+            "name": "added", "kind": "chore", "words": "Add.", "points": 1,
+            "claims": [], "waits": [],
+        },
+        "at": "2026-12-10T10:00:00Z",
     });
-    let copied = signed(&key, answer);
-    store.passes_over("v1.ElaborationAnswered", &copied, "no act of the form");
+    (store, added)
+}
 
-    let next = store.yes(2, DRIVE, Some(act_hash(&yes)), &key);
+/// The arguments of the member's act `act` with its own fields `own`, made
+/// where the store stands and signed by `key`.
+fn made_by(store: &Store, key: &SoftKey, act: &str, own: &Value) -> Value {
+    let maker = store.maker(DRIVE, store.last_acts.get(ADA).cloned());
+    let args = made(&store.standing, act, own.clone(), &maker).unwrap();
+    signed(key, args)
+}
+
+/// A member's unit added, bolt moved, answer to an elaboration and approval
+/// each count in the form `rollway-act/1`, each naming the one before it. A
+/// copy of each is passed over, as its member has acted since, and so is one
+/// with no signature, one whose words changed and one of no form.
+#[test]
+fn each_act_of_the_one_form() {
+    let [_, key, _] = keys();
+    let (mut store, added) = with_a_bolt_and_an_elaboration(&key);
+    let moved = json!({
+        "bolt": id(0xb1), "after": null, "place": null, "at": "2026-12-10T10:01:00Z",
+    });
+    let answered = json!({
+        "elaboration": id(0xe1), "answer": "approved", "starts": "5".repeat(64),
+        "notes": "", "at": "2026-12-10T10:10:00Z",
+    });
+    let approved = json!({
+        "bolt": id(0xb1), "artifact": "a".repeat(40), "approver": ADA,
+        "at": "2026-12-10T10:11:00Z",
+    });
+    for (act, own) in [
+        ("UnitAdded", added),
+        ("BoltMoved", moved),
+        ("ElaborationAnswered", answered),
+        ("BoltApproved", approved),
+    ] {
+        let name = format!("v1.{act}");
+        let of_member = made_by(&store, &key, act, &own);
+        let mut other = of_member.clone();
+        other["at"] = json!("2026-12-10T11:00:00Z");
+        store.passes_over(&name, &other, "signature does not verify");
+        let mut of_no_form = made_by(&store, &key, act, &own);
+        of_no_form.as_object_mut().unwrap().remove("format");
+        let of_no_form = signed(&key, of_no_form);
+        store.passes_over(&name, &of_no_form, "of the form rollway-act/1");
+        if act != "BoltMoved" {
+            let mut unsigned = of_member.clone();
+            unsigned["signature"] = Value::Null;
+            store.passes_over(&name, &unsigned, "carries no signature");
+        }
+
+        let of_member = made_by(&store, &key, act, &own);
+        assert_eq!(store.takes(&name, &of_member), Ok(()), "{act}");
+        assert_eq!(store.last_acts[ADA], act_hash(&of_member), "{act}");
+        store.passes_over(&name, &of_member, "its signer's act before it");
+    }
+    assert!(store.standing.plan.unit(&id(0xd1)).is_some());
+    assert!(!store.standing.elaborations[0].waits());
+    assert_eq!(store.standing.plan.bolts[0].approvals.len(), 1);
+
+    let last = store.last_acts.get(ADA).cloned();
+    let next = store.yes(2, DRIVE, last, &key);
     assert_eq!(store.takes(YES, &next), Ok(()));
+}
+
+/// An agent moves a bolt by its place, with no signature and no act before
+/// it, and names the bolt by its hash too.
+#[test]
+fn a_bolt_moved_by_an_agent() {
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let own = json!({
+        "bolt": id(0xb1), "after": null, "place": "0af7651916cd43dd8448eb211c80319c",
+        "at": "2026-12-10T10:01:00Z",
+    });
+    let args = made(&store.standing, "BoltMoved", own, &store.maker(DRIVE, None)).unwrap();
+    assert_eq!(args["signature"], Value::Null);
+    assert_eq!(args["signers_last_act"], Value::Null);
+    assert_eq!(
+        args["bolt_hash"],
+        json!(store.standing.bolt_hash(&id(0xb1)))
+    );
+    let mut another = args.clone();
+    another["bolt_hash"] = json!("0".repeat(64));
+    let refused = store.takes("v1.BoltMoved", &another).unwrap_err();
+    assert_eq!(refused.0, Rule::WorkChangedSince, "{}", refused.1);
+    assert_eq!(store.takes("v1.BoltMoved", &args), Ok(()));
+}
+
+/// A yes to an elaboration counts only where it says what it starts, a send
+/// back and a drop only where they say nothing, and each only over the
+/// elaboration as it stands.
+#[test]
+fn what_an_answer_to_an_elaboration_starts() {
+    const ANSWERED: &str = "v1.ElaborationAnswered";
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let own = |answer: &str, starts: Value| {
+        json!({
+            "elaboration": id(0xe1), "answer": answer, "starts": starts, "notes": "",
+            "at": "2026-12-10T10:10:00Z",
+        })
+    };
+    let digest = json!("5".repeat(64));
+    for (answer, starts, why) in [
+        ("approved", Value::Null, "does not name what it starts"),
+        ("sent-back", digest.clone(), "it starts nothing"),
+        ("dropped", digest.clone(), "it starts nothing"),
+    ] {
+        let args = made_by(&store, &key, "ElaborationAnswered", &own(answer, starts));
+        store.passes_over(ANSWERED, &args, why);
+    }
+    for (answer, starts) in [
+        ("approved", digest),
+        ("sent-back", Value::Null),
+        ("dropped", Value::Null),
+    ] {
+        let mut args = made_by(&store, &key, "ElaborationAnswered", &own(answer, starts));
+        args["elaboration_hash"] = json!("0".repeat(64));
+        store.passes_over(ANSWERED, &signed(&key, args), "is not as the maker");
+    }
+    let sent_back = own("sent-back", Value::Null);
+    let sent_back = made_by(&store, &key, "ElaborationAnswered", &sent_back);
+    assert_eq!(store.takes(ANSWERED, &sent_back), Ok(()));
 }
 
 /// A removal drops a unit only by the signature of a member over that act in
@@ -961,7 +1064,7 @@ fn an_approval_in_anothers_name() {
         "bolt": id(0xb1), "artifact": "a".repeat(40), "approver": SAM,
         "at": "2026-12-10T10:00:00Z",
     });
-    let args = signed(&key, approval);
+    let args = made_by(&store, &key, "BoltApproved", &approval);
     store.passes_over("v1.BoltApproved", &args, "names mbr-sam as its approver");
 }
 

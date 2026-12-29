@@ -1,8 +1,11 @@
 {
   "about": [
-    "One table of what a yes starts, for whoever makes the digest that `starts` holds: the page, the drive, its broker and Rollway (every-answer-to-a-decision-is-a-signed-claim@3a06b4d8f493). Copy it byte for byte.",
+    "One table of what a yes starts and of what a member read of an elaboration, for whoever makes the digest that `starts` or `elaboration_hash` holds: the page, the drive, its broker and Rollway (every-answer-to-a-decision-is-a-signed-claim@3a06b4d8f493). Copy it byte for byte.",
     "`starts`: `started` is the object that is hashed, with no other key. `text` is its RFC 8785 canonical JSON, and `digest` the hex SHA-256 of that text in UTF-8.",
-    "`intents` stands in the order of the elaboration's own event, also where it holds one. Nobody sorts it, and another order is another digest."
+    "`intents` stands in the order of the elaboration's own event, also where it holds one. Nobody sorts it, and another order is another digest.",
+    "A card whose questions the member left empty has `questions`, and `answers` as an empty object. Both are left out only where the card had none.",
+    "`note` is what the member wrote to the agent with their yes, as they wrote it. It is left out only where they wrote nothing.",
+    "`elaborations`: `read` is the object that `elaboration_hash` hashes, with no other key, and `text` and `digest` are made of it the same way. Its `kind` has no version, as the elaboration's own event names it."
   ],
   "starts": [
     {
@@ -35,6 +38,48 @@
       },
       "text": "{\"answers\":{\"who\":{\"options\":[\"second-person\"]}},\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\",\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"boomdrive/ruling@7\",\"questions\":\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\",\"repository\":\"acme/shop\",\"subject\":\"Who checks a refund\"}",
       "digest": "378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957"
+    },
+    {
+      "case": "a card whose questions were all left empty",
+      "started": {
+        "answers": {},
+        "intents": ["refunds-reach-the-buyer@51f7d3e8a2c6"],
+        "kind": "boomdrive/ruling@7",
+        "questions": "3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877",
+        "repository": "acme/shop",
+        "subject": "Who checks a refund"
+      },
+      "text": "{\"answers\":{},\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\"],\"kind\":\"boomdrive/ruling@7\",\"questions\":\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\",\"repository\":\"acme/shop\",\"subject\":\"Who checks a refund\"}",
+      "digest": "4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4"
+    },
+    {
+      "case": "a yes with a note, and a card with no question",
+      "started": {
+        "intents": ["the-shop-has-one-rule-on-phone-orders@9e02c4b7d1f3"],
+        "kind": "boomdrive/ruling@7",
+        "note": "Tell the baker first.",
+        "repository": "acme/shop",
+        "subject": "Orders by phone"
+      },
+      "text": "{\"intents\":[\"the-shop-has-one-rule-on-phone-orders@9e02c4b7d1f3\"],\"kind\":\"boomdrive/ruling@7\",\"note\":\"Tell the baker first.\",\"repository\":\"acme/shop\",\"subject\":\"Orders by phone\"}",
+      "digest": "b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090"
+    }
+  ],
+  "elaborations": [
+    {
+      "case": "two intents, in the order of the event",
+      "read": {
+        "elaboration": "0c5e7a1b2d3f4a5b6c7d8e9f00112233",
+        "format": "rollway-elaboration/1",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "subject": "Who checks a refund"
+      },
+      "text": "{\"elaboration\":\"0c5e7a1b2d3f4a5b6c7d8e9f00112233\",\"format\":\"rollway-elaboration/1\",\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\",\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"ruling\",\"subject\":\"Who checks a refund\"}",
+      "digest": "6f66cf9297a65b1b0a5a4f30fe71794b40e629956b7429b6b80664e4ab08bc55"
     }
   ]
 }

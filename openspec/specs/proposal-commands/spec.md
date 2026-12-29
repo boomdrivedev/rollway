@@ -167,7 +167,7 @@ The sheet's JSON SHALL give as `bolt_changes` and `unit_changes` what the rules'
 
 ### Requirement: A sheet says what goes to main by itself
 
-A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
+A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of each other bolt, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
 
 #### Scenario: A new bolt and a unit with no bolt
 

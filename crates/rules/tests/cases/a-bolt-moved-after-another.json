@@ -7,32 +7,28 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-first",
           "goal": "The a first lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "b-second",
           "goal": "The b second lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/rollway",
           "name": "c-third",
           "goal": "The c third lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000004",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [],
@@ -50,11 +46,20 @@
   "act": {
     "name": "v1.BoltMoved",
     "args": {
+      "format": "rollway-act/1",
+      "act": "BoltMoved",
+      "drive": "local",
       "bolt": "b0000000000000000000000000000003",
+      "bolt_hash": "169e58de08a7c331b425b576c18a55f1142c2aa4731d6e4e93499652068069d1",
       "after": "b0000000000000000000000000000001",
       "place": null,
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
-      "at": "2026-12-11T09:00:00Z"
+      "at": "2026-12-11T09:00:00Z",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null
     }
   }
 }

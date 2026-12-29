@@ -21,7 +21,7 @@ pub use drive_store::DriveStore;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use livestore_schema::{Event as _, SqlValue};
+use livestore_schema::SqlValue;
 use serde_json::Value;
 use weir_resident::check::{Fields, Spoken};
 use weir_resident::store::OpenStore;
@@ -35,21 +35,17 @@ pub const STORE: &str = "rollway";
 /// (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format).
 pub const SPOKEN: &[u32] = events::VERSIONS;
 
-/// Each event that names its maker, by its generated name, with the field
-/// that names it, as the cloud names them for Rollway's store: a bolt's hold
-/// and its release, each by `by`. The cloud names no maker of any other event
-/// (an-event-that-names-its-maker-is-pushed-by-its-maker).
-pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltReleased::NAME, "by")];
-
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would
-/// refuse: the name of each event, the generated builder of a checker, and [`MAKERS`]
+/// refuse: the name of each event, the generated builder of a checker, and no event that
+/// names its maker: a host pushes none, and the cloud's own methods write a
+/// retry that names its member
 /// (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
         names: events::NAMES,
         checker: events::checker,
-        makers: MAKERS,
+        makers: &[],
     }
 }
 

@@ -717,7 +717,6 @@ mod tests {
                     name: "a-member-signs".to_owned(),
                     goal: "A member signs each answer.".to_owned(),
                     state: BoltState::Open,
-                    held: false,
                     policy: None,
                     approvals: Vec::new(),
                     came_back: false,

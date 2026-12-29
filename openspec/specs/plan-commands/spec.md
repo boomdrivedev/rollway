@@ -39,12 +39,12 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives each repository's line of open bolts
 
-`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, whether it is held, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
+`rollway plan` SHALL give, for each repository of the plan, its open bolts in the order of its line, each with its name, its goal, its policy, and each of its units with its name, its kind, its points, its state and the units that it waits for, by name. A policy SHALL be `auto`, `manual`, or the branch's where none is set, with its newest approval's artifact and each approver of it. It SHALL give each unit of the repository with no bolt that is queued or started.
 
 #### Scenario: Two open bolts and a chore
 
-- **WHEN** a repository's line holds the open bolts A and B in that order, B held, and a unit of the repository with no bolt is queued
-- **THEN** the plan gives A, then B marked held, each with its units, and the unit with no bolt under the repository's units with no bolt
+- **WHEN** a repository's line holds the open bolts A and B in that order, and a unit of the repository with no bolt is queued
+- **THEN** the plan gives A, then B, each with its units, and the unit with no bolt under the repository's units with no bolt
 
 #### Scenario: A manual bolt approved at its head
 
@@ -148,10 +148,10 @@ On a drive with no cloud, `rollway show` given a started unit SHALL give what it
 
 Where a read gives an act that the store passed over, it SHALL give, in the store's order, the event's number and name, the proposal, bolt and unit that it is on, who took it, the client id of the copy that took it and whether that copy is this host's own, the rule and its words, as text and as `passed_over` of its JSON. Who took it SHALL be the place, the member, or the SHA-256 fingerprint of the key that the signature carries, as the event gives them.
 
-#### Scenario: A hold passed over that another host took
+#### Scenario: A policy passed over that another host took
 
-- **WHEN** `rollway plan` is run, and then `rollway --json plan`, on a store whose order holds two `v1.BoltHeld` of one open bolt, the second by the member `m2`, committed by another host's copy
-- **THEN** the text gives the second hold's number, `v1.BoltHeld`, the bolt by its name, the member `m2`, the other copy's client id, `bolt-held` and its words, and the JSON's `passed_over` gives the same, marked as no act of this host
+- **WHEN** `rollway plan` is run, and then `rollway --json plan`, on a store whose order holds two `v1.BoltPolicySet` of `manual` of one open bolt, the second by the member `m2`, committed by another host's copy
+- **THEN** the text gives the second policy's number, `v1.BoltPolicySet`, the bolt by its name, the member `m2`, the other copy's client id, `bolt-manual` and its words, and the JSON's `passed_over` gives the same, marked as no act of this host
 
 #### Scenario: A signed act passed over names its key
 
@@ -171,10 +171,10 @@ Where the store holds an act that cannot be judged, the text that a command answ
 
 `rollway plan` SHALL give, after the repositories, each act that the store passed over that is on no proposal: each event but a proposal's making, change, answer, parts set and part's answer, in the store's order. It SHALL name each bolt and unit by its name where the plan holds it, else by its id. Where the store passed over no such act, it SHALL give none, and its JSON's `passed_over` SHALL be empty.
 
-#### Scenario: A hold and a proposal passed over
+#### Scenario: A policy and a proposal passed over
 
-- **WHEN** the store passed over a `v1.BoltHeld` of an open bolt and a `v1.ProposalMade`, and the plan is read
-- **THEN** the plan gives the hold among its acts passed over, naming the bolt by its name, and gives nothing of the proposal
+- **WHEN** the store passed over a `v1.BoltPolicySet` of an open bolt and a `v1.ProposalMade`, and the plan is read
+- **THEN** the plan gives the policy among its acts passed over, naming the bolt by its name, and gives nothing of the proposal
 
 #### Scenario: No act passed over
 
@@ -348,12 +348,12 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 #### Scenario: Work that a run would not start
 
-- **WHEN** no run is at work, and the plan holds one queued unit, in a held bolt, and the store passed over another unit's yes
+- **WHEN** no run is at work, and the store passed over the yes of the one unit that is proposed
 - **THEN** the plan gives no such line, and `with_turn` is 0
 
 ### Requirement: Work waits for a run where a run would take it further
 
-A queued unit whose turn has come SHALL count as a unit that waits for a run, and so SHALL a started unit. A bolt that is not held SHALL count where its units have ended and its merge lacks no approval.
+A queued unit whose turn has come SHALL count as a unit that waits for a run, and so SHALL a started unit. A bolt SHALL count where its units have ended and its merge lacks no approval.
 
 #### Scenario: A bolt whose units have landed
 

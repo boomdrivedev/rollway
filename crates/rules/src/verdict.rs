@@ -75,10 +75,6 @@ pub enum Rule {
     BoltNotOpen,
     /// A unit in, or a move to or after, a bolt of another repository.
     BoltOfAnotherRepository,
-    /// A hold or a close of a held bolt.
-    BoltHeld,
-    /// A release of a bolt that is not held.
-    BoltNotHeld,
     /// A close or a removal of a bolt with a started unit.
     BoltHasWork,
     /// A bolt moved after itself.
@@ -106,7 +102,8 @@ pub enum Rule {
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
     DependentsDiffer,
-    /// A removal of work that changed after its maker read it.
+    /// A removal of work, a move of a bolt or a unit added to one, where the
+    /// work or the bolt changed after the act's maker read it.
     WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
@@ -135,6 +132,8 @@ pub enum Rule {
     ElaborationUnknown,
     /// An answer to a next elaboration that does not wait.
     ElaborationNotWaiting,
+    /// An answer to a next elaboration that is not as its maker read it.
+    ElaborationChangedSince,
     /// A policy of a bolt whose policy is manual, which keeps it
     /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
     BoltManual,
@@ -165,7 +164,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 48] = [
+    pub const ALL: [Rule; 47] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -179,8 +178,6 @@ impl Rule {
         Rule::BoltExists,
         Rule::BoltNotOpen,
         Rule::BoltOfAnotherRepository,
-        Rule::BoltHeld,
-        Rule::BoltNotHeld,
         Rule::BoltHasWork,
         Rule::LineAfterItself,
         Rule::UnitExists,
@@ -205,6 +202,7 @@ impl Rule {
         Rule::IntentWaits,
         Rule::ElaborationUnknown,
         Rule::ElaborationNotWaiting,
+        Rule::ElaborationChangedSince,
         Rule::BoltManual,
         Rule::PolicyUnchanged,
         Rule::BoltAuto,

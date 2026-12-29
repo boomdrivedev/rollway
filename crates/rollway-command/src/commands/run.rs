@@ -1126,7 +1126,6 @@ pub(super) mod tests {
             name: name.into(),
             goal: format!("The goal of {name}."),
             state: BoltState::Open,
-            held: false,
             policy: None,
             approvals: Vec::new(),
             came_back: false,
@@ -1880,19 +1879,6 @@ mod pass {
             run(&mut host, None).await.unwrap();
             let asked = ["launches 0", "clone", "launch first", "launches 5"];
             assert_eq!(flume.asked(), asked);
-        });
-    }
-
-    #[test]
-    fn a_held_bolt() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, flume) = host(&kit);
-            one_unit(&host).await;
-            let hold = json!({"bolt": id(0xb1), "by": "mbr-ada", "at": support::AT});
-            write(&host, "v1.BoltHeld", hold).await;
-            flume.holds(0, 5, &[]);
-            run(&mut host, None).await.unwrap();
-            assert_eq!(flume.asked(), ["launches 0"]);
         });
     }
 

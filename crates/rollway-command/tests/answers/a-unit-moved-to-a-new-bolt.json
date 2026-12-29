@@ -33,16 +33,14 @@
           "repository": "boomdrivedev/rollway",
           "name": "a-member-signs",
           "goal": "A member signs each answer.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "each-key-is-known",
           "goal": "Each key is known.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

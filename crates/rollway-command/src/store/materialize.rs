@@ -74,12 +74,9 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ProposalAnswered, _>(judging(&by))
         .materialize::<v1::UnitAdded, _>(judging(&by))
         .materialize::<v1::BoltMoved, _>(judging(&by))
-        .materialize::<v1::BoltHeld, _>(judging(&by))
-        .materialize::<v1::BoltReleased, _>(judging(&by))
         .materialize::<v1::BoltClosed, _>(judging(&by))
         .materialize::<v1::UnitStarted, _>(judging(&by))
         .materialize::<v1::UnitMerged, _>(judging(&by))
-        .materialize::<v1::UnitDropped, _>(judging(&by))
         .materialize::<v1::ElaborationProposed, _>(judging(&by))
         .materialize::<v1::ElaborationAnswered, _>(judging(&by))
         .materialize::<v1::BoltPolicySet, _>(judging(&by))
@@ -322,14 +319,12 @@ fn named_at(name: &str) -> Option<Named> {
             SIGNATURE,
         ],
         v1::BoltMoved::NAME => [None, BOLT, None, PLACE, None, SIGNATURE],
-        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v1::BoltPolicySet::NAME => {
-            [None, BOLT, None, None, BY, None]
-        }
+        v1::BoltPolicySet::NAME => [None, BOLT, None, None, BY, None],
         v1::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
         v1::BoltClosed::NAME | v1::BoltOwnerSet::NAME | v1::BoltOwnerRemoved::NAME => {
             [None, BOLT, None, None, None, None]
         }
-        v1::UnitStarted::NAME | v1::UnitDropped::NAME => [None, None, UNIT, PLACE, None, None],
+        v1::UnitStarted::NAME => [None, None, UNIT, PLACE, None, None],
         v1::UnitMerged::NAME => [None, None, UNIT, None, None, None],
         v1::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
@@ -645,11 +640,7 @@ fn event_columns(
                 ],
             )]
         }
-        Act::MoveBolt(_)
-        | Act::HoldBolt(_)
-        | Act::ReleaseBolt(_)
-        | Act::DropUnit(_)
-        | Act::Remove(_) => Vec::new(),
+        Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
     }
 }
 

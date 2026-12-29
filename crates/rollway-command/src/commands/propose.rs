@@ -423,8 +423,8 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
-            support::write(&host, "v1.BoltHeld", hold).await;
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": "member-7f3a", "at": AT});
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             let answer = propose(&mut host, Some(PLACE), None).await.unwrap();
             let made = answer.json["proposal"].as_str().unwrap().to_owned();
             let columns = host

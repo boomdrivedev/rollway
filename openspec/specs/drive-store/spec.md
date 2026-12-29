@@ -85,19 +85,19 @@ Rollway SHALL write `v1.BoltMergeRequested` before it asks flume for a bolt's me
 - **WHEN** the merge of a bolt is asked for, the ask is taken back, and the merge is asked for again
 - **THEN** the store gains `v1.BoltMergeRequested` numbered 1, `v1.BoltMergeCancelRequested` numbered 1 and `v1.BoltMergeRequested` numbered 2, and the plan is as before
 
-### Requirement: The store speaks version 1, and a bolt's hold and release name their maker
+### Requirement: The store speaks version 1, and names the maker of no event
 
-Rollway SHALL open each store speaking version 1, which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event that the version does not have, naming the store and the event, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking version 1, which `marks.json` of the pinned copy marks stable, and naming the maker of no event, since a host pushes none that the cloud holds to its maker. The store SHALL refuse a commit that holds an event that the version does not have, naming the store and the event, and SHALL hold nothing of that commit.
 
 #### Scenario: A commit of an event that the version does not have
 
-- **WHEN** the store `rollway_local` is given `v1.BoltHeld` and `v3.BoltHeld` in one commit
-- **THEN** the commit is refused naming `rollway_local` and `v3.BoltHeld`, as a name that the cloud does not speak, and the store holds neither event
+- **WHEN** the store `rollway_local` is given `v1.BoltPolicySet` and `v3.BoltPolicySet` in one commit
+- **THEN** the commit is refused naming `rollway_local` and `v3.BoltPolicySet`, as a name that the cloud does not speak, and the store holds neither event
 
 #### Scenario: The makers of the store's events
 
 - **WHEN** the makers that Rollway gives at the opening of its store are read
-- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker
+- **THEN** there is none
 
 #### Scenario: A policy and an approval in one commit
 
@@ -580,8 +580,8 @@ Where Rollway's rules refuse an event's act against what the events before it in
 
 #### Scenario: What an event passed over names
 
-- **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
-- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
+- **WHEN** the store's order holds two `v1.BoltPolicySet` of `manual` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
+- **THEN** `passed_over` holds the second policy under `bolt-manual`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
 #### Scenario: A wait on a merge into another open bolt, from an older build
 

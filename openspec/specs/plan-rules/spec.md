@@ -16,8 +16,8 @@ Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting 
 
 #### Scenario: A taken act gives what it leaves
 
-- **WHEN** a hold of an open bolt that is not held is judged
-- **THEN** the rules take it, and give the plan with that bolt held and every other bolt, unit and proposal as it stood
+- **WHEN** a move of an open bolt to the head of its repository's line is judged
+- **THEN** the rules take it, and give the plan with that bolt first in the line and every bolt, unit and proposal as it stood
 
 ### Requirement: The plan keeps its shape after each taken act
 
@@ -66,6 +66,15 @@ The rules SHALL take a unit that a member adds to a bolt only where the bolt is 
 - **WHEN** a member adds a unit of one repository to an open bolt of another
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
 
+### Requirement: An act on a bolt names it as its maker read it
+
+A move of a bolt and a unit added to one SHALL each name the bolt by `bolt_hash`, the hash of the form `rollway-work/1` with no dependents: the bolt's `bolt`, `repository`, `name` and `goal`, and none of its units. The rules SHALL refuse either act where that is not the bolt's hash, under the rule that work changed since it was read. An agent's move SHALL name it too.
+
+#### Scenario: A bolt whose goal changed
+
+- **WHEN** a move of an open bolt, or a unit added to it, names the bolt by the hash that it had before its goal changed
+- **THEN** the rules refuse it under the rule that work changed since it was read, and take the act that names the bolt's hash as it is now
+
 ### Requirement: An open bolt moves in its repository's line
 
 The rules SHALL move an open bolt to the head of its repository's line, or to the place after another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
@@ -80,18 +89,9 @@ The rules SHALL move an open bolt to the head of its repository's line, or to th
 - **WHEN** an open bolt is moved after an open bolt of another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
 
-### Requirement: An open bolt is held and released
-
-The rules SHALL hold an open bolt that is not held, and release a held bolt. The rules SHALL refuse a hold of a held bolt, a release of a bolt that is not held, and either act on a bolt that is not open.
-
-#### Scenario: A held bolt held again
-
-- **WHEN** a hold of a bolt that is held is judged
-- **THEN** the rules refuse it under the rule that a bolt is held
-
 ### Requirement: A bolt closes once none of its units runs
 
-The rules SHALL close an open bolt that is not held and of whose units none is started. A closed bolt SHALL leave its repository's line and take no unit. A unit that is queued at the close SHALL stay queued in the closed bolt, where the rules refuse its start, until an approved proposal moves it to another bolt or drops it. The rules SHALL refuse the close of a held bolt, of a bolt that is not open, and of a bolt with a unit that is started.
+The rules SHALL close an open bolt of whose units none is started. A closed bolt SHALL leave its repository's line and take no unit. A unit that is queued at the close SHALL stay queued in the closed bolt, where the rules refuse its start, until an approved proposal moves it to another bolt or drops it. The rules SHALL refuse the close of a bolt that is not open, and of a bolt with a unit that is started.
 
 #### Scenario: A bolt with a queued unit
 
@@ -102,11 +102,6 @@ The rules SHALL close an open bolt that is not held and of whose units none is s
 
 - **WHEN** the close of an open bolt is judged, and one of its units is started
 - **THEN** the rules refuse it under the rule that a bolt has work
-
-#### Scenario: A held bolt closed
-
-- **WHEN** the close of a held bolt whose units have each merged is judged
-- **THEN** the rules refuse it under the rule that a bolt is held
 
 ### Requirement: A unit that came back stays so in a closed bolt
 
@@ -147,7 +142,7 @@ A unit that has started SHALL go on, whatever it waited for (`a-unit-can-wait-fo
 
 ### Requirement: A started unit merges or comes back
 
-The end of a unit's launch SHALL merge the unit where it landed or was done, and SHALL bring it back where it was dropped, refused or canceled. The rules SHALL also bring back a queued unit whose turn has come and whose launch was refused. A `v1.UnitDropped` that a store holds SHALL drop a started unit.
+The end of a unit's launch SHALL merge the unit where it landed or was done, and SHALL bring it back where it was dropped, refused or canceled. The rules SHALL also bring back a queued unit whose turn has come and whose launch was refused.
 
 #### Scenario: A queued unit merged
 
