@@ -19,6 +19,7 @@
 //! a-reader-names-each-event-by-its-stores-generated-definition).
 
 pub mod act;
+pub mod amendments;
 mod brief;
 mod changes;
 pub mod counted;
@@ -52,6 +53,7 @@ mod wasm;
 mod written;
 
 pub use act::{Act, Unreadable};
+pub use amendments::amendments_json;
 pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{
     BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,

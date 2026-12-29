@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/an-amendment-that-lacks-its-host.json
+---
+error: the attempt's records cannot be read: missing field `host` at line 1 column 523

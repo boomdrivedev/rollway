@@ -7,6 +7,7 @@
 // insta snapshot holds after its header, or the error that the snapshot
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+// Each case of crates/rules/tests/amendments is judged by its `amendments`.
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown.
 // Beside the tables, `proposed` is held to the state that the module's
@@ -14,7 +15,7 @@
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, due.rs and brief.rs).
+// readings.rs, amendments.rs, due.rs and brief.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -135,6 +136,23 @@ describe("the module gives a unit's brief as the machine's build does", () => {
       } else {
         // The brief is Markdown, compared as text.
         expect(given()).toBe(held);
+      }
+    });
+  }
+});
+
+describe("the module judges the amendments of an attempt as the machine's build does", () => {
+  const reasons = ["landed", "ended", "follows", "claims", "made_by"];
+  for (const file of table("amendments")) {
+    test(file, () => {
+      const { given, ledger } = JSON.parse(readFileSync(join(tests, "amendments", file), "utf8"));
+      const held = snapshot(snapshots, `rules__amendments__amendments@${file}`);
+      expectHeld(() => rules.amendments(text(given), text(ledger)), held, refusal);
+      if (held.startsWith(refusal)) {
+        return;
+      }
+      for (const { answer, reason } of JSON.parse(held)) {
+        expect(answer === "refuse" ? reasons : [null]).toContain(reason);
       }
     });
   }

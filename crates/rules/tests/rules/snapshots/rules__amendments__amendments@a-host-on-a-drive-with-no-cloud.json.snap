@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/a-host-on-a-drive-with-no-cloud.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "the host hst-0123456789abcdef0123456789abcdef, which wrote it, has no planning run 4bf92f3577b34da6a3ce929d0e0e4736"
+  }
+]

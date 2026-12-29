@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/one-that-follows-an-amendment-left-out.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "refuse",
+    "reason": "follows",
+    "words": "it follows the amendment 000000000000000000000000000000a1, and none was taken"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a3",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  }
+]

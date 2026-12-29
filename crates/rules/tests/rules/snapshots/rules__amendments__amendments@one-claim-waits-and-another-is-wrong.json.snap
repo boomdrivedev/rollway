@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/one-claim-waits-and-another-is-wrong.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "claims",
+    "words": "an-exported-order-has-one-row-for-each-line@666666666666 is superseded in Boom"
+  }
+]

@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/an-accept-that-has-not-arrived.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the signed accept of an-export-writes-each-time-in-utc@222222222222, which was not read yet"
+  }
+]

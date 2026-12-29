@@ -106,6 +106,7 @@ in
       "crates/brief/tests/briefs/*.json"
       "crates/brief/tests/composed/*.json"
       "crates/brief/tests/wasm/*.mjs"
+      "crates/rules/tests/amendments/*.json"
       "crates/rules/tests/briefs/*.json"
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/due/*.json"

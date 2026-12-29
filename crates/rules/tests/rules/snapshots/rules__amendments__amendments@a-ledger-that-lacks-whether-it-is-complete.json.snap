@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/a-ledger-that-lacks-whether-it-is-complete.json
+---
+error: the ledger cannot be read: missing field `incomplete` at line 1 column 208
