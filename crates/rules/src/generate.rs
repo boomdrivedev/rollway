@@ -397,8 +397,10 @@ fn no_hash() -> String {
 
 /// The hash by which an act of `seed` names the proposal `proposal`: now and
 /// then that of another, as where it changed since the act's maker read it.
+/// Never where a yes names no unit (`d` a multiple of 8), which would then be
+/// refused for its hash and never for its units.
 fn hash_by(standing: &Standing, seed: &Seed, proposal: &str) -> String {
-    let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
+    let hash = proposal_hash(standing, proposal).filter(|_| seed.d % 16 != 15);
     hash.unwrap_or_else(no_hash)
 }
 
