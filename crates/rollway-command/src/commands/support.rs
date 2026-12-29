@@ -159,8 +159,12 @@ pub(crate) fn flat(text: &str) -> String {
     words.join(" ")
 }
 
-/// The one record that `answer` prints, as it reads where no line breaks.
+/// The one record that `answer` prints, as it reads where no line breaks, or
+/// nothing where it has no page, of which a screen prints nothing.
 pub(crate) fn record(answer: &super::Answer) -> String {
+    if answer.pages.is_empty() {
+        return String::new();
+    }
     let text = plain(&answer.pages);
     let lines = text.lines().map(|line| line.trim_end_matches(" \\").trim());
     let lines: Vec<&str> = lines.collect();
