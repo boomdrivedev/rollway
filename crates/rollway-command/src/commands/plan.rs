@@ -1331,6 +1331,59 @@ mod tests {
         });
     }
 
+    /// A slow flume beside a unit whose agent stopped and one whose merge
+    /// came back, as a run found them: each reads by that, and neither as a
+    /// question. So does the stopped one where flume answers in time.
+    #[test]
+    fn a_unit_that_stopped_asks_no_question() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let units = [no_bolt(&id(0xc1), "halts"), no_bolt(&id(0xc2), "returns")];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            for unit in [id(0xc1), id(0xc2)] {
+                let started = json!({
+                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+            }
+            let of = |unit: &str, change: What, words: &str| {
+                let mut said = Change::of(support::ROLLWAY, unit, change).with_words(words);
+                said.shown.at = Some("2026-12-26T21:41:50Z".into());
+                said
+            };
+            let folder = host.store.run().unwrap();
+            drop(folder.take().await.unwrap());
+            let mut lines = Lines::of(&folder);
+            for change in [
+                of("halts", What::Waits, "its agent was stopped"),
+                of("returns", What::SentBack, "#3 failed on main."),
+                of("returns", What::Waits, "past its fixes"),
+            ] {
+                lines.write(&change.answer().record.unwrap().line());
+            }
+            let stopped = json!({"waiting_on": {
+                "act": "retry", "stage": "code", "why": "stopped", "words": "its agent was stopped",
+            }});
+            let known = ", known since 9:41 PM UTC on 26 December";
+            for (step, known) in [(Step::Slow, known), (Step::Is(stopped), "")] {
+                world.goes("chore--halts", &[step]);
+                world.goes("chore--returns", &[Step::Slow]);
+                let text = plan(&mut host, false).await.unwrap().text();
+                for line in [
+                    "An agent does not go on rollway show halts".to_owned(),
+                    format!("halts does not go on{known}"),
+                    "A merge came back rollway show returns".to_owned(),
+                    "returns came back, known since 9:41 PM UTC on 26 December".to_owned(),
+                ] {
+                    assert!(text.contains(&line), "{line}: {text}");
+                }
+                assert!(!text.contains("asks"), "{text}");
+            }
+        });
+    }
+
     /// `--done` changes nothing of the JSON, where a unit is done and one is
     /// left, and gives another page.
     #[test]
@@ -1344,11 +1397,11 @@ mod tests {
             ];
             support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
             let started = json!({
-                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
             });
             support::write(&host, "v1.UnitStarted", started).await;
             let merged = json!({
-                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT,
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
             });
             support::write(&host, "v1.UnitMerged", merged).await;
             let plan_of = plan(&mut host, false).await.unwrap();
@@ -1377,7 +1430,7 @@ mod tests {
             let made = [made_bolt(&bolt, "the-bolt")];
             support::approved(&host, id(0xa1), &made, &[greets]).await;
             let started = json!({
-                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
             });
             support::write(&host, "v1.UnitStarted", started).await;
             let works = Step::Is(json!({

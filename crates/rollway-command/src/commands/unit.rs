@@ -886,12 +886,12 @@ mod tests {
         let units = [support::unit(&first, Some(&bolt), "first", &[])];
         approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
         let start = json!({
-            "unit": first, "place": PLACE, "branch": "bolt/the-bolt", "at": AT,
+            "unit": first, "place": PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
         });
         write(&host, "v1.UnitStarted", start).await;
         if is_merged {
             let merge = json!({
-                "unit": first, "branch": "bolt/the-bolt", "revision": "b".repeat(40), "at": AT,
+                "unit": first, "branch": "bolt/the-bolt", "revision": "b".repeat(40), "at": AT, "seq": 21,
             });
             write(&host, "v1.UnitMerged", merge).await;
         }

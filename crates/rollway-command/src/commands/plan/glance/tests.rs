@@ -817,7 +817,7 @@ async fn of_two(kit: &Kit, first: Value, second: Value) -> crate::commands::Answ
     ];
     support::approved(&host, id(0xa1), &[], &units).await;
     for unit in [&one, &other] {
-        let started = json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT});
+        let started = json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
         support::write(&host, "v1.UnitStarted", started).await;
     }
     world.goes("chore--first", &[Step::Is(first)]);

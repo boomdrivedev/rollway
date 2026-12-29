@@ -3,7 +3,7 @@
 //! plan and a unit's read show that, with since when it is known, rather than
 //! that the place is at work (each-wait-names-whom-or-what-it-waits-on).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::follow::{Change, What};
 use crate::background::{Folder, Line, Reader};
@@ -11,7 +11,11 @@ use crate::background::{Folder, Line, Reader};
 /// The last wait or hold of each place that a run said, by the repository and
 /// the name of its unit, its bolt's branch or its fix.
 #[derive(Debug, Default)]
-pub(super) struct Known(BTreeMap<(String, String), Change>);
+pub(super) struct Known {
+    waits: BTreeMap<(String, String), Change>,
+    /// Those whose merge the merge queue sent back last.
+    sent_back: BTreeSet<(String, String)>,
+}
 
 impl Known {
     /// What the file in `folder` holds.
@@ -21,13 +25,30 @@ impl Known {
 
     /// A record that the work went on, and an agent that works at it, end the
     /// wait before them. A new commit, more tasks done and a read that failed
-    /// do not.
+    /// do not. A merge that came back is over once the place is tested again
+    /// or ends, whoever works on it until then.
     fn of(lines: Vec<Line>) -> Known {
         let mut known = BTreeMap::new();
+        let mut sent_back = BTreeSet::new();
         for line in lines {
             match line {
                 Line::Record(change, _) => {
                     let name = (change.repository.clone(), change.unit.clone());
+                    match change.change {
+                        What::SentBack => {
+                            sent_back.insert(name.clone());
+                        }
+                        What::Started
+                        | What::MergeRequested
+                        | What::MergeCanceled
+                        | What::UnderTest
+                        | What::Landed
+                        | What::Dropped
+                        | What::CameBack => {
+                            sent_back.remove(&name);
+                        }
+                        _ => {}
+                    }
                     match change.change {
                         What::Waits | What::Held => {
                             known.insert(name, *change);
@@ -52,7 +73,10 @@ impl Known {
                 _ => {}
             }
         }
-        Known(known)
+        Known {
+            waits: known,
+            sent_back,
+        }
     }
 
     /// That of `unit` of `repository`. `reads` is the command that shows how
@@ -64,8 +88,15 @@ impl Known {
         unit: &str,
         reads: Option<String>,
     ) -> Option<Change> {
-        let last = self.0.get(&(repository.to_owned(), unit.to_owned()))?;
+        let last = self.waits.get(&(repository.to_owned(), unit.to_owned()))?;
         Some(as_known(last, reads))
+    }
+
+    /// Whether the merge queue sent the merge of `unit` of `repository` back,
+    /// as far as a run found.
+    pub(super) fn is_sent_back(&self, repository: &str, unit: &str) -> bool {
+        self.sent_back
+            .contains(&(repository.to_owned(), unit.to_owned()))
     }
 
     /// Those of the fixes of the bolt with the goal `goal`, whose records
@@ -76,7 +107,7 @@ impl Known {
                 && change.unit.starts_with("fix/")
                 && change.shown.title == goal
         };
-        let fixes = self.0.values().filter(is_of_it);
+        let fixes = self.waits.values().filter(is_of_it);
         fixes.map(|change| as_known(change, None)).collect()
     }
 }
@@ -148,6 +179,25 @@ mod tests {
                 assert_eq!(last.known_since_at.as_deref(), Some(AT));
             }
             assert_eq!(known.last("example/orchard", "rye", None), None);
+        }
+    }
+
+    /// A merge that came back stays so while an agent works on it, until the
+    /// place is tested again or ends.
+    #[test]
+    fn a_merge_that_came_back() {
+        for (after, is_back) in [
+            (vec![], true),
+            (vec![What::Stage, What::Waits], true),
+            (vec![What::UnderTest], false),
+            (vec![What::UnderTest, What::Waits], false),
+            (vec![What::Landed], false),
+        ] {
+            let after = after.into_iter().map(|change| record("rye", change));
+            let lines = [record("rye", What::SentBack)].into_iter().chain(after);
+            let known = Known::of(lines.collect());
+            assert_eq!(known.is_sent_back("example/bakery", "rye"), is_back);
+            assert!(!known.is_sent_back("example/orchard", "rye"));
         }
     }
 

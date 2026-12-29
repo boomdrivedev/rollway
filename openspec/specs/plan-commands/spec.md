@@ -134,6 +134,15 @@ Where flume gives the one line of a place and not its whole status in time, and 
 - **WHEN** flume gives the line of a unit whose state is `stalled`, no whole status in time, and no run recorded a wait of it
 - **THEN** the unit reads `stalled`, and the plan says that an agent does not go on, with `rollway show` and the unit's name
 
+### Requirement: Only a question reads as a question
+
+`rollway plan` SHALL say that an agent asks a question only of a unit whose agent asks one, also where a slow flume leaves what was last known. A unit that waits for the person after the merge queue sent it back SHALL read `came back`. One that stopped for another reason SHALL read by flume's word for it, or else `does not go on`, and the plan SHALL say that an agent does not go on (`a-decision-reads-as-a-question@f71624c61f1f`).
+
+#### Scenario: A stopped unit and a merge that came back
+
+- **WHEN** a run recorded that a unit's agent was stopped and that another unit's merge came back, and flume gives no answer in time for either
+- **THEN** the first reads `does not go on` and the second `came back`, each with since when it is known, and the plan says of neither that an agent asks a question
+
 ### Requirement: The plan gives the priority that a unit was launched with
 
 The JSON of `rollway plan` SHALL give each unit as `priority` the number that its launch gave flume, as flume's record of the launch holds it. It SHALL be null for a unit whose launch gave none, for one that is not launched, and on a drive with the cloud. Where flume's store does not read, a launched unit SHALL give why as `priority_unread`.
