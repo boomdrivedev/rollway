@@ -840,6 +840,12 @@ async fn of_two(kit: &Kit, first: Value, second: Value) -> crate::commands::Answ
     plan(&mut host, false).await.unwrap()
 }
 
+/// What waits for the person where of [`of_two`] the second alone asks them:
+/// its question, and that nothing runs the work.
+const SECOND_ASKS: &str = "waits for you 2 wait on you \
+                           Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                           An agent asks a question rollway show second rollway";
+
 /// The status of a place whose agent asks `words` of `role`, or of nobody.
 fn asking(words: &str, role: Option<&str>) -> Value {
     json!({
@@ -852,7 +858,7 @@ fn asking(words: &str, role: Option<&str>) -> Value {
 }
 
 /// A unit that a role holds back beside one whose agent asks the person: one
-/// waits for them, and not two. The hold gives who put it and two lines of its
+/// question waits for them, and not two. The hold gives who put it and two lines of its
 /// reason, and asks nothing.
 #[test]
 fn one_on_hold_beside_one_that_asks() {
@@ -869,12 +875,7 @@ fn one_on_hold_beside_one_that_asks() {
         });
         let answer = of_two(&kit, held, asking("Which color?", None)).await;
         let text = answer.text();
-        assert!(
-            text.contains(
-                "waits for you 1 waits on you An agent asks a question rollway show second"
-            ),
-            "{text}"
-        );
+        assert!(text.contains(SECOND_ASKS), "{text}");
         let line =
             "next first held, by example/planner, since 9:41 PM UTC on 26 December, until it is started \
                     The oven is cold. The baker lights it...";
@@ -889,20 +890,15 @@ fn one_on_hold_beside_one_that_asks() {
     });
 }
 
-/// An agent that asks a role beside one that names nobody: one waits for the
-/// person, and not two, and the JSON gives both questions.
+/// An agent that asks a role beside one that names nobody: one question waits
+/// for the person, and not two, and the JSON gives both questions.
 #[test]
 fn a_question_to_a_role_beside_one_to_nobody() {
     kit::run(Setup::default(), |kit| async move {
         let role = asking("Which font?", Some("example/design"));
         let answer = of_two(&kit, role, asking("Which color?", None)).await;
         let text = answer.text();
-        assert!(
-            text.contains(
-                "waits for you 1 waits on you An agent asks a question rollway show second"
-            ),
-            "{text}"
-        );
+        assert!(text.contains(SECOND_ASKS), "{text}");
         assert!(text.contains("next first asks design"), "{text}");
         let units = &answer.json["repositories"][0]["no_bolt"];
         assert_eq!(units[0]["asks"][0]["words"], "Which font?");

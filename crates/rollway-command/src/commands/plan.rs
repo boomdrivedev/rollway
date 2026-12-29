@@ -1552,7 +1552,10 @@ mod tests {
                         until its question is answered";
             let line = format!("next tidy {hold} Not before Monday.");
             assert!(text.contains(&line), "{text}");
-            let waits = "waits for you 1 waits on you An agent asks a question rollway show sweep";
+            // Beside the question, that nothing runs is the one thing that waits.
+            let waits = "waits for you 2 wait on you \
+                         Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                         An agent asks a question rollway show sweep rollway";
             assert!(text.contains(waits), "{text}");
             assert!(!text.contains("rollway show tidy"), "{text}");
             let units = &answer.json["repositories"][0]["no_bolt"];
