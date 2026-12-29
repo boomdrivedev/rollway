@@ -24,3 +24,12 @@ The module's documentation SHALL say what a caller proves of the records that it
 
 - **WHEN** each case of the table names its planning runs, its versions and its accepts apart from its amendments
 - **THEN** a case whose amendment alone claims what the records do not hold is refused or waits
+
+### Requirement: The caller of `amendments` stops where one is not kept
+
+The module's documentation SHALL say that the caller hands over in the order of the answers and stops at the first that is not kept. It SHALL say that after an answer of `not_kept` the caller asks again for the rest, without that amendment and with those that were kept as taken.
+
+#### Scenario: The first of three left out
+
+- **WHEN** bun gives `amendments` a case that leaves out an amendment which was not kept, with a later one that follows it and a good one that follows none
+- **THEN** the first is refused with `follows` and the second is handed over, as the machine's build answers

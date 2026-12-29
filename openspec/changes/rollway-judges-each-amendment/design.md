@@ -11,7 +11,15 @@ What stands today and is used as it is:
 - `crates/rules/src/tries.rs` gives `launch_id`, the id of each attempt of a unit.
 - `crates/rollway-command/src/commands/run.rs` makes the pass, and `follow.rs` says its changes.
 
-Flume's side is settled and built beside this change: `flume amend <place> --amendment <file> --json` takes the whole amendment and answers with the published answer, `kept` with `queued` or `refused` with `landed` or `ended`, and gives the same answer for the same id again. `flume status <place> --json` gives `amendments`, each whole, in the order kept, also for a place that is over while the host holds it.
+Flume's side is settled and built beside this change: `flume amend <place> --amendment <file> --json` takes the whole amendment and answers with the published answer, and gives the same answer for the same id again:
+
+| Answer | With | Meaning |
+|---|---|---|
+| `kept` | `queued` | the place holds it |
+| `refused` | `landed` or `ended` | the place's work is over |
+| `not_kept` | `secret_in_words`, `secret_in_change`, `path_in_words`, `path_in_change`, `no_agent`, `follows` or `other` | the fault is the amendment's own: final for that id, and the amendments after it go on |
+
+A fault of the computer, such as a store that is behind or a full disk, is none of the three: Flume then gives its own `refused` object with its words. `flume status <place> --json` gives `amendments`, each whole, in the order kept, also for a place that is over while the host holds it. `flume store --json` gives the same `amendments` with each place, also for one that was removed. Flume's plan of this is its commit `e90a2acead`. Until Flume lands it, each test here reads an example of Flume's answer that is made after that plan, and its name says so.
 
 ## Goals / Non-Goals
 
@@ -32,7 +40,7 @@ Flume's side is settled and built beside this change: `flume amend <place> --ame
 
 ### 1. The rule is one function over one attempt
 
-`crates/rules/src/amendments.rs` holds `amendments(&Given, &Ledger) -> Vec<Answer>`, and `amendments_json(given, ledger)` is its door for text. `Given` is:
+`crates/rules/src/amendments.rs` holds `amendments(&Given, Holders) -> Vec<Answer>`, where `Holders` gives the member of a key, as `intent_owners` takes it, so that the command line gives the ledger that it holds. `amendments_json(given, ledger)` is its door for text, whose `ledger` is the one that `judge_event` takes. `Given` is:
 
 | Field | What it holds |
 |---|---|
@@ -50,7 +58,7 @@ It takes a whole attempt and not one amendment, since `follows` depends on the o
 
 The answer is a function of the records alone: it takes no time and no earlier answer. Where several records could give the words, such as two entries that accept one version, the choice goes by the records' own text and never by their place in a list.
 
-Its caller hands over in the order of the answers, and stops at the first hand-over that is not kept, since the answers after it count on it.
+Its caller hands over in the order of the answers, and stops at the first that is not kept, since the answers after it count on it. Where the answer was `not_kept`, the caller leaves that amendment out, adds what was kept to `taken`, and asks the function again for the rest. One that follows the amendment left out is then refused with `follows`, which is what the published answer says of it too.
 
 ### 2. The order of the checks
 
@@ -83,11 +91,11 @@ For each pair, in this order:
 
 ### 4. The module
 
-`wasm.rs` exports `amendments(given, ledger)`, with the documentation that `browser-rules` asks for. It also says that the caller stops at the first hand-over that is not kept. The cases are `crates/rules/tests/amendments/*.json`, each `{ "given", "ledger" }`. Their accepts are signed by weir-sign's Ed25519 keys made in software, whose signatures come out the same each time, and a test makes those signatures again and compares, so no case holds one that nobody can make. Snapshots hold the answers, and `cases.test.mjs` holds the module to them (`rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun`, `wrong-input-is-one-table-of-cases-for-each-input`). The requirement of every input is a property test (`a-rule-over-every-input-is-one-property-test`).
+`wasm.rs` exports `amendments(given, ledger)`, with the documentation that `browser-rules` asks for. It also says that the caller stops at the first hand-over that is not kept, and asks again without an amendment that was answered `not_kept`. The cases are `crates/rules/tests/amendments/*.json`, each `{ "given", "ledger" }`. Their accepts are signed by weir-sign's Ed25519 keys made in software, whose signatures come out the same each time, and a test makes those signatures again and compares, so no case holds one that nobody can make. Snapshots hold the answers, and `cases.test.mjs` holds the module to them (`rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun`, `wrong-input-is-one-table-of-cases-for-each-input`). The requirement of every input is a property test (`a-rule-over-every-input-is-one-property-test`).
 
 ### 5. The pin and the store
 
-`devenv.yaml` and `devenv.lock` move to the commit of `boomdrivedev/schemas` that the planner names, and `crates/rules/src/events/` is written by `weir schema gen` from it, never by hand (`a-tool-builds-each-schema-only-from-its-pinned-set`). The forms planned by are those of the cloud's commit `6acc6b3e36`. Where the published set differs from them in `v1.WorkAttemptAmended` or `unit_amendment`, the apply stage stops short and says how.
+`devenv.yaml` and `devenv.lock` pin `boomdrivedev/schemas` at `71788b416dbaaf8f914010c6dc53aec1f5ee1799`, and `crates/rules/src/events/` is written by `weir schema gen` from it, never by hand (`a-tool-builds-each-schema-only-from-its-pinned-set`). Its `stores/rollway/` is the cloud's at `6acc6b3e36`, byte for byte.
 
 The event is no act: `Act::from_event` answers `NoAct`, and its materializer only grows the tree, as `v1.WorkAttemptStarted`'s does. `Reading::amendments()` gives the events in the store's order, selected by the generated name (`a-reader-names-each-event-by-its-stores-generated-definition`).
 
@@ -112,10 +120,10 @@ The end is read from Flume's records of launches and ends, which keep it after t
 1. Read the amendments, the plan's units and the ledger in one opening of the store. With no amendment, stop here.
 2. Read Flume's records from their start, where this pass has not. That gives the planning runs: each place whose kind is `rollway/plan` at any version, live or ended, with `host` null. An event with a host then matches none.
 3. For each attempt with an amendment, ask `flume status` for its place. Its `amendments` are `taken`. Where an attempt is over and Flume holds its place no more, or holds a later one under its name, take the `amendments` of the place with its id from `flume store --json`, read once a look at the most. That store keeps each place after its removal (`flumes-store-keeps-each-place-after-its-document-goes`). An attempt that never had a place took none.
-4. For an open attempt with an amendment that is not taken, read Boom: `boom show <name> --json` for the versions of each claim named, and `boom show <name>@<version> --json` for what the oldest version of a line supersedes, on to the claim that `replaces` names. `boom log --json` is read once a look at the most.
+4. For an attempt that is not over, with an amendment of a planning run that is not taken, read Boom: `boom show <name> --json` for the versions of each claim named, and, where `replaces` is of another claim, `boom show <name>@<version> --json` for what each version of the line supersedes, on to that claim. `boom log --json` is read once a look at the most.
 5. Judge.
 
-The pass alone then hands over, in the order of the answers.
+The pass alone then hands over, in the order of the answers. At a `not_kept` it judges the rest of the attempt again from the records that it holds, by decision 1. At any other answer but `kept` it hands over no more of that attempt.
 
 `flume amend` is never asked for an attempt that is over: its place's name can be a later attempt's by then, and the end is known. The amendment is written to a file of `tempfile`, as the brief of an ask is, and Flume's answer is read from its JSON, whatever its exit code. `status` before each hand-over is what `an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated` asks, and Flume's same answer for the same id covers a hand-over whose answer was lost. No store is open in steps 2 to 5 or in the hand-over (`a-rollway-command-opens-its-store-only-to-read-or-write-it`). All of it goes through the host's `Run`, so each test gives a stand-in (`each-command-runs-through-a-library-call-that-takes-its-outside-services`).
 
@@ -125,16 +133,19 @@ The look comes last in the pass, so that a slow read of Boom holds back no launc
 
 `Pass` gains the list `amendments`, by `unit-runs`. The words of a wait name what it waits for: the place, the accept of a version, an earlier amendment by its id, or what did not read (`each-wait-names-whom-or-what-it-waits-on`).
 
-A refusal is in no store. `made_by`, `follows` and `claims` depend on records that only move forward, so the next pass gives the same refusal, and the change that writes amendments asks the same function. `README.md` and the skill say so.
+A refusal is in no store. The next pass judges the amendment again, and while no record changed it gives the same refusal. A refused amendment is never handed over later, but its reason can change: once a later amendment was kept, one that came before it is refused with `follows`. The change that writes amendments asks the same function. `README.md` and the skill say so.
 
-`rollway status --json` gives `amendments` by `plan-commands`. Its `reason` is the published word, written from one table that the JSON of a pass uses too, and a test holds the table to the enum of the generated `amendment_answer` where the pin has it in Rollway's set, and else to the five words. `due` is what the rules answer with `hand_over` and no pass has handed over yet. With the cloud the list is null, since the broker answers and Rollway does not say what it did.
+An amendment that Flume answers `not_kept` has the answer `not_kept` in the pass, with Flume's reason. No store of the drive keeps that answer either, and Flume works it out anew each time, so the next pass asks again and gets the same one. `rollway status` asks Flume to keep nothing, so it cannot know the answer, and gives such an amendment as `due`.
 
-`follow.rs` gains three changes, `amended`, `amendment_waits` and `amendment_refused`, and `Told` keeps the last answer by the amendment's id. A follow keeps the ids of the attempts that are over once it has read them, and asks Flume for them no more.
+`rollway status --json` gives `amendments` by `plan-commands`. Its `reason` is the published word, by the rules' own `Reason`, which the JSON of a pass uses too. `due` is what the rules answer with `hand_over` and no pass has handed over yet. With the cloud the list is null, since the broker answers and Rollway does not say what it did.
+
+`follow.rs` gains four changes, `amended`, `amendment_waits`, `amendment_refused` and `amendment_not_kept`, and `Told` keeps the last answer by the amendment's id. A follow keeps the ids of the attempts that are over once it has read them, and asks Flume for them no more. Where an amendment waits, a follow makes the next pass a minute after the last at the latest, since an accept in Boom moves neither Flume's records nor Rollway's store (`each-wait-names-whom-or-what-it-waits-on`).
 
 ### Rules relied on
 
 - `a-changed-claim-reaches-work-in-flight-as-an-amendment@a46d5061b2e4`: the checks, the wait and the refusal.
 - `an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session@fdd50c0e9a80`: Flume gives it to the agent, so Rollway hands it over and does no more.
+- `each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one@de93cc00a47b`: an amendment that no agent of a finished run has is Flume's to give, by the one retry of the newest session that ran an agent. The place then waits on its caller, and a pass gives that wait as it gives any other. Rollway makes no retry for an amendment.
 - `each-drive-has-one-broker-that-hands-its-work-to-its-machines`: a drive with the cloud is the broker's, and `rollway run` stays refused there.
 - `news-from-outside-wakes-a-tool-and-decides-nothing`: the event starts a look, and the records decide.
 - `a-gate-check-fails-what-it-cannot-read`: what does not read never passes.
@@ -151,10 +162,11 @@ The design departs from none of them, and proposes no claim: each choice here se
 ## Risks / Trade-offs
 
 - [An amendment whose accept never arrives holds back the later ones of its attempt] → Each pass names it and what it waits for. `rollway status` names it too. Only a planning run of the drive can write one that waits.
-- [The log of Boom is several megabytes, and a refused amendment of an open attempt has it read in each pass] → It is read once a pass at the most, only for an open attempt, and in a pass after the launches.
+- [The log of Boom is several megabytes, and a refused amendment of an open attempt has it read in each pass] → It is read once a pass at the most, only for an attempt that is not over and an amendment that a planning run made, and in a pass after the launches.
 - [Each pass of a single `rollway run` names again each refusal of work that is over, and asks Flume for its place] → That is what is asked for: a refusal stays answered. The reads happen only where the store holds an amendment of such work, `flume store` once a look, and a follow asks once for each attempt.
+- [An amendment that Flume does not keep is `due` in `rollway status`, and each pass asks Flume for it again] → The pass says `not_kept` with the reason, a follow says it once, and the ask writes nothing in Flume. A record of it needs an event that the published set lacks.
 - [`flume store` does not give a place's `amendments`] → The amendment of a removed place waits, with words that say so, and is neither refused nor passed over. Flume's change must give them.
-- [The published set differs from the forms planned by] → Decision 5 stops the apply stage before any code.
+- [Flume's answers here are examples made after its plan] → The tests' names say so, and a caller reads any other answer as none, so an amendment then waits.
 - [An older Flume has no `amendments`] → The amendment waits, with words that name Flume.
 
 ## Migration Plan

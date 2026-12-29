@@ -868,6 +868,17 @@ impl Reading<'_> {
         Ok(written.iter().any(|written| written.args == args))
     }
 
+    /// Each amendment of a unit's attempt that the log holds, whole and in the
+    /// store's order. Anything that writes the store can write one, so it
+    /// proves nothing: the rules judge it from the drive's records.
+    pub fn amendments(&self) -> Result<Vec<v1::WorkAttemptAmended>, String> {
+        let written = self.store.events(&[v1::WorkAttemptAmended::NAME]);
+        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let read = written.map(|event| serde_json::from_value(event.args));
+        read.collect::<Result<_, _>>()
+            .map_err(|why| format!("an amendment of {} does not read: {why}", self.store.id()))
+    }
+
     /// The unit of `units` that landed last and the revision at which it
     /// landed: the `unit` and `revision` of the last event of [`MERGE`] of one
     /// of `units` in the store's order that the rules took, passing over each that they
@@ -937,6 +948,20 @@ impl Reading<'_> {
             }
         }
         Ok(runs)
+    }
+
+    /// The place of each attempt of each unit, by the unit's id: that of each
+    /// try that merged nothing, in their order, and then that of its last
+    /// start. An attempt that never had a place has none.
+    pub fn attempts(&self) -> Result<BTreeMap<String, Vec<Option<String>>>, String> {
+        let mut attempts: BTreeMap<String, Vec<Option<String>>> = BTreeMap::new();
+        for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
+            attempts.entry(each.unit).or_default().push(each.place);
+        }
+        for each in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
+            attempts.entry(each.unit).or_default().push(each.place);
+        }
+        Ok(attempts)
     }
 
     /// When each unit entered the plan, in RFC 3339, by its id.
@@ -2647,6 +2672,101 @@ mod tests {
                 )])
             );
             assert!(!runs.entered.contains_key(&id(0xc1)));
+        });
+    }
+
+    /// An amendment of a started unit, the same event again and one of a unit
+    /// that merged: the log holds the three, the plan stays, and a read gives
+    /// them whole in that order. A yes after them names the head at the last
+    /// one, and counts.
+    #[test]
+    fn amendments_are_taken_and_change_no_plan() {
+        const BOOM: &str = "boomdrivedev/boom";
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let write = |name: &'static str, args: Value| {
+                let store = store.clone();
+                async move {
+                    let event = filled(&store, name, args).await;
+                    store.write(&event).await.unwrap();
+                }
+            };
+            let approves = |made: u8| {
+                json!({
+                    "proposal": id(0xa0 + made),
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": id(0xc0 + made), "claims": [CLAIM]}],
+                    "notes": "",
+                    "signature": SIGNATURE,
+                    "at": AT,
+                })
+            };
+            let starts = |made: u8, seq: u8| {
+                json!({
+                    "unit": id(0xc0 + made), "place": PLACE, "branch": "bolt/one",
+                    "at": AT, "seq": seq,
+                })
+            };
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            write("v1.ProposalAnswered", approves(1)).await;
+            write("v1.UnitStarted", starts(1, 3)).await;
+            store.write(&proposal(2, BOOM)).await.unwrap();
+            write("v1.ProposalAnswered", approves(2)).await;
+            write("v1.UnitStarted", starts(2, 4)).await;
+            let merges = json!({
+                "unit": id(0xc2), "revision": "a".repeat(40), "branch": "bolt/one",
+                "at": AT, "seq": 5,
+            });
+            write("v1.UnitMerged", merges).await;
+            store
+                .write(&proposal(3, "boomdrivedev/sluice"))
+                .await
+                .unwrap();
+
+            let amended = |made: u8, amendment: &str| {
+                json!({
+                    "unit": id(0xc0 + made),
+                    "launch": "lch-7034704878bf24b504bbad616e392bb4",
+                    "host": null,
+                    "amendment": {
+                        "id": amendment,
+                        "follows": null,
+                        "made_by": PLACE,
+                        "claims": [{"claim": CLAIM, "replaces": CLAIM}],
+                        "words": "The new words.",
+                        "change": "What to change.",
+                    },
+                    "at": AT,
+                })
+            };
+            let first = amended(1, "6e1b9d3f5a7c4e2b8d0f6a1c3e5b7d92");
+            let of_merged = amended(2, "b4d8f2a6c0e39517d3f7a1b5c9e02468");
+            let events = [first.clone(), first, of_merged];
+            let (plan, passed) = store.read().await.unwrap();
+            let count = store.reading(|reading| reading.count()).await.unwrap();
+            let copy = held(&kit, &local()).await;
+            for args in &events {
+                let event = Event::read("v1.WorkAttemptAmended", args.clone()).unwrap();
+                copy.commit(vec![event.input().unwrap()]).await.unwrap();
+            }
+            copy.shut().await.unwrap();
+            drop(copy);
+
+            assert_eq!(store.read().await.unwrap(), (plan, passed));
+            let read = |reading: &Reading<'_>| Ok((reading.amendments()?, reading.count()?));
+            let (amendments, now) = store.reading(read).await.unwrap();
+            assert_eq!(now, count + 3);
+            let given = amendments
+                .iter()
+                .map(|one| serde_json::to_value(one).unwrap());
+            assert_eq!(given.collect::<Vec<_>>(), events);
+
+            let yes = filled(&store, "v1.ProposalAnswered", approves(3)).await;
+            assert_eq!(yes.args()["read_up_to"]["number"], json!(count + 3));
+            store.write(&yes).await.unwrap();
+            let (standing, _) = store.read().await.unwrap();
+            assert!(standing.plan.units.iter().any(|unit| unit.id == id(0xc3)));
         });
     }
 }

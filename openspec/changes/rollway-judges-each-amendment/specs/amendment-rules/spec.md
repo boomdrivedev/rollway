@@ -67,6 +67,11 @@ An amendment SHALL be refused with `follows` unless it names the newest amendmen
 - **WHEN** a good amendment follows the last one taken, and a second good one follows the first and replaces the version that the first names
 - **THEN** both are handed over, in that order
 
+#### Scenario: One that follows an amendment left out
+
+- **WHEN** the caller leaves out an amendment that its host did not keep, and gives a later one that follows it and a good one that follows none
+- **THEN** the first is refused with `follows`, and the second is handed over
+
 #### Scenario: One behind another that waits
 
 - **WHEN** the accept of an attempt's first amendment is not read yet, and a second amendment follows the first

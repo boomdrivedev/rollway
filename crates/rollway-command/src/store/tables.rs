@@ -1872,6 +1872,7 @@ pub(crate) mod tests {
             let nowhere = [
                 "v1.BoltBranchCreated",
                 "v1.BoltMergeStatusChanged",
+                "v1.WorkAttemptAmended",
                 "v1.WorkAttemptStarted",
             ];
             for name in nowhere {

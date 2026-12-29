@@ -21,6 +21,15 @@ On a drive with no cloud, `rollway status` SHALL give, after what is queued, eac
 - **WHEN** an amendment came to work that had landed, Flume then removed the place, and `rollway status --json` is run
 - **THEN** the amendment is `refused` with `landed`
 
+### Requirement: rollway status asks Flume to keep nothing
+
+`rollway status` SHALL NOT ask Flume to keep an amendment. So it SHALL give one that Flume would not keep as `due`, since Flume says so only when it is asked to keep it.
+
+#### Scenario: One that Flume would not keep
+
+- **WHEN** a pass had the answer `not_kept` for an amendment, and `rollway status --json` is run
+- **THEN** the amendment is `due`, and Flume is asked to keep nothing
+
 ### Requirement: rollway status judges no amendment where the cloud does
 
 On a drive with the cloud, whose broker answers each amendment, `rollway status` SHALL give `amendments` as null and SHALL ask Boom and Flume for nothing of one. On a drive whose store holds no amendment it SHALL give an empty list, and SHALL ask Boom and Flume for nothing of one either.

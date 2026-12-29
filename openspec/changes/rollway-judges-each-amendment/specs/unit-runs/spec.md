@@ -37,7 +37,7 @@ A pass SHALL count an amendment's `made_by` as a planning run only where this ho
 
 ### Requirement: An amendment goes to Flume whole and as it was written
 
-A pass SHALL hand an amendment over by `flume amend <place> --amendment <file> --json`, whose file holds the event's whole `amendment`, unchanged. Flume's answer `kept` SHALL count as handed over, and the pass SHALL say where it is `queued`, that the work can land without it. Flume's answer `refused` SHALL count as a refusal for its reason, `landed` or `ended`. After a hand-over with neither answer, the attempt's later amendments SHALL wait for the next pass.
+A pass SHALL hand an amendment over by `flume amend <place> --amendment <file> --json`, whose file holds the event's whole `amendment`, unchanged. Flume's answer `kept` SHALL count as handed over, and the pass SHALL say where it is `queued`, that the work can land without it. Flume's answer `refused` SHALL count as a refusal for its reason, `landed` or `ended`. After a hand-over with none of the published answers, the attempt's later amendments SHALL wait for the next pass.
 
 #### Scenario: Work in the merge queue
 
@@ -53,6 +53,20 @@ A pass SHALL hand an amendment over by `flume amend <place> --amendment <file> -
 
 - **WHEN** an attempt has two good amendments, and Flume gives no answer to the first
 - **THEN** both wait, the first with Flume's words, the second is not handed over, and the next pass reads the place's status before it asks again
+
+### Requirement: An amendment that Flume does not keep stops none after it
+
+Flume's answer `not_kept` SHALL be final for that amendment's id: the pass SHALL name it as `not_kept` with Flume's reason, one of `secret_in_words`, `secret_in_change`, `path_in_words`, `path_in_change`, `no_agent`, `follows` and `other`. The pass SHALL then judge the attempt's later amendments as if that one was not there, and SHALL hand over those that the rules let through. The words SHALL NOT repeat what Flume found.
+
+#### Scenario: A path in the first of three
+
+- **WHEN** an attempt has three amendments, Flume answers the first `not_kept` with `path_in_words`, the second follows the first, and the third follows none
+- **THEN** the answer names the first as `not_kept` with that reason and the second as refused with `follows`, and the third is handed over
+
+#### Scenario: Each reason
+
+- **WHEN** Flume answers `not_kept` with each of its seven reasons
+- **THEN** the answer gives each reason as Flume's word, and words that say what it means
 
 ### Requirement: What cannot be read makes an amendment wait
 
@@ -89,7 +103,7 @@ Where Flume removed the place of an attempt that is over, a pass SHALL read from
 
 ### Requirement: The answer gives each amendment and why
 
-The answer of `rollway run` SHALL give `amendments`, each with its unit's repository and name, its launch, its id, `answer` as `handed_over`, `waits` or `refused`, its `reason` where it is refused, and its words. It SHALL hold an empty list where there is none. As text each SHALL be one line. Rollway SHALL write no event of a refusal, and each pass SHALL judge again what Flume does not hold.
+The answer of `rollway run` SHALL give `amendments`, each with its unit's repository and name, its launch, its id, `answer` as `handed_over`, `waits`, `refused` or `not_kept`, its `reason` where it is refused or not kept, and its words. It SHALL hold an empty list where there is none. As text each SHALL be one line. Rollway SHALL write no event of a refusal, and each pass SHALL judge again what Flume does not hold.
 
 #### Scenario: One of each, as JSON
 
@@ -103,7 +117,7 @@ The answer of `rollway run` SHALL give `amendments`, each with its unit's reposi
 
 ### Requirement: A follow says each answer for an amendment once
 
-A follow SHALL give a record where an amendment is handed over, waits or is refused, and SHALL give it again only where its answer, reason or words changed. It SHALL keep the amendments of one unit apart by their ids. It SHALL read an attempt that is over once.
+A follow SHALL give a record where an amendment is handed over, waits, is refused or is not kept, and SHALL give it again only where its answer, reason or words changed. It SHALL keep the amendments of one unit apart by their ids. It SHALL read an attempt that is over once.
 
 #### Scenario: A refusal that stays
 
@@ -114,6 +128,15 @@ A follow SHALL give a record where an amendment is handed over, waits or is refu
 
 - **WHEN** one amendment of a unit is refused and another waits, over two passes, and then the second is handed over
 - **THEN** the follow gives three records: the refusal, the wait and the hand-over
+
+### Requirement: A follow looks again while an amendment waits
+
+While work of the plan runs and an amendment waits, a follow SHALL make its next pass no later than a minute and one look after the last one, though neither Flume's records nor Rollway's store moved.
+
+#### Scenario: The accept arrives while the agent works
+
+- **WHEN** an amendment waits for an accept, the unit's agent works on, and Boom's log then gives the accept
+- **THEN** the follow hands the amendment over within two minutes, with nothing else changed
 
 ### Requirement: The store is shut while a pass reads for an amendment
 
