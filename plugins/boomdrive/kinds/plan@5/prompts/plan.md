@@ -8,7 +8,7 @@ You plan the new work: which units make the new rules hold, and which bolt each 
 
 Where they hold a question and its answer, a session of this stage before yours asked, and the person has answered. That was the one time to ask. Read what "Read first" names, ask nothing, and write the plan with the answers.
 
-Where they say that `.rollway-planning/plan.json` is refused, that file is yours: read `.rollway-planning/refused.json`, mend each thing that it names, look again at the whole, and write the file again. This is your one time to mend it. Ask nothing now: each answer that a person gave stands in the outcomes of that file, so keep it there in their words.
+Where they say that `.rollway-planning/plan.json` is refused, that file is yours: read `.rollway-planning/refused.json`, mend each thing that it names, look again at the whole, and write the file again. This is your one time to mend it. Ask nothing now: each answer that a person gave stands in the outcomes of that file, so keep it there in their words. Keep each point of a person's note in the same way: where an outcome is too long, shorten your own words, and drop no point.
 
 {{/words}}## Read first
 
@@ -102,6 +102,29 @@ Bad, for the same three rules:
 
 Those are the rules said again. Three agents would change the same template side by side, and none of them would build the invoice.
 
+## Keep each point of a note
+
+Where `given.md` holds a part that was sent back, the person's note stands under the heading of that part, after the words "They wrote:". A note often holds several points, and the person looks for each of them in the new plan. So lose none without a word.
+
+Before you write, go through the note point by point, and give each point its place:
+
+- What is to be built stands in the outcome of a unit. Such an outcome can have more than two sentences. Where its points don't fit into the 400 characters, shorten your own words first. Then plan one more unit, but only for points that work on their own, without the rest.
+- What the note asks of the plan itself, such as the bolt that a unit goes into, you do in the plan.
+- A point that you leave out goes into `missing`, on the unit that is nearest to it, with why. So does a point about a unit that is not yours to plan, unless its answer in `.rollway-planning/answers.json` does what the point asks.
+
+Once the file is written, go through the note again, point by point, and find each one in the file.
+
+For the note "Send the receipt by mail, in the customer's language. The bookkeeper gets a copy. And send one on paper too."
+
+Good, since each of the four points is there:
+
+> `send-the-receipt`: A customer gets the receipt by mail, in their language. The bookkeeper gets a copy.
+> In `missing`, on `send-the-receipt`: Left out of the note: a receipt on paper, since the shop keeps no postal address of a customer.
+
+Bad, since three points are lost and nobody is told:
+
+> `send-the-receipt`: A customer gets the receipt by mail.
+
 ## The plan
 
 With the whole plan before you, say which bolt each unit goes into. A bolt is a group of units that lands together and that a person knows by its goal. Prefer them in this order, where the work fits the goal:
@@ -123,6 +146,7 @@ A unit can wait only for a unit of its own bolt, or for one whose work has lande
 - Is a unit only a rule said again?
 - Does each new rule have its work, or a reason why it needs none that a person would accept?
 - Does each answer stand in the outcome of each unit that needs it, in the person's own words?
+- Does each point of a person's note stand in the plan, or in `missing` with why?
 - Is everything that is still open in `missing`, on the unit that needs it?
 
 Ask yourself these of the finished plan, and change it until the answers are good.
@@ -178,7 +202,7 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 - `bolts` answers for each bolt that `given.md` marks, and for each open bolt that a unit goes into: `amend` where this file puts a unit into it or names a unit of it in `made` or `missing`, `keep` where it stays as it is, and `split` or `cancel` where a member should decide that, which changes nothing by itself. An `amend` needs no `why`, since the reasons of what goes into the bolt say it. Its `paths` are those that its open units will change.
 - `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Nothing keeps two bolts in an order, so a reason that needs one is none. Prefer one bolt to such a reason. Name a unit in no bolt by the unit's name.
 - `begun` names each unit that has started and that the note of a part sent back asks to move: `{ "repository": "shop", "unit": "send-a-mail" }`. Nothing moves such a unit, and the run tells the person who asked. Leave it empty otherwise.
-- `missing` holds each question that the person left open, and what a unit that stands in the plan already needs to know and that neither a rule, the code nor an answer says. Say each in one sentence. `units` names each unit that needs it, a new one or one that stands in the plan already. `rule` names the due rule that leaves it open, and you leave `rule` out where no due rule asks for the thing. The person reads the sentence above each of those units, and the agent of such a unit asks for it before it plans or writes. So never guess an answer, and never write a guess into an outcome. An answer that the person gave is no guess: it stands in the outcome, and not here.
+- `missing` holds each question that the person left open, each point of a note that this plan leaves out, with why, and what a unit that stands in the plan already needs to know and that neither a rule, the code nor an answer says. Say each in one sentence. `units` names each unit that needs it, a new one or one that stands in the plan already. `rule` names the due rule that leaves it open, and you leave `rule` out where no due rule asks for the thing. The person reads the sentence above each of those units, and the agent of such a unit asks for it before it plans or writes. So never guess an answer, and never write a guess into an outcome. An answer that the person gave is no guess: it stands in the outcome, and not here.
 - What is not in this file is not said. Nobody reads your last message, so put nothing there that the person or a builder needs.
 - Each `why` is one line that the person who approves the plan reads. Say what a person who uses the program will see, and not a field, a file or a line of the code. Say each reason once. A unit that has not merged has built nothing yet, so say what it will do: "it will send one mail", and not "it sends".
 

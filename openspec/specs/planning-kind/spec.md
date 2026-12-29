@@ -122,6 +122,15 @@ In versions 4 and 5, the prompt of `plan` SHALL have each answer stand in the ou
 - **WHEN** the person answers one question of the set and leaves another open
 - **THEN** the outcome of each unit that needs the answer holds it in the person's words, and `missing` names the open question with each unit that needs it
 
+### Requirement: In versions 4 and 5 each point of a note stands in the plan
+
+In versions 4 and 5, the prompt of `plan` SHALL have its agent go through the note of a part that was sent back point by point, before it writes the plan and again after. Each point SHALL stand in the outcome of a unit, or be done in the plan where it asks for something of the plan itself, or stand in `missing` with why it was left out. The bound of a unit's words SHALL be no reason to leave a point out without a word. Each version SHALL name the note as the Rollway that runs it writes it into `given.md`.
+
+#### Scenario: A note with more points than one unit's words hold
+
+- **WHEN** a part is sent back with a note of several points that don't fit into the words of one unit
+- **THEN** the new plan holds each point in the words of one of its units, or names it in `missing` with why it was left out
+
 ### Requirement: Version 4 runs with the Rollway that runs version 3
 
 Version 4 SHALL be version 3 with the asking, for the Rollway that runs version 3. Its prompts SHALL have an agent write no field that version 3's prompts don't name, and SHALL name no field, file or command that this Rollway doesn't give. Its `prompts/answer.md` and `prompts/settle.md` SHALL be those of version 3. Version 5 SHALL be for the Rollway that reads `begun`, the answer `move` and the `why` of a cancel, and that writes `sent_back` and `bolts` into the questions.
