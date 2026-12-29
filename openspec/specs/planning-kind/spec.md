@@ -131,6 +131,15 @@ In versions 4 and 5, the prompt of `plan` SHALL have its agent go through the no
 - **WHEN** a part is sent back with a note of several points that don't fit into the words of one unit
 - **THEN** the new plan holds each point in the words of one of its units, or names it in `missing` with why it was left out
 
+### Requirement: In versions 4 and 5 the plan's session makes one file
+
+In versions 4 and 5, the prompt of `plan` SHALL have its agent make no file but `plan.json` and delete none. It SHALL say how to count the characters of an outcome without another file.
+
+#### Scenario: An outcome near the bound
+
+- **WHEN** the agent counts the characters of an outcome
+- **THEN** it counts them as it writes, or by one command that reads `plan.json`, and no other file is made or deleted
+
 ### Requirement: Version 4 runs with the Rollway that runs version 3
 
 Version 4 SHALL be version 3 with the asking, for the Rollway that runs version 3. Its prompts SHALL have an agent write no field that version 3's prompts don't name, and SHALL name no field, file or command that this Rollway doesn't give. Its `prompts/answer.md` and `prompts/settle.md` SHALL be those of version 3. Version 5 SHALL be for the Rollway that reads `begun`, the answer `move` and the `why` of a cancel, and that writes `sent_back` and `bolts` into the questions.

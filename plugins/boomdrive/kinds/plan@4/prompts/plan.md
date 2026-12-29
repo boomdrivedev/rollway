@@ -151,6 +151,8 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 
 ## Write `.rollway-planning/plan.json`
 
+Make no file but `plan.json`, and delete none. Count an outcome's characters as you write it, or by one command that reads the file: `jq -r '.work.units[] | "\(.unit) \(.outcome | length)"' .rollway-planning/plan.json`. `rollway planning change` refuses an outcome that is too long.
+
 ```json
 {
   "work": {
