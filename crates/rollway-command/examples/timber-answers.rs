@@ -1,24 +1,21 @@
-//! Writes `tests/timber/answers.json`, what timber's own program answers to
-//! each thing that Rollway asks of it, by its command and on the socket of its
-//! serving process, byte for byte. Rollway's reader is tested over that file,
-//! so the two are held against each other.
+//! Writes `tests/timber/answers.json`, what timber's own program prints to
+//! each thing that Rollway asks of it, byte for byte. Rollway's reader is
+//! tested over that file, so the two are held against each other. timber's
+//! serving process writes the same documents on its socket, by the same
+//! functions, each as one line, so nothing is asked of one here.
 //!
 //! Its arguments are timber's program, a clone of timber's repository, and the
 //! commit that the program was built from, which goes into the file: the tree
 //! that the program names is held to the commit's. It runs the program in
-//! homes of its own under one fixed folder, with keys that `ssh-keygen` makes
-//! for them and none of this process's environment but `PATH`, so no path,
-//! name or key of the computer reaches the file. It removes the folder at its
-//! end. `timber serve` answers at one address on a computer, so none may run
-//! there already.
+//! homes of its own in a temporary folder, with keys that `ssh-keygen` makes
+//! for them and none of this process's environment but `PATH`. Each home's path
+//! is written as `/home/owner`, the one change to timber's bytes, so no path,
+//! name or key of the computer reaches the file.
 
 use std::fs;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixStream;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -26,12 +23,8 @@ use rollway_command::timber::StoreHead;
 use serde_json::{json, Value};
 use weir_tree::{chain_of, Document, Event};
 
-/// The folder of the homes. Its path stands in some answers, so it is the same
-/// on every computer.
-const HOMES: &str = "/tmp/rollway-timber-answers";
-
-/// How long the serving process has to answer on its socket.
-const SERVES_WITHIN: Duration = Duration::from_secs(30);
+/// How a home's path is written in the file.
+const HOME: &str = "/home/owner";
 
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
@@ -40,17 +33,13 @@ fn main() {
     };
     let program = fs::canonicalize(program).expect("timber's program");
     let commit = built_from(&program, clone, commit);
-    let homes = Homes::new();
+    let homes = tempfile::tempdir().expect("a folder for the homes");
+    // Its links resolved, so that timber names no other path of it.
+    let folder = fs::canonicalize(homes.path()).expect("the folder of the homes");
     let mut cases = Vec::new();
-    for by in ["command", "socket"] {
-        for state in [State::NoLedger, State::Ledger, State::Unreadable] {
-            let home = Home::new(&homes.0.join(by).join(state.word()), &program, state);
-            let mut asks: Box<dyn Asks> = match by {
-                "command" => Box::new(ByCommand(&home)),
-                _ => Box::new(BySocket::new(&home)),
-            };
-            cases.extend(answers(state, by, asks.as_mut()));
-        }
+    for state in [State::NoLedger, State::Ledger, State::Unreadable] {
+        let home = Home::new(&folder.join(state.word()), &program, state);
+        cases.extend(answers(state, &home));
     }
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/timber/answers.json");
     let written = json!({
@@ -91,23 +80,6 @@ fn output(mut command: Command) -> (Option<i32>, String) {
     }
     let printed = String::from_utf8(ended.stdout).expect("UTF-8");
     (ended.status.code(), printed)
-}
-
-/// The folder of the homes, removed with them.
-struct Homes(PathBuf);
-
-impl Homes {
-    /// The folder made anew: one that stands is another run's, or somebody's.
-    fn new() -> Homes {
-        fs::create_dir(HOMES).unwrap_or_else(|error| panic!("{HOMES} is not made: {error}"));
-        Homes(PathBuf::from(HOMES))
-    }
-}
-
-impl Drop for Homes {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 /// What a home holds of a ledger.
@@ -190,6 +162,27 @@ impl Home<'_> {
         command
     }
 
+    /// The exit code and the standard output of timber's command that answers
+    /// `asked`.
+    fn asked(&self, asked: &Asked) -> (Option<i32>, String) {
+        let (arguments, given) = match asked {
+            Asked::Ledger => (["ledger", "entries", "--json"], String::new()),
+            Asked::SigningKey => (["keys", "signing", "--json"], String::new()),
+            Asked::Head(head) => (["ledger", "head", "--json"], json!(head).to_string()),
+        };
+        let mut command = self.timber(&arguments);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().expect("timber runs");
+        let mut input = child.stdin.take().expect("its input");
+        // One that reads no input can end before it.
+        let _ = input.write_all(given.as_bytes());
+        drop(input);
+        let ended = child.wait_with_output().expect("timber ends");
+        let printed = String::from_utf8(ended.stdout).expect("UTF-8");
+        let own = self.folder.to_str().expect("a path in UTF-8");
+        (ended.status.code(), printed.replace(own, HOME))
+    }
+
     /// The file of a new plain SSH key called `name`, with no passphrase.
     fn key(&self, name: &str) -> PathBuf {
         let file = self.folder.join("keys").join(name);
@@ -202,12 +195,6 @@ impl Home<'_> {
     }
 }
 
-/// One way to ask timber.
-trait Asks {
-    /// What timber printed to `asked`, as the members of a case.
-    fn ask(&mut self, asked: &Asked) -> Value;
-}
-
 /// What is asked.
 enum Asked {
     Ledger,
@@ -215,9 +202,8 @@ enum Asked {
     Head(StoreHead),
 }
 
-/// Each answer of timber in a home of the state `state`, asked by `asks`, which
-/// a case names `by`.
-fn answers(state: State, by: &str, asks: &mut dyn Asks) -> Vec<Value> {
+/// Each answer of timber in `home`, whose state is `state`.
+fn answers(state: State, home: &Home) -> Vec<Value> {
     let asked = match state {
         State::Ledger => vec![
             ("head", "ok", Asked::Head(head(1))),
@@ -241,11 +227,8 @@ fn answers(state: State, by: &str, asks: &mut dyn Asks) -> Vec<Value> {
         }
     };
     let cases = asked.into_iter().map(|(name, answer, asked)| {
-        let mut case = json!({"by": by, "asked": name, "answer": answer});
-        let printed = asks.ask(&asked);
-        let printed = printed.as_object().expect("a case's members").clone();
-        case.as_object_mut().expect("a case").extend(printed);
-        case
+        let (exit, printed) = home.asked(&asked);
+        json!({"asked": name, "answer": answer, "exit": exit, "printed": printed})
     });
     cases.collect()
 }
@@ -302,85 +285,5 @@ fn empty() -> StoreHead {
         drive: "another".to_owned(),
         size: 0,
         ..alone(head(1))
-    }
-}
-
-/// timber's command, run for each ask.
-struct ByCommand<'a>(&'a Home<'a>);
-
-impl Asks for ByCommand<'_> {
-    fn ask(&mut self, asked: &Asked) -> Value {
-        let (arguments, given) = match asked {
-            Asked::Ledger => (["ledger", "entries", "--json"], String::new()),
-            Asked::SigningKey => (["keys", "signing", "--json"], String::new()),
-            Asked::Head(head) => (["ledger", "head", "--json"], json!(head).to_string()),
-        };
-        let mut command = self.0.timber(&arguments);
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut child = command.spawn().expect("timber runs");
-        let mut input = child.stdin.take().expect("its input");
-        // One that reads no input can end before it.
-        let _ = input.write_all(given.as_bytes());
-        drop(input);
-        let ended = child.wait_with_output().expect("timber ends");
-        let printed = String::from_utf8(ended.stdout).expect("UTF-8");
-        json!({"exit": ended.status.code(), "printed": printed})
-    }
-}
-
-/// timber's serving process, ended with this.
-struct BySocket {
-    process: Child,
-    socket: PathBuf,
-}
-
-impl BySocket {
-    fn new(home: &Home) -> BySocket {
-        let mut serve = home.timber(&["serve"]);
-        serve.stdin(Stdio::null()).stdout(Stdio::inherit());
-        let mut serves = BySocket {
-            process: serve.spawn().expect("timber serve runs"),
-            socket: home.folder.join("state/timber/drive-store.sock"),
-        };
-        let started = Instant::now();
-        while UnixStream::connect(&serves.socket).is_err() {
-            let ended = serves.process.try_wait().expect("timber serve is there");
-            assert!(
-                ended.is_none() && started.elapsed() < SERVES_WITHIN,
-                "timber serve does not answer, as where another runs on this computer: {ended:?}"
-            );
-            thread::sleep(Duration::from_millis(50));
-        }
-        serves
-    }
-}
-
-impl Asks for BySocket {
-    fn ask(&mut self, asked: &Asked) -> Value {
-        let asked = match asked {
-            Asked::Ledger => json!({"question": "ledger"}),
-            Asked::SigningKey => json!({"question": "signing_key"}),
-            Asked::Head(head) => json!({"store_head": head}),
-        };
-        let stream = UnixStream::connect(&self.socket).expect("the socket");
-        stream
-            .set_read_timeout(Some(SERVES_WITHIN))
-            .expect("a limit");
-        let mut lines = BufReader::new(stream);
-        let line = |lines: &mut BufReader<UnixStream>| {
-            let mut line = String::new();
-            lines.read_line(&mut line).expect("a line of timber's");
-            line
-        };
-        let hello = line(&mut lines);
-        writeln!(lines.get_mut(), "{asked}").expect("the ask is written");
-        json!({"hello": hello, "printed": line(&mut lines)})
-    }
-}
-
-impl Drop for BySocket {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
     }
 }

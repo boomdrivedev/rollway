@@ -613,35 +613,36 @@ mod tests {
 
     #[derive(Deserialize)]
     struct Case {
-        by: String,
         asked: String,
         answer: String,
-        hello: Option<String>,
-        exit: Option<i32>,
+        exit: i32,
         printed: String,
     }
 
     impl Case {
-        /// timber on a computer where it answers as it did then: its process
-        /// on the socket with no program on the `PATH`, or its command with no
-        /// process. `then` asks it.
-        fn timber<T>(self, then: impl FnOnce(&OnHost) -> T) -> T {
-            let Some(hello) = self.hello else {
-                let exit = self.exit.expect("a command's exit code");
-                return then(&OnHost {
-                    socket: None,
-                    run: Box::new(Says(Some((exit, self.printed.leak(), "")))),
-                });
-            };
+        /// timber's command as it ended then, with no serving process.
+        fn command(&self) -> OnHost {
+            let printed = self.printed.clone().leak();
+            OnHost {
+                socket: None,
+                run: Box::new(Says(Some((self.exit, printed, "")))),
+            }
+        }
+
+        /// What `then` gives of timber's serving process, with no program on
+        /// the `PATH`. The process writes the document that the command
+        /// prints, by the same function, as one line.
+        fn on_socket<T>(&self, then: impl FnOnce(&OnHost) -> T) -> T {
+            let document: Value = serde_json::from_str(&self.printed).unwrap();
             let folder = tempfile::tempdir().unwrap();
             let socket = folder.path().join("s");
             let listener = UnixListener::bind(&socket).unwrap();
             let serves = thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
-                stream.write_all(hello.as_bytes()).unwrap();
+                writeln!(stream, r#"{{"hello":"timber","protocol":{PROTOCOL}}}"#).unwrap();
                 let mut asked = String::new();
                 let _ = BufReader::new(&stream).read_line(&mut asked);
-                let _ = stream.write_all(self.printed.as_bytes());
+                let _ = writeln!(stream, "{document}");
             });
             let answered = then(&OnHost {
                 socket: Some(socket),
@@ -650,64 +651,52 @@ mod tests {
             serves.join().unwrap();
             answered
         }
+
+        /// That Rollway reads the answer of `timber` as what it is.
+        fn is_read(&self, timber: &OnHost) {
+            let name = format!("{}: {}", self.asked, self.answer);
+            match self.asked.as_str() {
+                "ledger" => {
+                    is_of_the_ledger(&self.answer, timber.ask(Question::Ledger), &name);
+                }
+                "signing-key" => is_of_the_key(&self.answer, signing_key(timber), &name),
+                "head" => is_of_a_head(&self.answer, timber.give(&a_head()), &name),
+                _ => panic!("{name}"),
+            }
+        }
     }
 
-    /// Each answer that timber's own program printed, by its command and on
-    /// its socket, is read as what it is, whole.
+    /// Each answer that timber's own program printed is read as what it is, from
+    /// the command and from the socket, and none is missing.
     #[test]
     fn each_answer_that_timber_printed() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/timber/answers.json");
         let printed = std::fs::read_to_string(file).unwrap();
         let printed: Printed = serde_json::from_str(&printed).unwrap();
-        let mut read = Vec::new();
-        for case in printed.cases {
-            let (by, asked, answer) = (case.by.clone(), case.asked.clone(), case.answer.clone());
-            let name = format!("{by}: {asked}: {answer}");
-            match asked.as_str() {
-                "ledger" => {
-                    let given = case.timber(|timber| timber.ask(Question::Ledger));
-                    is_of_the_ledger(&answer, given, &name);
-                }
-                "signing-key" => {
-                    let key = case.timber(|timber| signing_key(timber));
-                    is_of_the_key(&answer, key, &name);
-                }
-                "head" => {
-                    let taken = case.timber(|timber| timber.give(&a_head()));
-                    is_of_a_head(&answer, taken, &name);
-                }
-                _ => panic!("{name}"),
-            }
-            read.push((by, asked, answer));
+        for case in &printed.cases {
+            case.is_read(&case.command());
+            case.on_socket(|timber| case.is_read(timber));
         }
-        // None is missing, so no answer goes unread.
-        let mut every = Vec::new();
-        for by in ["command", "socket"] {
-            for (asked, answers) in [
-                ("ledger", &["ok", "absent", "unreadable"][..]),
-                ("signing-key", &["ok", "absent", "unreadable"]),
-                (
-                    "head",
-                    &[
-                        "ok",
-                        "ok-after-the-last",
-                        "refused-with-a-last",
-                        "refused-with-no-last",
-                        "absent",
-                        "unreadable",
-                    ],
-                ),
-            ] {
-                every.extend(
-                    answers
-                        .iter()
-                        .map(|answer| (by.to_owned(), asked.to_owned(), (*answer).to_owned())),
-                );
-            }
-        }
-        read.sort();
-        every.sort();
-        assert_eq!(read, every);
+        let cases = printed.cases.iter();
+        let mut read: Vec<_> = cases.map(|case| (&*case.asked, &*case.answer)).collect();
+        read.sort_unstable();
+        assert_eq!(
+            read,
+            [
+                ("head", "absent"),
+                ("head", "ok"),
+                ("head", "ok-after-the-last"),
+                ("head", "refused-with-a-last"),
+                ("head", "refused-with-no-last"),
+                ("head", "unreadable"),
+                ("ledger", "absent"),
+                ("ledger", "ok"),
+                ("ledger", "unreadable"),
+                ("signing-key", "absent"),
+                ("signing-key", "ok"),
+                ("signing-key", "unreadable"),
+            ]
+        );
     }
 
     /// The ledger of the examples holds the owner's key, the machine's and
