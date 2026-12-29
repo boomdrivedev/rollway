@@ -665,12 +665,16 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: A drop says what flume was asked for already
 
-On a drive with no cloud, the answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each dropped unit that flume was asked for and whose start the plan did not hold. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it, or that its work has merged already. The JSON SHALL give each as `launched`, with its unit, repository, name, words and `give_up`. Where flume does not say, the answer SHALL say that it is not known, and the JSON SHALL give `launched` as null and why as `launched_unread`.
+On a drive with no cloud, the answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each dropped unit that flume was asked for and whose start the plan did not hold. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it, or that its work has merged already. The JSON SHALL give each as `launched`, with its unit, repository, name, words and `give_up`.
 
 #### Scenario: A unit whose launch no run recorded
 
 - **WHEN** flume took the launch of a queued unit, no run recorded its start, and a member drops the unit
 - **THEN** the answer says that the unit's work still merges into its bolt's branch, and gives the `flume drop` of its place
+
+### Requirement: A drop says where flume does not answer
+
+Where flume does not say what it was asked for, the answer of a drop SHALL say that it is not known, and the JSON SHALL give `launched` as null and why as `launched_unread`.
 
 #### Scenario: A flume that does not say
 
