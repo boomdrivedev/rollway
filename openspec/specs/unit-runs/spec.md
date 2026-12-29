@@ -290,6 +290,24 @@ Where flume refuses to run a unit, the unit SHALL come back, and the answer SHAL
 - **WHEN** flume refuses the launch of one unit because its base is gone, and takes the launch of the next
 - **THEN** the first unit came back and the answer gives flume's words for it, and the second is started
 
+### Requirement: Each launch is asked for by the plan as it stands then
+
+A pass SHALL read the plan again right before it asks flume for a unit or for a bolt's place. It SHALL pass over work that was dropped, moved or changed since, or that is not due any more, and its answer SHALL name that work with why, as not started. Where the plan does not read, it SHALL ask flume for nothing of it. A merge that was due before the launches SHALL be asked for only where it is still due after them (`rollways-rules-judge-each-act-against-the-plan-as-it-stands`).
+
+#### Scenario: Work dropped while flume launches other work
+
+- **WHEN** a member drops a queued unit, or a bolt with its unit, while flume takes the launch of another
+- **THEN** flume is not asked for what was dropped, and the answer names it as not started, since it was dropped from the plan
+
+### Requirement: A unit dropped as flume was asked for it is named
+
+Where a unit is dropped while flume takes its launch, the pass SHALL name it as not recorded. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it. The other launches of the pass SHALL be recorded.
+
+#### Scenario: A drop during the unit's own launch
+
+- **WHEN** a member drops a unit of a bolt while flume takes that unit's launch
+- **THEN** the answer says that what its agent makes still merges into `bolt/<bolt>`, with the `flume drop` of its place, and the start of the bolt's other unit is recorded
+
 ### Requirement: A launch names a recipient where flume finds none
 
 A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. A run that a yes started in the background is given the drive's name as its `--recipient`.

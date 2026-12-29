@@ -18,6 +18,7 @@
 //! ask back too, and say whether that came in time ([`take_ask_back`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use livestore_schema::Event as _;
@@ -1000,7 +1001,12 @@ pub(super) fn unit_stands(
             return Some(Stands::unsaid(change.with_words(why)));
         }
     };
-    let unit = Followed {
+    place_stands(run, &followed_unit(unit, folder), unanswered)
+}
+
+/// The place of `unit` in its repository's clone at `folder`.
+pub(super) fn followed_unit(unit: &Unit, folder: PathBuf) -> Followed {
+    Followed {
         repository: unit.repository.clone(),
         name: unit.name.clone(),
         title: title_of(&unit.words, &unit.name),
@@ -1010,8 +1016,7 @@ pub(super) fn unit_stands(
         folder,
         given: None,
         drop_command: None,
-    };
-    place_stands(run, &unit, unanswered)
+    }
 }
 
 /// Where the place of `unit` stands. Where flume does not answer in time,

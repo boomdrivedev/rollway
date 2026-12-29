@@ -17,13 +17,15 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
+use rollway_rules::records::{launched_unit, Fact};
 use rollway_rules::signed::made;
-use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit};
+use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit, UnitState};
 use serde_json::{json, Value};
-use weir_terminal::{Weight, Words};
+use weir_terminal::{Page, Weight, Words};
 
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
+use super::run::{place_command, target_of, works_on, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
@@ -32,10 +34,11 @@ use super::{
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
+use crate::flume;
 use crate::ledger;
 use crate::pages;
 use crate::sign::{self, PublicKey};
-use crate::store::drive_store::Reached;
+use crate::store::drive_store::{Reached, Runs};
 
 /// Each unit of `standing` that came back, by its id, with the record that
 /// says how its launch ended and the commands that answer it.
@@ -205,8 +208,8 @@ pub async fn drop(
 ) -> Result<Written, Refused> {
     let read = host
         .store
-        .reading_to_sign(|reading| Ok((reading.head()?, reading.entered()?)));
-    let (head, entered) = read.await.map_err(Refused::Words)?;
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.entered()?, reading.runs()?)));
+    let (head, entered, runs) = read.await.map_err(Refused::Words)?;
     let (standing, acts) = (&head.standing, &head.acts);
     let (work, named, launch, bolt) = match given {
         Named::Unit(given) => {
@@ -252,8 +255,8 @@ pub async fn drop(
     let signer = signing::signer(host, key, "the drop").await?;
     let maker = acts.maker(Some(signer.public_key()));
     let args = made(standing, "WorkRemoved", own(&signed_at), &maker).map_err(Refused::Words)?;
-    let dependents = standing.dependents(&work);
-    let dependents = dependents.iter().filter_map(|id| standing.plan.unit(id));
+    let mut goes = standing.dependents(&work);
+    let dependents = goes.iter().filter_map(|id| standing.plan.unit(id));
     let dependents: Vec<&str> = dependents.map(|unit| unit.name.as_str()).collect();
     let with = match (&dependents[..], work.kind) {
         ([], _) => "nothing else goes with it".to_owned(),
@@ -308,6 +311,10 @@ pub async fn drop(
         page.push(Words::new(Weight::Plain, merge));
         args["merge"] = taken.json();
     }
+    if work.kind == WorkType::Unit {
+        goes.push(work.id.clone());
+    }
+    already_asked(host, standing, &runs, &goes).put(&mut page, &mut args);
     let is_over = |bolt: &&Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
         held.is_some_and(|held| held.state == BoltState::Dropped)
@@ -323,6 +330,96 @@ pub async fn drop(
         }
     }
     Ok(goes_on(host, Answer::new(page, args)).await)
+}
+
+/// What flume was asked for already of the units that a drop took out of the
+/// plan: each launch that no run of the plan holds yet, in words and as JSON;
+/// or why flume does not say.
+#[derive(Default)]
+struct AlreadyAsked {
+    /// What it says of each, the command that gives up its place, where that
+    /// stands, and its JSON.
+    units: Vec<(String, Option<String>, Value)>,
+    unknown: Option<String>,
+}
+
+/// [`AlreadyAsked`] of the units `goes`, which `standing` and `runs` hold as
+/// they stood before the drop. A drive with the cloud has none, since its
+/// broker launches the units.
+fn already_asked(host: &Host, standing: &Standing, runs: &Runs, goes: &[String]) -> AlreadyAsked {
+    let mut found = AlreadyAsked::default();
+    let queued = |id: &String| {
+        let unit = standing.plan.unit(id);
+        unit.is_some_and(|unit| unit.state == UnitState::Queued)
+    };
+    if host.store.syncing().is_some() || !goes.iter().any(queued) {
+        return found;
+    }
+    let (run, clones) = (&*host.run, &mut Clones::default());
+    let records = match flume::launches(run, host.store.drive().as_str(), 0) {
+        Ok(read) => read.records,
+        Err(why) => {
+            found.unknown = Some(why);
+            return found;
+        }
+    };
+    for record in &records {
+        let Fact::Launch(launch) = &record.fact else {
+            continue;
+        };
+        let unit = launched_unit(standing, &runs.entered, &runs.retried, launch);
+        let Some(unit) = unit.filter(|unit| goes.contains(&unit.id)) else {
+            continue;
+        };
+        let ended = records.iter().find_map(|each| match &each.fact {
+            Fact::End(end) if each.place == record.place => Some(end.outcome.as_str()),
+            _ => None,
+        });
+        let (words, give_up) = match ended {
+            None => {
+                let words = works_on(standing, unit);
+                (words, Some(place_command(run, clones, unit, "drop")))
+            }
+            Some("landed") => {
+                let words = format!("its work has merged into {}", target_of(standing, unit));
+                (words, None)
+            }
+            // Its place ended with nothing merged, so nothing is left of it.
+            Some(_) => continue,
+        };
+        let words = format!("Flume was asked for {} before the drop: {words}", unit.name);
+        let json = json!({
+            "unit": unit.id, "repository": unit.repository, "name": unit.name,
+            "words": words, "give_up": give_up,
+        });
+        found.units.push((words, give_up, json));
+    }
+    found
+}
+
+impl AlreadyAsked {
+    /// Adds it to the answer of the drop: its `page`, and its JSON `args`.
+    fn put(self, page: &mut Page, args: &mut Value) {
+        if let Some(why) = self.unknown {
+            let words = format!(
+                "Whether flume was asked for it before the drop is not known: {}. An agent that it started works on outside the plan.",
+                flume::plainly(&why)
+            );
+            page.push(Words::new(Weight::Plain, words));
+            args["launched"] = Value::Null;
+            args["launched_unread"] = json!(why);
+            return;
+        }
+        let mut listed = Vec::new();
+        for (words, give_up, json) in self.units {
+            match give_up {
+                Some(command) => page.push(pages::command(&format!("{words}: "), &command)),
+                None => page.push(Words::new(Weight::Plain, format!("{words}."))),
+            }
+            listed.push(json);
+        }
+        args["launched"] = Value::Array(listed);
+    }
 }
 
 /// Writes `event`, the drop of `bolt` that `key` signed, once the ask for the
@@ -453,8 +550,12 @@ async fn person(host: &Host) -> Result<String, Refused> {
 #[cfg(test)]
 mod tests {
     use std::future::pending;
+    use std::io;
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
 
+    use weir_bounded::Halt;
+    use weir_resident::children::{Call, Ended, Run};
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
@@ -466,9 +567,13 @@ mod tests {
     use crate::commands::status::status;
     use crate::commands::support::{self, approved, flat, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
-    use crate::ledger::given::member_of;
+    use crate::drive::local;
+    use crate::ledger::given::{member_of, Given};
     use crate::sign::soft::{Made, SoftKeys};
     use crate::sign::PublicKey;
+    use crate::store::open::tests::{build, folders};
+    use crate::store::open::Folders;
+    use crate::store::DriveStore;
     use crate::timber::script::Script;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1018,6 +1123,155 @@ mod tests {
             assert_eq!(world.calls("merge").len(), 0);
             assert_eq!(state(&host).await, BoltState::Dropped);
         });
+    }
+
+    /// flume, which writes `event`, another command's, into the store while it
+    /// takes the launch named `at`.
+    struct Meantime {
+        world: World,
+        folders: Folders,
+        at: &'static str,
+        event: Mutex<Option<Event>>,
+    }
+
+    impl Run for Meantime {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            let arguments: Vec<_> = call.command().get_args().collect();
+            let is_it = arguments[0] == "launch" && arguments.iter().any(|each| *each == self.at);
+            let event = self.event.lock().unwrap().take_if(|_| is_it);
+            if let Some(event) = event {
+                let store = DriveStore::new(
+                    Some(self.folders.data.clone()),
+                    Some(self.folders.state.clone()),
+                    local(),
+                    None,
+                    build(),
+                )
+                .by_ledger(Arc::new(Given::members()));
+                let write = std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    runtime.unwrap().block_on(store.write(&event)).unwrap();
+                });
+                write.join().unwrap();
+            }
+            self.world.output(call, halt)
+        }
+    }
+
+    /// The removal of `work`, which had no launch, signed by a member's key.
+    async fn removal(kit: &Kit, host: &Host, work: Value) -> Event {
+        let keys = SoftKeys::default();
+        let path = kit.state().join("another_sk");
+        let key = keys.make(&path, Made::Ed25519Sk);
+        let head = host.store.reading_to_sign(|reading| reading.head());
+        let head = head.await.unwrap();
+        let own = json!({"work": work, "launch": null, "at": support::NOW});
+        let maker = head.acts.maker(Some(&key));
+        let args = made(&head.standing, "WorkRemoved", own, &maker).unwrap();
+        let settings = crate::sign::Key {
+            path,
+            askpass: None,
+        };
+        let signer = crate::sign::Keys::signer(&keys, &settings).unwrap();
+        let removal = (v1::WorkRemoved::NAME, args);
+        signing::signed(host, signer.as_ref(), &head, &[], removal, &[], "the drop").unwrap()
+    }
+
+    /// A member drops work while a pass launches: what flume was not asked
+    /// for yet is passed over, a unit or a whole bolt, and the pass says so.
+    /// What flume was just asked for runs on, and the pass says that too,
+    /// with the command that ends it; its other launch is recorded.
+    #[test]
+    fn work_dropped_while_a_pass_launches() {
+        let second = || json!({"type": "unit", "id": id(0xc2)});
+        let first = || json!({"type": "unit", "id": id(0xc1)});
+        let other = || json!({"type": "bolt", "id": id(0xb2)});
+        for (at, work, starts, says) in [
+            ("first", second(), vec!["first", "third"], "not_started"),
+            ("first", first(), vec!["second", "third"], "unrecorded"),
+            ("the-bolt", other(), vec!["first", "second"], "bolts"),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let (bolt, another) = (id(0xb1), id(0xb2));
+                let bolts = [
+                    made_bolt(&bolt, "the-bolt"),
+                    made_bolt(&another, "other-bolt"),
+                ];
+                let units = [
+                    unit(&id(0xc1), Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[]),
+                    unit(&id(0xc3), Some(&another), "third", &[]),
+                ];
+                approved(&host, id(0xa1), &bolts, &units).await;
+                let event = removal(&kit, &host, work).await;
+                let world = World::default();
+                host.run = Box::new(Meantime {
+                    world: world.clone(),
+                    folders: folders(&kit),
+                    at,
+                    event: Mutex::new(Some(event)),
+                });
+                let answer = run::run(&mut host, None).await.unwrap();
+                let started = answer.json["started"].as_array().unwrap().iter();
+                let started: Vec<&str> =
+                    started.map(|each| each["name"].as_str().unwrap()).collect();
+                assert_eq!(started, starts, "{}", answer.text());
+                let launched = world.launched();
+                let said = answer.json[says].to_string();
+                let part = if says == "unrecorded" {
+                    assert!(launched.contains(&"change--first".to_owned()));
+                    "still merges into bolt/the-bolt; stop it: flume drop change--first --repository /clones/rollway"
+                } else {
+                    assert_eq!(launched.len(), if says == "bolts" { 3 } else { 4 });
+                    "it was dropped from the plan before flume was asked for it"
+                };
+                assert!(said.contains(part), "{said}");
+                // A later pass finds nothing more of it.
+                run::run(&mut host, None).await.unwrap();
+                assert_eq!(world.launched(), launched);
+            });
+        }
+    }
+
+    /// A drop of a unit whose launch flume took and no run has recorded says
+    /// so, with what becomes of its work: it runs on until its place is given
+    /// up, or it has merged. Where flume does not say, the drop says that.
+    #[test]
+    fn a_unit_dropped_that_flume_was_asked_for() {
+        for (lands, reads) in [(false, true), (true, true), (false, false)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world, key) = three_units(&kit).await;
+                // The pass does not read what its launches made.
+                world.0.lock().unwrap().slow = Some(2);
+                run::run(&mut host, None).await.unwrap();
+                assert!(world.launched().contains(&"change--first".to_owned()));
+                if lands {
+                    let clone = "/clones/rollway".as_ref();
+                    let _ = crate::flume::status(&world, clone, "change--first");
+                }
+                world.0.lock().unwrap().slow = (!reads).then_some(3);
+                let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
+                let answer = dropped.unwrap().returned();
+                let says = match (lands, reads) {
+                    (_, false) => "Whether flume was asked for it before the drop is not known",
+                    (true, _) => "Flume was asked for first before the drop: its work has merged into bolt/the-bolt.",
+                    (false, _) => "still merges into bolt/the-bolt; stop it: flume drop change--first --repository /clones/rollway",
+                };
+                assert!(answer.text().contains(says), "{}", answer.text());
+                let launched = &answer.json["launched"];
+                if !reads {
+                    assert_eq!(*launched, Value::Null);
+                    assert_eq!(answer.json["launched_unread"], "the store is held");
+                    return;
+                }
+                assert_eq!(launched.as_array().unwrap().len(), 1);
+                assert_eq!(launched[0]["name"], "first");
+                assert_eq!(launched[0]["give_up"].is_null(), lands);
+            });
+        }
     }
 
     /// A bolt dropped goes with each unit of it that is queued or came

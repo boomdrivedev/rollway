@@ -444,7 +444,9 @@ and what waits for it wait until someone answers. `rollway status` gives
 each first, with its words and two commands. `rollway retry <unit>`, with
 `--words "<what to do otherwise>"`, tries it again, and you may run it with
 your place. `rollway drop --unit <unit>` is the member's alone, as their
-key signs it. A bolt whose own launch was refused, or whose place was
+key signs it. Where flume was asked for a dropped unit already, its agent
+works on outside the plan: the answer's `launched` names it, where its work
+still merges, and as `give_up` the command that stops it. A bolt whose own launch was refused, or whose place was
 dropped, came back too: its units wait on with it, and its two answers,
 `rollway retry --bolt <bolt>` and `rollway drop --bolt <bolt>`, are the
 member's alone. A bolt whose merge failed stands there in the same way, and
@@ -452,7 +454,7 @@ its answer is the member's.
 
 The answer names each unit started, merged and back. It names each
 unit that nothing started for another reason, with why, and the next pass
-asks for it again. It names each record that Rollway could not record, with
+asks for it again where it is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
 person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
