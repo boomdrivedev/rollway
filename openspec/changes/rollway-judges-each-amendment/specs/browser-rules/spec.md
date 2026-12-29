@@ -18,7 +18,7 @@ The module's `amendments` SHALL take the text of one attempt's records and the t
 
 ### Requirement: The caller of `amendments` proves the records that it gives
 
-The module's documentation SHALL say what a caller proves of the records that it gives to `amendments`: that they come from the drive's own stores and never from an amendment, that the planning runs are those that the caller itself gave to a host, that Boom's versions are as Boom's own judge gives them, and that amendments which the caller refused before are left out.
+The module's documentation SHALL say what a caller proves of the records that it gives to `amendments`: that they come from the drive's own stores and never from an amendment, that the planning runs are those that the caller itself gave to a host, that Boom's versions are as Boom's own judge gives them, and that an amendment which was answered before is left out, by the caller or by the drive before it joined an account.
 
 #### Scenario: The records of a case
 

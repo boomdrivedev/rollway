@@ -134,6 +134,15 @@ A unit SHALL rest on the claims that its plan names, as each amendment that its 
 - **WHEN** an amendment names an accepted version, and the version that it says it replaced is of another claim that nothing superseded
 - **THEN** it is refused with `claims`
 
+### Requirement: The same records give the same answer
+
+For the same attempt, the same amendments in the store's order and the same records, the rules SHALL give the same answer each time, with the same reason and the same words, whatever the order of the planning runs, the versions, the accepts and the ledger's keys. The answer SHALL depend on no time and on no earlier answer.
+
+#### Scenario: The records in another order
+
+- **WHEN** a generated attempt is judged, and is judged again with its planning runs, versions, accepts and keys each in another order
+- **THEN** the two answers are the same text
+
 ### Requirement: No amendment passes with one check failed
 
 For every attempt and every list of amendments, the rules SHALL hand over none for which any one check fails or cannot be judged, and SHALL hand over at most one of those that follow the same amendment.

@@ -56,7 +56,7 @@ A pass SHALL hand an amendment over by `flume amend <place> --amendment <file> -
 
 ### Requirement: What cannot be read makes an amendment wait
 
-Where Boom, the ledger or the status of an open attempt's place cannot be read, or Flume's status gives no `amendments`, each amendment that needs it SHALL wait, with the words of what did not read, and SHALL NOT be refused. The rest of the pass SHALL go on. An amendment of an attempt that is over, whose place Flume does not hold or does not give, SHALL be left out of the answer.
+Where Boom, the ledger or the status of an open attempt's place cannot be read, or Flume's status gives no `amendments`, each amendment that needs it SHALL wait, with the words of what did not read, and SHALL NOT be refused. The rest of the pass SHALL go on.
 
 #### Scenario: Boom does not answer
 
@@ -68,10 +68,24 @@ Where Boom, the ledger or the status of an open attempt's place cannot be read, 
 - **WHEN** Flume's status of the place has no `amendments`
 - **THEN** the amendment waits, the words say that this Flume takes none, and Flume is asked to keep nothing
 
-#### Scenario: Ended work whose place is gone
+### Requirement: Work that is over stays answered after its place is gone
 
-- **WHEN** Flume holds no place for an attempt that landed
-- **THEN** the answer names none of its amendments
+Where Flume removed the place of an attempt that is over, a pass SHALL read from Flume's store how the place ended and which amendments it took, since the store keeps both. Each amendment that the place did not take SHALL stay refused with `landed` or `ended`, as before the removal, and one that it took SHALL NOT be named. Where Flume's store does not say which amendments the place took, the amendment SHALL wait with words that say so.
+
+#### Scenario: A place that Flume removed
+
+- **WHEN** a pass refuses an amendment with `landed`, Flume removes the place, and a second pass runs
+- **THEN** the second pass refuses the amendment with `landed`, in the same words
+
+#### Scenario: One that the removed place took
+
+- **WHEN** a place took one amendment and landed before a second came, and Flume removed it
+- **THEN** a pass names the second alone, as refused with `landed`
+
+#### Scenario: Another attempt of the same name
+
+- **WHEN** an attempt was dropped and its place removed, and the unit's next attempt works in a place of the same name
+- **THEN** an amendment of the first attempt is refused with `ended`, and Flume is asked to keep nothing for the second
 
 ### Requirement: The answer gives each amendment and why
 
@@ -84,8 +98,8 @@ The answer of `rollway run` SHALL give `amendments`, each with its unit's reposi
 
 #### Scenario: The same refusal in a next pass
 
-- **WHEN** a second pass runs after one that refused an amendment, and nothing changed
-- **THEN** its answer names the same refusal, and the store gained no event
+- **WHEN** a second pass runs after one that refused one amendment for each of the five reasons, and no record changed
+- **THEN** its `amendments` are the same JSON, and the store gained no event
 
 ### Requirement: A follow says each answer for an amendment once
 
