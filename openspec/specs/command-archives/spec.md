@@ -80,16 +80,16 @@ It SHALL refuse any other system with its usage and exit 2.
 
 ### Requirement: The merge gate builds the archives on GitHub's machines
 
-`.config/sluice.toml` SHALL require the three tasks of `main`, each placed on the pool `forge` alone, on GitHub's runner of its own system. The pool SHALL set its machines up by proto alone, and its checks' job SHALL push each archive's cache entry to timber's store (`a-pool-names-the-setup-of-its-machines@6ba3a963658c`).
+`.config/sluice.toml` SHALL require the three tasks of `main`, once a Sluice that gives moon's plugins their new address runs in GitHub's jobs, and hold them as comments until then, each placed on the pool `forge` alone, on GitHub's runner of its own system. The pool SHALL set its machines up by proto alone, and its checks' job SHALL push each archive's cache entry to timber's store (`a-pool-names-the-setup-of-its-machines@6ba3a963658c`).
 
 #### Scenario: A merge that changes a crate
 
-- **WHEN** a submission to `main` changes a file under `crates/`
+- **WHEN** a submission to `main` changes a file under `crates/`, and `main` requires the three tasks
 - **THEN** GitHub's `ubuntu-24.04`, `ubuntu-24.04-arm` and `macos-15` each build the archive of their system, the other checks run on the hosts, no computer of the team builds one, and the merge lands only where the three pass
 
 ### Requirement: A merge into a bolt builds no archive
 
-`.config/sluice.toml` SHALL NOT require the three tasks of a `bolt/*`, since a merge into a bolt waits up to five minutes for them and `main` still asks for them. This departs from `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`.
+`.config/sluice.toml` SHALL NOT require the three tasks of a `bolt/*`, since a merge into a bolt waits up to five minutes for them and `main` alone asks for them. This departs from `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`.
 
 #### Scenario: A merge into a bolt
 
