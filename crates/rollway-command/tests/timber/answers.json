@@ -1,0 +1,174 @@
+{
+  "timber": "042331e19eb97d47cb128ab93954586636f7e522",
+  "made_by": "sluice exec main -- moon run command:timber-answers -- <timber's program> <a clone of timber> <the commit>",
+  "cases": [
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "absent",
+      "exit": 4,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"absent\",\n    \"message\": \"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "ledger",
+      "answer": "absent",
+      "exit": 4,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"absent\",\n    \"message\": \"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "signing-key",
+      "answer": "absent",
+      "exit": 4,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"absent\",\n    \"message\": \"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "ok",
+      "exit": 0,
+      "printed": "{\n  \"answer\": \"ok\",\n  \"value\": {\n    \"entry\": 3,\n    \"store\": \"rollway\",\n    \"drive\": \"local\",\n    \"size\": 1,\n    \"root\": \"xywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\",\n    \"written\": true\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "ok-after-the-last",
+      "exit": 0,
+      "printed": "{\n  \"answer\": \"ok\",\n  \"value\": {\n    \"entry\": 4,\n    \"store\": \"rollway\",\n    \"drive\": \"local\",\n    \"size\": 2,\n    \"root\": \"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\",\n    \"written\": true\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "refused-with-a-last",
+      "exit": 1,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"refused\",\n    \"message\": \"the trust domain's ledger (ledger_local) refused: it refused\\nit carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"why\": \"said\",\n    \"said\": \"it carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\"\n  },\n  \"version\": 1,\n  \"warning\": \"the head of rollway_local is not in the ledger: it carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\",\n  \"last\": {\n    \"entry\": 4,\n    \"size\": 2,\n    \"root\": \"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\"\n  }\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "refused-with-no-last",
+      "exit": 1,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"refused\",\n    \"message\": \"the trust domain's ledger (ledger_local) refused: it refused\\na store with no event has no head\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"why\": \"said\",\n    \"said\": \"a store with no event has no head\"\n  },\n  \"version\": 1,\n  \"warning\": \"the head of rollway_another is not in the ledger: a store with no event has no head\"\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "ledger",
+      "answer": "ok",
+      "exit": 0,
+      "printed": "{\n  \"answer\": \"ok\",\n  \"value\": {\n    \"store\": \"ledger_local\",\n    \"entries\": [\n      {\n        \"number\": 1,\n        \"parent\": 0,\n        \"name\": \"v1.LocalDomainMade\",\n        \"args\": {\n          \"at\": \"2026-12-29T22:25:32Z\",\n          \"key\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA1F+1EvM2wU1ntv8WxxPIGyOaJzj9vWPq9cPyiugvin\",\n          \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgDUX7US8zbBTWe2/xbHE8gbI5on\\nOP29Y+r1w/KK6C+KcAAAAKdGltYmVyLWtleQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\\nZWQyNTUxOQAAAED1Mo20Z52pxIK8WxO1EQObAHUOKXqLxz3zbr5Fx7Tkef/PtJkI5ibLL3\\nhBJQPSVAAXRqF+aCsomiScinVvXoQN\\n-----END SSH SIGNATURE-----\\n\"\n        },\n        \"client\": \"e6751acff36128e6f7be648c21b0c3e8\",\n        \"session\": \"resident\"\n      },\n      {\n        \"number\": 2,\n        \"parent\": 1,\n        \"name\": \"v1.MachineKeyRegistered\",\n        \"args\": {\n          \"at\": \"2026-12-29T22:25:32Z\",\n          \"by\": \"sha256:878372e38a8a71f57ba1eccd16ffb738b149aabcef3f1199f93535103b11882c\",\n          \"head\": \"sha256:878372e38a8a71f57ba1eccd16ffb738b149aabcef3f1199f93535103b11882c\",\n          \"key\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG8MoZWxPl75wiQZ6hWzPczGBMz8Etlk9iWJrFqB3hZs\",\n          \"machine\": \"computer\",\n          \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgDUX7US8zbBTWe2/xbHE8gbI5on\\nOP29Y+r1w/KK6C+KcAAAAKdGltYmVyLWtleQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\\nZWQyNTUxOQAAAEBwrDxi0FOmC84pPvTpfXoL5LHs6Uu1fQ+TLZfgjeNab0CTLZGlmt8z+P\\nEUZUUuEii61rxGHcfTxpDPhSiJI8IM\\n-----END SSH SIGNATURE-----\\n\",\n          \"size\": 1\n        },\n        \"client\": \"e6751acff36128e6f7be648c21b0c3e8\",\n        \"session\": \"resident\"\n      },\n      {\n        \"number\": 3,\n        \"parent\": 2,\n        \"name\": \"v1.HeadWritten\",\n        \"args\": {\n          \"at\": \"2026-12-29T22:25:32Z\",\n          \"checkpoint\": \"boomdrive.dev/rollway/local/hst-d1536a3a9de6d8ebd9f61b443f853727\\n1\\nxywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\\n\\n— boomdrive.dev/rollway/local/hst-d1536a3a9de6d8ebd9f61b443f853727 ZCFfkT5YNYijWiWojHGMzVK2DxZKud3Iv5TL40Ohvp9Y9du9h603LBnCRExHqDU4fYc4xHbJ9gXRQNMLTOAPqYUGcgM=\\n\",\n          \"drive\": \"local\",\n          \"root\": \"xywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\",\n          \"size\": 1,\n          \"store\": \"rollway\",\n          \"writtenBy\": {\n            \"is\": \"host\",\n            \"host\": \"hst-d1536a3a9de6d8ebd9f61b443f853727\"\n          }\n        },\n        \"client\": \"e6751acff36128e6f7be648c21b0c3e8\",\n        \"session\": \"resident\"\n      },\n      {\n        \"number\": 4,\n        \"parent\": 3,\n        \"name\": \"v1.HeadWritten\",\n        \"args\": {\n          \"at\": \"2026-12-29T22:25:32Z\",\n          \"checkpoint\": \"boomdrive.dev/rollway/local/hst-d1536a3a9de6d8ebd9f61b443f853727\\n2\\nyMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\\n\\n— boomdrive.dev/rollway/local/hst-d1536a3a9de6d8ebd9f61b443f853727 ZCFfkVc/taBzc9Afea2AxJAPy8xWPw/uCfs0I3L7eEUaiIQtHTggs4f80X8C4Zuwn0DHml/JqiK/NPWJjKHlY89GuQs=\\n\",\n          \"drive\": \"local\",\n          \"root\": \"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\",\n          \"size\": 2,\n          \"store\": \"rollway\",\n          \"writtenBy\": {\n            \"is\": \"host\",\n            \"host\": \"hst-d1536a3a9de6d8ebd9f61b443f853727\"\n          }\n        },\n        \"client\": \"e6751acff36128e6f7be648c21b0c3e8\",\n        \"session\": \"resident\"\n      }\n    ]\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "signing-key",
+      "answer": "ok",
+      "exit": 0,
+      "printed": "{\n  \"answer\": \"ok\",\n  \"value\": {\n    \"name\": \"the owner's key\",\n    \"file\": \"/home/owner/keys/owner\",\n    \"touch\": false,\n    \"key\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA1F+1EvM2wU1ntv8WxxPIGyOaJzj9vWPq9cPyiugvin\",\n    \"fingerprint\": \"SHA256:4Kgnu3Hcz3tU3nZT20jgwZ+X3EaDMXluNAV1YdWJUpw\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "head",
+      "answer": "unreadable",
+      "exit": 3,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"unreadable\",\n    \"message\": \"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\n    \"said\": \"Not a directory (os error 20)\"\n  },\n  \"version\": 1,\n  \"warning\": \"the head of rollway_local is not in the ledger: the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local; it said: Not a directory (os error 20)\"\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "ledger",
+      "answer": "unreadable",
+      "exit": 3,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"unreadable\",\n    \"message\": \"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\n    \"said\": \"Not a directory (os error 20)\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "command",
+      "asked": "signing-key",
+      "answer": "unreadable",
+      "exit": 3,
+      "printed": "{\n  \"error\": {\n    \"kind\": \"unreadable\",\n    \"message\": \"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\n    \"next\": [],\n    \"source\": {\n      \"seam\": \"domain\",\n      \"profile\": \"ledger_local\"\n    },\n    \"what\": \"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\n    \"said\": \"Not a directory (os error 20)\"\n  },\n  \"version\": 1\n}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "absent",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"absent\",\"message\":\"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "ledger",
+      "answer": "absent",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"absent\",\"message\":\"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "signing-key",
+      "answer": "absent",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"absent\",\"message\":\"the trust domain's ledger (ledger_local) holds no a ledger of keys on this computer: it has none; make one with timber init --key <file>\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"a ledger of keys on this computer: it has none; make one with timber init --key <file>\"},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "ok",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"answer\":\"ok\",\"value\":{\"entry\":3,\"store\":\"rollway\",\"drive\":\"local\",\"size\":1,\"root\":\"xywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\",\"written\":true},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "ok-after-the-last",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"answer\":\"ok\",\"value\":{\"entry\":4,\"store\":\"rollway\",\"drive\":\"local\",\"size\":2,\"root\":\"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\",\"written\":true},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "refused-with-a-last",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"refused\",\"message\":\"the trust domain's ledger (ledger_local) refused: it refused\\nit carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"why\":\"said\",\"said\":\"it carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\"},\"version\":1,\"warning\":\"the head of rollway_local is not in the ledger: it carries no event after the store's last head in the ledger, entry 4, at size 2; give it again with the subtrees before that size and each event after it\",\"last\":{\"entry\":4,\"size\":2,\"root\":\"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\"}}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "refused-with-no-last",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"refused\",\"message\":\"the trust domain's ledger (ledger_local) refused: it refused\\na store with no event has no head\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"why\":\"said\",\"said\":\"a store with no event has no head\"},\"version\":1,\"warning\":\"the head of rollway_another is not in the ledger: a store with no event has no head\"}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "ledger",
+      "answer": "ok",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"answer\":\"ok\",\"value\":{\"store\":\"ledger_local\",\"entries\":[{\"number\":1,\"parent\":0,\"name\":\"v1.LocalDomainMade\",\"args\":{\"at\":\"2026-12-29T22:29:50Z\",\"key\":\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM5VEzIiE8n5occwS8XTTD8axYzfWAySm76pYU4KECdN\",\"signature\":\"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgzlUTMiITyfmhxzBLxdNMPxrFjN\\n9YDJKbvqlhTgoQJ00AAAAKdGltYmVyLWtleQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\\nZWQyNTUxOQAAAEDf1IlPHBV4I0DA5xLYm9K43pO54ZZKaJrkzi/Zh+jddJI/9WzunPh/wF\\nA+XJ0L2eI3c4APy24UaUm9/Ma+SGwJ\\n-----END SSH SIGNATURE-----\\n\"},\"client\":\"c194fb615d74183f6ee7c479b28abc1e\",\"session\":\"resident\"},{\"number\":2,\"parent\":1,\"name\":\"v1.MachineKeyRegistered\",\"args\":{\"at\":\"2026-12-29T22:29:50Z\",\"by\":\"sha256:76f2fc0243c0e6c2bbe3629e6b11b2e08e591f65c999de3b25b81c83d766ecbb\",\"head\":\"sha256:76f2fc0243c0e6c2bbe3629e6b11b2e08e591f65c999de3b25b81c83d766ecbb\",\"key\":\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN4uNq/Yxgc5ud7a3Y00zWk/uFi8dvlaQK0nAPmz9kcQ\",\"machine\":\"computer\",\"signature\":\"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgzlUTMiITyfmhxzBLxdNMPxrFjN\\n9YDJKbvqlhTgoQJ00AAAAKdGltYmVyLWtleQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\\nZWQyNTUxOQAAAECAdm37YVh5MNCGDQ6wWhuzVCfDrQnxCB57wJGn+UclS3eoYMCuBoZXQ6\\n7rBEMvY4u3QdrO/A4FDhWsF0X/krkK\\n-----END SSH SIGNATURE-----\\n\",\"size\":1},\"client\":\"c194fb615d74183f6ee7c479b28abc1e\",\"session\":\"resident\"},{\"number\":3,\"parent\":2,\"name\":\"v1.HeadWritten\",\"args\":{\"at\":\"2026-12-29T22:29:50Z\",\"checkpoint\":\"boomdrive.dev/rollway/local/hst-b146dae44219bdbe22a25e590f4da181\\n1\\nxywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\\n\\n— boomdrive.dev/rollway/local/hst-b146dae44219bdbe22a25e590f4da181 tG4SvRKM5BTSoM/Q7bK7fwyUz/1o7rDVfpK9HklLzdn0QfAla5QvOQ6MuX2PYpwyWEypglZvZvMXuuljuXyeWVXH9gk=\\n\",\"drive\":\"local\",\"root\":\"xywgqtNwSEEP7aDwI3ieZWCWspmKV0d6UWpcozbahnY=\",\"size\":1,\"store\":\"rollway\",\"writtenBy\":{\"is\":\"host\",\"host\":\"hst-b146dae44219bdbe22a25e590f4da181\"}},\"client\":\"c194fb615d74183f6ee7c479b28abc1e\",\"session\":\"resident\"},{\"number\":4,\"parent\":3,\"name\":\"v1.HeadWritten\",\"args\":{\"at\":\"2026-12-29T22:29:50Z\",\"checkpoint\":\"boomdrive.dev/rollway/local/hst-b146dae44219bdbe22a25e590f4da181\\n2\\nyMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\\n\\n— boomdrive.dev/rollway/local/hst-b146dae44219bdbe22a25e590f4da181 tG4SvZquk6U1PDJg65LsV7YqFW/0FSwVkRB5PBh+CJRgSBFoKd+MWycnLfIoN3QM5+VqIEpBcMZuOGubs1tmO8OXcwA=\\n\",\"drive\":\"local\",\"root\":\"yMLAhyA+e8U18ok+2VYLtJ9lbLaVCpop2topIAWGZW0=\",\"size\":2,\"store\":\"rollway\",\"writtenBy\":{\"is\":\"host\",\"host\":\"hst-b146dae44219bdbe22a25e590f4da181\"}},\"client\":\"c194fb615d74183f6ee7c479b28abc1e\",\"session\":\"resident\"}]},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "signing-key",
+      "answer": "ok",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"answer\":\"ok\",\"value\":{\"name\":\"the owner's key\",\"file\":\"/home/owner/keys/owner\",\"touch\":false,\"key\":\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM5VEzIiE8n5occwS8XTTD8axYzfWAySm76pYU4KECdN\",\"fingerprint\":\"SHA256:33rkJhFoXUwWwafrDRUz0WDmeQJM7r6cd3A6OuusCck\"},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "head",
+      "answer": "unreadable",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"unreadable\",\"message\":\"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\"said\":\"Not a directory (os error 20)\"},\"version\":1,\"warning\":\"the head of rollway_local is not in the ledger: the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local; it said: Not a directory (os error 20)\"}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "ledger",
+      "answer": "unreadable",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"unreadable\",\"message\":\"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\"said\":\"Not a directory (os error 20)\"},\"version\":1}\n"
+    },
+    {
+      "by": "socket",
+      "asked": "signing-key",
+      "answer": "unreadable",
+      "hello": "{\"hello\":\"timber\",\"protocol\":17,\"version\":\"\",\"managed\":false,\"tree\":\"7303194452f6065f9434ae7579a49408d384b574\",\"built_by\":\"rustc 1.99.1 (58cf8f9c3 2026-10-13) for aarch64-apple-darwin\"}\n",
+      "printed": "{\"error\":{\"kind\":\"unreadable\",\"message\":\"the trust domain's ledger (ledger_local) could not read whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\\nNot a directory (os error 20)\",\"next\":[],\"source\":{\"seam\":\"domain\",\"profile\":\"ledger_local\"},\"what\":\"whether the ledger is at /home/owner/data/timber/ledger/host/stores/ledger_local\",\"said\":\"Not a directory (os error 20)\"},\"version\":1}\n"
+    }
+  ]
+}

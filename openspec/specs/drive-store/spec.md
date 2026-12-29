@@ -213,7 +213,7 @@ Where no account that reads names the drive, and an account's `host.toml` does n
 
 ### Requirement: timber answers on its socket, else by its command
 
-Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks an older protocol, it SHALL ask timber's command, `timber ledger entries --json` for the ledger. An answer that does not come SHALL be told with why, and never as a ledger that is not there.
+Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks a protocol older than 15, it SHALL ask timber's command, `timber ledger entries --json` for the ledger.
 
 #### Scenario: No timber, or one that is too old
 
@@ -222,8 +222,17 @@ Rollway SHALL ask timber on the socket of its serving process, `timber/drive-sto
 
 #### Scenario: A process of an older protocol
 
-- **WHEN** timber's serving process speaks a protocol older than 12
+- **WHEN** timber's serving process speaks a protocol older than 15
 - **THEN** Rollway asks timber's command, and takes its answer
+
+### Requirement: One form of timber's answers is read
+
+From the socket and from the command alike, Rollway SHALL read one form: `answer`, `"ok"`, with its `value`, or `error` with its `kind` and its `message` (`every-tool-prints-an-error-in-one-json-form@964c1dff6018`). Only an `error` of the kind `absent` SHALL say that there is no ledger. Any other error, and an answer that does not come or does not read, SHALL be told with why, whatever the command's exit code.
+
+#### Scenario: An exit code with no answer to the ledger
+
+- **WHEN** `timber ledger entries --json` ends with the exit code of an absence, and prints nothing that reads
+- **THEN** the ledger does not read, with why, and nothing says that there is none
 
 ### Requirement: timber's words control no terminal
 
@@ -417,7 +426,12 @@ A head SHALL carry the store, the drive, the size and the root, and no signature
 
 ### Requirement: Each answer of timber to a head has its own end
 
-Rollway SHALL give a head as `store_head` on timber's socket where the process speaks protocol 13 or later, and else to `timber ledger head --json`. A head that is taken SHALL end what was kept of the last one, and so SHALL a computer with no ledger, with nothing told. One that is refused with another last head than it went on from SHALL be given again from that one.
+Rollway SHALL give a head as `store_head` on timber's socket where the process speaks protocol 15 or later, and else to `timber ledger head --json`. A head that is taken SHALL end what was kept of the last one, and so SHALL a computer with no ledger, with nothing told. One that is refused with another last head than it went on from SHALL be given again from that one.
+
+#### Scenario: An exit code with no answer
+
+- **WHEN** timber's command ends with the exit code of an absence, and prints nothing that reads
+- **THEN** the head is not taken, with why, and nothing says that the computer has no ledger
 
 #### Scenario: Another process gave a head meanwhile
 

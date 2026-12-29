@@ -117,6 +117,7 @@ in
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/settings/*.json"
+      "crates/rollway-command/tests/timber/*.json"
       "plugins/boomdrive/tests/examples/*.json"
       "plugins/claude-code/.claude-plugin/*.json"
     ];

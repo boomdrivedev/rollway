@@ -226,7 +226,7 @@ fn is_alive(pid: Pid) -> bool {
 }
 
 /// Waits until `found` gives something, for a minute.
-fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+pub fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     let start = Instant::now();
     loop {
         if let Some(found) = found() {
