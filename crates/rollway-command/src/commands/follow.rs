@@ -4221,7 +4221,8 @@ mod tests {
             "waits     greeting  asks you: \"Which color?\": flume retry change--greeting \
              --stage code --words \"<your answer>\" --repository /clones/atlas\n"
         );
-        assert_eq!(looks.line(5), None);
+        let live = "nothing at work for 9s, 1 asks you";
+        assert_eq!(looks.line(5).as_deref(), Some(live));
     }
 
     /// A place that somebody holds reads as held, with who placed the hold,
