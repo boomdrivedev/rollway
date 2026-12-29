@@ -251,18 +251,17 @@ mod tests {
         bolt
     }
 
-    /// Starts the unit `unit` and merges it at `revision`, the merge of
-    /// version `version`.
-    async fn landed(host: &Host, unit: &str, revision: &str, version: u8) {
-        let mut started = json!({"unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT});
-        let mut merged =
-            json!({"unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT});
-        if version == 2 {
-            started["seq"] = json!(20);
-            merged["seq"] = json!(21);
-        }
-        support::write(host, &format!("v{version}.UnitStarted"), started).await;
-        support::write(host, &format!("v{version}.UnitMerged"), merged).await;
+    /// Starts the unit `unit` and merges it at `revision`, read from the
+    /// events `seq` and `seq + 1` of flume's store.
+    async fn landed(host: &Host, unit: &str, revision: &str, seq: u64) {
+        let started = json!({
+            "unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT, "seq": seq,
+        });
+        let merged = json!({
+            "unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT, "seq": seq + 1,
+        });
+        support::write(host, v1::UnitStarted::NAME, started).await;
+        support::write(host, v1::UnitMerged::NAME, merged).await;
     }
 
     /// The arguments of the last `v1.BoltApproved` of `bolt` that the
@@ -400,8 +399,8 @@ mod tests {
             let (mut host, keys, path, _) = host_with_key(&kit);
             let bolt = the_bolt(&host, Some("manual")).await;
             let (first, second) = ("a".repeat(40), "b".repeat(40));
-            landed(&host, &id(0xc1), &first, 1).await;
-            landed(&host, &id(0xc2), &second, 2).await;
+            landed(&host, &id(0xc1), &first, 20).await;
+            landed(&host, &id(0xc2), &second, 22).await;
             approve(&mut host, "the-bolt", None, None, Some(&path))
                 .await
                 .unwrap();
