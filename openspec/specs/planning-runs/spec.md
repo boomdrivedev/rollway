@@ -706,6 +706,11 @@ Where nothing is refused and nothing clashes, `rollway planning change` SHALL wr
 - **WHEN** one rule is new, one changed under a queued unit, and the answer amends that unit
 - **THEN** one proposal holds the new unit and the amended one
 
+#### Scenario: An answer that adds only what is missing
+
+- **WHEN** the small model amends a unit to the words that it has, under one line `Missing: `
+- **THEN** the proposal changes the unit to those words with that line, at the rule's new version
+
 #### Scenario: Nothing due
 
 - **WHEN** no rule is new or changed and no `plan.json` is there

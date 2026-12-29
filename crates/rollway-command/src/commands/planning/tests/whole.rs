@@ -12,6 +12,8 @@ use crate::commands::taken;
 
 /// The parts that a member sent back.
 mod back;
+/// What a rule leaves open.
+mod still_open;
 
 /// The rule that `name-the-reader`, a queued unit of `greetings`, names at
 /// `NAMES_OLD`.
@@ -53,7 +55,11 @@ fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&s
 /// A Boom in which the rule `NAMES` binds `contexts`, and which does not
 /// give the claim `gone`.
 fn boom(contexts: &[&str], gone: &str) -> Scripted {
-    let boom = Scripted::default();
+    boom_after(Scripted::default(), contexts, gone)
+}
+
+/// That Boom, but for each call that `boom` answers already.
+fn boom_after(boom: Scripted, contexts: &[&str], gone: &str) -> Scripted {
     let registers = json!({"repositories": [
         {"name": "rollway", "remote": "github.com/boomdrivedev/rollway"},
     ]});
