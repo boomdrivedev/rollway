@@ -124,7 +124,7 @@ In versions 4 and 5, the prompt of `plan` SHALL have each answer stand in the ou
 
 ### Requirement: In versions 4 and 5 each point of a note stands in the plan
 
-In versions 4 and 5, the prompt of `plan` SHALL have its agent go through the note of a part that was sent back point by point, before it writes the plan and again after. Each point SHALL stand in the outcome of a unit, or be done in the plan where it asks for something of the plan itself, or stand in `missing` with why it was left out. The bound of a unit's words SHALL be no reason to leave a point out without a word. Each version SHALL name the note as the Rollway that runs it writes it into `given.md`.
+In versions 4 and 5, the prompt of `plan` SHALL have its agent go through the note of a part that was sent back point by point, before it writes the plan and again after. Each point SHALL stand in the outcome of a unit, be done in the plan where it asks for something of the plan itself, or stand in `missing` with why it was left out. Each version SHALL name the note as the Rollway that runs it writes it into `given.md`.
 
 #### Scenario: A note with more points than one unit's words hold
 
