@@ -505,6 +505,11 @@ An ask at the same head that flume does not hold yet, or still works for, SHALL 
 - **WHEN** Rollway's store holds the ask 2 for a head, flume's store holds the canceled request 1 alone, and a follow starts anew
 - **THEN** its first look finds that flume holds no ask 2, its next pass asks flume by the number 2, and neither the follow nor `rollway plan` says that the bolt waits for the person
 
+#### Scenario: A follow that starts anew after an ask that flume rejected
+
+- **WHEN** flume's store holds the canceled request 1 and the request 2, which it rejected or found at another head, the bolt's place still shows the submission of the request 1 withdrawn, and a follow starts anew
+- **THEN** its next pass asks flume by the number 3, and neither the follow nor `rollway plan` says that the bolt waits for the person
+
 #### Scenario: A number that a person used
 
 - **WHEN** flume's store holds a failed request 4 of the bolt's launch, and Rollway's store holds the ask 1

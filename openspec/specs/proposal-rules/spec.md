@@ -170,7 +170,17 @@ An added unit SHALL join the waiting proposal whole, judged as a unit that the p
 
 ### Requirement: A yes applies the proposal as the change that it names leaves it, all or none
 
-A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing.
+A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that a unit's drop in it leaves with nothing to do and nothing merged SHALL be dropped at the yes.
+
+#### Scenario: A yes that drops the only unit of a bolt
+
+- **WHEN** a proposal drops the one unit of an open bolt, and a member approves it, whole or by its last part
+- **THEN** the unit and the bolt are dropped, the bolt leaves its repository's line, and nothing of it is due
+
+#### Scenario: A yes that drops a unit beside one that stays
+
+- **WHEN** a proposal drops a queued unit of an open bolt that holds another unit, queued or merged, or gets one by the same proposal, and a member approves it
+- **THEN** the unit is dropped, and the bolt stays open
 
 #### Scenario: A yes after a unit that it moves has started
 

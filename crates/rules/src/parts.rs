@@ -19,6 +19,7 @@ use crate::proposal::{
 };
 use crate::proposing::{check, not_waiting, read_change, units_agree, unknown, View};
 use crate::signed::{counts_always, has_read_each_no, hash_of, part_unchanged, unchanged};
+use crate::tries::drop_empty;
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -401,6 +402,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         Answer::SentBack => true,
         Answer::Dropped => !stays_at_a_drop(yes),
     });
+    let mut drops_from = BTreeSet::new();
     if answer.answer != Answer::SentBack {
         let standings: Vec<PartStanding> = parts
             .into_iter()
@@ -425,12 +427,14 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             } else {
                 let kept = without(&view, &dropped);
                 check(plan, &kept, &proposal.repositories)?;
+                drops_from = kept.drops_from(plan);
                 standing.plan = kept.leaves(plan);
                 next.state = ProposalState::Approved;
             }
         }
     }
     standing.proposals[index] = next;
+    drop_empty(standing, &drops_from);
     Ok(())
 }
 

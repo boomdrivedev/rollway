@@ -3353,6 +3353,46 @@ mod tests {
         });
     }
 
+    /// An ask that flume rejected, whose store holds the canceled one before
+    /// it, and whose place still shows that one's submission withdrawn: a
+    /// follow that starts anew asks by the next number and goes on to the end,
+    /// and neither it nor the plan says that the bolt waits for the person.
+    #[test]
+    fn a_later_ask_that_flume_rejected() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            let second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+            approved(&host, id(0xa2), &[], &[second]).await;
+            world.goes("change--second", &[Step::Lands(B)]);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.withdrawn = vec![withdrawn()];
+                state.again = vec![queued("2", json!("under_test")), Step::Lands(C)];
+                // It cancels the ask 1, and rejects the ask 2.
+                state.rejects = Some("the merge queue takes no work now");
+            }
+            super::super::run::run(&mut host, None).await.unwrap();
+            let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--second");
+            super::super::run::run(&mut host, None).await.unwrap();
+            let before = [
+                merge_of("1", Some(A)),
+                merge_of("1", None),
+                merge_of("2", Some(B)),
+            ];
+            assert_eq!(merges(&world), before);
+            let newest = world.0.lock().unwrap().requests[1].clone();
+            assert_eq!(newest["statuses"][0]["status"], "rejected");
+
+            let shown = super::super::plan::plan(&mut host, false).await.unwrap();
+            assert!(!shown.text().contains("came back"), "{}", shown.text());
+            let (said, outcome) = followed(&mut host).await;
+            assert!(!said.contains("waits"), "{said}");
+            done(outcome);
+            assert_eq!(merges(&world)[..3], before);
+            assert_eq!(merges(&world)[3..], [merge_of("3", Some(B))]);
+        });
+    }
+
     /// An ask that flume rejected is made again by the next number, by a run
     /// that starts anew, and one that stands is never made twice.
     #[test]

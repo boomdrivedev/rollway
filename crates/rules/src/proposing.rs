@@ -19,6 +19,7 @@ use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 use crate::signed::{proposal_hash, unchanged};
+use crate::tries::drop_empty;
 use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
@@ -201,6 +202,14 @@ impl View {
             }
         }
         left
+    }
+
+    /// The bolts that `plan` holds the units in that the proposal drops.
+    pub fn drops_from(&self, plan: &Plan) -> BTreeSet<String> {
+        let dropped = self.units.values().filter(|unit| unit.does == Does::Drop);
+        dropped
+            .filter_map(|unit| plan.unit(&unit.id)?.bolt.clone())
+            .collect()
     }
 
     /// The units that the proposal adds, changes or moves.
@@ -864,8 +873,8 @@ fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> 
 }
 
 /// A member's answer to a waiting proposal. A yes applies the proposal as
-/// the change that it names leaves it, all or none; a send back or a drop
-/// ends it and leaves the plan.
+/// the change that it names leaves it, all or none, and drops each bolt that
+/// it leaves empty; a send back or a drop ends it and leaves the plan.
 pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result<(), Refusal> {
     let Some(index) = standing
         .proposals
@@ -896,6 +905,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     }
     let last = View::of(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&last, &standing.plan);
+    let mut drops_from = BTreeSet::new();
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -905,6 +915,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             );
             units_agree(&view.staying().collect::<Vec<_>>(), &answer.units, &at)?;
             check(&standing.plan, &view, &proposal.repositories)?;
+            drops_from = view.drops_from(&standing.plan);
             standing.plan = view.leaves(&standing.plan);
             ProposalState::Approved
         }
@@ -927,6 +938,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     };
     standing.proposals[index].state = state;
     standing.proposals[index].found = Some(found);
+    drop_empty(standing, &drops_from);
     Ok(())
 }
 

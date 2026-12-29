@@ -192,20 +192,22 @@ fn stage(place: &Place, ask: Option<&MergeAsk>) -> BoltStage {
 /// Whether nobody asked for the merge of what the bolt's place `place` of
 /// `drive` holds now, whose newest ask is `ask`: Rollway took that ask back,
 /// or it never reached flume, as after a run that ended between the two
-/// writes. Such an ask is made again under its number. Or why flume does not
-/// say which requests it holds.
+/// writes, or flume turned it away. An ask that never reached flume is made
+/// again under its number, and one that flume turned away by the next. Or why
+/// flume does not say which requests it holds.
 pub(super) fn is_unasked(
     run: &dyn Run,
     drive: &str,
     place: &Place,
     ask: Option<&MergeAsk>,
 ) -> Result<bool, String> {
-    Ok(stage(place, ask) == BoltStage::BranchCreated || is_unknown(run, drive, place, ask)?)
+    Ok(stage(place, ask) == BoltStage::BranchCreated || is_unqueued(run, drive, place, ask)?)
 }
 
-/// Whether `ask`, the newest for the merge of a bolt of `drive`, never
-/// reached flume, whose place `place` shows an earlier submission withdrawn.
-fn is_unknown(
+/// Whether `ask`, the newest for the merge of a bolt of `drive`, put nothing
+/// in the merge queue, so that the bolt's place `place` still shows an earlier
+/// submission withdrawn: it never reached flume, or flume turned it away.
+fn is_unqueued(
     run: &dyn Run,
     drive: &str,
     place: &Place,
@@ -219,7 +221,9 @@ fn is_unknown(
     let numbered = Numbered::of(run, drive, place.launch_id.as_deref())?;
     Ok(numbered.is_some_and(|numbered| {
         let newest = numbered.newest();
-        newest.is_none_or(|newest| newest.number < ask.number)
+        newest.is_none_or(|newest| {
+            newest.number < ask.number || newest.number == ask.number && newest.is_turned_away()
+        })
     }))
 }
 
