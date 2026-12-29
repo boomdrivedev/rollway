@@ -1047,7 +1047,8 @@ fn a_unit_removed() {
     let mut of_no_form = removal(&store);
     of_no_form["format"] = json!("another/1");
     let of_no_form = signed(&key, of_no_form);
-    store.passes_over(REMOVED, &of_no_form, "no act of the form rollway-act/1");
+    let why = "no WorkRemoved of the form rollway-act/1";
+    store.passes_over(REMOVED, &of_no_form, why);
 
     let by_member = signed(&key, removal(&store));
     assert_eq!(store.takes(REMOVED, &by_member), Ok(()));
