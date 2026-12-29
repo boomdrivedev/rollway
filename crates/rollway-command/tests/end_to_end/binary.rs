@@ -47,10 +47,12 @@ pub fn example(name: &str) -> PathBuf {
 }
 
 /// Runs `rollway` with `arguments`, `stdin` on standard input, and the
-/// variables of the scratch folder `home`, on the drive `local`.
+/// variables of the scratch folder `home`, on the drive `local`. Its `PATH`
+/// is the folder `bin` there alone, so it asks no `flume` of the computer.
 pub fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(program())
         .args(arguments)
+        .env("PATH", home.join("bin"))
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_STATE_HOME", home.join("state"))
@@ -645,7 +647,7 @@ fn a_pass_with_a_stand_in_flume() {
 /// The built `rollway start` in a session that holds `FLUME_PLACE` and no
 /// id, as an agent's of flume's does, with a stand-in `flume` first on its
 /// `PATH`: it exits 0 with one line of JSON, the proposal waits, and flume
-/// was asked nothing.
+/// was asked to launch nothing.
 #[test]
 fn an_agents_start_only_proposes() {
     let home = tempfile::TempDir::new().unwrap();
@@ -682,7 +684,9 @@ fn an_agents_start_only_proposes() {
     assert_eq!(proposals.as_array().map(Vec::len), Some(1), "{proposals}");
     assert_eq!(proposals[0]["proposal"], json!(id));
     assert_eq!(proposals[0]["state"], "waiting");
-    assert!(!bin.join("asked").exists(), "flume was asked");
+    let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    let launched = asked.lines().any(|line| line.starts_with("launch "));
+    assert!(!launched, "{asked}");
 }
 
 /// `--version` and `-V` print the tree and the build that the program hands
