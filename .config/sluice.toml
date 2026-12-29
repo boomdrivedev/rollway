@@ -39,12 +39,15 @@ setup = "proto"
 # A bolt requires each output task that main requires, so a bolt's version
 # carries the files that a version of main does.
 [branches."bolt/*"]
+# The three archives are off since 28 December 2026: GitHub's jobs can't fetch
+# moon's plugins at their old address. They come back, all together, once a Sluice
+# that gives the new address runs in those jobs.
 require = [
   "#check-static",
   "#check-openspec",
-  "rollway:dist-x86_64-linux",
-  "rollway:dist-aarch64-linux",
-  "rollway:dist-aarch64-darwin",
+  # "rollway:dist-x86_64-linux",
+  # "rollway:dist-aarch64-linux",
+  # "rollway:dist-aarch64-darwin",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
@@ -63,9 +66,12 @@ remote = "origin"
 require = [
   "#check-static",
   "#check-openspec",
-  "rollway:dist-x86_64-linux",
-  "rollway:dist-aarch64-linux",
-  "rollway:dist-aarch64-darwin",
+  # Off since 28 December 2026: GitHub's jobs can't fetch moon's plugins at their
+  # old address. They come back, all together, once a Sluice that gives the new
+  # address runs in those jobs.
+  # "rollway:dist-x86_64-linux",
+  # "rollway:dist-aarch64-linux",
+  # "rollway:dist-aarch64-darwin",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
