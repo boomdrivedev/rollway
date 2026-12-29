@@ -5,9 +5,9 @@
 //! comes a section for each repository by its name, with its bolts, each by its
 //! goal, the units of each, what goes to main by itself, and the units with no
 //! bolt. A unit has a number, counted through the sheet, by which another says
-//! that it comes after it. Under its title it gives what it lacks, whole, two
-//! lines of its words at most, what else the proposal changes of it, and its
-//! rules by name. One that the proposal changes, moves or drops says so in the
+//! that it comes after it. What it lacks stands above its title, whole. Under
+//! the title it gives two lines of its words at most, what else the proposal
+//! changes of it, and its rules by name. One that the proposal changes, moves or drops says so in the
 //! place of its kind and its points. Above the intents stands the member who
 //! wanted the plan, whose key signed the yes that put its intent in progress,
 //! where that is one known member. With several owners each part gives its
@@ -1402,14 +1402,17 @@ impl Drawing<'_> {
         }
     }
 
-    /// Adds `unit` to `page`: its number, its title and what the proposal does
-    /// to it, and under them each thing that its words say is missing, its
+    /// Adds `unit` to `page`: each thing that its words say is missing, its
+    /// number, its title and what the proposal does to it, and under them its
     /// words, what else the proposal changes of it, its rules and what it comes
     /// after.
     fn unit(&mut self, page: &mut Page, unit: &ProposedUnit) {
         let full = self.look.full;
         let now = Words::of(&unit.words, &unit.name);
         let number = self.numbers.get(&unit.id).copied().unwrap_or_default();
+        for thing in &now.missing {
+            page.push(Item::new(State::Waits, format!("missing: {thing}")));
+        }
         page.push(Item::numbered(number, &now.title).note(self.note(unit)));
         if full {
             let mut named = format!("unit: {}, {}", unit.name, unit.id);
@@ -1417,9 +1420,6 @@ impl Drawing<'_> {
                 named.push_str(&format!(", {}", kind_words(unit)));
             }
             pages::add(page, Weight::Dim, NUMBER, &named);
-        }
-        for thing in &now.missing {
-            page.push(Item::new(State::Waits, format!("missing: {thing}")).inset(NUMBER));
         }
         let mut text = String::new();
         let mut say = |label: &str, words: &str| {

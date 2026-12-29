@@ -445,7 +445,7 @@ mod tests {
 
     /// A unit that lacks two things, with words of more than two lines, and a
     /// change of what another lacks alone: each missing thing stands whole
-    /// under its unit's title, however long, and no line of it counts among the
+    /// above its unit's title, however long, and no line of it counts among the
     /// two. So does the intent that the units serve, whole.
     /// The full sheet gives what was missing before too.
     #[test]
@@ -470,8 +470,8 @@ mod tests {
             let short = show(&mut host, None, false).await.unwrap();
             assert!(short.text().contains(long.trim()), "{}", short.text());
             for says in [
-                "2  added   chore, 1 point\n   waits for you  missing: Which of the many",
-                "   waits for you  missing: Who pays.\n   One.\n   Two...\n",
+                "waits for you  missing: Which of the many",
+                "waits for you  missing: Who pays.\n2  added   chore, 1 point\n   One.\n   Two...\n",
                 "1  held   changed\n   The price.\n   changed: less is missing\n",
                 "Every word that the agents get: rollway show --full\n",
             ] {

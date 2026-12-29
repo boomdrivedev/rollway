@@ -40,8 +40,8 @@ expression: sheet
  1 unit moves to a shop window
 
  <bold>orchard</>
+ <yellow>?</> missing: How many apples a crate holds.
  <cyan>6</>  <bold>Count the crates at the gate</>                                 <dim>chore, 1 point</>
-    <yellow>?</> missing: How many apples a crate holds.
     A person writes the number on the board at the gate.
     Goes to main by itself when it has passed its checks.
 
