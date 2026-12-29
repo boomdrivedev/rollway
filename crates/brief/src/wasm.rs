@@ -47,11 +47,21 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
 /// which a proposal waits, and `planned` gives `{ "repository", "boom_point" }` of each
-/// `v3.RepositoriesPlanned`. `elaborations` can give `{ "rules": [{ "rule",
-/// "is" }] }` of each elaboration that a rule came from: every rule that it
-/// proposed, with `is` as `proposed` for one that still waits for its answer,
-/// `accepted`, `rejected`, `withdrawn` or `superseded`. A host that gives none
-/// of them has no rule `later`.
+/// `v3.RepositoriesPlanned`. A host that gives none of them
+/// has no rule `later`.
+///
+/// Three fields hold a rule back while more answers can come. `asked_at` is the
+/// present time by the host's clock, in RFC 3339. `unanswered` gives
+/// `{ "rule", "binds" }` of each version that waits for a member's answer now,
+/// and none that was sent back, withdrawn or replaced. `answered` gives
+/// `{ "rule", "binds", "at" }` of each accept, send back and drop of the last
+/// minute at least, the rule's own accept among them, with the `at` of the
+/// signed answer in RFC 3339. One ahead of `asked_at` counts as `asked_at`, so a
+/// host that keeps when an answer reached it gives the earlier of the two.
+/// `elaborations` can give `{ "rules": [{ "rule" }] }` of each elaboration that
+/// a rule came from, with every rule that it proposed: those are related
+/// whatever they cover. A host that does not give `asked_at` has no rule held
+/// back.
 ///
 /// A drive's broker gives `older_than_broker` as `true` for each rule whose yes
 /// is older than itself, and for each `sent-back` entry of `units` whose send
@@ -60,15 +70,20 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// A host that does not give it is read as one that says `false`.
 ///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
-/// }], "rules": [{ "rule", "repository", "is" }] }`: `start` is what a
-/// planning run is started for now, empty while one goes on, and `is` is
+/// }], "starts_at", "rules": [{ "rule", "repository", "is", "held" }] }`:
+/// `start` is what a planning run is started for now, empty while one goes on or
+/// while every rule that `waits` is held back. `starts_at` is there only in that
+/// last case: the time, in RFC 3339 in UTC, at which the host asks again where
+/// nothing came before it. `held` is there only then too, on each rule that
+/// `waits`: `{ "by": [<rule>], "ends_at" }`, the related rules that wait for
+/// their answer and the end of the rule's own minute. `is` is
 /// `waits`, `planning`, `planned`, `no-work`, `failed`, after which only a
 /// member starts the next, or `later`, with `until` beside it as
 /// `an-intent-is-in-progress`, `a-started-unit-has-ended`,
-/// `a-waiting-proposal-has-ended` or `a-member-asks`, or as
-/// `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each rule of
-/// the same elaboration that still waits for its answer. A send back starts its
+/// `a-waiting-proposal-has-ended` or `a-member-asks`. A send back starts its
 /// run also while its rules are `later`, unless it is older than the broker.
+/// That run and one that a member asks for start at once, and take each rule that
+/// `waits`, also one that is `held`.
 /// The host gives a brief the `boom_point` of a repository only where no rule
 /// is `later` there. Throws an `Error` whose words say why where the text
 /// cannot be read.

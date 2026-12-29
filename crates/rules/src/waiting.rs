@@ -2,15 +2,21 @@
 //! a planning run may start for them now
 //! (planning-plans-each-repository-from-what-does-not-hold-there;
 //! an-accept-of-an-elaborations-findings-asks-for-work;
-//! an-intents-state-steers-what-planning-plans). It reads what its
-//! caller gives, and calls nothing, so the command line and a cloud do what
-//! one function says.
+//! an-intents-state-steers-what-planning-plans;
+//! planning-waits-for-more-answers-a-minute-at-most). It reads what its
+//! caller gives, the present time too, and calls nothing, so the command line
+//! and a cloud do what one function says.
 //!
 //! The crate `rollway-brief` compiles this one file too, for the module that
 //! a cloud takes for the brief. So it names nothing else of the rules' crate,
 //! and nothing of the signed acts.
 
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime, UtcOffset};
+
+/// How long after the last answer among related rules a ready rule is held back
+/// at the latest, while one of them still waits for its answer.
+const LONGEST_HOLD: Duration = Duration::MINUTE;
 
 /// What the caller read of a drive.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,37 +41,61 @@ pub struct Given {
     /// Each repository of each `v3.RepositoriesPlanned` of the drive.
     #[serde(default)]
     pub planned: Vec<PlannedTo>,
-    /// Each elaboration that a rule of `rules` came from. A caller that gives
-    /// none has no rule that is later for the others of its elaboration.
+    /// Each elaboration that a rule of `rules` came from. Its rules are related
+    /// whatever repositories they cover.
     #[serde(default)]
     pub elaborations: Vec<Elaboration>,
+    /// Each version of a rule that waits for a member's answer now. One that was
+    /// sent back, withdrawn or replaced waits for none, and is not given.
+    #[serde(default)]
+    pub unanswered: Vec<Unanswered>,
+    /// The answers that members gave. One older than a minute changes nothing,
+    /// so a caller can leave it out.
+    #[serde(default)]
+    pub answered: Vec<Answered>,
+    /// The present time by the caller's clock. A caller that does not give it
+    /// has no rule that is held back for an answer.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub asked_at: Option<OffsetDateTime>,
 }
 
-/// The rules that one elaboration proposed. They are planned together, so
-/// the signed ones start nothing while one of them waits for its answer.
+/// A rule, `<name>@<version>`, that waits for a member's answer, with what it
+/// binds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unanswered {
+    pub rule: String,
+    pub binds: Binds,
+}
+
+/// A member's answer to a rule, `<name>@<version>`, with what the rule binds: an
+/// accept, a send back or a drop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
+    pub rule: String,
+    pub binds: Binds,
+    /// The time in the signed answer itself. One ahead of
+    /// [`Given::asked_at`] counts as that time.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// The rules that one elaboration proposed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Elaboration {
     pub rules: Vec<OfElaboration>,
 }
 
-/// A rule that an elaboration proposed, `<name>@<version>`, and how that
-/// version stands.
+impl Elaboration {
+    fn proposed(&self, rule: &str) -> bool {
+        self.rules.iter().any(|one| one.rule == rule)
+    }
+}
+
+/// A rule that an elaboration proposed, `<name>@<version>`. Any other field, as
+/// how that version stands, is not read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfElaboration {
     pub rule: String,
-    pub is: VersionIs,
-}
-
-/// How a version of a rule stands, in Boom's words. A proposed one waits for
-/// its answer, and no other does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum VersionIs {
-    Proposed,
-    Accepted,
-    Rejected,
-    Withdrawn,
-    Superseded,
 }
 
 /// A repository whose every due rule a planning run planned.
@@ -146,6 +176,15 @@ pub enum Binds {
     Repositories(Vec<String>),
 }
 
+impl Binds {
+    fn covers(&self, repository: &str) -> bool {
+        match self {
+            Self::WholeSystem => true,
+            Self::Repositories(named) => named.iter().any(|one| one == repository),
+        }
+    }
+}
+
 /// The rules that units of one repository name, each `<name>@<version>`: of
 /// one unit where `state` is given, else of any number of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,8 +252,16 @@ pub struct Waiting {
     /// starts until it ends.
     pub goes_on: bool,
     /// What a run is started for now: each rule that waits, or none while a
-    /// run goes on.
+    /// run goes on or while each of them is held back.
     pub start: Vec<InRepository>,
+    /// When a run is started where nothing else changes: the first end of what
+    /// holds the rules back. None where nothing is held back.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub starts_at: Option<OffsetDateTime>,
     /// Each rule in each repository that it binds, in the order of the
     /// rules and then of the drive's repositories.
     pub rules: Vec<Stands>,
@@ -234,6 +281,22 @@ pub struct Stands {
     pub repository: String,
     #[serde(flatten)]
     pub is: Is,
+    /// What holds back a rule that waits, or none where a run is started for it
+    /// now or goes on. A run that starts for anything else takes the rule all
+    /// the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
+}
+
+/// Why no run is started yet for a rule that waits: more answers can come.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    /// Each related rule that waits for its answer, `<name>@<version>`. The
+    /// answer to the last of them ends the hold too.
+    pub by: Vec<String>,
+    /// One minute after the last answer among the related rules.
+    #[serde(with = "time::serde::rfc3339")]
+    pub ends_at: OffsetDateTime,
 }
 
 /// How a rule stands in a repository, at its version: the field `is`, with
@@ -277,10 +340,6 @@ pub enum Until {
     /// names it. Or it came from no intent and was not judged in the
     /// repository, so nothing says that it needs work there.
     AMemberAsks,
-    /// Rules of the same elaboration, each `<name>@<version>`, still wait for
-    /// their answer. A yes or a no to the last of them ends the wait, and a
-    /// member's ask plans the rule before that.
-    TheRestOfItsElaborationIsAnswered(Vec<String>),
 }
 
 /// Where each accepted rule of `given` stands, and what a run is started for
@@ -299,13 +358,17 @@ pub enum Until {
 /// while a proposal waits in the repository. So is one that a part sent back
 /// names, which keeps no run of that send back from starting.
 ///
-/// A rule of an elaboration of which another rule still waits for its answer is
-/// later too, so that the signed ones start together once the last is
-/// answered. A run that failed, and a part sent back, wait for no such answer.
+/// A rule that waits is held back while a related rule waits for its answer, and
+/// until one minute after the last answer among them at the latest. A related
+/// rule covers a repository in which the rule waits, or came of the same
+/// elaboration. Once one rule is not held back, a run starts, and it takes each
+/// rule that waits. So does a run that a part sent back or a member's ask
+/// starts, which waits for no minute
+/// (planning-waits-for-more-answers-a-minute-at-most).
 ///
 /// A rule whose yes is older than the drive's broker is later until a member
 /// asks, also with an intent in progress, since somebody may have built it by
-/// hand. A newer rule of its elaboration starts without it. A part whose send
+/// hand. A newer rule beside it starts without it. A part whose send
 /// back is older than the broker starts no run by itself, so its rules are
 /// later until a member asks too, unless a newer send back names them
 /// (a-drives-broker-starts-by-itself-only-work-whose-yes-is-newer-than-the-broker).
@@ -325,26 +388,28 @@ pub fn waiting(given: &Given) -> Waiting {
     let mut rules: Vec<Stands> = Vec::new();
     for accepted in &given.rules {
         for repository in &given.repositories {
-            let is_bound = match &accepted.binds {
-                Binds::WholeSystem => true,
-                Binds::Repositories(named) => named.contains(repository),
-            };
             let is_given = rules
                 .iter()
                 .any(|held| held.rule == accepted.rule && held.repository == *repository);
-            if is_bound && !is_given {
+            if accepted.binds.covers(repository) && !is_given {
                 rules.push(Stands {
                     rule: accepted.rule.clone(),
                     repository: repository.clone(),
                     is: stands(given, accepted, repository),
+                    held: None,
                 });
             }
         }
     }
     let goes_on = given.runs.iter().any(|run| run.came_to == CameTo::GoesOn);
+    let starts_at = if goes_on {
+        None
+    } else {
+        hold(given, &mut rules)
+    };
     let start = rules
         .iter()
-        .filter(|stands| !goes_on && stands.is == Is::Waits)
+        .filter(|stands| !goes_on && starts_at.is_none() && stands.is == Is::Waits)
         .map(|stands| InRepository {
             rule: stands.rule.clone(),
             repository: stands.repository.clone(),
@@ -353,8 +418,57 @@ pub fn waiting(given: &Given) -> Waiting {
     Waiting {
         goes_on,
         start,
+        starts_at,
         rules,
     }
+}
+
+/// Says of each rule of `rules` that waits what holds it back, and gives the
+/// first end of that. Where one of them is not held back, a run starts and takes
+/// them all, so none is.
+fn hold(given: &Given, rules: &mut [Stands]) -> Option<OffsetDateTime> {
+    let is_due = |stands: &&Stands| stands.is == Is::Waits;
+    let mut held = Vec::new();
+    for stands in rules.iter().filter(is_due) {
+        let of_rule = rules.iter().filter(is_due);
+        let of_rule = of_rule.filter(|one| one.rule == stands.rule);
+        let waits_in: Vec<&str> = of_rule.map(|one| one.repository.as_str()).collect();
+        held.push(held_back(given, &stands.rule, &waits_in)?);
+    }
+    let starts_at = held.iter().map(|held| held.ends_at).min();
+    let due = rules.iter_mut().filter(|stands| stands.is == Is::Waits);
+    for (stands, held) in due.zip(held) {
+        stands.held = Some(held);
+    }
+    starts_at
+}
+
+/// What holds back `rule`, which waits in the repositories `waits_in`, or none
+/// where a run can start for it now.
+fn held_back(given: &Given, rule: &str, waits_in: &[&str]) -> Option<Held> {
+    let asked_at = given.asked_at?;
+    let is_related = |other: &str, binds: &Binds| {
+        let mut elaborations = given.elaborations.iter();
+        other == rule
+            || waits_in.iter().any(|repository| binds.covers(repository))
+            || elaborations.any(|one| one.proposed(rule) && one.proposed(other))
+    };
+    let mut by: Vec<String> = Vec::new();
+    for one in &given.unanswered {
+        if one.rule != rule && is_related(&one.rule, &one.binds) && !by.contains(&one.rule) {
+            by.push(one.rule.clone());
+        }
+    }
+    if by.is_empty() {
+        return None;
+    }
+    let answered = given.answered.iter();
+    let answered = answered.filter(|one| is_related(&one.rule, &one.binds));
+    let last = answered.map(|one| one.at.min(asked_at)).max()?;
+    let ends_at = last.saturating_add(LONGEST_HOLD);
+    // At the end of the last year that a time can name, UTC can have none.
+    let ends_at = ends_at.checked_to_offset(UtcOffset::UTC).unwrap_or(ends_at);
+    (asked_at < ends_at).then_some(Held { by, ends_at })
 }
 
 /// How `accepted` stands in `repository`. Of the runs that took it, the last
@@ -414,9 +528,8 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
             Some(until) => Is::Later { until },
             // A run that failed had an ask already, and says more than what
             // an ask passes over.
-            None if is == Is::Waits => match before_an_ask(given, accepted, repository) {
-                Some(until) => Is::Later { until },
-                None => is,
+            None if is == Is::Waits && needs_an_ask(accepted, repository) => Is::Later {
+                until: Until::AMemberAsks,
             },
             None => is,
         },
@@ -432,45 +545,15 @@ fn judged(accepted: &Accepted, repository: &str) -> Option<Judged> {
     found.map(|judged| judged.is)
 }
 
-/// What `accepted` waits for in `repository` before a run starts for it by
-/// itself, though a member's ask could plan it now, or none.
-fn before_an_ask(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
-    // The last answer of its elaboration would start nothing for it either.
-    if accepted.older_than_broker {
-        return Some(Until::AMemberAsks);
-    }
-    let unanswered = unanswered_beside(given, &accepted.rule);
-    if !unanswered.is_empty() {
-        return Some(Until::TheRestOfItsElaborationIsAnswered(unanswered));
-    }
-    needs_an_ask(accepted, repository).then_some(Until::AMemberAsks)
-}
-
-/// Each other rule of an elaboration of `rule` that still waits for its
-/// answer, once, in the order in which the caller gives them.
-fn unanswered_beside(given: &Given, rule: &str) -> Vec<String> {
-    let mut unanswered: Vec<String> = Vec::new();
-    for elaboration in &given.elaborations {
-        if !elaboration.rules.iter().any(|one| one.rule == rule) {
-            continue;
-        }
-        for one in &elaboration.rules {
-            let waits = one.is == VersionIs::Proposed && one.rule != rule;
-            if waits && !unanswered.contains(&one.rule) {
-                unanswered.push(one.rule.clone());
-            }
-        }
-    }
-    unanswered
-}
-
-/// Whether nothing but a member's ask says that `accepted` needs work in
-/// `repository`: it came from no intent, was not judged there and is not known
-/// to have held there before.
+/// Whether only a member's ask starts a run for `accepted` in `repository`: its
+/// yes is older than the drive's broker, or nothing else says that it needs work
+/// there, since it came from no intent, was not judged there and is not known to
+/// have held there before.
 fn needs_an_ask(accepted: &Accepted, repository: &str) -> bool {
-    accepted.intents.is_empty()
-        && !accepted.held_in.iter().any(|held| held == repository)
-        && judged(accepted, repository) == Some(Judged::NotJudged)
+    accepted.older_than_broker
+        || accepted.intents.is_empty()
+            && !accepted.held_in.iter().any(|held| held == repository)
+            && judged(accepted, repository) == Some(Judged::NotJudged)
 }
 
 /// What `accepted`, which nothing took in `repository`, waits for before a
@@ -508,7 +591,7 @@ fn name(rule: &str) -> &str {
 pub fn waiting_json(given: &str) -> Result<String, String> {
     let given: Given = serde_json::from_str(given)
         .map_err(|error| format!("what is given of the drive's rules does not read: {error}"))?;
-    // It holds only strings, lists and truth values, which serde_json always
-    // writes.
+    // It holds only strings, lists, truth values and times of the years that
+    // RFC 3339 names, which serde_json always writes.
     Ok(serde_json::to_string(&waiting(&given)).expect("an answer is always written as JSON"))
 }
