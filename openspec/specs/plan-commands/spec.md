@@ -631,6 +631,15 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
 
+### Requirement: rollway status names work as its commands do
+
+`rollway status` SHALL give each unit by its name, and each bolt as `bolt/` and its name, where it came back and where other work waits for it.
+
+#### Scenario: A bolt that came back and its units
+
+- **WHEN** the bolt `the-bolt` came back with two queued units, and `rollway status` is run
+- **THEN** its first line names `bolt/the-bolt`, and each unit's line says that it waits for `bolt/the-bolt`
+
 ### Requirement: rollway status gives each bolt that came back
 
 After the units that came back, `rollway status` SHALL give each bolt that the store holds as back, with how its launch ended, the words of that end, `rollway retry --bolt` and `rollway drop --bolt`. Each queued unit of such a bolt SHALL wait for the bolt first.

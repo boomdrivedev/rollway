@@ -38,7 +38,12 @@ pub async fn status(host: &mut Host) -> Outcome {
     }
     let mut pages = Vec::new();
     let mut waits = Vec::new();
-    for answer in waiting.iter().map(|change| change.answer()) {
+    // Each by its name, by which the lines below and the commands name it.
+    let named = waiting.into_iter().map(|mut change| {
+        change.shown.title.clear();
+        change.answer()
+    });
+    for answer in named {
         pages.extend(answer.pages);
         waits.push(answer.json);
     }
