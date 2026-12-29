@@ -606,7 +606,8 @@ pub struct OwnTask {
 pub struct Submission {
     /// `none`, or what the merge queue holds, under `found`.
     read: Value,
-    /// How many times flume submitted the place.
+    /// How many times flume submitted the place, or 0 where it gives no number.
+    #[serde(deserialize_with = "or_none")]
     pub submits: i64,
     /// The last outcome that flume's own store holds of it, or null.
     verdict: Value,
