@@ -39,7 +39,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>]` | One pass over a drive with no cloud: it records each unit's start and each end from flume's store, and asks flume to run each unit whose turn has come and whose approval verifies. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with a line for each change of a unit; where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@3`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
+| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@5`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they
@@ -94,13 +94,13 @@ the drive has none:
 $ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
 asked for work in boomdrivedev/trial-repo, to make hold:
   the-greeting-names-its-reader@3a91c0d2e8f4
-launched rollway/plan@3 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
+launched rollway/plan@5 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
 ```
 
 flume launches the kind at the version that the repository's lock or the
 host's records. Where neither does, the ask is refused and gives the
 command that locks it and the kind of a bolt's place,
-`flume kinds lock --host rollway/plan@3 rollway/bolt@1`.
+`flume kinds lock --host rollway/plan@5 rollway/bolt@1`.
 
 **From an ask to main, by hand.** On a drive with no cloud, two commands
 take an ask to main, with no id to copy:
@@ -218,6 +218,24 @@ refuses another ledger, a shorter one and a changed one, and any ledger
 once that record is gone. Where an account's `host.toml` does not read, a
 drive that no other account names has no ledger until it does.
 
+By this computer's own ledger, a signed act counts at once, and for good
+once timber wrote the head of Rollway's store that covers it into the
+ledger: a key that is revoked later takes away no act that counts for
+good. After each write that holds an act that you signed, Rollway starts
+a process of its own that gives timber the newest head, and no command
+waits for it. Where timber did not take that head, the next write of any
+sort gives it again. A write that holds nothing signed gives a head only
+where the ledger holds none of the store yet, or where the last one is
+more than a day old, so the ledger, which is never shortened, grows by
+what you sign and by one head a day at most of the rest. So a change of
+events that nobody signed, since the last head, leaves no trace in the
+ledger. `rollway show` and `rollway status` say where an act that you
+signed is not for good yet, and why where timber did not take the last
+head, and with `--json` `not_for_good` holds `why`. A terminal says once
+why timber did not take the head of what you signed. A store that was begun anew or put back from an earlier
+backup is another one to the ledger, and no new act in it counts for
+good until the store that the ledger knows is back from a later backup.
+
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
 the address of the drive's page, where the member answers.
@@ -233,7 +251,7 @@ family prints this form
 {
   "error": {
     "kind": "refused",
-    "message": "unit 01 (sign-in) waits for unit 02 (keys), which is neither in bolt 0a nor merged",
+    "message": "unit 01 (sign-in) waits for unit 02 (keys) of bolt 0b (accounts), which has not landed: put unit 01 (sign-in) into that bolt, or plan it once that bolt has landed",
     "next": ["rollway plan"],
     "rule": "wait-across-bolts",
     "offer": [{"act": "move", "unit": "02", "bolt": "0a"}]

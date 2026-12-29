@@ -21,6 +21,7 @@
       "crates/rollway-command/tests/answers/**",
       "crates/rollway-command/tests/drafts/**",
       "crates/rollway-command/tests/settings/**",
+      "plugins/boomdrive/tests/examples/**",
       "plugins/claude-code/**"
     ]
   },

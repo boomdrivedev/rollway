@@ -428,6 +428,16 @@ fn on_drive(command: String, drive: Option<&str>) -> String {
     }
 }
 
+/// Whether `act`, the arguments of a signed act, names `id` anywhere.
+pub(crate) fn names(act: &Value, id: &str) -> bool {
+    match act {
+        Value::String(text) => text == id,
+        Value::Array(items) => items.iter().any(|item| names(item, id)),
+        Value::Object(members) => members.values().any(|member| names(member, id)),
+        _ => false,
+    }
+}
+
 /// The command that shows the proposals that wait.
 const WAITING: &str = "rollway proposals";
 
@@ -724,7 +734,7 @@ mod tests {
     fn refusal() -> Refused {
         Refused::Rules(Refusal {
             rule: Rule::WaitAcrossBolts,
-            words: "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged"
+            words: "unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed"
                 .into(),
             offer: vec![Change::Move {
                 unit: "02".into(),
@@ -743,7 +753,7 @@ mod tests {
         assert_eq!(printed.stdout, "");
         assert_eq!(
             printed.stderr,
-            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged\n\
+            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed\n\
              it offers these changes, in this order:\n  \
              {\"act\":\"move\",\"unit\":\"02\",\"bolt\":\"0a\"}\n"
         );
@@ -762,7 +772,7 @@ mod tests {
             value,
             json!({"error": {
                 "kind": "refused",
-                "message": "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged",
+                "message": "unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed",
                 "next": ["rollway plan"],
                 "rule": "wait-across-bolts",
                 "offer": [{"act": "move", "unit": "02", "bolt": "0a"}],

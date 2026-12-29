@@ -6,7 +6,7 @@ input_file: crates/rules/tests/cases/a-move-that-leaves-two-waits-behind.json
 {
   "refused": {
     "rule": "wait-across-bolts",
-    "words": "unit a0000000000000000000000000000005 (judge-a-send-back) waits for unit a0000000000000000000000000000002 (judge-a-yes), which is neither in bolt b0000000000000000000000000000009 nor merged",
+    "words": "unit a0000000000000000000000000000005 (judge-a-send-back) waits for unit a0000000000000000000000000000002 (judge-a-yes) of bolt b0000000000000000000000000000001 (the-rules-judge), which has not landed: put unit a0000000000000000000000000000005 (judge-a-send-back) into that bolt, or plan it once that bolt has landed",
     "offer": [
       {
         "act": "move",

@@ -885,10 +885,16 @@ fn left_apart(standing: &Standing, work: &Work, units: &[ProposedUnit], act: &st
                     let name = &unit.name;
                     return Some(Left { name, bolt, moved });
                 }
-                // One that has merged holds nothing back, and one that ends is
-                // refused as such.
-                let begun = |state| matches!(state, UnitState::Started | UnitState::CameBack);
-                let unit = standing.plan.unit(id).filter(|unit| begun(unit.state))?;
+                // One whose work has landed holds nothing back, and one that
+                // ends is refused as such. A merge into an open bolt gives
+                // another bolt nothing.
+                let plan = &standing.plan;
+                let begun = plan.unit(id).filter(|unit| match unit.state {
+                    UnitState::Started | UnitState::CameBack => true,
+                    UnitState::Merged => !plan.has_landed(unit),
+                    UnitState::Queued | UnitState::Dropped => false,
+                });
+                let unit = begun?;
                 Some(Left {
                     name: &unit.name,
                     bolt: in_bolt(&unit.bolt),
@@ -924,7 +930,7 @@ fn left_apart(standing: &Standing, work: &Work, units: &[ProposedUnit], act: &st
             }
             questions.extend(&asked);
             let words = format!(
-                "the unit {} waits for {}, and the answers leave the two in different bolts: a unit waits only for one of its own bolt or one that has merged, so move both or neither",
+                "the unit {} waits for {}, and the answers do not leave the two in one bolt: outside its own bolt, a unit waits only for work that has landed, so move both or neither",
                 unit.name, other.name
             );
             clashes.push(Clash {

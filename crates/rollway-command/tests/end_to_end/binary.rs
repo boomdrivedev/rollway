@@ -399,7 +399,7 @@ fn an_ask_end_to_end() {
         json!({"launched": {"place": {
             "place": place,
             "store_id": id,
-            "identity": "rollway/plan@3",
+            "identity": "rollway/plan@5",
         }}}),
     );
     stand_in(
@@ -449,7 +449,7 @@ fn an_ask_end_to_end() {
     assert_eq!(answer["already_unread"], Value::Null);
     let served = &answer["brief"]["repositories"][0]["claims"][0]["intents"][0];
     assert_eq!(served["intent"], format!("{intent}@5e6f7a8b9c0d"));
-    assert_eq!(answer["kind"], "rollway/plan@3");
+    assert_eq!(answer["kind"], "rollway/plan@5");
     assert_eq!(answer["id"], id);
     for folder in ["data", "state"] {
         let stores = home.join(folder).join("rollway/stores");

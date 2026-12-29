@@ -6,7 +6,7 @@ input_file: crates/rules/tests/cases/a-unit-added-that-waits-across-bolts.json
 {
   "refused": {
     "rule": "wait-across-bolts",
-    "words": "unit a0000000000000000000000000000002 (judge-each-act) waits for unit a0000000000000000000000000000001 (keep-the-plan), which is neither in bolt b0000000000000000000000000000001 nor merged",
+    "words": "unit a0000000000000000000000000000002 (judge-each-act) waits for unit a0000000000000000000000000000001 (keep-the-plan) of bolt b0000000000000000000000000000002 (the-store-keeps-the-plan), which has not landed: put unit a0000000000000000000000000000002 (judge-each-act) into that bolt, or plan it once that bolt has landed",
     "offer": []
   }
 }

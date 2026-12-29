@@ -16,3 +16,4 @@ mod readings;
 mod signed;
 mod tries;
 mod waiting;
+mod waits;

@@ -12,12 +12,13 @@ use serde_json::{json, Value};
 use super::follow::{Change, What};
 use super::plan::{asked, asks_and_hold, columns, name_in, state_words, under, unit_row};
 use super::run::Clones;
-use super::{Answer, Host, Refused, PLAN};
+use super::{names, Answer, Host, Refused, PLAN};
 use crate::boom;
 use crate::intents::{Intents, Purpose, Served};
+use crate::ledger::Told;
 use crate::passed;
 use crate::sheet;
-use crate::store::drive_store::{MergedUnit, Reading};
+use crate::store::drive_store::{MergedUnit, NotYet, Reading};
 use crate::store::tables::PassedOver;
 
 /// A unit that a word names, with what the store holds about it.
@@ -27,6 +28,9 @@ pub(super) struct Found {
     merges: Vec<MergedUnit>,
     over: Vec<PassedOver>,
     client: String,
+    /// What an act on it or on its bolt that counts, and not for good yet,
+    /// waits for.
+    not_yet: Option<NotYet>,
 }
 
 /// The unit that `given` names, where `refused` says that it names no
@@ -42,6 +46,11 @@ pub(super) fn or_unit(
     };
     Ok(match named(&standing.plan, given) {
         Ok(Some(unit)) => Ok(Found {
+            not_yet: {
+                let ids = [Some(&unit.id), unit.bolt.as_ref()];
+                let is_of = |act: &Value| ids.iter().flatten().any(|id| names(act, id));
+                reading.acts_not_yet(is_of)?
+            },
             unit: unit.id.clone(),
             merges: reading.merged_units()?,
             over: reading.passed_over()?,
@@ -73,7 +82,11 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
     // With the cloud, a unit's place is on another host.
     let is_here = unit.state == UnitState::Started && host.store.syncing().is_none();
     let now = is_here.then(|| asked(&*host.run, unit, &mut Clones::default()));
-    drawn(
+    let told = Told {
+        not_for_good: host.store.told_not_for_good(found.not_yet),
+        ..Told::default()
+    };
+    let drawn = drawn(
         plan,
         unit,
         &serves,
@@ -81,7 +94,8 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
         &found.merges,
         &found.over,
         &found.client,
-    )
+    );
+    sheet::with_ledger(drawn, &told, host.width)
 }
 
 /// What a unit is for, and the drive on which its intents are read.

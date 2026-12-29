@@ -12,13 +12,17 @@ use serde_json::{json, Value};
 use super::idle::Idle;
 use super::plan::{name_in, waits_words};
 use super::{back, bolts, Answer, Host, Outcome, Refused};
+use crate::ledger::Told;
+use crate::sheet;
 
 /// What waits, runs and is still to start of the plan of the host's store.
 pub async fn status(host: &mut Host) -> Outcome {
-    let read = host
-        .store
-        .reading(|reading| Ok((reading.standing()?, reading.runs()?)));
-    let (standing, runs) = read.await.map_err(Refused::Words)?;
+    let read = host.store.reading(|reading| {
+        let not_yet = reading.acts_not_yet(|_| true)?;
+        let read = (reading.standing()?, reading.runs()?);
+        Ok((read, not_yet))
+    });
+    let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
     let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
@@ -51,7 +55,9 @@ pub async fn status(host: &mut Host) -> Outcome {
         let listed = units.map(|unit| {
             let waits = unit.waits.iter().filter(|id| {
                 let waited = plan.unit(id);
-                waited.is_none_or(|waited| waited.state != UnitState::Merged)
+                // A unit that has started waits for nothing.
+                state == UnitState::Queued
+                    && waited.is_none_or(|waited| !plan.base_holds(unit, waited))
             });
             let mut waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
             // Its bolt came back, so it waits for the bolt's answer first.
@@ -66,5 +72,9 @@ pub async fn status(host: &mut Host) -> Outcome {
         });
         json[key] = Value::Array(listed.collect());
     }
-    Ok(Answer { text, json })
+    let told = Told {
+        not_for_good: host.store.told_not_for_good(not_yet),
+        ..Told::default()
+    };
+    Ok(sheet::with_ledger(Answer { text, json }, &told, host.width))
 }

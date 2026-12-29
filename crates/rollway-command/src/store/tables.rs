@@ -2798,6 +2798,84 @@ pub(crate) mod tests {
         });
     }
 
+    /// A log of an older build, whose rules took a wait on a unit that merged
+    /// into another open bolt: one such unit came by a proposal and ran, and
+    /// one was added alone. The store opens. The first proposal, its yes and
+    /// all that its unit did are passed over, and so is the unit added, each
+    /// named with its rule. The tables hold neither unit, and every other
+    /// event stands, those after them too.
+    #[test]
+    fn an_older_wait_on_a_merge_into_another_open_bolt_is_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (one, two, three) = (id(0xa1), id(0xa2), id(0xa3));
+            let (base, other, third) = (id(0xb1), id(0xb2), id(0xb3));
+            let (merged, waits, stays, added) = (id(0xc1), id(0xc2), id(0xc3), id(0xc4));
+            let starts = |unit: &str| json!({"unit": unit, "place": PLACE, "branch": "unit/the-unit", "at": AT});
+            let merges = |unit: &str| {
+                json!({
+                    "unit": unit, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT,
+                })
+            };
+            let mut events = a_bolt_with_a_unit(&one, &base, &merged);
+            events.extend([
+                ("v1.UnitStarted", starts(&merged)),
+                ("v1.UnitMerged", merges(&merged)),
+            ]);
+            let mut old = a_bolt_with_a_unit(&two, &other, &waits);
+            old[0].1["units"][0]["waits"] = json!([merged]);
+            events.extend(old);
+            events.extend([
+                ("v1.UnitStarted", starts(&waits)),
+                ("v1.UnitMerged", merges(&waits)),
+            ]);
+            events.extend(a_bolt_with_a_unit(&three, &third, &stays));
+            events.extend([
+                (
+                    "v1.UnitAdded",
+                    json!({
+                        "unit": unit(&added, &third, "added", &[&merged]),
+                        "signature": SIGNATURE,
+                        "at": AT,
+                    }),
+                ),
+                (
+                    "v1.BoltHeld",
+                    json!({"bolt": base, "by": "member-7f3a", "at": AT}),
+                ),
+            ]);
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+
+            store.shut().await.unwrap();
+            drop(store);
+            let store = opened(&kit).await;
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            let units = standing.plan.units.iter();
+            let units: Vec<_> = units.map(|unit| unit.id.as_str()).collect();
+            assert_eq!(units, [merged.as_str(), stays.as_str()]);
+            assert!(standing.plan.bolt(&base).unwrap().held);
+            assert!(standing.plan.bolt(&other).is_none());
+            let over = passed(&store);
+            let over: Vec<_> = over
+                .iter()
+                .map(|over| (over.number, over.event.as_str(), over.rule.as_str()))
+                .collect();
+            assert_eq!(
+                over,
+                [
+                    (5, "v1.ProposalMade", "wait-across-bolts"),
+                    (6, "v1.ProposalAnswered", "proposal-unknown"),
+                    (7, "v1.UnitStarted", "unit-unknown"),
+                    (8, "v1.UnitMerged", "unit-unknown"),
+                    (11, "v1.UnitAdded", "wait-across-bolts"),
+                ]
+            );
+        });
+    }
+
     /// An open bolt held by a member on one host and again by a member on
     /// another, and a waiting proposal changed by a change numbered 1 on
     /// each host, each signed: `passed_over` holds the second hold under

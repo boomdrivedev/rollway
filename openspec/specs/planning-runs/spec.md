@@ -143,7 +143,7 @@ A move to a bolt that is no open bolt and no new one, or whose merge is asked fo
 
 ### Requirement: A move leaves no wait across two bolts
 
-The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two stand in different bolts and the second has not merged, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
+The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two stand in different bolts, or one of them in none, and the work of the second has not landed, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
 
 #### Scenario: A unit left behind
 
@@ -667,12 +667,17 @@ The check SHALL refuse a new unit with no place or two, a new bolt with no goal 
 
 ### Requirement: The session's file holds no order that Rollway can't keep
 
-The check SHALL refuse a wait on a unit of another bolt that has not merged, a new unit in a bolt whose merge is asked for, and a new unit of the name of one that a member dropped from the waiting proposal.
+The check SHALL refuse a wait on a unit of another bolt that has not landed, a wait of a unit in a bolt on a unit in no bolt that has not merged, a new unit in a bolt whose merge is asked for, and a new unit of the name of one that a member dropped from the waiting proposal.
 
 #### Scenario: A wait across two bolts
 
 - **WHEN** a new unit of a new bolt waits for a queued unit of an open bolt
 - **THEN** `refused.json` says that the new unit goes into that bolt
+
+#### Scenario: A chore that waits for a chore
+
+- **WHEN** a new unit in no bolt waits for another new unit in no bolt
+- **THEN** the file passes, and the proposal holds the wait
 
 ### Requirement: Two open bolts touch no path together without a reason
 

@@ -83,7 +83,11 @@ The draft's fields:
     unit makes hold.
   - `waits` is a list of the names of the units that this unit waits
     for: a unit of the draft in the same repository, else a queued or
-    started unit of the plan there. The draft's name comes first.
+    started unit of the plan there. The draft's name comes first. Each is
+    in this unit's own bolt: outside it, a unit waits only for work that
+    has landed. So put this unit into that open bolt, or propose it once
+    that bolt has landed. A chore, a unit with no bolt, can also wait for
+    a chore of its repository that has not merged.
 
 Each name is in kebab case, such as `signed-answers`. No two bolts and
 no two units of one repository in a draft have one name. A new name
@@ -185,6 +189,11 @@ One session on the larger model plans all new work of the run together,
 over the whole plan: a unit goes into a bolt that waits, one in progress
 or a new one. Where only the rule of a planned unit changed, a small
 model says what becomes of the unit.
+
+That session asks the member what only they can say, once and all at one
+time, before it writes the plan. The run waits for the answers, which then
+stand in the outcomes of the units. What the member leaves open the sheet
+gives as missing.
 
 - `<claim>` is the name of a decision or an invariant that Boom accepts
   for the repository, or its version, `<name>@<version>`. Name one or
@@ -363,7 +372,8 @@ flume. One call is one pass:
 3. It asks flume for the place of each new bolt, which makes the bolt's
    branch, for each unit whose turn has come, and for the merge of each
    bolt whose units have ended. A unit's turn comes once each unit that it
-   waits for has merged, while its bolt has a branch and is not held.
+   waits for has merged into its own bolt or has landed, while its bolt
+   has a branch and is not held.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.
@@ -429,7 +439,7 @@ unit that nothing started for another reason, with why, and the next pass
 asks for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@3 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@5 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -442,7 +452,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@3`, as `walk` and
+are the command stages of the flume kind `rollway/plan@5`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.

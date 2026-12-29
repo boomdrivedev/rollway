@@ -3,8 +3,11 @@
 //! each end of each stage takes the run, and what each agent stage sets;
 //! and the package of `rollway/bolt`, a bolt's base place. No
 //! test reads a prompt for its words (no-task-reads-markdown): each is
-//! found by its path alone.
+//! found by its path, and held to its bytes where a drive has taken it. What
+//! a prompt shows as an example is a file of `tests/examples/`, which the
+//! prompt's writers keep equal to it.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use toml::Value;
@@ -12,9 +15,9 @@ use weir_kinds::{read_package_dir, Identity};
 
 /// The versions whose one ladder answers a question for each thing touched.
 const VERSIONS: [u32; 2] = [1, 2];
-/// The version that plans new work by reasoning and changed work by
+/// The versions that plan new work by reasoning and changed work by
 /// packets.
-const REASONS: u32 = 3;
+const REASONS: [u32; 3] = [3, 4, 5];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -195,98 +198,251 @@ fn each_package_is_read() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     held.sort();
-    let plans = VERSIONS.into_iter().chain([REASONS]);
+    let plans = VERSIONS.into_iter().chain(REASONS);
     let plans = plans.map(|version| format!("plan@{version}"));
     let kinds: Vec<String> = ["bolt@1".to_owned()].into_iter().chain(plans).collect();
     assert_eq!(held, kinds);
 }
 
-/// `rollway/plan@3` read through weir's kinds crate: one statechart kind
+/// Versions 3 to 5 read through weir's kinds crate: each one statechart kind
 /// at its version that does not land, with its seven states.
 #[test]
-fn version_3_read_as_flume_reads_it() {
-    let held: Identity = "rollway/plan@3".parse().unwrap();
-    let read = read_package_dir(&package(REASONS), &held).unwrap();
-    assert_eq!(read.identity, held);
-    let kind = read.kind.statechart().expect("one statechart kind");
-    assert_eq!(
-        (kind.name(), kind.version(), kind.lands),
-        ("plan", 3, false)
-    );
-    let states = states(REASONS);
-    let mut names: Vec<&String> = states.keys().collect();
-    names.sort();
-    assert_eq!(
-        names,
-        [
-            "answer",
-            "answer-first",
-            "done",
-            "plan",
-            "propose",
-            "settle",
-            "walk"
-        ]
-    );
-    assert_eq!(states["done"], value("{ final = true }"));
+fn the_versions_that_reason_read_as_flume_reads_them() {
+    for version in REASONS {
+        let held: Identity = format!("rollway/plan@{version}").parse().unwrap();
+        let read = read_package_dir(&package(version), &held).unwrap();
+        assert_eq!(read.identity, held);
+        let kind = read.kind.statechart().expect("one statechart kind");
+        assert_eq!(
+            (kind.name(), kind.version(), kind.lands),
+            ("plan", u64::from(version), false)
+        );
+        let states = states(version);
+        let mut names: Vec<&String> = states.keys().collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "answer",
+                "answer-first",
+                "done",
+                "plan",
+                "propose",
+                "settle",
+                "walk"
+            ]
+        );
+        assert_eq!(states["done"], value("{ final = true }"));
+    }
 }
 
-/// Version 3's two commands: the walk's exit takes the run to the model
+/// The two commands of versions 3 to 5: the walk's exit takes the run to the model
 /// that what is due needs, and each refusal of `propose` to the session
 /// that wrote what it refuses. No transition reads another failure.
 #[test]
-fn the_commands_of_version_3_and_their_ways() {
-    let states = states(REASONS);
-    assert_eq!(
-        states["walk"],
-        value(
-            r#"{ machine = "command", params = { command = ["rollway", "planning", "find", "{{params}}"] }, transitions = [
+fn the_commands_of_the_versions_that_reason() {
+    for version in REASONS {
+        let states = states(version);
+        assert_eq!(
+            states["walk"],
+            value(
+                r#"{ machine = "command", params = { command = ["rollway", "planning", "find", "{{params}}"] }, transitions = [
                 { when = { ev = "stage.exit", is = 5 }, to = "answer" },
                 { when = { ev = "stage.exit", is = 6 }, to = "answer-first" },
                 { when = { ev = "stage.exit", is = 7 }, to = "propose" },
                 { when = { final = "passed" }, to = "plan" }] }"#
-        )
-    );
-    assert_eq!(
-        states["propose"],
-        value(
-            r#"{ machine = "command", params = { command = ["rollway", "planning", "change", "{{params}}"], max_send_backs = 2 }, transitions = [
+            )
+        );
+        assert_eq!(
+            states["propose"],
+            value(
+                r#"{ machine = "command", params = { command = ["rollway", "planning", "change", "{{params}}"], max_send_backs = 2 }, transitions = [
                 { when = { ev = "stage.exit", is = 4 }, to = "plan" },
                 { when = { ev = "stage.exit", is = 3 }, to = "settle" },
                 { when = { final = "passed" }, to = "done" }] }"#
-        )
-    );
+            )
+        );
+    }
 }
 
-/// Version 3's agent stages: each its model, its window, its prompt inside
+/// The agent stages of versions 3 to 5: each its model, its window, its prompt inside
 /// the package, its deliverable and where its pass goes.
 #[test]
-fn the_agents_of_version_3() {
-    let states = states(REASONS);
-    for (stage, model, prompt, file, to) in [
-        ("answer", "haiku", "answer", "answers", "propose"),
-        ("answer-first", "haiku", "answer", "answers", "plan"),
-        ("plan", "opus", "plan", "plan", "propose"),
-        ("settle", "opus", "settle", "settled", "propose"),
+fn the_agents_of_the_versions_that_reason() {
+    for version in REASONS {
+        let states = states(version);
+        for (stage, model, prompt, file, to) in [
+            ("answer", "haiku", "answer", "answers", "propose"),
+            ("answer-first", "haiku", "answer", "answers", "plan"),
+            ("plan", "opus", "plan", "plan", "propose"),
+            ("settle", "opus", "settle", "settled", "propose"),
+        ] {
+            let held = &states[stage];
+            assert_eq!(held["machine"].as_str(), Some("stage"), "{stage}");
+            let params = &held["params"];
+            assert_eq!(params["agents"], agents(version, model), "{stage}");
+            assert_eq!(
+                prompt_inside(version, params),
+                format!("prompts/{prompt}.md")
+            );
+            assert_eq!(
+                params["deliverables"],
+                value(&format!(r#"["committed:.rollway-planning/{file}.json"]"#))
+            );
+            assert_eq!(
+                held["transitions"],
+                value(&format!(
+                    r#"[{{ when = {{ final = "passed" }}, to = "{to}" }}]"#
+                ))
+            );
+        }
+    }
+}
+
+/// Versions 4 and 5 run as version 3 does, state for state: their session
+/// stops short for an answer inside `plan`, which moves no state and counts
+/// against no bound.
+#[test]
+fn the_versions_that_ask_change_no_state_of_the_chart() {
+    for version in [4, 5] {
+        assert_eq!(states(version), states(3), "version {version}");
+    }
+}
+
+/// Each version that a drive has taken is as the drive took it, byte for
+/// byte, by the content hash that a lock records.
+#[test]
+fn a_version_that_a_drive_has_taken_never_changes() {
+    for (version, hash) in [
+        (
+            1,
+            "sha256:d7a074db4ee64603b998de12282e2283ed7444b20a547f421ab5071fe5bb211e",
+        ),
+        (
+            2,
+            "sha256:020c144ed064a9ffd036f4fa998232f60b665cc831ad35c47425cb77e354f348",
+        ),
+        (
+            3,
+            "sha256:8beb6bd87502d6315a1a399d65fb8d45abb40bd61bb04aa59c8fe0f7f8b7ed0c",
+        ),
     ] {
-        let held = &states[stage];
-        assert_eq!(held["machine"].as_str(), Some("stage"), "{stage}");
-        let params = &held["params"];
-        assert_eq!(params["agents"], agents(REASONS, model), "{stage}");
-        assert_eq!(
-            prompt_inside(REASONS, params),
-            format!("prompts/{prompt}.md")
-        );
-        assert_eq!(
-            params["deliverables"],
-            value(&format!(r#"["committed:.rollway-planning/{file}.json"]"#))
-        );
-        assert_eq!(
-            held["transitions"],
-            value(&format!(
-                r#"[{{ when = {{ final = "passed" }}, to = "{to}" }}]"#
-            ))
-        );
+        let held: Identity = format!("rollway/plan@{version}").parse().unwrap();
+        let read = read_package_dir(&package(version), &held).unwrap();
+        assert_eq!(read.hash, hash.parse().unwrap(), "version {version}");
+    }
+}
+
+/// Every field of the file `plan.json` that the Rollway which runs version 3
+/// reads. It refuses a file with any other.
+const PLAN_FIELDS: [&str; 46] = [
+    "work",
+    "work.units",
+    "work.units[].repository",
+    "work.units[].unit",
+    "work.units[].outcome",
+    "work.units[].kind",
+    "work.units[].points",
+    "work.units[].rules",
+    "work.units[].paths",
+    "work.units[].waits",
+    "work.made",
+    "work.made[].repository",
+    "work.made[].rule",
+    "work.made[].by",
+    "work.made[].why",
+    "work.none",
+    "work.none[].repository",
+    "work.none[].rule",
+    "work.none[].why",
+    "work.missing",
+    "work.missing[].repository",
+    "work.missing[].units",
+    "work.missing[].rule",
+    "work.missing[].missing",
+    "plan",
+    "plan.new_bolts",
+    "plan.new_bolts[].repository",
+    "plan.new_bolts[].bolt",
+    "plan.new_bolts[].goal",
+    "plan.new_bolts[].why",
+    "plan.places",
+    "plan.places[].repository",
+    "plan.places[].unit",
+    "plan.places[].bolt",
+    "plan.places[].why",
+    "plan.bolts",
+    "plan.bolts[].repository",
+    "plan.bolts[].bolt",
+    "plan.bolts[].answer",
+    "plan.bolts[].paths",
+    "plan.bolts[].why",
+    "plan.beside",
+    "plan.beside[].repository",
+    "plan.beside[].bolts",
+    "plan.beside[].paths",
+    "plan.beside[].why",
+];
+
+/// Every field of the file `answers.json` that the same Rollway reads.
+const ANSWER_FIELDS: [&str; 10] = [
+    "answers",
+    "answers[].question",
+    "answers[].answer",
+    "answers[].words",
+    "answers[].units",
+    "answers[].units[].unit",
+    "answers[].units[].kind",
+    "answers[].units[].words",
+    "answers[].units[].points",
+    "answers[].units[].waits",
+];
+
+/// Each field of `value` by its path, `[]` for the items of a list.
+fn fields(value: &serde_json::Value, at: &str, found: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(held) => {
+            for (name, inner) in held {
+                let path = match at {
+                    "" => name.clone(),
+                    _ => format!("{at}.{name}"),
+                };
+                fields(inner, &path, found);
+                found.insert(path);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                fields(item, &format!("{at}[]"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What version 4 has an agent write is read by the Rollway that runs
+/// version 3: its examples hold no field that this Rollway refuses, and the
+/// prompts of its two stages that answer packets are those of version 3.
+#[test]
+fn what_version_4_writes_is_read_by_the_rollway_of_version_3() {
+    for (file, known) in [
+        ("plan@4-plan.json", &PLAN_FIELDS[..]),
+        ("plan@4-answers.json", &ANSWER_FIELDS[..]),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+        let text = std::fs::read_to_string(path.join(file)).unwrap();
+        let mut found = BTreeSet::new();
+        fields(&serde_json::from_str(&text).unwrap(), "", &mut found);
+        assert!(!found.is_empty(), "{file} holds an example");
+        let unknown: Vec<_> = found
+            .iter()
+            .filter(|field| !known.contains(&field.as_str()))
+            .collect();
+        assert!(unknown.is_empty(), "{file} holds {unknown:?}");
+    }
+    for prompt in ["prompts/answer.md", "prompts/settle.md"] {
+        let of = |version| std::fs::read(package(version).join(prompt)).unwrap();
+        assert!(of(4) == of(3), "{prompt} is that of version 3");
     }
 }
 

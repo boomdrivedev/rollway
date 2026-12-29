@@ -20,8 +20,8 @@ use rollway_rules::act::{
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, turns, Act, Change, ElaborationState, OwnerSource, Part, PartState, Policy, Proposal,
-    ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
+    Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -32,7 +32,8 @@ fn read(event: &Event) -> Act {
 
 /// Why `standing`'s plan is out of shape, if it is: a unit in a bolt of
 /// another repository, a unit that waits for itself, a queued unit that
-/// waits for a unit that is neither in its bolt nor merged, an open bolt
+/// waits for a unit that is not in its bolt and has not landed, but for a
+/// chore that waits for a chore of its repository, an open bolt
 /// that is not once in its repository's line or a closed bolt in one, a bolt
 /// that came back and is closed or has no try that merged nothing, or a
 /// repository in two waiting proposals.
@@ -56,11 +57,18 @@ fn out_of_shape(standing: &Standing) -> Option<String> {
         }
         if unit.state == UnitState::Queued {
             for wait in &unit.waits {
-                let beside = plan.unit(wait).is_some_and(|waited| {
-                    waited.state == UnitState::Merged
-                        || (waited.bolt == unit.bolt && waited.repository == unit.repository)
+                let in_reach = plan.unit(wait).is_some_and(|waited| match &waited.bolt {
+                    None => {
+                        waited.state == UnitState::Merged
+                            || (unit.bolt.is_none() && waited.repository == unit.repository)
+                    }
+                    Some(bolt) if unit.bolt.as_ref() == Some(bolt) => true,
+                    Some(bolt) => {
+                        let bolt = plan.bolt(bolt).unwrap();
+                        waited.state == UnitState::Merged && bolt.state == BoltState::Closed
+                    }
                 });
-                if !beside {
+                if !in_reach {
                     return Some(format!("unit {} waits across bolts for {wait}", unit.id));
                 }
             }

@@ -12,9 +12,7 @@ Where they say that `.rollway-planning/plan.json` is refused, that file is yours
 
 1. `.rollway-planning/given.md`, whole. It holds the drive's constitution and context map, the whole plan as it stands, each open bolt that a due rule touches with why, each intent that the due rules serve, and each due rule whole with its narratives. Read the intents before the rules: an intent says what has to become true for people, in the words of the person who wants it.
 2. This repository: its README, its settings, and the code that the new rules are about. A rule can hold here already.
-3. Where `.rollway-planning/answers.json` is there, a small model has said there what becomes of each planned unit whose rule changed. That work is not yours to plan, but it tells you how those bolts will stand. An answer `move` puts a unit into another bolt. Where that bolt is new, it is no open bolt yet: to put a unit of yours there too, give it in `new_bolts` with the same name and the same goal. No unit of yours can wait for a unit that an answer moves.
-
-Where `given.md` holds a part that was sent back, a person read an earlier plan and wrote what they want instead. Do what their note asks, of each unit that it names, and of the whole part where it names none. What you plan takes the place of what the part added; what becomes of a planned unit that the part changed, moved or dropped, a small model says, and that unit stands in the plan as it stood before.
+3. Where `.rollway-planning/answers.json` is there, a small model has said there what becomes of each planned unit whose rule changed. That work is not yours to plan, but it tells you how those bolts will stand.
 
 A rule that `given.md` calls new is yours. A rule that it calls changed is not: name it nowhere.
 
@@ -97,8 +95,7 @@ Ask yourself these of the finished plan, and change it until the answers are goo
     "bolts": [
       { "repository": "shop", "bolt": "an-open-bolt", "answer": "keep", "paths": ["src/mail/"], "why": "One line." }
     ],
-    "beside": [],
-    "begun": []
+    "beside": []
   }
 }
 ```
@@ -110,7 +107,6 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 - Give each unit one entry in `places`, with `bolt` null where it goes into none.
 - `bolts` answers for each bolt that `given.md` marks, and for each open bolt that a unit goes into: `amend` where this file puts a unit into it or names a unit of it in `made` or `missing`, `keep` where it stays as it is, and `split` or `cancel` where a member should decide that, which changes nothing by itself. An `amend` needs no `why`, since the reasons of what goes into the bolt say it. Its `paths` are those that its open units will change.
 - `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Nothing keeps two bolts in an order, so a reason that needs one is none. Prefer one bolt to such a reason. Name a unit in no bolt by the unit's name.
-- `begun` names each unit that has started and that the note of a part sent back asks to move: `{ "repository": "shop", "unit": "send-a-mail" }`. Nothing moves such a unit, and the run tells the person who asked. Leave it empty otherwise.
 - `missing` holds everything that a builder needs to know and that neither a rule nor the code says, each in one sentence. `units` names each unit that needs it, a new one or one that stands in the plan already. `rule` names the due rule that leaves it open, and you leave `rule` out where no due rule asks for the thing. The person reads the sentence above each of those units, and the agent of such a unit asks for it before it plans or writes. So never guess an answer, and never write one into an outcome.
 - What is not in this file is not said. Nobody reads your last message, so put nothing there that the person or a builder needs.
 - Each `why` is one line that the person who approves the plan reads. Say what a person who uses the program will see, and not a field, a file or a line of the code. Say each reason once. A unit that has not merged has built nothing yet, so say what it will do: "it will send one mail", and not "it sends".
