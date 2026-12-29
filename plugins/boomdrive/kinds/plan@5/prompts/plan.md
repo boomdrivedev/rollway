@@ -170,7 +170,7 @@ Ask yourself these of the finished plan, and change it until the answers are goo
 }
 ```
 
-- Name each rule by its version and each repository as `given.md` does. Name units and bolts in kebab case.
+- Name each rule by its version and each repository as `given.md` does. Name units and bolts in kebab case, with no possessive and no abbreviation, since the page shows a name as words. Good: `print-the-invoice-of-a-customer`. Bad: `print-the-customers-inv`, which reads as "Print the customers inv".
 - `kind` is one that `given.md` lists. A `change` is new behaviour, and is designed before it is built. A `fix` mends what the code does wrong today. A `chore` changes nothing that a person who uses the program sees, such as a check or a setting. `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
 - `paths` are the files or folders that the unit will change, as far as you can tell. End a folder with `/`.
 - Give each new rule one answer: in the `rules` of a unit or more, in `made` where a unit that is planned or running already makes it hold, or in `none` where it holds now or asks for no work here. The person reads the `why` of `none` after the words "Nothing to build:", so make it one sentence that stands alone.
