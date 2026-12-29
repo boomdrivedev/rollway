@@ -432,13 +432,7 @@ impl Attempt {
     /// words.
     fn judged(&self, ledger: &dyn Ledger) -> Vec<Answer> {
         let Some(why) = &self.unread else {
-            let mut answers = amendments(&self.given, &|key| ledger.holder(key));
-            let first = answers.iter_mut().find(|each| each.answer == Is::Wait);
-            if let Some(first) = first {
-                if let Some(why) = self.claims_unread.get(&first.amendment_id) {
-                    first.words = Some(format!("Boom does not say how its claims stand: {why}"));
-                }
-            }
+            let mut answers = self.by_the_rules(ledger);
             let not_known = answers.iter_mut().filter(|_| !self.is_known);
             not_known.for_each(|each| each.words = Some(NO_ATTEMPT.to_owned()));
             return answers;
@@ -453,6 +447,52 @@ impl Attempt {
             words: Some(why.clone()),
         });
         waits.collect()
+    }
+
+    /// The answers of the rules, where an amendment whose claims did not all
+    /// read is judged with nothing of Boom. What was read of it can lack the
+    /// line to a version that it replaced, and the rules would take that for a
+    /// line that is not there. So it waits, and those after it wait for it,
+    /// unless it is refused for what no read of Boom can change.
+    fn by_the_rules(&self, ledger: &dyn Ledger) -> Vec<Answer> {
+        let judged = |given: &Given| amendments(given, &|key| ledger.holder(key));
+        let mut answers = judged(&self.given);
+        // Those that did not read, and whose answer needs nothing of Boom.
+        let mut settled = BTreeSet::new();
+        loop {
+            let unread = |each: &Answer| {
+                let why = self.claims_unread.get(&each.amendment_id)?;
+                let needs_boom = matches!(each.reason, None | Some(Reason::Claims));
+                (needs_boom && !settled.contains(&each.amendment_id)).then_some(why)
+            };
+            let mut each = answers.iter().enumerate();
+            let first = each.find(|(_, each)| each.answer == Is::Wait || unread(each).is_some());
+            let Some((at, why)) = first.and_then(|(at, each)| Some((at, unread(each)?))) else {
+                return answers;
+            };
+            let before = &answers[..at];
+            let is_before = |id: &str| before.iter().any(|each| each.amendment_id == id);
+            let mut given = self.given.clone();
+            given.versions.clear();
+            for each in before.iter().filter(|each| each.answer == Is::HandOver) {
+                let mut written = self.given.amendments.iter();
+                let written = written.find(|one| one.amendment.id == each.amendment_id);
+                let taken = &mut given.attempt.taken;
+                taken.extend(written.map(|written| written.amendment.clone()));
+            }
+            let left = &mut given.amendments;
+            left.retain(|written| !is_before(&written.amendment.id));
+            let mut rest = judged(&given);
+            match rest.first_mut() {
+                Some(first) if first.answer == Is::Wait => {
+                    first.words = Some(format!("Boom does not say how its claims stand: {why}"));
+                    answers.truncate(at);
+                    answers.extend(rest);
+                    return answers;
+                }
+                _ => settled.insert(answers[at].amendment_id.clone()),
+            };
+        }
     }
 
     /// `answer` as what became of its amendment, where one that is to be handed
@@ -678,6 +718,10 @@ mod tests {
         stands: BTreeMap<String, &'static str>,
         /// The claims whose accept Boom's log does not hold.
         not_accepted: Vec<String>,
+        /// The version of another claim that a version supersedes.
+        supersedes: BTreeMap<String, String>,
+        /// The versions that Boom does not show when it is asked for them.
+        not_shown: Vec<String>,
         /// Whether Boom gives no answer.
         is_boom_down: bool,
         /// Each call, by its program and its first arguments.
@@ -809,6 +853,12 @@ mod tests {
                     });
                     json!({"format": "boom-log/2", "entries": entries.collect::<Vec<_>>()})
                 }
+                ["show", cited, "--json"] if cited.contains('@') => {
+                    let older = self.supersedes.get(cited);
+                    let older = older.and_then(|older| older.split_once('@'));
+                    let older = older.map(|(name, at)| json!({"claim": name, "version": at}));
+                    json!({"format": "boom-show/3", "supersedes": older})
+                }
                 ["show", name, "--json"] => {
                     let status = self.stands.get(name).unwrap_or(&"accepted");
                     json!({"format": "boom-show/3", "claim": name, "versions": [
@@ -837,6 +887,9 @@ mod tests {
             let (code, answer) = match program {
                 "flume" => state.flume(&arguments),
                 "boom" if state.is_boom_down => return Err(io::ErrorKind::NotFound.into()),
+                "boom" if state.not_shown.iter().any(|one| one == arguments[1]) => {
+                    return Err(io::ErrorKind::NotFound.into())
+                }
                 "boom" => (0, state.boom(&arguments)),
                 // This host has no clone whose commits a follow reads.
                 "git" => return Err(io::ErrorKind::NotFound.into()),
@@ -1213,6 +1266,78 @@ mod tests {
                     && says != "this flume takes no amendments"
                     && !words.starts_with("Boom");
                 assert_eq!(asked, kept.count() + usize::from(is_answered), "{named}");
+            });
+        }
+    }
+
+    /// Boom gives the versions of a claim, and does not say what the newer one
+    /// supersedes. The amendment that needs it waits, also where another one or
+    /// another pair of its own read that same version, and is refused only for
+    /// what Boom does not change. Once Boom says it, a pass hands over the rest.
+    #[test]
+    fn a_line_that_does_not_read_refuses_no_amendment() {
+        type Answers = Vec<(u8, &'static str, Option<&'static str>)>;
+        // The first claim's newer version for the older one of the claim `of`.
+        let pair = |of| json!({"claim": claim(1, 2), "replaces": claim(of, 1)});
+        let of = |n, follows, claims: &[Value]| {
+            let mut amendment = amendment(n, follows, 3);
+            amendment["claims"] = json!(claims);
+            amendment
+        };
+        let cases: [(&str, Vec<Value>, Answers, usize, Answers); 3] = [
+            (
+                "one with both pairs",
+                vec![of(1, None, &[pair(1), pair(2)]), amendment(2, Some(1), 3)],
+                vec![(1, "waits", None), (2, "waits", None)],
+                0,
+                vec![(1, "handed_over", None), (2, "handed_over", None)],
+            ),
+            (
+                "two with one pair each",
+                vec![
+                    of(1, None, &[pair(1)]),
+                    of(2, Some(1), &[pair(2)]),
+                    amendment(3, Some(2), 3),
+                ],
+                vec![
+                    (1, "handed_over", None),
+                    (2, "waits", None),
+                    (3, "waits", None),
+                ],
+                1,
+                vec![(2, "handed_over", None), (3, "handed_over", None)],
+            ),
+            (
+                "one for a version that the unit does not rest on",
+                vec![of(1, None, &[pair(9)]), amendment(2, None, 3)],
+                vec![(1, "refused", Some("claims")), (2, "handed_over", None)],
+                0,
+                vec![(1, "refused", Some("follows"))],
+            ),
+        ];
+        for (named, written, first, at, second) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, programs) = planned(&kit, 1, 1).await;
+                for amendment in &written {
+                    amends(&kit, 1, 1, amendment).await;
+                }
+                let newer = claim(1, 2);
+                let older = (newer.clone(), claim(2, 1));
+                programs.state().supersedes.extend([older]);
+                programs.state().not_shown.push(newer);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answers(&answer.json), first, "{named}");
+                if first[at].1 == "waits" {
+                    let said = words(&answer.json, at);
+                    assert!(said.starts_with("Boom does not say"), "{named}: {said}");
+                    let behind = format!("it waits for the amendment {}", id(0x61 + at as u8));
+                    let said = words(&answer.json, at + 1);
+                    assert!(said.starts_with(&behind), "{named}: {said}");
+                }
+
+                programs.state().not_shown.clear();
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answers(&answer.json), second, "{named}");
             });
         }
     }

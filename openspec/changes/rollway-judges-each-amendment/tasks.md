@@ -44,6 +44,7 @@ Work in order. Each group is one commit or more. `rules` below is `crates/rules`
 - [x] 4.10 `rollway status` gives `amendments` as text and as JSON by `plan-commands`, by the same look, and hands nothing over. Write the test `the_status_names_each_amendment_not_taken`, over one for each of the five reasons, one that is due, one that waits and one that Flume holds. Check: `sluice exec main -- moon run command:test-files -- --lib the_status_names_each_amendment_not_taken`.
 - [x] 4.11 `rollway status` judges none on a drive with the cloud, and reads nothing for one where the store holds none. Write the test `a_status_that_judges_no_amendment`. Check: `sluice exec main -- moon run command:test-files -- --lib a_status_that_judges_no_amendment`.
 - [x] 4.12 The crate has no lint and no type error. Check: `sluice exec main -- moon run command:lint`.
+- [x] 4.13 An amendment for which a read of Boom failed waits with the words of that read, by design 7, and is not refused for a line that did not read, also where another read gave the version. The later ones wait for it. Write the test `a_line_that_does_not_read_refuses_no_amendment`, where Boom answers `show` for the claim and fails it for the version, over one amendment with both pairs, two with one each, and one for a version that the unit does not rest on. Check: `sluice exec main -- moon run command:test-files -- --lib a_line_that_does_not_read_refuses_no_amendment`.
 
 ## 5. The guide
 

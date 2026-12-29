@@ -77,6 +77,11 @@ Where Boom, the ledger or the status of an open attempt's place cannot be read, 
 - **WHEN** a pass launches one unit, and Boom does not answer for an amendment of another
 - **THEN** the unit is started, and the answer names the amendment as waiting, with Boom's words
 
+#### Scenario: Boom answers for a claim and not for what it superseded
+
+- **WHEN** a unit rests on two claims, a newer version of the first supersedes the second, and Boom gives the versions of the first and does not answer for what the newer one supersedes, for one amendment that names both or for two that name one each
+- **THEN** the amendment that replaces the second claim waits, with Boom's words, and each later one of the attempt waits for it
+
 #### Scenario: A Flume that knows no amendments
 
 - **WHEN** Flume's status of the place has no `amendments`
