@@ -1,0 +1,983 @@
+3.8
+           brief:lint |     Checking hmac v0.12.1
+           brief:lint |     Checking memchr v2.8.4
+           brief:lint |    Compiling proc-macro2 v1.0.107
+           brief:lint |     Checking base64ct v1.8.3
+           brief:lint |    Compiling getrandom v0.4.4
+           brief:lint |     Checking rfc6979 v0.4.0
+           brief:lint |     Checking pem-rfc7468 v0.7.0
+           brief:lint |     Checking inout v0.1.4
+           brief:lint |    Compiling cpufeatures v0.3.2
+           brief:lint |    Compiling quote v1.0.47
+           brief:lint |    Compiling rustix v1.1.6
+           brief:lint |    Compiling unicode-ident v1.0.27
+           brief:lint |     Checking cipher v0.4.4
+           brief:lint |     Checking ssh-encoding v0.2.0
+           brief:lint |     Checking ecdsa v0.16.9
+           brief:lint |     Checking primeorder v0.13.6
+           brief:lint |     Checking ed25519 v2.2.3
+           brief:lint |     Checking crypto-common v0.2.2
+           brief:lint |     Checking block-buffer v0.12.2
+           brief:lint |     Checking errno v0.3.15
+           brief:lint |     Checking bitflags v2.13.2
+           brief:lint |     Checking const-oid v0.10.3
+           brief:lint |     Checking ed25519-dalek v2.2.0
+           brief:lint |     Checking digest v0.11.3
+           brief:lint |     Checking p256 v0.13.2
+           brief:lint |     Checking ssh-cipher v0.2.0
+           brief:lint |    Compiling autocfg v1.5.1
+           brief:lint |     Checking fastrand v2.5.0
+           brief:lint |     Checking once_cell v1.21.4
+           brief:lint |    Compiling zmij v1.0.23
+           brief:lint |     Checking regex-syntax v0.8.12
+           brief:lint |     Checking sha2 v0.11.3
+           brief:lint |     Checking tempfile v3.27.0
+           brief:lint |    Compiling num-traits v0.2.19
+           brief:lint |    Compiling syn v3.0.10
+           brief:lint |     Checking ssh-key v0.6.7
+           brief:lint |     Checking aho-corasick v1.1.5
+           brief:lint |     Checking sha1_smol v1.0.1
+           brief:lint |     Checking equivalent v1.0.3
+           brief:lint |    Compiling serde_json v1.0.157
+           brief:lint |     Checking itoa v1.0.19
+           brief:lint |     Checking hashbrown v0.17.2
+           brief:lint |    Compiling serde v1.0.230
+           brief:lint |     Checking base64 v0.22.1
+           brief:lint |     Checking indexmap v2.14.2
+           brief:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           brief:lint |     Checking regex-automata v0.4.19
+           brief:lint |     Checking uuid v1.29.3
+           brief:lint |    Compiling serde_derive v1.0.230
+           brief:lint |     Checking deranged v0.5.9
+           brief:lint |     Checking bstr v1.14.0
+           brief:lint |     Checking wait-timeout v0.2.1
+           brief:lint |     Checking fnv v1.0.7
+           brief:lint |     Checking bit-vec v0.10.2
+           brief:lint |     Checking time-core v0.1.9
+           brief:lint |     Checking num-conv v0.2.2
+           brief:lint |     Checking log v0.4.35
+           brief:lint |     Checking foldhash v0.2.0
+           brief:lint |     Checking quick-error v1.2.3
+           brief:lint |     Checking same-file v1.0.6
+           brief:lint |     Checking powerfmt v0.2.1
+           brief:lint |     Checking walkdir v2.5.1
+           brief:lint |     Checking rusty-fork v0.3.1
+           brief:lint |     Checking time v0.3.55
+           brief:lint |     Checking globset v0.4.22
+           brief:lint |     Checking bit-set v0.11.1
+           brief:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           brief:lint |     Checking serde_path_to_error v0.1.20
+           brief:lint |     Checking rand v0.10.5
+           brief:lint |     Checking console v0.16.8
+           brief:lint |     Checking chacha20 v0.10.2
+           brief:lint |     Checking rand_xorshift v0.5.0
+           brief:lint |     Checking unarray v0.1.4
+           brief:lint |     Checking core_detect v1.0.0
+           brief:lint |     Checking similar v2.7.0
+           brief:lint |     Checking proptest v1.12.0
+           brief:lint |     Checking insta v1.49.0
+           brief:lint |     Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F92/crates/brief)
+           brief:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.89s
+           brief:lint |     Blocking waiting for file lock on build directory
+           brief:lint |     Checking typenum v1.20.1
+           brief:lint |     Checking zeroize v1.9.2
+           brief:lint |     Checking subtle v2.6.1
+           brief:lint |    Compiling generic-array v0.14.7
+           brief:lint |     Checking const-oid v0.9.6
+           brief:lint |     Checking rand_core v0.6.4
+           brief:lint |     Checking cfg-if v1.0.5
+           brief:lint |     Checking der v0.7.10
+           brief:lint |    Compiling wasm-bindgen-shared v0.2.127
+           brief:lint |     Checking ff v0.13.1
+           brief:lint |     Checking base16ct v0.2.0
+           brief:lint |     Checking crypto-common v0.1.7
+           brief:lint |     Checking block-buffer v0.10.4
+           brief:lint |     Checking sec1 v0.7.3
+           brief:lint |     Checking crypto-bigint v0.5.5
+           brief:lint |     Checking digest v0.10.7
+           brief:lint |     Checking group v0.13.0
+           brief:lint |     Checking sha2 v0.10.9
+           brief:lint |     Checking signature v2.2.0
+           brief:lint |    Compiling serde_core v1.0.230
+           brief:lint |     Checking elliptic-curve v0.13.8
+           brief:lint |     Checking hmac v0.12.1
+           brief:lint |     Checking hybrid-array v0.4.16
+           brief:lint |     Checking base64ct v1.8.3
+           brief:lint |     Checking rfc6979 v0.4.0
+           brief:lint |    Compiling curve25519-dalek v4.1.3
+           brief:lint |     Checking pem-rfc7468 v0.7.0
+           brief:lint |     Checking inout v0.1.4
+           brief:lint |    Compiling rustversion v1.0.23
+           brief:lint |     Checking cipher v0.4.4
+           brief:lint |     Checking ssh-encoding v0.2.0
+           brief:lint |     Checking ecdsa v0.16.9
+           brief:lint |     Checking crypto-common v0.2.2
+           brief:lint |     Checking block-buffer v0.12.2
+           brief:lint |     Checking primeorder v0.13.6
+           brief:lint |     Checking ed25519 v2.2.3
+           brief:lint |     Checking const-oid v0.10.3
+           brief:lint |     Checking ed25519-dalek v2.2.0
+           brief:lint |     Checking p256 v0.13.2
+           brief:lint |     Checking digest v0.11.3
+           brief:lint |     Checking ssh-cipher v0.2.0
+           brief:lint |    Compiling syn v2.0.119
+           brief:lint |    Compiling bumpalo v3.20.4
+           brief:lint |    Compiling zmij v1.0.23
+           brief:lint |    Compiling wasm-bindgen v0.2.127
+           brief:lint |     Checking ssh-key v0.6.7
+           brief:lint |    Compiling wasm-bindgen-macro-support v0.2.127
+           brief:lint |     Checking sha2 v0.11.3
+           brief:lint |    Compiling syn v3.0.10
+           brief:lint |     Checking unicode-ident v1.0.27
+           brief:lint |     Checking base64 v0.22.1
+           brief:lint |     Checking sha1_smol v1.0.1
+           brief:lint |    Compiling serde_json v1.0.157
+           brief:lint |     Checking itoa v1.0.19
+           brief:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           brief:lint |     Checking uuid v1.29.3
+           brief:lint |    Compiling wasm-bindgen-macro v0.2.127
+           brief:lint |    Compiling serde_derive v1.0.230
+           brief:lint |    Compiling serde v1.0.230
+           brief:lint |     Checking deranged v0.5.9
+           brief:lint |     Checking once_cell v1.21.4
+           brief:lint |     Checking time-core v0.1.9
+           brief:lint |     Checking powerfmt v0.2.1
+           brief:lint |     Checking memchr v2.8.4
+           brief:lint |     Checking num-conv v0.2.2
+           brief:lint |     Checking time v0.3.55
+           brief:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           brief:lint |     Checking serde_path_to_error v0.1.20
+           brief:lint |     Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F92/crates/brief)
+           brief:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 58.16s
+▮▮▮▮ command:lint (f732967d)
+           brief:lint | Checked 1 file in 26ms. No fixes applied.
+▮▮▮▮ brief:lint (cached, 660af8ed)
+▮▮▮▮ command:format (539002cb)
+claude-code:typecheck | Validating plugin manifest: /private/tmp/sluice-501/485af366aa/39d8d10a77/rollway-validate.v8o62k/copy/.claude-plugin/plugin.json
+claude-code:typecheck | 
+claude-code:typecheck | Provides:
+claude-code:typecheck | 
+claude-code:typecheck |   ❯ skills: rollway:using-rollway
+claude-code:typecheck | 
+claude-code:typecheck | Plugin directory checks for /private/tmp/sluice-501/485af366aa/39d8d10a77/rollway-validate.v8o62k/copy. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+claude-code:typecheck | 
+claude-code:typecheck | ✘ Found 1 problem the plugin directory refuses a submission for:
+claude-code:typecheck | 
+claude-code:typecheck |   ❯ README.md: README missing (README_MISSING). This plugin has no README.md. People who install it and the directory's automated review read the README to learn what it does; the first line of a README in the plugin folder also stands in as the listing summary when plugin.json has no description.
+claude-code:typecheck |     Fix: Add a README.md to the plugin folder describing what the plugin does, how to use it, and any setup it needs, in at least 40 words. A README at the repository root also counts for a plugin in a sub-folder.
+claude-code:typecheck | 
+claude-code:typecheck | ⚠ Found 1 plugin directory warning:
+claude-code:typecheck | 
+claude-code:typecheck |   ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.png or .svg, or a similar path.
+claude-code:typecheck |     Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG and WebP are not accepted. That file may become the listing icon only once: the first time the plugin is saved or submitted in the developer portal. Adding or changing it later does not change the icon.
+claude-code:typecheck | 
+claude-code:typecheck | These plugin directory checks do not change the result below. To fail on problems the directory refuses a submission for, run this command with --profile directory.
+claude-code:typecheck | 
+claude-code:typecheck | The directory also runs a safety scan and a policy review that this command does not.
+claude-code:typecheck | 
+claude-code:typecheck | ✔ Validation passed
+         command:lint |    Compiling proc-macro2 v1.0.107
+         command:lint |    Compiling quote v1.0.47
+         command:lint |    Compiling unicode-ident v1.0.27
+         command:lint |    Compiling libc v0.2.191
+▮▮▮▮ claude-code:typecheck (597ms, b504954c)
+▮▮▮▮ rollway:lint (d28f0752)
+       command:format | Checked 61 files in 13ms. No fixes applied.
+         command:lint |     Checking cfg-if v1.0.5
+          plugin:lint | Blocking waiting for file lock on build directory
+          plugin:lint |    Compiling syn v2.0.119
+          plugin:lint |    Compiling syn v3.0.10
+          plugin:lint |     Checking serde_json v1.0.157
+          plugin:lint |     Checking getrandom v0.4.4
+          plugin:lint |     Checking once_cell v1.21.4
+          plugin:lint |     Checking deranged v0.5.9
+          plugin:lint |    Compiling serde_derive v1.0.230
+          plugin:lint |    Compiling darling_core v0.20.11
+          plugin:lint |    Compiling strum_macros v0.27.2
+          plugin:lint |    Compiling darling_macro v0.20.11
+          plugin:lint |    Compiling ref-cast-impl v1.0.27
+          plugin:lint |     Checking ref-cast v1.0.27
+          plugin:lint |    Compiling darling v0.20.11
+          plugin:lint |     Checking strum v0.27.2
+          plugin:lint |     Checking time v0.3.55
+          plugin:lint |    Compiling derive_builder_core v0.20.2
+          plugin:lint |    Compiling derive_builder_macro v0.20.2
+          plugin:lint |    Compiling strum_macros v0.28.0
+          plugin:lint |     Checking serde v1.0.230
+          plugin:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+          plugin:lint |     Checking derive_builder v0.20.2
+          plugin:lint |     Checking rollway-boomdrive v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F89/plugins/boomdrive)
+          plugin:lint |     Checking ahash v0.8.17
+          plugin:lint |     Checking fluent-uri v0.4.1
+          plugin:lint |     Checking croner v4.0.3
+          plugin:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+          plugin:lint |     Checking jsonschema-value v0.60.2
+          plugin:lint |     Checking email_address v0.2.10
+          plugin:lint |     Checking referencing v0.60.2
+          plugin:lint |     Checking strum v0.28.0
+          plugin:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+          plugin:lint |     Checking jsonschema v0.60.2
+          plugin:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+          plugin:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+          plugin:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.49s
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore = 0.0.0'
+        root:licenses |  ├ livestore v0.0.0
+        root:licenses |    └── weir-resident v0.0.0
+        root:licenses |        ├── rollway-command v0.0.0
+        root:licenses |        │   └── rollway v0.0.0
+        root:licenses |        └── weir-ledger v0.0.0
+        root:licenses |            └── rollway-command v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-core = 0.0.0'
+        root:licenses |  ├ livestore-core v0.0.0
+        root:licenses |    ├── livestore v0.0.0
+        root:licenses |    │   └── weir-resident v0.0.0
+        root:licenses |    │       ├── rollway-command v0.0.0
+        root:licenses |    │       │   └── rollway v0.0.0
+        root:licenses |    │       └── weir-ledger v0.0.0
+        root:licenses |    │           └── rollway-command v0.0.0 (*)
+        root:licenses |    ├── livestore-schema v0.0.0
+        root:licenses |    │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   ├── livestore-sqlite v0.0.0
+        root:licenses |    │   │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   │   ├── livestore-sync v0.0.0
+        root:licenses |    │   │   │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   │   │   ├── livestore-sync-cf v0.0.0
+        root:licenses |    │   │   │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   ├── livestore-sync v0.0.0 (*)
+        root:licenses |    │   ├── rollway-command v0.0.0 (*)
+        root:licenses |    │   ├── rollway-rules v0.0.0
+        root:licenses |    │   │   ├── rollway-command v0.0.0 (*)
+        root:licenses |    │   │   └── (dev) rollway-rules v0.0.0 (*)
+        root:licenses |    │   ├── weir-ledger v0.0.0 (*)
+        root:licenses |    │   └── weir-resident v0.0.0 (*)
+        root:licenses |    ├── livestore-sqlite v0.0.0 (*)
+        root:licenses |    ├── livestore-sync v0.0.0 (*)
+        root:licenses |    ├── livestore-sync-cf v0.0.0 (*)
+        root:licenses |    └── weir-resident v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-macros = 0.0.0'
+        root:licenses |  ├ livestore-macros v0.0.0
+        root:licenses |    └── livestore-schema v0.0.0
+        root:licenses |        ├── livestore v0.0.0
+        root:licenses |        │   └── weir-resident v0.0.0
+        root:licenses |        │       ├── rollway-command v0.0.0
+        root:licenses |        │       │   └── rollway v0.0.0
+        root:licenses |        │       └── weir-ledger v0.0.0
+        root:licenses |        │           └── rollway-command v0.0.0 (*)
+        root:licenses |        ├── livestore-sqlite v0.0.0
+        root:licenses |        │   ├── livestore v0.0.0 (*)
+        root:licenses |        │   ├── livestore-sync v0.0.0
+        root:licenses |        │   │   ├── livestore v0.0.0 (*)
+        root:licenses |        │   │   ├── livestore-sync-cf v0.0.0
+        root:licenses |        │   │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |        │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |        │   └── weir-resident v0.0.0 (*)
+        root:licenses |        ├── livestore-sync v0.0.0 (*)
+        root:licenses |        ├── rollway-command v0.0.0 (*)
+        root:licenses |        ├── rollway-rules v0.0.0
+        root:licenses |        │   ├── rollway-command v0.0.0 (*)
+        root:licenses |        │   └── (dev) rollway-rules v0.0.0 (*)
+        root:licenses |        ├── weir-ledger v0.0.0 (*)
+        root:licenses |        └── weir-resident v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-schema = 0.0.0'
+        root:licenses |  ├ livestore-schema v0.0.0
+        root:licenses |    ├── livestore v0.0.0
+        root:licenses |    │   └── weir-resident v0.0.0
+        root:licenses |    │       ├── rollway-command v0.0.0
+        root:licenses |    │       │   └── rollway v0.0.0
+        root:licenses |    │       └── weir-ledger v0.0.0
+        root:licenses |    │           └── rollway-command v0.0.0 (*)
+        root:licenses |    ├── livestore-sqlite v0.0.0
+        root:licenses |    │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   ├── livestore-sync v0.0.0
+        root:licenses |    │   │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   │   ├── livestore-sync-cf v0.0.0
+        root:licenses |    │   │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   └── weir-resident v0.0.0 (*)
+        root:licenses |    ├── livestore-sync v0.0.0 (*)
+        root:licenses |    ├── rollway-command v0.0.0 (*)
+        root:licenses |    ├── rollway-rules v0.0.0
+        root:licenses |    │   ├── rollway-command v0.0.0 (*)
+        root:licenses |    │   └── (dev) rollway-rules v0.0.0 (*)
+        root:licenses |    ├── weir-ledger v0.0.0 (*)
+        root:licenses |    └── weir-resident v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sqlite = 0.0.0'
+        root:licenses |  ├ livestore-sqlite v0.0.0
+        root:licenses |    ├── livestore v0.0.0
+        root:licenses |    │   └── weir-resident v0.0.0
+        root:licenses |    │       ├── rollway-command v0.0.0
+        root:licenses |    │       │   └── rollway v0.0.0
+        root:licenses |    │       └── weir-ledger v0.0.0
+        root:licenses |    │           └── rollway-command v0.0.0 (*)
+        root:licenses |    ├── livestore-sync v0.0.0
+        root:licenses |    │   ├── livestore v0.0.0 (*)
+        root:licenses |    │   ├── livestore-sync-cf v0.0.0
+        root:licenses |    │   │   └── weir-resident v0.0.0 (*)
+        root:licenses |    │   └── weir-resident v0.0.0 (*)
+        root:licenses |    └── weir-resident v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync = 0.0.0'
+        root:licenses |  ├ livestore-sync v0.0.0
+        root:licenses |    ├── livestore v0.0.0
+        root:licenses |    │   └── weir-resident v0.0.0
+        root:licenses |    │       ├── rollway-command v0.0.0
+        root:licenses |    │       │   └── rollway v0.0.0
+        root:licenses |    │       └── weir-ledger v0.0.0
+        root:licenses |    │           └── rollway-command v0.0.0 (*)
+        root:licenses |    ├── livestore-sync-cf v0.0.0
+        root:licenses |    │   └── weir-resident v0.0.0 (*)
+        root:licenses |    └── weir-resident v0.0.0 (*)
+        root:licenses | 
+        root:licenses | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync-cf = 0.0.0'
+        root:licenses |  ├ livestore-sync-cf v0.0.0
+        root:licenses |    └── weir-resident v0.0.0
+        root:licenses |        ├── rollway-command v0.0.0
+        root:licenses |        │   └── rollway v0.0.0
+        root:licenses |        └── weir-ledger v0.0.0
+        root:licenses |            └── rollway-command v0.0.0 (*)
+▮▮▮▮ command:format (588ms, 539002cb)
+▮▮▮▮ plugin:format (cached, d860f829)
+▮▮▮▮ plugin:lint (cached, 5987d9e0)
+▮▮▮▮ rollway:format (cached, a798efa1)
+        root:licenses | licenses ok
+▮▮▮▮ root:licenses (cached, 1ms, a25f87f2)
+▮▮▮▮ root:commits (883d9891)
+         command:lint |    Compiling version_check v0.9.5
+         root:commits | [32;1mINFO [0m [1m[90mgit_cliff[39m[0m > Using configuration from: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/cliff.toml
+         command:lint |     Checking zeroize v1.9.2
+         command:lint |    Compiling serde_core v1.0.230
+▮▮▮▮ root:commits (140ms, 883d9891)
+▮▮▮▮ root:format (7239ba2b)
+         rollway:lint |     Blocking waiting for file lock on build directory
+         command:lint |     Checking memchr v2.8.4
+         command:lint |     Checking typenum v1.20.1
+         command:lint |     Checking subtle v2.6.1
+         command:lint |    Compiling generic-array v0.14.7
+         command:lint |     Checking itoa v1.0.19
+         command:lint |    Compiling zmij v1.0.23
+         command:lint |    Compiling syn v3.0.10
+         command:lint |    Compiling syn v2.0.119
+         command:lint |    Compiling serde_derive v1.0.230
+         command:lint |     Checking const-oid v0.9.6
+         command:lint |    Compiling serde v1.0.230
+         command:lint |     Checking smallvec v1.16.6
+         command:lint |     Checking crypto-common v0.1.7
+         command:lint |     Checking getrandom v0.2.17
+         command:lint |     Checking allocator-api2 v0.2.22
+         command:lint |     Checking foldhash v0.2.0
+         command:lint |     Checking equivalent v1.0.3
+         command:lint |     Checking block-buffer v0.10.4
+         command:lint |     Checking once_cell v1.21.4
+         command:lint |     Checking hashbrown v0.17.2
+         command:lint |     Checking digest v0.10.7
+         command:lint |    Compiling serde_json v1.0.157
+         command:lint |     Checking indexmap v2.14.2
+         command:lint |     Checking errno v0.3.15
+         command:lint |     Checking rand_core v0.10.1
+         command:lint |    Compiling getrandom v0.4.4
+        nix:typecheck | nix: typecheck: every case holds
+         command:lint |     Checking pin-project-lite v0.2.19
+          root:format | traversed 1359 files
+          root:format | emitted 695 files for processing
+          root:format | formatted 695 files (0 changed) in 1.18s
+▮▮▮▮ nix:typecheck (2s 781ms, 99eff24c)
+▮▮▮▮ root:openspec (46d6aeb5)
+         command:lint |     Checking regex-syntax v0.8.12
+         command:lint |     Checking bitflags v2.13.2
+▮▮▮▮ root:format (2s 79ms, 7239ba2b)
+         command:lint |    Compiling autocfg v1.5.1
+           rules:lint | Blocking waiting for file lock on build directory
+           rules:lint |     Checking zeroize v1.9.2
+           rules:lint |    Compiling syn v3.0.10
+           rules:lint |     Checking getrandom v0.2.17
+           rules:lint |    Compiling syn v2.0.119
+           rules:lint |     Checking rand_core v0.6.4
+           rules:lint |     Checking generic-array v0.14.7
+           rules:lint |     Checking ff v0.13.1
+           rules:lint |     Checking crypto-common v0.1.7
+           rules:lint |     Checking block-buffer v0.10.4
+           rules:lint |    Compiling serde_derive v1.0.230
+           rules:lint |     Checking der v0.7.10
+           rules:lint |     Checking group v0.13.0
+           rules:lint |     Checking digest v0.10.7
+           rules:lint |     Checking crypto-bigint v0.5.5
+           rules:lint |     Checking sec1 v0.7.3
+           rules:lint |     Checking sha2 v0.10.9
+           rules:lint |     Checking signature v2.2.0
+           rules:lint |     Checking hmac v0.12.1
+           rules:lint |     Checking elliptic-curve v0.13.8
+           rules:lint |    Compiling ref-cast-impl v1.0.27
+           rules:lint |     Checking smallvec v1.16.6
+           rules:lint |     Checking rfc6979 v0.4.0
+           rules:lint |     Checking parking_lot_core v0.9.12
+           rules:lint |     Checking inout v0.1.4
+           rules:lint |    Compiling strum_macros v0.28.0
+           rules:lint |     Checking cipher v0.4.4
+           rules:lint |     Checking parking_lot v0.12.5
+           rules:lint |     Checking ref-cast v1.0.27
+           rules:lint |     Checking ecdsa v0.16.9
+           rules:lint |     Checking curve25519-dalek v4.1.3
+           rules:lint |     Checking ssh-encoding v0.2.0
+           rules:lint |     Checking primeorder v0.13.6
+           rules:lint |     Checking ed25519 v2.2.3
+           rules:lint |    Compiling thiserror-impl v2.0.21
+           rules:lint |     Checking ed25519-dalek v2.2.0
+           rules:lint |     Checking serde v1.0.230
+           rules:lint |     Checking p256 v0.13.2
+           rules:lint |     Checking ssh-cipher v0.2.0
+           rules:lint |     Checking strum v0.28.0
+           rules:lint |    Compiling tracing-attributes v0.1.32
+           rules:lint |     Checking ssh-key v0.6.7
+           rules:lint |     Checking thiserror v2.0.21
+           rules:lint |     Checking ahash v0.8.17
+           rules:lint |     Checking fluent-uri v0.4.1
+           rules:lint |     Checking jsonschema-value v0.60.2
+           rules:lint |     Checking email_address v0.2.10
+           rules:lint |     Checking tracing v0.1.44
+           rules:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking referencing v0.60.2
+           rules:lint |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking proptest v1.12.0
+           rules:lint |     Checking serde_json_canonicalizer v0.4.1
+           rules:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           rules:lint |     Checking jsonschema v0.60.2
+           rules:lint |     Checking insta v1.49.0
+           rules:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           rules:lint |     Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F92/crates/rules)
+           rules:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 55.89s
+           rules:lint |     Blocking waiting for file lock on build directory
+           rules:lint |     Checking zeroize v1.9.2
+           rules:lint |     Checking memchr v2.8.4
+           rules:lint |    Compiling serde v1.0.230
+           rules:lint |    Compiling num-traits v0.2.19
+           rules:lint |     Checking generic-array v0.14.7
+           rules:lint |     Checking allocator-api2 v0.2.22
+           rules:lint |     Checking crypto-common v0.1.7
+           rules:lint |     Checking block-buffer v0.10.4
+           rules:lint |     Checking foldhash v0.2.0
+           rules:lint |     Checking digest v0.10.7
+           rules:lint |     Checking equivalent v1.0.3
+           rules:lint |     Checking once_cell v1.21.4
+           rules:lint |     Checking hashbrown v0.17.2
+           rules:lint |    Compiling serde_json v1.0.157
+           rules:lint |     Checking num-integer v0.1.47
+           rules:lint |     Checking wasm-bindgen v0.2.127
+           rules:lint |     Checking sha2 v0.10.9
+           rules:lint |     Checking der v0.7.10
+           rules:lint |     Checking indexmap v2.14.2
+           rules:lint |     Checking regex-syntax v0.8.12
+           rules:lint |    Compiling getrandom v0.4.4
+           rules:lint |     Checking sec1 v0.7.3
+           rules:lint |    Compiling zerocopy v0.8.66
+           rules:lint |     Checking num-bigint v0.4.8
+           rules:lint |     Checking signature v2.2.0
+           rules:lint |     Checking crypto-bigint v0.5.5
+           rules:lint |     Checking aho-corasick v1.1.5
+           rules:lint |    Compiling getrandom v0.3.4
+           rules:lint |     Checking regex-automata v0.4.19
+           rules:lint |    Compiling ref-cast v1.0.27
+           rules:lint |    Compiling parking_lot_core v0.9.12
+           rules:lint |    Compiling ahash v0.8.17
+           rules:lint |     Checking elliptic-curve v0.13.8
+           rules:lint |     Checking num-rational v0.4.2
+           rules:lint |     Checking num-iter v0.1.46
+           rules:lint |     Checking hmac v0.12.1
+           rules:lint |     Checking num-complex v0.4.6
+           rules:lint |     Checking smallvec v1.16.6
+           rules:lint |     Checking scopeguard v1.2.0
+           rules:lint |     Checking pin-project-lite v0.2.19
+           rules:lint |     Checking lock_api v0.4.14
+           rules:lint |     Checking num v0.4.3
+           rules:lint |     Checking rfc6979 v0.4.0
+           rules:lint |     Checking inout v0.1.4
+           rules:lint |     Checking borrow-or-share v0.2.4
+           rules:lint |     Checking bit-vec v0.8.0
+           rules:lint |    Compiling thiserror v2.0.21
+           rules:lint |     Checking fluent-uri v0.4.1
+           rules:lint |     Checking cipher v0.4.4
+           rules:lint |     Checking bit-set v0.8.0
+           rules:lint |    Compiling unicode-general-category v1.1.0
+           rules:lint |    Compiling jsonschema-value v0.60.2
+           rules:lint |    Compiling strum_macros v0.28.0
+           rules:lint |     Checking ecdsa v0.16.9
+           rules:lint |     Checking curve25519-dalek v4.1.3
+           rules:lint |     Checking fraction v0.17.0
+           rules:lint |     Checking parking_lot v0.12.5
+           rules:lint |     Checking ssh-encoding v0.2.0
+           rules:lint |     Checking primeorder v0.13.6
+           rules:lint |     Checking regex v1.13.2
+           rules:lint |     Checking ed25519 v2.2.3
+           rules:lint |     Checking percent-encoding v2.3.2
+           rules:lint |     Checking num-cmp v0.1.0
+           rules:lint |     Checking futures-core v0.3.34
+           rules:lint |     Checking bytecount v0.6.9
+           rules:lint |     Checking vsimd v0.8.0
+           rules:lint |     Checking micromap v0.3.0
+           rules:lint |     Checking slab v0.4.12
+           rules:lint |     Checking futures-task v0.3.34
+           rules:lint |     Checking outref v0.5.2
+           rules:lint |     Checking referencing v0.60.2
+           rules:lint |     Checking strum v0.28.0
+           rules:lint |     Checking futures-util v0.3.34
+           rules:lint |     Checking uuid-simd v0.8.0
+           rules:lint |     Checking ed25519-dalek v2.2.0
+           rules:lint |     Checking p256 v0.13.2
+           rules:lint |     Checking ssh-cipher v0.2.0
+           rules:lint |     Checking fancy-regex v0.19.2
+           rules:lint |     Checking jsonschema-regex v0.60.2
+           rules:lint |     Checking email_address v0.2.10
+           rules:lint |     Checking tracing-core v0.1.37
+           rules:lint |     Checking data-encoding v2.11.1
+           rules:lint |     Checking ssh-key v0.6.7
+           rules:lint |     Checking tracing v0.1.44
+           rules:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking jsonschema v0.60.2
+           rules:lint |     Checking js-sys v0.3.104
+           rules:lint |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking ryu-js v1.0.4
+           rules:lint |     Checking weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           rules:lint |     Checking serde_json_canonicalizer v0.4.1
+           rules:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+           rules:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           rules:lint |     Checking getrandom v0.2.17
+           rules:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+           rules:lint |     Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-next+2F92/crates/rules)
+           rules:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.05s
+        root:openspec | specs: the specs fail openspec validate --specs --strict:
+        root:openspec |   ✓ spec/background-runs
+        root:openspec |   ✓ spec/browser-rules
+        root:openspec |   ✓ spec/claude-plugin
+        root:openspec |   ✓ spec/command-archives
+        root:openspec |   ✓ spec/dependency-licenses
+        root:openspec |   ✓ spec/drive-store
+        root:openspec |   ✓ spec/landing-policies
+        root:openspec |   ✓ spec/member-answers
+        root:openspec |   ✓ spec/next-elaborations
+        root:openspec |   ✓ spec/plan-commands
+        root:openspec |   ✓ spec/plan-rules
+        root:openspec |   ✓ spec/planning-asks
+        root:openspec |   ✓ spec/planning-briefs
+        root:openspec |   ✓ spec/planning-kind
+        root:openspec |   ✓ spec/planning-runs
+        root:openspec |   ✗ spec/proposal-commands
+        root:openspec |     ⚠ [WARNING] requirements[4]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+        root:openspec |   ✓ spec/proposal-rules
+        root:openspec |   ✓ spec/release-version
+        root:openspec |   ✓ spec/terminal-output
+        root:openspec |   ✓ spec/unit-runs
+        root:openspec |   ✗ spec/unit-starts
+        root:openspec |     ⚠ [WARNING] requirements[5]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+        root:openspec |   ✓ spec/versioning
+        root:openspec |   Totals: 20 passed, 2 failed (22 items)
+        root:openspec |   Details: openspec validate proposal-commands --type spec
+         rules:format | Checked 314 files in 20ms. No fixes applied.
+▮▮▮▮ rules:format (cached, 1ms, 4d02a758)
+           rules:lint | Checked 2 files in 23ms. No fixes applied.
+▮▮▮▮ rules:lint (cached, 56f38c01)
+         command:lint |    Compiling num-traits v0.2.19
+         command:lint |    Compiling zerocopy v0.8.66
+        root:openspec | changes: 0 open, each valid under openspec validate --strict and archiving to specs that pass it
+▮▮▮▮ root:openspec (703ms, 46d6aeb5)
+         command:lint |     Checking bytes v1.12.2
+         command:lint |    Compiling synstructure v0.14.0
+         command:lint |     Checking cpufeatures v0.2.17
+         command:lint |     Checking aho-corasick v1.1.5
+         command:lint |    Compiling parking_lot_core v0.9.12
+         command:lint |     Checking percent-encoding v2.3.2
+         command:lint |    Compiling find-msvc-tools v0.1.18
+         command:lint |    Compiling shlex v2.0.1
+         command:lint |     Checking regex-automata v0.4.19
+         command:lint |     Checking sha2 v0.10.9
+         command:lint |    Compiling cc v1.14.0
+         command:lint |     Checking rand_core v0.6.4
+         command:lint |    Compiling ahash v0.8.17
+         command:lint |    Compiling ref-cast v1.0.27
+         command:lint |    Compiling zerofrom-derive v0.1.8
+         command:lint |    Compiling ref-cast-impl v1.0.27
+         command:lint |    Compiling heck v0.5.0
+         command:lint |    Compiling yoke-derive v0.8.4
+         command:lint |     Checking zerofrom v0.1.8
+         command:lint |     Checking signal-hook-registry v1.4.9
+         command:lint |    Compiling tokio-macros v2.7.2
+         command:lint |     Checking mio v1.2.5
+         command:lint |     Checking socket2 v0.6.6
+         command:lint |     Checking futures-core v0.3.34
+         command:lint |     Checking stable_deref_trait v1.2.1
+         command:lint |     Checking num-integer v0.1.47
+         command:lint |     Checking yoke v0.8.4
+         command:lint |     Checking tokio v1.54.1
+         command:lint |    Compiling zerovec-derive v0.11.7
+         command:lint |     Checking hybrid-array v0.4.16
+         command:lint |    Compiling regex v1.13.2
+         command:lint |     Checking num-bigint v0.4.8
+         command:lint |    Compiling displaydoc v0.2.7
+         command:lint |     Checking zerovec v0.11.9
+         command:lint |     Checking scopeguard v1.2.0
+         command:lint |     Checking futures-sink v0.3.34
+         command:lint |    Compiling cpufeatures v0.3.2
+         command:lint |    Compiling semver v1.0.28
+         command:lint |    Compiling rustc_version v0.4.1
+         command:lint |     Checking futures-channel v0.3.34
+         command:lint |     Checking lock_api v0.4.14
+         command:lint |     Checking num-rational v0.4.2
+         command:lint |     Checking crypto-common v0.2.2
+         command:lint |     Checking block-buffer v0.12.2
+         command:lint |     Checking num-iter v0.1.46
+         command:lint |     Checking signature v2.2.0
+         command:lint |     Checking num-complex v0.4.6
+         command:lint |     Checking der v0.7.10
+         command:lint |    Compiling futures-macro v0.3.34
+         command:lint |     Checking futures-io v0.3.34
+         command:lint |     Checking slab v0.4.12
+         command:lint |     Checking const-oid v0.10.3
+         command:lint |    Compiling thiserror v2.0.21
+         command:lint |     Checking futures-task v0.3.34
+         command:lint |     Checking digest v0.11.3
+         command:lint |     Checking parking_lot v0.12.5
+         command:lint |     Checking futures-util v0.3.34
+         command:lint |     Checking num v0.4.3
+         command:lint |    Compiling curve25519-dalek v4.1.3
+         command:lint |     Checking ff v0.13.1
+         command:lint |    Compiling thiserror-impl v2.0.21
+         command:lint |     Checking base64 v0.22.1
+         command:lint |     Checking data-encoding v2.11.1
+         command:lint |     Checking base16ct v0.2.0
+         command:lint |     Checking borrow-or-share v0.2.4
+         command:lint |    Compiling rustix v1.1.6
+         command:lint |     Checking bit-vec v0.8.0
+         command:lint |     Checking bit-set v0.8.0
+         command:lint |     Checking fluent-uri v0.4.1
+         command:lint |     Checking sec1 v0.7.3
+         command:lint |     Checking group v0.13.0
+         command:lint |     Checking fraction v0.17.0
+         command:lint |     Checking tinystr v0.8.5
+         command:lint |     Checking crypto-bigint v0.5.5
+         command:lint |    Compiling ring v0.17.14
+         command:lint |    Compiling unicode-general-category v1.1.0
+         command:lint |     Checking num-cmp v0.1.0
+         command:lint |     Checking writeable v0.6.4
+         command:lint |     Checking utf_types v1.0.0
+         command:lint |     Checking bytecount v0.6.9
+         command:lint |     Checking litemap v0.8.3
+         command:lint |    Compiling glob v0.3.4
+         command:lint |     Checking micromap v0.3.0
+         command:lint |     Checking icu_locale_core v2.4.0
+         command:lint |    Compiling clang-sys v1.9.1
+         command:lint |     Checking utf8_iter v1.1.0
+         command:lint |     Checking elliptic-curve v0.13.8
+         command:lint |     Checking ed25519 v2.2.3
+         command:lint |     Checking potential_utf v0.1.6
+         command:lint |     Checking zerotrie v0.2.5
+         command:lint |    Compiling strum_macros v0.28.0
+         command:lint |     Checking hmac v0.12.1
+         command:lint |     Checking rustls-pki-types v1.16.0
+         command:lint |     Checking outref v0.5.2
+         command:lint |    Compiling icu_properties_data v2.4.0
+         command:lint |     Checking vsimd v0.8.0
+         command:lint |     Checking log v0.4.35
+         command:lint |    Compiling icu_normalizer_data v2.4.0
+         command:lint |     Checking base64ct v1.8.3
+         command:lint |     Checking pem-rfc7468 v0.7.0
+         command:lint |     Checking uuid-simd v0.8.0
+         command:lint |     Checking rfc6979 v0.4.0
+         command:lint |     Checking icu_provider v2.4.0
+         command:lint |     Checking icu_collections v2.4.0
+         command:lint |     Checking ed25519-dalek v2.2.0
+         command:lint |     Checking strum v0.28.0
+         command:lint |     Checking spki v0.7.3
+         command:lint |     Checking http v1.6.0
+         command:lint |     Checking email_address v0.2.10
+         command:lint |    Compiling tracing-attributes v0.1.32
+         command:lint |     Checking inout v0.1.4
+         command:lint |    Compiling minimal-lexical v0.2.1
+         command:lint |     Checking untrusted v0.9.0
+         command:lint |     Checking tracing-core v0.1.37
+         command:lint |    Compiling nom v7.1.3
+         command:lint |     Checking cipher v0.4.4
+         command:lint |     Checking ecdsa v0.16.9
+         command:lint |     Checking ssh-encoding v0.2.0
+         command:lint |     Checking primeorder v0.13.6
+         command:lint |    Compiling libloading v0.8.9
+         command:lint |     Checking tracing v0.1.44
+         command:lint |    Compiling rustls v0.23.48
+         command:lint |    Compiling either v1.19.0
+         command:lint |    Compiling bindgen v0.72.1
+         command:lint |     Checking fastrand v2.5.0
+         command:lint |    Compiling httparse v1.10.1
+         command:lint |    Compiling itertools v0.13.0
+         command:lint |     Checking icu_properties v2.4.0
+         command:lint |     Checking p256 v0.13.2
+         command:lint |     Checking ssh-cipher v0.2.0
+         command:lint |     Checking icu_normalizer v2.4.0
+         command:lint |     Checking rustls-webpki v0.103.17
+         command:lint |    Compiling cexpr v0.6.0
+         command:lint |     Checking sha2 v0.11.3
+         command:lint |     Checking deranged v0.5.9
+         command:lint |     Checking num_threads v0.1.7
+         command:lint |    Compiling shlex v1.3.0
+         command:lint |    Compiling ident_case v1.0.1
+         command:lint |     Checking powerfmt v0.2.1
+         command:lint |    Compiling strsim v0.11.1
+         command:lint |     Checking num-conv v0.2.2
+         command:lint |    Compiling rustc-hash v2.1.4
+         command:lint |    Compiling fnv v1.0.7
+         command:lint |     Checking time-core v0.1.9
+         command:lint |    Compiling jsonschema-value v0.60.2
+         command:lint |     Checking time v0.3.55
+         command:lint |    Compiling darling_core v0.20.11
+         command:lint |     Checking idna_adapter v1.2.2
+         command:lint |     Checking ssh-key v0.6.7
+         command:lint |     Checking tempfile v3.27.0
+         command:lint |     Checking http-body v1.1.0
+         command:lint |    Compiling vcpkg v0.2.15
+         command:lint |    Compiling pkg-config v0.3.34
+         command:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking idna v1.1.0
+         command:lint |    Compiling darling_macro v0.20.11
+         command:lint |     Checking referencing v0.60.2
+         command:lint |     Checking fancy-regex v0.19.2
+         command:lint |     Checking sync_wrapper v1.0.3
+         command:lint |     Checking form_urlencoded v1.2.3
+         command:lint |     Checking jsonschema-regex v0.60.2
+         command:lint |     Checking winnow v1.0.5
+         command:lint |     Checking foldhash v0.1.5
+         command:lint |     Checking sha1_smol v1.0.1
+         command:lint |     Checking tower-service v0.3.3
+         command:lint |     Checking try-lock v0.2.5
+         command:lint |     Checking core-foundation-sys v0.8.7
+         command:lint |    Compiling cfg_aliases v0.2.2
+         command:lint |     Checking want v0.3.2
+         command:lint |     Checking uuid v1.29.3
+         command:lint |     Checking hashbrown v0.15.5
+         command:lint |     Checking jsonschema v0.60.2
+         command:lint |    Compiling toml_parser v1.1.7+spec-1.1.0
+         command:lint |     Checking url v2.5.9
+         command:lint |    Compiling darling v0.20.11
+         command:lint |    Compiling libsqlite3-sys v0.35.0
+         command:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking chacha20 v0.10.2
+         command:lint |     Checking serde_spanned v1.1.3
+         command:lint |     Checking toml_datetime v1.1.3+spec-1.1.0
+         command:lint |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking atomic-waker v1.1.2
+         command:lint |     Checking toml_writer v1.2.0+spec-1.1.0
+         command:lint |    Compiling thiserror v1.0.69
+         command:lint |     Checking toml v1.2.3+spec-1.1.0
+         command:lint |    Compiling toml_edit v0.25.21+spec-1.1.0
+         command:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking hyper v1.13.1
+         command:lint |     Checking rand v0.10.5
+         command:lint |    Compiling derive_builder_core v0.20.2
+         command:lint |     Checking hashlink v0.10.0
+         command:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking core-foundation v0.10.1
+         command:lint |     Checking security-framework-sys v2.17.0
+         command:lint |     Checking tokio-rustls v0.26.6
+         command:lint |     Checking futures-executor v0.3.34
+         command:lint |    Compiling thiserror-impl v1.0.69
+         command:lint |     Checking fallible-streaming-iterator v0.1.9
+         command:lint |     Checking fallible-iterator v0.3.0
+         command:lint |     Checking tower-layer v0.3.3
+         command:lint |     Checking base64 v0.23.1
+         command:lint |     Checking ipnet v2.12.3
+         command:lint |     Checking tower v0.5.3
+         command:lint |     Checking rusqlite v0.37.0
+         command:lint |     Checking hyper-util v0.1.22
+         command:lint |    Compiling referencing v0.61.2
+         command:lint |     Checking futures v0.3.34
+         command:lint |     Checking security-framework v3.7.0
+         command:lint |    Compiling derive_builder_macro v0.20.2
+         command:lint |    Compiling proc-macro-crate v3.5.0
+         command:lint |    Compiling fancy-regex v0.20.2
+         command:lint |     Checking webpki-roots v1.0.12
+         command:lint |    Compiling jsonschema-regex v0.61.2
+         command:lint |    Compiling strum_macros v0.27.2
+         command:lint |     Checking jiff-core v0.1.8
+         command:lint |     Checking base64 v0.21.7
+         command:lint |    Compiling jsonschema-value v0.61.2
+         command:lint |     Checking ryu-js v1.0.4
+         command:lint |     Checking jiff v0.2.46
+         command:lint |     Checking serde_json_canonicalizer v0.4.1
+         command:lint |    Compiling jsonschema-macros-core v0.61.2
+         command:lint |     Checking derive_builder v0.20.2
+         command:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking rustls-platform-verifier v0.7.1
+         command:lint |     Checking hyper-rustls v0.27.10
+         command:lint |     Checking strum v0.27.2
+         command:lint |     Checking tower-http v0.6.11
+         command:lint |    Compiling nix v0.32.0
+         command:lint |     Checking http-body-util v0.1.5
+         command:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking tokio-util v0.7.20
+         command:lint |     Checking sha1 v0.11.0
+         command:lint |    Compiling serde_derive_internals v0.29.1
+         command:lint |    Compiling schemars v0.8.22
+         command:lint |     Checking unicode-width v0.2.3
+         command:lint |    Compiling getrandom v0.3.4
+         command:lint |     Checking weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking utf8parse v0.2.2
+         command:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking anstyle-parse v1.0.1
+         command:lint |     Checking tungstenite v0.30.0
+         command:lint |    Compiling schemars_derive v0.8.22
+         command:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking reqwest v0.13.5
+         command:lint |     Checking croner v4.0.3
+         command:lint |     Checking signed_note v0.2.0
+         command:lint |     Checking tlog_tiles v0.2.0
+         command:lint |     Checking webpki-roots v0.26.11
+         command:lint |     Checking version-ranges v0.1.3
+         command:lint |    Compiling nix v0.31.4
+         command:lint |    Compiling jsonschema-macros v0.61.2
+         command:lint |    Compiling portable-atomic v1.15.0
+         command:lint |     Checking is_terminal_polyfill v1.70.2
+         command:lint |     Checking anstyle v1.0.15
+         command:lint |     Checking anstyle-query v1.1.6
+         command:lint |     Checking dyn-clone v1.0.20
+         command:lint |     Checking colorchoice v1.0.6
+         command:lint |     Checking anstream v1.0.1
+         command:lint |     Checking jsonschema v0.61.2
+         command:lint |     Checking codespace v0.1.1
+         command:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking tokio-tungstenite v0.30.0
+         command:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking console v0.16.8
+         command:lint |     Checking backon v1.7.0
+         command:lint |     Checking wait-timeout v0.2.1
+         command:lint |     Checking regress v0.12.0
+         command:lint |     Checking quick-error v1.2.3
+         command:lint |     Checking weir-duration v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking bit-vec v0.10.2
+         command:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking bit-set v0.11.1
+         command:lint |     Checking rusty-fork v0.3.1
+         command:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking process-wrap v11.1.0
+         command:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         command:lint |     Checking terminal_size v0.4.4
+         command:lint |     Checking rand_xorshift v0.5.0
+         command:lint |     Checking clap_lex v1.1.2
+         command:lint |     Checking unarray v0.1.4
+         command:lint |    Compiling prettyplease v0.3.0
+         command:lint |     Checking unit-prefix v0.5.2
+         command:lint |     Checking weir-decide v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking core_detect v1.0.0
+         command:lint |     Checking indicatif v0.18.6
+         command:lint |     Checking proptest v1.12.0
+         command:lint |     Checking clap_builder v4.6.10
+         command:lint |     Checking textwrap v0.16.4
+         command:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |    Compiling clap_derive v4.6.9
+         command:lint |     Checking serde_path_to_error v0.1.20
+         command:lint |     Checking bstr v1.14.0
+         command:lint |     Checking same-file v1.0.6
+         command:lint |     Checking clap v4.6.10
+         command:lint |     Checking walkdir v2.5.1
+         command:lint |     Checking globset v0.4.22
+         command:lint |     Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/brief)
+         command:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking weir-terminal v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/rules)
+         command:lint |     Checking weir-branch v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking similar v2.7.0
+         command:lint |     Checking typespace v0.1.4
+         command:lint |     Checking insta v1.49.0
+         command:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking typify-impl v0.10.2
+         command:lint |     Checking typify v0.10.2
+         command:lint |     Checking weir-schema v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         command:lint |     Checking rollway-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/rollway-command)
+▮▮▮▮ command:lint (running for 30s)
+▮▮▮▮ rollway:lint (running for 30s)
+         command:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.22s
+▮▮▮▮ command:lint (36s 342ms, f732967d)
+         rollway:lint |     Checking smallvec v1.16.6
+         rollway:lint |     Checking once_cell v1.21.4
+         rollway:lint |     Checking tokio v1.54.1
+         rollway:lint |     Checking aho-corasick v1.1.5
+         rollway:lint |    Compiling libc v0.2.191
+         rollway:lint |     Checking ff v0.13.1
+         rollway:lint |     Checking regex-automata v0.4.19
+         rollway:lint |     Checking der v0.7.10
+         rollway:lint |     Checking base16ct v0.2.0
+         rollway:lint |    Compiling regex-syntax v0.8.12
+         rollway:lint |     Checking sec1 v0.7.3
+         rollway:lint |     Checking group v0.13.0
+         rollway:lint |     Checking elliptic-curve v0.13.8
+         rollway:lint |    Compiling clang-sys v1.9.1
+         rollway:lint |    Compiling regex v1.13.2
+         rollway:lint |     Checking icu_normalizer v2.4.0
+         rollway:lint |     Checking base64ct v1.8.3
+         rollway:lint |     Checking idna_adapter v1.2.2
+         rollway:lint |    Compiling bindgen v0.72.1
+         rollway:lint |     Checking pem-rfc7468 v0.7.0
+         rollway:lint |     Checking rustls v0.23.48
+         rollway:lint |    Compiling rustix v1.1.6
+         rollway:lint |     Checking ssh-encoding v0.2.0
+         rollway:lint |     Checking idna v1.1.0
+         rollway:lint |     Checking ecdsa v0.16.9
+         rollway:lint |     Checking parking_lot_core v0.9.12
+         rollway:lint |     Checking primeorder v0.13.6
+         rollway:lint |     Checking url v2.5.9
+         rollway:lint |     Checking p256 v0.13.2
+         rollway:lint |     Checking parking_lot v0.12.5
+         rollway:lint |     Checking ahash v0.8.17
+         rollway:lint |     Checking ssh-cipher v0.2.0
+         rollway:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         rollway:lint |     Checking ssh-key v0.6.7
+         rollway:lint |     Checking referencing v0.60.2
+         rollway:lint |     Checking hyper v1.13.1
+         rollway:lint |     Checking tokio-rustls v0.26.6
+         rollway:lint |     Checking hyper-util v0.1.22
+         rollway:lint |     Checking tower v0.5.3
+         rollway:lint |     Checking jsonschema-value v0.60.2
+         rollway:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking fancy-regex v0.19.2
+         rollway:lint |     Checking hyper-rustls v0.27.10
+         rollway:lint |     Checking jsonschema v0.60.2
+         rollway:lint |     Checking rustls-platform-verifier v0.7.1
+         rollway:lint |     Checking tower-http v0.6.11
+         rollway:lint |     Checking tokio-util v0.7.20
+         rollway:lint |     Checking tungstenite v0.30.0
+         rollway:lint |     Checking reqwest v0.13.5
+         rollway:lint |    Compiling libsqlite3-sys v0.35.0
+         rollway:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking tlog_tiles v0.2.0
+         rollway:lint |     Checking tempfile v3.27.0
+         rollway:lint |     Checking tokio-tungstenite v0.30.0
+         rollway:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking backon v1.7.0
+         rollway:lint |     Checking process-wrap v11.1.0
+         rollway:lint |     Checking terminal_size v0.4.4
+         rollway:lint |    Compiling weir-git-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking textwrap v0.16.4
+         rollway:lint |    Compiling rollway v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/rollway)
+         rollway:lint |     Checking weir-terminal v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/brief)
+         rollway:lint |     Checking rusqlite v0.37.0
+         rollway:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/rules)
+         rollway:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         rollway:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         rollway:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         rollway:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+         rollway:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+         rollway:lint |     Checking rollway-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Frollway-plans-itself-without-help+2F2/crates/rollway-command)
+         rollway:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.04s
+▮▮▮▮ rollway:lint (50s 172ms, d28f0752)
+
+Tasks: 18 completed (11 cached), 1 failed
+ Time: 50s 830ms
+
