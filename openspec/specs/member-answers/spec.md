@@ -103,12 +103,17 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 
 ### Requirement: An answer that the store would refuse is refused before the key is asked
 
-Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or a path of the computer, or are too long, the command SHALL be refused.
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or are too long, the command SHALL be refused. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
 
 #### Scenario: Notes that the store refuses
 
-- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
+- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, or that are longer than the event takes
 - **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
+
+#### Scenario: Notes that name a path
+
+- **WHEN** a member sends back a proposal with notes that name a file and a folder of a computer by their whole paths
+- **THEN** the answer is signed and written, and the store holds the notes as they were written
 
 ### Requirement: The member's own key signs the answer
 

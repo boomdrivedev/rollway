@@ -658,15 +658,28 @@ mod tests {
     fn words_that_the_store_refuses() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, keys) = host(&kit);
-            for (words, why) in support::refused_words() {
-                let starting = starting(&kit, "chore", &words);
-                let refused = started(&kit, &world, &mut host, &starting).await;
-                let said = flat(&printed(&refused, false).stderr);
-                assert!(said.contains(why) && !said.contains(&words), "{said}");
-                assert_eq!((keys.signatures(), &*keys.told()), (0, ""), "{why}");
-            }
+            let words = support::with_a_secret();
+            let starting = starting(&kit, "chore", &words);
+            let refused = started(&kit, &world, &mut host, &starting).await;
+            let said = flat(&printed(&refused, false).stderr);
+            assert!(said.contains("secret") && !said.contains(&words), "{said}");
+            assert_eq!((keys.signatures(), &*keys.told()), (0, ""));
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// Words that name a file and a folder of a computer are kept as they
+    /// were written.
+    #[test]
+    fn words_that_name_a_path() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            let starting = starting(&kit, "chore", support::WITH_PATHS);
+            started(&kit, &world, &mut host, &starting).await.unwrap();
+            let units = units(&host).await;
+            let words: Vec<&str> = units.iter().map(|unit| &*unit.words).collect();
+            assert_eq!(words, [support::WITH_PATHS]);
         });
     }
 

@@ -21,7 +21,7 @@ pub use drive_store::DriveStore;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use livestore_schema::SqlValue;
+use livestore_schema::{Event as _, SqlValue};
 use serde_json::Value;
 use weir_resident::check::{Fields, Spoken};
 use weir_resident::store::OpenStore;
@@ -102,19 +102,37 @@ const NAMES: &[&str] = &["branch", "name", "repository"];
 /// Each field that holds such a name with no definition of its own.
 const NAME_FIELDS: &[&str] = &["branch"];
 
+/// Each definition of words that a person or an agent wrote for others: a
+/// unit's words, a bolt's goal and an answer's notes.
+const WRITTEN: &[&str] = &["words"];
+
+/// Each field that holds such words with no definition of its own: what a
+/// proposal's reason names, and what an elaboration is about.
+const WRITTEN_FIELDS: &[&str] = &["link", "subject"];
+
 /// What Rollway says of its events' fields at each opening: which hold an
 /// identifier, such as a signature, and which hold a name out of a
 /// repository, so that weir's search for a secret and for a path of the
-/// computer takes neither for one. Each other text, a unit's words, a bolt's
-/// goal, a note or a reason, is refused where it holds one. No field may hold
-/// a path, since the store can sync. The fields are read once from the
-/// schema, so an event that it gains is among them.
+/// computer takes neither for one; and which hold words that somebody wrote
+/// for others, where a path stands as it was written and a secret is refused
+/// (each-stage-gets-the-brief-whole-as-its-caller-wrote-it). Each other text,
+/// such as flume's words for an end, is refused where it holds either, since
+/// the store can sync. The fields are read once from the schema, so an event
+/// that it gains is among them.
 pub fn fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| fields_of(IDENTIFIERS, IDENTIFIER_FIELDS));
     static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| fields_of(NAMES, NAME_FIELDS));
+    static WROTE: LazyLock<Vec<Field>> = LazyLock::new(|| {
+        let mut fields = fields_of(WRITTEN, WRITTEN_FIELDS);
+        // Two other events have a field `words` with no definition, and flume
+        // writes those, so this one is named by its event.
+        fields.push((v1::WorkRetryRequested::NAME, "/words"));
+        fields
+    });
     Fields {
         identifiers: &HELD,
         repository_names: &NAMED,
+        written: &WROTE,
         ..Fields::default()
     }
 }
@@ -202,4 +220,55 @@ pub fn query(store: &OpenStore, sql: &str, binds: &[SqlValue]) -> Result<Vec<Val
         .rows(sql, binds)
         .map(|rows| rows.into_iter().map(Value::Object).collect())
         .map_err(|error| format!("{} does not read its tables: {error}", store.id()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use weir_resident::check::{check, Unfit};
+
+    use super::*;
+
+    /// Weir's answer to the event `name` that holds `text` alone, in its field
+    /// `at`. It looks at the text before it holds the event to its schema.
+    fn answered(name: &str, at: &str, text: &str) -> Result<(), Unfit> {
+        let parts = at.trim_start_matches('/').rsplit('/');
+        let args = parts.fold(json!(text), |within, part| match part {
+            "*" => json!([within]),
+            part => json!({ part: within }),
+        });
+        check(&spoken(), &fields(), None, "a", None, name, &args)
+    }
+
+    /// A path stands in each field whose words somebody wrote, and in none
+    /// that flume wrote; a secret stands in neither.
+    #[test]
+    fn where_a_path_stands() {
+        let cases = [
+            ("v1.ProposalMade", "/bolts/*/goal", true),
+            ("v1.ProposalMade", "/units/*/words", true),
+            ("v1.ProposalMade", "/reasons/*/link", true),
+            ("v1.ProposalChanged", "/change/goal", true),
+            ("v1.ProposalChanged", "/change/unit/words", true),
+            ("v1.UnitAdded", "/unit/words", true),
+            ("v1.ProposalAnswered", "/notes", true),
+            ("v1.ProposalPartAnswered", "/notes", true),
+            ("v1.ElaborationAnswered", "/notes", true),
+            ("v1.ElaborationProposed", "/subject", true),
+            ("v1.WorkRetryRequested", "/words", true),
+            ("v1.WorkAttemptFinished", "/words", false),
+            ("v1.BoltMergeStatusChanged", "/words", false),
+        ];
+        let secret = format!("Use ghp_{}", "a1B2".repeat(9));
+        for (name, at, stands) in cases {
+            let of_path = answered(name, at, "Fix /Users/ada/notes.md");
+            let is_refused = matches!(of_path, Err(Unfit::Path { .. }));
+            assert_eq!(is_refused, !stands, "{name} {at}: {of_path:?}");
+            let of_secret = answered(name, at, &secret);
+            assert!(
+                matches!(of_secret, Err(Unfit::Secret { .. })),
+                "{name} {at}: {of_secret:?}"
+            );
+        }
+    }
 }

@@ -72,7 +72,7 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret. Words that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
 
 #### Scenario: Each start that cannot stand
 
@@ -81,8 +81,13 @@ A start SHALL be refused, with no key asked and nothing written, where its words
 
 #### Scenario: Words that the store refuses
 
-- **WHEN** a person starts a unit whose words hold a secret, and one whose words hold a path of the computer
-- **THEN** each is refused with words that say which it is and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+- **WHEN** a person starts a unit whose words hold a secret
+- **THEN** it is refused with words that say so and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+
+#### Scenario: Words that name a path
+
+- **WHEN** a person starts a unit whose words name a file and a folder of a computer by their whole paths
+- **THEN** the unit starts, and the plan holds its words as they were written
 
 ### Requirement: A signed unit starts at once and is followed
 
