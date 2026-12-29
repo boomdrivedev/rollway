@@ -439,7 +439,7 @@ unit that nothing started for another reason, with why, and the next pass
 asks for it again. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@6 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@7 rollway/bolt@1`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
@@ -452,7 +452,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@6`, as `walk` and
+are the command stages of the flume kind `rollway/plan@7`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
