@@ -188,23 +188,47 @@ fn stage(place: &Place, ask: Option<&MergeAsk>) -> BoltStage {
     }
 }
 
-/// Whether nobody asked for the merge of what the bolt's place `place` holds
-/// now, whose newest ask is `ask`, or Rollway took that ask back.
-pub(super) fn is_unasked(place: &Place, ask: Option<&MergeAsk>) -> bool {
-    stage(place, ask) == BoltStage::BranchCreated
+/// Whether nobody asked for the merge of what the bolt's place `place` of
+/// `drive` holds now, whose newest ask is `ask`: Rollway took that ask back,
+/// or it never reached flume, as after a run that ended between the two
+/// writes. Such an ask is made again under its number. Or why flume does not
+/// say which requests it holds.
+pub(super) fn is_unasked(
+    run: &dyn Run,
+    drive: &str,
+    place: &Place,
+    ask: Option<&MergeAsk>,
+) -> Result<bool, String> {
+    Ok(stage(place, ask) == BoltStage::BranchCreated || is_unknown(run, drive, place, ask)?)
 }
 
-/// `place`, the place of a bolt whose newest ask is `ask`, as a person reads
-/// it: one whose submission Rollway itself took back waits for no person.
-pub(super) fn as_told(mut place: Place, ask: Option<&MergeAsk>) -> Place {
-    let is_withdrawn = |place: &Place| {
-        let given = place.submission.as_ref();
-        given.is_some_and(|given| given.is_withdrawn())
+/// Whether `ask`, the newest for the merge of a bolt of `drive`, never
+/// reached flume, whose place `place` shows an earlier submission withdrawn.
+fn is_unknown(
+    run: &dyn Run,
+    drive: &str,
+    place: &Place,
+    ask: Option<&MergeAsk>,
+) -> Result<bool, String> {
+    let given = place.submission.as_ref();
+    let is_withdrawn = given.is_some_and(|given| given.is_withdrawn());
+    let Some(ask) = ask.filter(|ask| is_withdrawn && !ask.is_canceled) else {
+        return Ok(false);
     };
-    if place.hold().is_none()
-        && is_withdrawn(&place)
-        && stage(&place, ask) == BoltStage::BranchCreated
-    {
+    let numbered = Numbered::of(run, drive, place.launch_id.as_deref())?;
+    Ok(numbered.is_some_and(|numbered| {
+        let newest = numbered.newest();
+        newest.is_none_or(|newest| newest.number < ask.number)
+    }))
+}
+
+/// `place`, the place of a bolt, as a person reads it: one whose submission
+/// was withdrawn and that waits for Rollway's own ask, as `is_unasked` says,
+/// waits for no person.
+pub(super) fn as_told(mut place: Place, is_unasked: bool) -> Place {
+    let given = place.submission.as_ref();
+    let is_withdrawn = given.is_some_and(|given| given.is_withdrawn());
+    if is_unasked && is_withdrawn && place.hold().is_none() {
         place.waiting_on = None;
     }
     place
@@ -383,7 +407,7 @@ impl Bolts {
                                 self.launches.insert(bolt.bolt.clone(), launch.clone());
                             }
                             let ask = runs.merge_asks.get(&bolt.bolt);
-                            match self.is_unknown(run, (drive, bolt), &place, ask) {
+                            match is_unasked(run, drive, &place, ask) {
                                 Ok(true) => BoltStage::BranchCreated,
                                 Ok(false) => stage(&place, ask),
                                 Err(why) => {
@@ -421,27 +445,6 @@ impl Bolts {
         let why = format!("flume does not say where its merge stands: {why}");
         let change = change_of(bolt, What::NotRead).with_words(why);
         self.refused.insert(bolt.bolt.clone(), change);
-    }
-
-    /// Whether `ask`, the newest for the merge of `bolt`, never reached
-    /// flume, whose place `place` shows an earlier submission withdrawn.
-    fn is_unknown(
-        &self,
-        run: &dyn Run,
-        of: (&str, &Bolt),
-        place: &Place,
-        ask: Option<&MergeAsk>,
-    ) -> Result<bool, String> {
-        let given = place.submission.as_ref();
-        let is_withdrawn = given.is_some_and(|given| given.is_withdrawn());
-        let Some(ask) = ask.filter(|ask| is_withdrawn && !ask.is_canceled) else {
-            return Ok(false);
-        };
-        let numbered = self.numbered(run, of)?;
-        Ok(numbered.is_some_and(|numbered| {
-            let newest = numbered.newest();
-            newest.is_none_or(|newest| newest.number < ask.number)
-        }))
     }
 
     /// Asks flume for the place of `bolt`, which makes its branch or takes
@@ -1093,13 +1096,17 @@ pub(super) fn merge_stands(
     clones: &mut Clones,
     unanswered: &mut Unanswered,
 ) -> Option<Stands> {
-    let run = &*host.run;
-    let read = followed(bolt, host.store.drive().as_str(), run, clones).and_then(|unit| {
+    let (run, drive) = (&*host.run, host.store.drive().as_str());
+    let read = followed(bolt, drive, run, clones).and_then(|unit| {
         let place = flume::status(run, &unit.folder, &unit.place)?;
-        Ok((unit, place))
+        let told = |place: Place| {
+            let is_unasked = is_unasked(run, drive, &place, ask)?;
+            Ok::<Place, String>(as_told(place, is_unasked))
+        };
+        Ok((unit, place.map(told).transpose()?))
     });
     let (unit, place) = match read {
-        Ok((unit, Some(place))) => (unit, as_told(place, ask)),
+        Ok((unit, Some(place))) => (unit, place),
         Ok((_, None)) => return Some(Stands::default()),
         Err(why) if flume::is_slow(&why) => {
             unanswered.status = true;

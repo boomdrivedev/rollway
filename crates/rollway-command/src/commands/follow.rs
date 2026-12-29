@@ -1958,8 +1958,9 @@ async fn look(
         let told_of = told.entry(id.clone()).or_default();
         let is_watched = told_of.is_watched;
         let ask = made.plan.runs.merge_asks.get(id);
-        if let Some(place) = read(host, id, unit, ask, told_of, reads, &mut looked).await {
-            looked.is_unsubmitted |= is_unasked(&place, ask);
+        let read_of = read(host, id, unit, ask, told_of, reads, &mut looked).await;
+        if let Some((place, is_unasked)) = read_of {
+            looked.is_unsubmitted |= is_unasked;
             looked.is_freed |=
                 due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
             if let (Some(bolts), None) = (&mut bolts.looked, &unit.given) {
@@ -1993,8 +1994,9 @@ async fn look(
 }
 
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
-/// changed; none where flume gives no place of it, or none yet. `ask`
-/// is the newest ask for the merge of a bolt.
+/// changed. It gives the place, with whether nobody asked for its merge, or
+/// none where flume gives no place of it, or none yet. `ask` is the newest
+/// ask for the merge of a bolt.
 async fn read(
     host: &Host,
     name: &str,
@@ -2003,7 +2005,7 @@ async fn read(
     told: &mut Told,
     reads: &mut Reads,
     looked: &mut Looked,
-) -> Option<Place> {
+) -> Option<(Place, bool)> {
     let place = match reads.look(name, unit).await {
         Found::Place { place, is_late } => {
             looked.is_whole &= !is_late;
@@ -2028,13 +2030,27 @@ async fn read(
     let is_another =
         |place: &Place| unit.id.is_some() && place.store_id.is_some() && place.store_id != unit.id;
     // Where it is none, its end is the next record of flume's store.
-    let place = place.filter(|place| !is_another(place));
-    let place = place.map(|place| as_told(*place, ask));
-    match &place {
-        Some(place) => looked.said.extend(changed(host, unit, told, place)),
-        None => told.doing = None,
-    }
-    place
+    let Some(place) = place.filter(|place| !is_another(place)) else {
+        told.doing = None;
+        return None;
+    };
+    // Until flume says which requests it holds, the place can read as one
+    // that waits for the person, so nothing of it is said.
+    let is_unasked = match is_unasked(&*host.run, host.store.drive().as_str(), &place, ask) {
+        Ok(is_unasked) => is_unasked,
+        Err(why) if flume::is_slow(&why) => {
+            (looked.is_slow, looked.is_whole) = (true, false);
+            return None;
+        }
+        Err(why) => {
+            let change = unit.change(What::NotRead).with_words(why);
+            looked.said.extend(once(told, change));
+            return None;
+        }
+    };
+    let shown = as_told((*place).clone(), is_unasked);
+    looked.said.extend(changed(host, unit, told, &shown));
+    Some((*place, is_unasked))
 }
 
 /// What `place`, the place of `unit` as flume gives it now, changes of what
@@ -3289,6 +3305,45 @@ mod tests {
             );
             assert_eq!(world.calls("retry").len(), 0);
             assert_eq!(world.calls("withdraw").len(), 0);
+        });
+    }
+
+    /// An ask that Rollway's store holds and that never reached flume, whose
+    /// own store holds the canceled one before it: a follow that starts anew
+    /// asks by the same number and goes on to the end, and neither it nor the
+    /// plan says that the bolt waits for the person.
+    #[test]
+    fn a_later_ask_that_never_reached_flume() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            let second = unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+            approved(&host, id(0xa2), &[], &[second]).await;
+            world.goes("change--second", &[Step::Lands(B)]);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.withdrawn = vec![withdrawn()];
+                state.again = vec![queued("2", json!("under_test")), Step::Lands(C)];
+                // The ask 1, its cancel, and then the ask 2.
+                state.stops = vec![("merge", 3..4)];
+            }
+            super::super::run::run(&mut host, None).await.unwrap();
+            let _ = flume::status(&world, "/clones/rollway".as_ref(), "change--second");
+            super::super::run::run(&mut host, None).await.unwrap();
+            let before = [
+                merge_of("1", Some(A)),
+                merge_of("1", None),
+                merge_of("2", Some(B)),
+            ];
+            assert_eq!(merges(&world), before);
+            assert_eq!(world.0.lock().unwrap().requests.len(), 1);
+
+            let shown = super::super::plan::plan(&mut host, false).await.unwrap();
+            assert!(!shown.text().contains("came back"), "{}", shown.text());
+            let (said, outcome) = followed(&mut host).await;
+            assert!(!said.contains("waits"), "{said}");
+            done(outcome);
+            assert_eq!(merges(&world)[..3], before);
+            assert_eq!(merges(&world)[3..], [merge_of("2", Some(B))]);
         });
     }
 
