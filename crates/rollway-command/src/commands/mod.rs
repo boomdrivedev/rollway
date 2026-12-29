@@ -833,7 +833,7 @@ mod tests {
         let text = printed(&refused, false);
         assert_eq!(
             (text.stdout().as_str(), text.stderr.as_str(), text.exit),
-            ("", "rollway: refused: the store does not open\n", 1)
+            ("", " rollway: refused: the store does not open\n", 1)
         );
         let as_json = printed(&refused, true);
         assert_eq!(as_json.exit, 1);

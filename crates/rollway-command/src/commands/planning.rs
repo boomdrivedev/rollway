@@ -1373,8 +1373,9 @@ mod tests {
             assert_eq!(
                 shown.stdout(),
                 format!(
-                    "asked 1 question of {ROLLWAY}\n\
-                     next elaboration of {TRUSTS}, run as research: {TRUST}\n\
+                    " asked 1 question of {ROLLWAY}\n \
+                     next elaboration of {TRUSTS}, run as research: How a drive trusts\n \
+                     an act\n \
                      committed .rollway-planning/questions.json\n"
                 )
             );
@@ -1916,10 +1917,12 @@ mod tests {
             assert_eq!(
                 shown.stdout(),
                 format!(
-                    "proposal {} is made\n\
-                     bolt {bolt} is owned by {SAM}, from intent\n\
-                     the parts of proposal {} are set at change 0\n\
-                     next elaboration {} of {TRUSTS} waits, to run as research: {TRUST}\n\
+                    " proposal {} is made\n \
+                     bolt {bolt} is owned by {SAM},\n \
+                     from intent\n \
+                     the parts of proposal {} are set at change 0\n \
+                     next elaboration {} of {TRUSTS}\n \
+                     waits, to run as research: {TRUST}\n \
                      committed .rollway-planning/proposed.json\n",
                     proposal.proposal, proposal.proposal, standing.elaborations[0].elaboration
                 )

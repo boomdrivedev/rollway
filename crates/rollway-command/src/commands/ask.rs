@@ -1619,10 +1619,11 @@ mod tests {
             assert_eq!(
                 text.stdout(),
                 format!(
-                    "asked for work in {REPOSITORY}, to make hold:\n  \
-                     {GREETS_ACCEPTED}\n  \
-                     {FALLS_BACK_ACCEPTED}\n\
-                     launched rollway/plan@8 at {PLACE}, place {ID}\n"
+                    " asked for work in {REPOSITORY}, to make hold:\n   \
+                     {GREETS_ACCEPTED}\n   \
+                     {FALLS_BACK_ACCEPTED}\n \
+                     launched rollway/plan@8 at {PLACE}, place\n \
+                     {ID}\n"
                 )
             );
             let answer: Value = serde_json::from_str(&printed(&outcome, true).stdout()).unwrap();
@@ -1935,9 +1936,13 @@ mod tests {
                 host.run = Box::new(world);
                 let (mut screen, _) = screen(pending());
                 let outcome = wait(&mut host, &mut screen, &run()).await;
+                let shown = printed(&outcome, false);
+                assert_eq!(shown.exit, 1);
                 assert_eq!(
-                    refused(outcome),
-                    format!("rollway: refused: the planning run ended with no proposal: {clash}\n")
+                    shown.stderr,
+                    " rollway: refused: the planning run ended with no proposal: the answers clash, as 1 question\n \
+                     names for the larger model:\n   \
+                     waits (questions 1, 2): each waits for the other\n"
                 );
             });
         }

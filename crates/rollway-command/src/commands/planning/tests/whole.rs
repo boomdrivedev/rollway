@@ -336,10 +336,10 @@ fn four_rules_four_ways() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         for says in [
-            "  A buyer sees what they pay.\n    new: No open bolt is of prices.\n    show the tax: It belongs there.\n",
-            "  The goal of mails.\n    send again: It belongs there.\n",
-            "    a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
-            "whose agent is not told:\n  send a mail: Where a mail's address stands.\n",
+            "\n   A buyer sees what they pay.\n     new: No open bolt is of prices.\n     show the tax: It belongs there.\n",
+            "\n   The goal of mails.\n     send again: It belongs there.\n",
+            "\n     a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
+            "whose agent is not told:\n   send a mail: Where a mail's address stands.\n",
         ] {
             assert!(shown.stdout().contains(says), "{says}: {}", shown.stdout());
         }
@@ -1221,7 +1221,7 @@ fn a_rule_that_main_holds_already() {
         });
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        let says = format!("Nothing to build: {HOLDS}\n  the rule {WELL}\n  for {WELCOME}\n");
+        let says = format!(" Nothing to build: {HOLDS}\n   the rule {WELL}\n   for {WELCOME}\n");
         assert!(shown.stdout().starts_with(&says), "{}", shown.stdout());
         let none = json!([
             {"repository": ROLLWAY, "rule": WELL, "intents": [WELCOME], "why": HOLDS},
@@ -1259,7 +1259,7 @@ fn a_rule_that_needs_a_unit_and_one_that_needs_none() {
         });
         let shown = run.changes(Some(&plan)).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
-        let says = format!("Nothing to build: Each price shows it.\n  the rule {PRICES}\n");
+        let says = format!(" Nothing to build: Each price shows it.\n   the rule {PRICES}\n");
         assert!(shown.stdout().starts_with(&says), "{}", shown.stdout());
         let (before, logged) = (left(&run.folder), support::logged(&kit).await);
 

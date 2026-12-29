@@ -1212,11 +1212,13 @@ mod tests {
             assert_eq!(
                 text.stdout(),
                 format!(
-                    "proposal {second}   passed over, never taken\n\
-                     \n\
-                     passed over\n\
-                     \x20 2   v1.ProposalMade   proposal {second}   by place {place}   on host {OTHER}\n\
-                     \x20     repository-waits: {words}\n"
+                    " proposal {second}   passed over, never taken\n\
+                     \n \
+                     passed over\n   \
+                     2   v1.ProposalMade   proposal {second}   by place\n   \
+                     {place}   on host {OTHER}\n       \
+                     repository-waits: proposal {second} covers {ROLLWAY},\n       \
+                     which proposal {first} covers and which waits\n"
                 )
             );
             let as_json = printed(&outcome, true);
