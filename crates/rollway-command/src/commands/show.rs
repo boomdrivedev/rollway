@@ -179,8 +179,8 @@ mod tests {
             let short = show(&mut host, Some(&made), false).await.unwrap();
             insta::assert_snapshot!("the-sheet-of-a-proposal", plain(&short.pages));
             let text = short.text();
-            let first = "Build these 3 units? 7 points, because you asked flume 1 move to";
-            assert!(text.starts_with(first), "{text}");
+            let asks = "Build these 3 units? 7 points, because you asked flume 1 move to";
+            assert!(text.starts_with(asks), "{text}");
             assert_eq!(short.json, sheet.json);
             assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
