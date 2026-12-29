@@ -24,7 +24,7 @@ A rule that `given.md` calls new is yours. A rule that it calls changed is not: 
 
 ## Then ask, once
 
-A person says yes to a whole plan, so what only they can say comes before you write it. An answer can change the plan itself: a unit more, or another order. So once you have read everything, think the plan through to its end, and gather every question that it leaves open. Then stop short once, with all of them in one set. There is no second round. Where nothing has to be asked, ask nothing and write the plan at once.
+A person approves a whole plan, so what only they can say comes before you write it. An answer can change the plan itself: a unit more, or another order. So once you have read everything, think the plan through to its end, and gather every question that it leaves open. Then stop short once, with all of them in one set. There is no second round. Where nothing has to be asked, ask nothing and write the plan at once.
 
 Ask only what a person alone knows or chooses: an account, a name, a place where something of theirs is kept, or a pick between ways that would make different products. What this repository, Boom or the web can tell you, find out. What is a builder's choice, such as the name of a key or the version of a tool, leave to the builder, and say so in the `why` of that unit's entry in `places`.
 

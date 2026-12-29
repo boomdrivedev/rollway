@@ -714,7 +714,7 @@ pub(super) async fn take_later_ask_back(
 /// The record that the manual bolt `bolt` waits for an approval of its head
 /// `head`, with the command that gives it.
 pub(super) fn approval_awaited(host: &Host, bolt: &Bolt, head: Option<&str>) -> Change {
-    let words = "its units have merged, and it waits for your approval";
+    let words = "its units have merged, and it needs approval";
     let head = head.unwrap_or("<commit>");
     let yes = format!("rollway approve --bolt {} --artifact {head}", bolt.name);
     Change {

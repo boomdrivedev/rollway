@@ -314,7 +314,7 @@ fn waiting(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
         return;
     };
     text.push_str(&format!(
-        "\n### The proposal that waits for a yes, {proposal}\n\n"
+        "\n### The proposal that needs approval, {proposal}\n\n"
     ));
     let adds = plan
         .units

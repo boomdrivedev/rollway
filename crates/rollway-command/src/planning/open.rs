@@ -38,7 +38,7 @@ pub enum BoltStands {
 impl BoltStands {
     pub fn words(self) -> &'static str {
         match self {
-            BoltStands::WaitsForAYes => "waits for a yes",
+            BoltStands::WaitsForAYes => "needs approval",
             BoltStands::Waits => "waits, nothing of it has started",
             BoltStands::InProgress => "in progress",
             BoltStands::MergeAskedFor => "its merge is asked for, so it takes no new unit",
@@ -61,7 +61,7 @@ pub enum UnitStands {
 impl UnitStands {
     pub fn words(self) -> &'static str {
         match self {
-            UnitStands::WaitsForAYes => "waits for a yes",
+            UnitStands::WaitsForAYes => "needs approval",
             UnitStands::SentBack => "sent back",
             UnitStands::Queued => "waits",
             UnitStands::Started => "started",

@@ -232,7 +232,7 @@ async fn proposed(host: &Host, made: &Made) -> Outcome {
     let mut answer = propose::written(host, made).await?;
     let approve = next_command(host, &format!("rollway approve {}", made.proposal));
     answer.text.push_str(&format!(
-        "\nIt waits for a person, who approves it with: {approve}\n"
+        "\nIt needs approval, which a person gives with: {approve}\n"
     ));
     answer.json["next"] = json!([approve]);
     Ok(answer)
@@ -786,7 +786,7 @@ mod tests {
             let (mut screen, _) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let told = keys.told();
-            let also = "Your yes also starts 1 unit that you approved before: sweep up.\n";
+            let also = "This also starts 1 unit that you approved before: sweep up.\n";
             assert!(
                 told.starts_with(&format!("{also}your key starts chore")),
                 "{told}"

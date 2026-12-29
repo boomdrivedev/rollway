@@ -937,7 +937,7 @@ pub(crate) fn units_agree(
     for unit in given {
         let claims = unit.claims.iter().map(String::as_str).collect();
         if named.insert(&unit.unit, claims).is_some() {
-            return differ(format!("the yes names unit {} twice", unit.unit));
+            return differ(format!("the approval names unit {} twice", unit.unit));
         }
     }
     for unit in staying {
@@ -945,13 +945,13 @@ pub(crate) fn units_agree(
         match named.get(unit.id.as_str()) {
             None => {
                 return differ(format!(
-                    "the yes does not name unit {} ({}), which {at} adds, changes or moves",
+                    "the approval does not name unit {} ({}), which {at} adds, changes or moves",
                     unit.id, unit.name
                 ));
             }
             Some(given) if *given != claims => {
                 return differ(format!(
-                    "the yes names unit {} ({}) with the claims {}, and {at} gives it {}",
+                    "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
                     unit.id,
                     unit.name,
                     listed(given),
@@ -964,7 +964,7 @@ pub(crate) fn units_agree(
     for unit in named.keys() {
         if !staying.iter().any(|staying| staying.id == *unit) {
             return differ(format!(
-                "the yes names unit {unit}, which {at} does not add, change or move"
+                "the approval names unit {unit}, which {at} does not add, change or move"
             ));
         }
     }

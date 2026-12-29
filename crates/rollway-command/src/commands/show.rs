@@ -487,7 +487,7 @@ mod tests {
             support::made(&host, &id(0xa2), &[], &second).await;
             for full in [false, true] {
                 let text = show(&mut host, None, full).await.unwrap().text;
-                assert!(text.contains("\n    Waits for your send.\n"), "{text}");
+                assert!(text.contains("\n    Needs approval.\n"), "{text}");
                 assert!(!text.contains(sheet::BY_ITSELF), "{text}");
             }
         });

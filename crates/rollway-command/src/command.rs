@@ -144,7 +144,7 @@ enum Command {
     /// Drop one part of a waiting proposal, or with --unit or --bolt work of
     /// the plan that came back or never started, signed by your key
     Drop(Dropping),
-    /// What waits for you, each unit and bolt that came back with how it
+    /// What needs you, each unit and bolt that came back with how it
     /// ended and the commands that answer it, then what runs and what is to start
     Status,
     /// Try a unit again that came back, with what is known of it, or with

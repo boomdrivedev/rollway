@@ -79,7 +79,7 @@ impl Starts {
         }
         let titles: Vec<&str> = self.earlier.iter().map(|each| &*each.title).collect();
         let words = format!(
-            "Your yes also starts {} that you approved before: {}.",
+            "This also starts {} that you approved before: {}.",
             units(titles.len()),
             titles.join(", ")
         );

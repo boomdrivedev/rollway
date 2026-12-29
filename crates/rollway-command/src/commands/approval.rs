@@ -157,7 +157,7 @@ pub async fn approve(
     args["from_before"] = starts.json();
     let answer = Answer {
         text: format!(
-            "Yes, signed at {}. The bolt {} can land at {}.\n",
+            "Approved, signed at {}. The bolt {} can land at {}.\n",
             time_of_day(now, host.offset),
             bolt.name,
             &artifact[..7]
@@ -304,7 +304,7 @@ mod tests {
             );
             assert_eq!(
                 answer.text,
-                "Yes, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
+                "Approved, signed at 9:00 AM UTC. The bolt the-bolt can land at 4e1f0a2.\n\
                  See it: rollway run --follow\n"
             );
             assert_eq!(answer.json["key"], fingerprint(&key));
@@ -376,7 +376,7 @@ mod tests {
             let approved = approve(&mut host, "the-bolt", Some(HEAD), None, Some(&path));
             let approved = approved.await.unwrap();
             let told = keys.told();
-            let also = "Your yes also starts 2 units that you approved before: first, second.\n";
+            let also = "This also starts 2 units that you approved before: first, second.\n";
             assert!(told.starts_with(&format!("{also}This approves")), "{told}");
             assert_eq!(approved.json["from_before"][0]["name"], "first");
         });

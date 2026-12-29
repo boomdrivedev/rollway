@@ -474,7 +474,7 @@ pub fn drawn(
             }
             let held = plan.bolt(&shown.bolt);
             if held.and_then(|bolt| bolt.policy) == Some(Policy::Manual) {
-                text.push_str("    Waits for your send.\n");
+                text.push_str("    Needs approval.\n");
             } else if !held.is_some_and(|bolt| bolt.held) {
                 text.push_str(&under("    ", BY_ITSELF, look.width));
             }
