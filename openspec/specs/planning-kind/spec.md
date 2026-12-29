@@ -1,17 +1,17 @@
 # planning-kind Specification
 
 ## Purpose
-The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@5` and `rollway/plan@7`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets. The number 6 is not used here.
+The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets. The number 6 is not used here.
 
 ## Requirements
 
 ### Requirement: The plugin holds a package for each version of the planning kind
 
-Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@5/` and `kinds/plan@7/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each from the plugin's kinds folder as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
+Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@5/`, `kinds/plan@7/` and `kinds/plan@8/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each from the plugin's kinds folder as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
 
 #### Scenario: Each package read as flume reads it
 
-- **WHEN** the packages `plan@1`, `plan@2`, `plan@3`, `plan@4`, `plan@5` and `plan@7` of `plugins/boomdrive/kinds/` are read through weir's kinds crate as `rollway/plan@1`, `rollway/plan@2`, `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7`
+- **WHEN** the packages `plan@1`, `plan@2`, `plan@3`, `plan@4`, `plan@5`, `plan@7` and `plan@8` of `plugins/boomdrive/kinds/` are read through weir's kinds crate as `rollway/plan@1`, `rollway/plan@2`, `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8`
 - **THEN** each reads as one statechart kind `plan` at its version that does not land, and names no part outside its package
 
 ### Requirement: A version that a drive has taken never changes
@@ -86,59 +86,63 @@ Rollway's Boomdrive plugin SHALL hold the package `kinds/bolt@1/`, whose `kind.t
 - **WHEN** `plugins/boomdrive/kinds/bolt@1/` is read through weir's kinds crate as `rollway/bolt@1`
 - **THEN** it reads as a kind with no statechart, and declares that branch, that fix and that bound
 
-### Requirement: The walk of versions 3 to 7 says which stages run
+### Requirement: The walk of versions 3 to 8 says which stages run
 
-In versions 3 to 7, `main` SHALL start at the command stage `walk`, whose command is `rollway planning find {{params}}`. Its pass SHALL take the run to `plan`, its exit 5 to `answer`, its exit 6 to `answer-first` and its exit 7 to `propose`. No transition SHALL read any other failure of it.
+In versions 3 to 8, `main` SHALL start at the command stage `walk`, whose command is `rollway planning find {{params}}`. Its pass SHALL take the run to `plan`, its exit 5 to `answer`, its exit 6 to `answer-first` and its exit 7 to `propose`. No transition SHALL read any other failure of it.
 
 #### Scenario: The walk's ways
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** `main.walk` runs that command, and its transitions are those four and no other
 
-### Requirement: Versions 3 to 7 plan new work in one session
+### Requirement: Versions 3 to 8 plan new work in one session
 
-In versions 3 to 7, `plan` SHALL be a stage of one agent whose `model` is `opus`, with the prompt `prompts/plan.md` and the deliverable `committed:.rollway-planning/plan.json`. Its pass SHALL go to `propose`.
+In versions 3 to 8, `plan` SHALL be a stage of one agent whose `model` is `opus`, with the prompt `prompts/plan.md` and the deliverable `committed:.rollway-planning/plan.json`. Its pass SHALL go to `propose`.
 
 #### Scenario: The plan stage
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** `main.plan` has that agent, prompt and deliverable, and `opus` runs in no other stage but `settle`
 
-### Requirement: Versions 4 to 7 ask their open questions once, before the plan
+### Requirement: Versions 4 to 8 ask their open questions once, before the plan
 
-In versions 4 to 7, the prompt of `plan` SHALL have its agent read first, then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), and then write the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. The statechart of each SHALL be that of version 3, since a stop for an answer moves no state and counts against no bound of it.
+In versions 4 to 8, the prompt of `plan` SHALL have its agent read first, then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), and then write the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. The statechart of each SHALL be that of version 3, since a stop for an answer moves no state and counts against no bound of it.
 
 #### Scenario: The statecharts of the versions that ask
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** they are the same, state for state
 
-### Requirement: In versions 4 to 7 an answer stands in the plan
+### Requirement: In versions 4 to 8 an answer stands in the plan
 
-In versions 4 to 7, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome. In versions 4 and 5 each answer SHALL stand there in the person's own words. In version 7 what the person wrote themselves SHALL stand there word for word, an option that they picked SHALL stand there as what is then so, with nothing added to it, and no outcome SHALL quote a question.
+In versions 4 to 8, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome. In versions 4 and 5 each answer SHALL stand there in the person's own words.
 
 #### Scenario: One answer given and one question left open
 
 - **WHEN** the person answers one question of the set and leaves another open
 - **THEN** the outcome of each unit that needs the answer holds it, and `missing` names the open question with each unit that needs it
 
-#### Scenario: An option that the person picked, in version 7
+### Requirement: In versions 7 and 8 an outcome says what is then so
+
+In versions 7 and 8, what the person wrote themselves SHALL stand in an outcome word for word. An option that they picked SHALL stand there as what is then so, with nothing added to it, and no outcome SHALL quote a question.
+
+#### Scenario: An option that the person picked
 
 - **WHEN** the question "Should the shop take orders by phone too?" has the answer "No, only on the page"
 - **THEN** the outcome says "People order on the page alone.", and quotes neither the question nor the option
 
-### Requirement: In versions 4 to 7 each point of a note stands in the plan
+### Requirement: In versions 4 to 8 each point of a note stands in the plan
 
-In versions 4 to 7, the prompt of `plan` SHALL have its agent go through the note of a part that was sent back point by point, before it writes the plan and again after. Each point SHALL stand in the outcome of a unit, be done in the plan where it asks for something of the plan itself, or stand in `missing` with why it was left out. Each version SHALL name the note as the Rollway that runs it writes it into `given.md`.
+In versions 4 to 8, the prompt of `plan` SHALL have its agent go through the note of a part that was sent back point by point, before it writes the plan and again after. Each point SHALL stand in the outcome of a unit, be done in the plan where it asks for something of the plan itself, or stand in `missing` with why it was left out. Each version SHALL name the note as the Rollway that runs it writes it into `given.md`.
 
 #### Scenario: A note with more points than one unit's words hold
 
 - **WHEN** a part is sent back with a note of several points that don't fit into the words of one unit
 - **THEN** the new plan holds each point in the words of one of its units, or names it in `missing` with why it was left out
 
-### Requirement: In versions 4 to 7 the plan's session makes one file
+### Requirement: In versions 4 to 8 the plan's session makes one file
 
-In versions 4 to 7, the prompt of `plan` SHALL have its agent make no file but `plan.json` and delete none. It SHALL say how to count the characters of an outcome without another file.
+In versions 4 to 8, the prompt of `plan` SHALL have its agent make no file but `plan.json` and delete none. It SHALL say how to count the characters of an outcome without another file.
 
 #### Scenario: An outcome near the bound
 
@@ -163,47 +167,97 @@ Version 7 SHALL be version 5 with what a rule leaves open: each question under t
 - **WHEN** a new rule's text ends with `Still open:` and two questions, and the person answers one of them
 - **THEN** the answer stands in the outcome of the unit that needs it, and the other question opens that unit's words as a line `Missing: `
 
-### Requirement: Version 7 puts what a changed rule leaves open on its unit
+### Requirement: Versions 7 and 8 put what a changed rule leaves open on its unit
 
-In version 7, the prompts of `answer` and `settle` SHALL have their agent put each question that a changed rule leaves open into the words of the unit that needs it, as a line `Missing: `, unless the words or a note answer it. They SHALL do so also where nothing else of the words changes.
+In versions 7 and 8, the prompts of `answer` and `settle` SHALL have their agent put each question that a changed rule leaves open into the words of the unit that needs it, as a line `Missing: `, unless the words or a note answer it. They SHALL do so also where nothing else of the words changes.
 
 #### Scenario: A changed rule under a planned unit
 
 - **WHEN** a rule's new version leaves one question open, and the planned unit that names the rule keeps its words
 - **THEN** the small model amends the unit to the same words under one line `Missing: ` with the question, and a unit that `settle` answers again keeps that line
 
-### Requirement: Versions 3 to 7 answer changed work with a small model
+### Requirement: Version 8 asks nothing that the elaboration knows
 
-In versions 3 to 7, `answer` and `answer-first` SHALL each be a stage of one agent whose `model` is `haiku`, with the prompt `prompts/answer.md` and the deliverable `committed:.rollway-planning/answers.json`. The pass of `answer` SHALL go to `propose`, and that of `answer-first` to `plan`.
+Version 8 SHALL be version 7 with what an elaboration has settled, for the Rollway that runs version 7. The prompt of `plan` SHALL have its agent open each `answers.md` that a due rule names before it thinks of a question. It SHALL ask nothing that such a file or a rule settles or says is left out. Its prompts SHALL have an agent write no field that version 7's prompts don't name.
+
+#### Scenario: A rule that names an answers.md
+
+- **WHEN** a due rule names an `answers.md` in which the person answered the elaboration's questions
+- **THEN** the session opens the file before it asks, and its set holds nothing that the file says
+
+#### Scenario: A rule with no answers.md
+
+- **WHEN** a due rule names no `answers.md`, and nothing gives the address that a button needs
+- **THEN** the session asks for the address
+
+### Requirement: In version 8 the builder chooses what the elaboration left unsaid
+
+In version 8, the prompt of `plan` SHALL leave to the builder what the elaboration neither asked nor left out, and SHALL have its agent ask for it only where the thing would be empty, made up or lead nowhere without it.
+
+#### Scenario: A choice that no answer names
+
+- **WHEN** no `answers.md` and no rule says what a setting is called
+- **THEN** the session asks nothing about it, and the builder names it
+
+### Requirement: In version 8 what an answers.md says of a unit stands in the plan
+
+In version 8, the prompt of `plan` SHALL have what an `answers.md` says that a unit shows or does stand in that unit's outcome. Where the words don't fit, the outcome SHALL name the file.
+
+#### Scenario: A page's words that are too long for an outcome
+
+- **WHEN** an `answers.md` holds the words of a page, and they don't fit into the 400 characters
+- **THEN** the unit's outcome names the file, and the builder opens it there
+
+### Requirement: In version 8 each unit leaves something whole
+
+In version 8, the prompt of `plan` SHALL have its agent plan units of which each, once it and the units that it waits for have merged, leaves nothing half done that a person sees or uses. A change of what is stored that a later unit needs, and that does no harm alone, can be a unit of its own.
+
+#### Scenario: One small page
+
+- **WHEN** a due rule asks for one small page, and no planned unit makes a part of it
+- **THEN** the plan holds one unit for it, with its text, its pictures and the way to it
+
+### Requirement: In version 8 nothing is made up about a person
+
+In version 8, the prompts of `plan`, `answer` and `settle` SHALL have their agent write about a person only what that person, a member or the repository says, a pronoun too. Where nobody gave a pronoun, it SHALL write the person's name, or `they`.
+
+#### Scenario: A person whose pronoun nobody gave
+
+- **WHEN** an outcome or a reason is about a person whose name alone is known
+- **THEN** it says their name, or `they`
+
+### Requirement: Versions 3 to 8 answer changed work with a small model
+
+In versions 3 to 8, `answer` and `answer-first` SHALL each be a stage of one agent whose `model` is `haiku`, with the prompt `prompts/answer.md` and the deliverable `committed:.rollway-planning/answers.json`. The pass of `answer` SHALL go to `propose`, and that of `answer-first` to `plan`.
 
 #### Scenario: The packets' stages
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** the two stages differ in where their pass goes, and in nothing else
 
-### Requirement: Versions 3 to 7 send each refusal to the session that wrote it
+### Requirement: Versions 3 to 8 send each refusal to the session that wrote it
 
-In versions 3 to 7, `propose` SHALL be a command stage whose command is `rollway planning change {{params}}` and whose `max_send_backs` is 2. Its pass SHALL go to `done`, its exit 4 to `plan` and its exit 3 to `settle`. No transition SHALL read any other failure of it. `settle` SHALL be a stage of one agent on `opus` with the deliverable `committed:.rollway-planning/settled.json`, whose pass goes to `propose`.
+In versions 3 to 8, `propose` SHALL be a command stage whose command is `rollway planning change {{params}}` and whose `max_send_backs` is 2. Its pass SHALL go to `done`, its exit 4 to `plan` and its exit 3 to `settle`. No transition SHALL read any other failure of it. `settle` SHALL be a stage of one agent on `opus` with the deliverable `committed:.rollway-planning/settled.json`, whose pass goes to `propose`.
 
-#### Scenario: The propose stage of versions 3 to 7
+#### Scenario: The propose stage of versions 3 to 8
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** `main.propose` runs that command with those three transitions and that bound, and `main.settle` goes back to it
 
-### Requirement: The agents of versions 3 to 7 can run again
+### Requirement: The agents of versions 3 to 8 can run again
 
-In versions 3 to 7, each prompt SHALL give its agent a commit that is made also where the file stands committed as the agent would write it.
+In versions 3 to 8, each prompt SHALL give its agent a commit that is made also where the file stands committed as the agent would write it.
 
 #### Scenario: An agent stage that runs again
 
-- **WHEN** an agent of version 3, 4, 5 or 7 writes the file that its branch holds already and commits it as its prompt says
+- **WHEN** an agent of version 3, 4, 5, 7 or 8 writes the file that its branch holds already and commits it as its prompt says
 - **THEN** git makes the commit
 
-### Requirement: The agents of versions 3 to 7 set the window of a stage that judges
+### Requirement: The agents of versions 3 to 8 set the window of a stage that judges
 
-In versions 3 to 7, the agent of each stage SHALL set `autoCompactWindow` to 600000 in `programs.claude.settings`, and `done` SHALL be final.
+In versions 3 to 8, the agent of each stage SHALL set `autoCompactWindow` to 600000 in `programs.claude.settings`, and `done` SHALL be final.
 
-#### Scenario: The windows of versions 3 to 7
+#### Scenario: The windows of versions 3 to 8
 
-- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5` and `rollway/plan@7` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4`, `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8` are read
 - **THEN** each of its agents gives `autoCompactWindow` as 600000, and `main.done` is final with no transition
