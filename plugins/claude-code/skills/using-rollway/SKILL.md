@@ -404,8 +404,9 @@ work goes on. With `--json`, or with no terminal, the approval returns once
 a run has read the approval, or after 30 seconds: `starts` counts the units that
 start now, `from_before` names those of them that were approved earlier,
 `not_begun` says why nothing started, or that no run has said yet that it read
-the approval,
-and `next` names the command that shows the work or starts it.
+the approval, and `next` names the command that shows the work or starts it.
+Where no run has said yet that it read the approval, `starts` is null, since the
+work can have started all the same: look with `rollway plan`.
 
 `rollway run --follow` shows the run again. Read it with `--json`, which
 gives each change as one object on a line. Its text is for a member, so in a

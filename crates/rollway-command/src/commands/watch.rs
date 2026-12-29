@@ -224,10 +224,8 @@ impl Written {
             tokio::time::sleep(PROVES_EVERY).await;
         }
         self.answer.pages = std::mem::take(&mut self.unread);
-        starts_nothing(
-            &mut self.answer.json,
-            "no run has said yet that it read the approval",
-        );
+        let why = "no run has said yet that it read the approval";
+        starts_unknown(&mut self.answer.json, why);
         // A run at work can still be seen, and reads the yes at a later look.
         self.run = self.run.filter(|_| folder.is_held());
         Ok(self)
@@ -250,6 +248,17 @@ pub(super) fn starts_nothing(json: &mut Value, why: &str) {
     json["from_before"] = json!([]);
     if json.get("starts").is_some() {
         json["starts"] = json!(0);
+    }
+}
+
+/// Says in `json`, an approval's, that it is not known how many units it
+/// started, and `why`: a run can have started them before it says so. The
+/// units from before that it can have started stay named
+/// (a-figure-a-tool-cannot-measure-is-absent-with-its-reason).
+fn starts_unknown(json: &mut Value, why: &str) {
+    json["not_begun"] = json!(why);
+    if json.get("starts").is_some() {
+        json["starts"] = Value::Null;
     }
 }
 
@@ -836,7 +845,8 @@ mod tests {
             let answer = written(&host).await.goes_on(&host, None).await.unwrap();
             assert!(start.elapsed() >= BEGINS_WITHIN);
             assert_eq!(answer.text(), flat(&unread("Start")));
-            assert_eq!(answer.json["starts"], 0);
+            // It can have started its work, so the count is not known, and never 0.
+            assert_eq!(answer.json.get("starts"), Some(&Value::Null));
             assert_eq!(
                 answer.json["not_begun"],
                 "no run has said yet that it read the approval"

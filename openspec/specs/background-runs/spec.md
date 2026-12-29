@@ -92,12 +92,12 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 ### Requirement: An approval with no window says where no run has read it
 
-Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has said yet that it read it, never that nothing started, count no unit as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has said yet that it read it, never that nothing started, give that in the JSON's `not_begun`, and exit 0. As a run can have started the work before it says so, the JSON SHALL give `starts` as null, never as 0, and SHALL still give in `from_before` the units approved before that can have started (`a-figure-a-tool-cannot-measure-is-absent-with-its-reason`). It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
 
 #### Scenario: A run that has not read the yes
 
 - **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds, once with no run at work and once beside one
-- **THEN** each answer says that no run has said yet that it read it, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
+- **THEN** each answer says that no run has said yet that it read it, with `starts` null, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
 
 ### Requirement: The end of a window ends the watching alone
 
