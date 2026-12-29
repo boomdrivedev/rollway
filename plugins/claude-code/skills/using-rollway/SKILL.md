@@ -460,11 +460,40 @@ why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
 person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
 
+Where a claim changes while a unit's agent works, planning writes an
+amendment for that attempt. A pass judges each after its launches and hands a
+good one to flume, which gives it to the agent. The JSON of `rollway run` and
+of `rollway status` lists each that the place had not taken as `amendments`,
+with its `amendment_id`, `launch`, `answer`, `reason` and `words`:
+
+- `handed_over`: flume keeps it. The words say where the work is in the merge
+  queue already, and can land without it.
+- `waits`: the words name what it waits for: the unit's place, the accept of a
+  claim, an earlier amendment, or what did not read. The next pass judges it
+  again, and `rollway run --follow` makes one within about a minute.
+- `refused`: it never goes to the agent, for one reason of five. `landed` and
+  `ended`: the work is over. `follows`: it does not follow the last amendment
+  that the place took. `claims`: a claim of it is not in force by a member's
+  accept, or replaces no version that the unit rests on. `made_by`: no planning
+  run of the drive made it.
+- `not_kept`: flume found a fault in the amendment itself, which `reason`
+  names, and the amendments after it go on.
+- `due`, in the status alone: the next pass asks flume to keep it. One that
+  flume does not keep stays `due` there, since the status asks flume to keep
+  nothing.
+
+A drive with no cloud keeps no record of a refusal. Each pass and
+`rollway status` judge the amendment again and give the same answer while no
+record changed, also after flume removed the place. On a drive with the cloud
+the broker answers, and the status gives `amendments` as null. The broker
+judges none of the earlier ones again when a drive joins an account.
+
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
 
 Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 `each-drive-has-one-broker-that-hands-its-work-to-its-machines`,
+`a-changed-claim-reaches-work-in-flight-as-an-amendment`,
 `flume-never-names-a-bolt`, `a-reader-keeps-its-own-position`,
 `a-planning-launch-reads-the-drive-only-through-its-brief`.
 
