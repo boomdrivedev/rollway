@@ -89,6 +89,8 @@ proptest.workspace = true
 # The tables of cases' answers, each compared with its snapshot
 # (wrong-input-is-one-table-of-cases-for-each-input).
 insta.workspace = true
+# The terminal of its own that a test runs a command at.
+rustix = { workspace = true, features = ["pty"] }
 # The keys made in software that the tests sign with
 # (no-credential-in-the-repository).
 weir-sign = { workspace = true, features = ["soft"] }

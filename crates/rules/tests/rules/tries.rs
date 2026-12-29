@@ -97,18 +97,21 @@ fn retry(n: u8, attempt: usize, words: Option<&str>) -> Value {
     })
 }
 
-/// The removal of `work`, as the rules make it, which answers `launch`.
-fn removal(standing: &Standing, work: &Work, launch: Option<String>) -> Value {
-    let maker = Maker {
+fn maker() -> Maker {
+    Maker {
         drive: DRIVE.to_owned(),
         read_up_to: ReadUpTo {
             number: 0,
             head: "0".repeat(64),
         },
         signers_last_act: None,
-    };
+    }
+}
+
+/// The removal of `work`, as the rules make it, which answers `launch`.
+fn removal(standing: &Standing, work: &Work, launch: Option<String>) -> Value {
     let own = json!({"work": work, "launch": launch, "at": AT});
-    made(standing, "WorkRemoved", own, &maker).unwrap()
+    made(standing, "WorkRemoved", own, &maker()).unwrap()
 }
 
 /// The plan with `first` ended by `outcome` in its first try.
@@ -326,6 +329,76 @@ fn a_bolt_whose_units_were_all_dropped() {
     assert_eq!(states(&standing), [UnitState::Dropped; 3]);
     assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
     assert!(standing.plan.lines.is_empty());
+}
+
+/// The plan once a yes to a later plan drops `units` and adds the unit
+/// `added` to the bolt, where one is given: a whole yes, or, where it is
+/// `by_part`, the yes to its one part.
+fn dropped_by_a_plan(
+    mut standing: Standing,
+    units: &[u8],
+    added: Option<u8>,
+    by_part: bool,
+) -> Standing {
+    let touched = |does: &str, n: u8| {
+        json!({
+            "does": does, "id": id(n), "repository": "acme/atlas", "bolt": id(BOLT),
+            "name": format!("unit-{n}"), "kind": "change", "words": "Do it.", "points": 3,
+            "claims": [], "waits": [],
+        })
+    };
+    let dropped = units.iter().map(|n| touched("drop", *n));
+    let units: Vec<Value> = dropped.chain(added.map(|n| touched("add", n))).collect();
+    let proposal = id(0xa1);
+    takes(
+        &mut standing,
+        "v1.ProposalMade",
+        json!({
+            "proposal": proposal, "repositories": ["acme/atlas"], "place": null, "point": 0,
+            "reasons": [{"why": "asked", "link": null}], "bolts": [], "units": units, "at": AT,
+        }),
+    );
+    assert!(standing.plan.bolts[0].is_open());
+    let mut own = json!({
+        "proposal": proposal, "answer": "approved", "changes": 0,
+        "units": standing.yes_units(&proposal, 0).unwrap(), "notes": "", "at": AT,
+    });
+    let act = if by_part {
+        own["owner"] = Value::Null;
+        "ProposalPartAnswered"
+    } else {
+        "ProposalAnswered"
+    };
+    let yes = made(&standing, act, own, &maker()).unwrap();
+    takes(&mut standing, &format!("v1.{act}"), yes);
+    standing
+}
+
+/// A bolt that a yes to a later plan leaves with nothing to do and nothing
+/// merged is dropped at that yes, and nothing of it is due.
+#[test]
+fn a_bolt_whose_units_a_later_plan_dropped() {
+    for by_part in [false, true] {
+        let standing = dropped_by_a_plan(planned(), &[FIRST, SECOND, THIRD], None, by_part);
+        assert_eq!(states(&standing), [UnitState::Dropped; 3]);
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+        assert!(standing.plan.lines.is_empty());
+        assert_eq!(next(&standing), []);
+    }
+}
+
+/// A bolt stays open where a yes drops a unit of it and another is left to
+/// do, has merged, or comes by the same yes.
+#[test]
+fn a_bolt_that_a_later_plan_drops_a_part_of() {
+    let queued = dropped_by_a_plan(planned(), &[THIRD], None, false);
+    let merged = dropped_by_a_plan(ended("landed"), &[SECOND, THIRD], None, false);
+    let added = dropped_by_a_plan(planned(), &[FIRST, SECOND, THIRD], Some(0xc4), false);
+    for standing in [&queued, &merged, &added] {
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Open);
+        assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT)]);
+    }
+    assert_eq!(next(&merged), [Due::RequestMerge(id(BOLT))]);
 }
 
 /// A bolt dropped takes each unit of it that is queued or came back, and

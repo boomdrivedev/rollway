@@ -84,7 +84,7 @@ pub fn printed(output: &Output) -> Value {
 }
 
 /// A draft of one new bolt of `ROLLWAY` named `bolt`, with one unit.
-fn draft(bolt: &str) -> String {
+pub fn draft(bolt: &str) -> String {
     json!({
         "reasons": [{"why": "asked", "link": null}],
         "bolts": [{"repository": ROLLWAY, "name": bolt, "goal": "A drive plans."}],

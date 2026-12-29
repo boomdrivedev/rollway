@@ -962,6 +962,13 @@ impl MergeRequest {
         matches!(self.status(), None | Some("queued" | "blocked"))
     }
 
+    /// Whether flume queued nothing for it and is done with it: it rejected
+    /// the request, or found the branch at another commit. The place then
+    /// still shows the submission before it.
+    pub fn is_turned_away(&self) -> bool {
+        matches!(self.status(), Some("rejected" | "head-changed"))
+    }
+
     /// Why nothing merges by it, in flume's words, or none where the merge
     /// queue has it, it merged or flume does it later.
     pub fn refusal(&self) -> Option<&str> {
@@ -1236,6 +1243,7 @@ mod tests {
         assert_eq!(given.number, 2);
         assert_eq!(given.refusal(), Some("its work is over"));
         assert!(!given.stands());
+        assert!(given.is_turned_away());
 
         let canceled = request(json!({"status": "canceled", "reason": null}));
         let asked = [&merge_of[..], &["--cancel", "--drive", "d1", "--json"]].concat();
@@ -1243,6 +1251,18 @@ mod tests {
         script.script(FLUME, &asked, Answer::code(0).stdout(answer.to_string()));
         let given = merge(&script, "d1", "lch-1", 2, None).unwrap();
         assert_eq!(given.status(), Some("canceled"));
+        assert!(!given.is_turned_away());
+
+        for (status, is_turned_away) in [
+            ("head-changed", true),
+            ("queued", false),
+            ("blocked", false),
+            ("failed", false),
+        ] {
+            let given = request(json!({"status": status, "reason": null}));
+            let given: MergeRequest = serde_json::from_value(given).unwrap();
+            assert_eq!(given.is_turned_away(), is_turned_away, "{status}");
+        }
 
         let queued = request(json!({"status": "queued", "reason": null}));
         for (requests, count) in [(Some(json!([queued])), Some(1)), (None, None)] {

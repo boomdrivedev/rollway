@@ -217,7 +217,10 @@ since the run acts on what it reads.
 
 **The member's key.** A command that needs the member's key takes the
 file that `--key` names, else asks timber, which keeps the name of the
-person's key for every tool: `timber init --key <file>` names it once.
+person's key for every tool: `timber init --key <file>` names it once, and
+`--askpass <program>` beside it the program that gives its passphrase,
+which `ssh-keygen` runs when that key signs. A security key asks for its
+touch all the same, in a line of Rollway's own.
 Rollway has no settings. Where `$XDG_CONFIG_HOME/rollway/config.toml`,
 else `~/.config/rollway/config.toml`, still names a key, such a command
 is refused, and says to name the key to timber and remove it from the

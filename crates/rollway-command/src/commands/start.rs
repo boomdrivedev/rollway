@@ -173,7 +173,9 @@ pub async fn start(
         page.push(Words::new(Weight::Plain, BY_ITSELF));
     }
     let at = moment((host.clock)());
-    let told: Vec<Page> = ledger_page.clone().into_iter().chain([page]).collect();
+    let told = ledger_page.clone().into_iter().chain([page]);
+    let touch = signing::asks_touch(signer.public_key());
+    let told: Vec<Page> = told.chain(touch).collect();
     let signed = yes.signed(host, &head, &events, signer.as_ref(), ("", &at), &told)?;
     events.push(signed);
     let reached = host.store.write_all(&events).await?;
@@ -576,7 +578,8 @@ mod tests {
                 flat(&keys.told()),
                 format!(
                     "your key starts flume/chore in {ROLLWAY}, with no bolt: Fix the typo in the README \
-                     Goes to main by itself once its checks pass."
+                     Goes to main by itself once its checks pass. \
+                     waits for you Touch your key to sign it."
                 )
             );
             let logged = support::logged(&kit).await;
