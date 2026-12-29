@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/briefs.rs
+expression: answer(&case)
+input_file: crates/brief/tests/briefs/a-subject-of-81-characters.json
+---
+refused: the brief's intents[0].subject "Which acts a member signs, with which of their keys, and what a page says of all." is not a subject: one line of 1 to 80 characters

@@ -61,7 +61,10 @@ input_file: crates/rules/tests/cases/an-elaboration-proposed-beside-a-waiting-pr
     "elaborations": [
       {
         "elaboration": "c0000000000000000000000000000001",
-        "intent": "members-sign-every-act@5e6f7a8b9c0d",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": [
+          "members-sign-every-act@5e6f7a8b9c0d"
+        ],
         "kind": "elaboration",
         "state": "waiting"
       }

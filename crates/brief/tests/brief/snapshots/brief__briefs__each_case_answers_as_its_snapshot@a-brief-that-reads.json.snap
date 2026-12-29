@@ -40,7 +40,8 @@ input_file: crates/brief/tests/briefs/a-brief-that-reads.json
     {
       "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
       "state": "in-progress",
-      "kind": "research"
+      "kind": "research",
+      "subject": "What an intent asks for"
     }
   ]
 }
