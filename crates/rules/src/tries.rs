@@ -471,6 +471,16 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
     as_read(standing, &named, remove).map(|_| ())
 }
 
+/// Drops each of `bolts` that is open and holds nothing to do and nothing
+/// merged, once a yes dropped units of them.
+pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
+    for bolt in bolts {
+        if is_empty(standing, bolt) {
+            drop_bolt(&mut standing.plan, bolt);
+        }
+    }
+}
+
 /// Whether nothing of the open bolt `bolt` is left to do and nothing of it
 /// merged, with no waiting proposal that puts work in it.
 fn is_empty(standing: &Standing, bolt: &str) -> bool {
