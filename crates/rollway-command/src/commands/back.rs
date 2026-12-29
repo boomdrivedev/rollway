@@ -277,7 +277,8 @@ pub async fn drop(
         )
     });
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.");
-    let told = [pages::plain(&words)];
+    let touch = signing::asks_touch(signer.public_key());
+    let told: Vec<Page> = [pages::plain(&words)].into_iter().chain(touch).collect();
     let removal = (v1::WorkRemoved::NAME, args);
     let event = signing::signed(
         host,

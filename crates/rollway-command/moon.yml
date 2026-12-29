@@ -36,3 +36,9 @@ tasks:
     command: 'cargo test -p rollway-command'
     deps: ['~:examples']
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
+  # What timber's own program answers, written anew into tests/timber/answers.json,
+  # as `moon run command:timber-answers -- <program> <clone> <commit>`: the
+  # program is timber's, built from that commit of the clone. In no layer.
+  timber-answers:
+    command: 'cargo run -p rollway-command --example timber-answers'
+    options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

@@ -19,17 +19,18 @@
 //! touch
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use weir_terminal::Page;
+use weir_terminal::{Item, Page, State};
 
 use super::{Host, Refused};
 use crate::events::Event;
 use crate::ledger::Ledger;
 use crate::pages;
 use crate::settings;
-use crate::sign::{self, Key, PublicKey, Signer, NAMESPACE};
+use crate::sign::{self, Key, PublicKey, SignError, Signer, NAMESPACE};
 use crate::store::drive_store::Head;
 use crate::timber;
 
@@ -56,7 +57,12 @@ pub(super) fn named<'a>(
     let key = timber::signing_key(&*host.timber).map_err(refused)?;
     let named = PublicKey::from_openssh(&key.key)
         .map_err(|error| refused(format!("the key that timber names does not read: {error}")))?;
-    let signer = host.keys.signer(&Key::at(&key.file));
+    // `ssh-keygen` runs the program for the passphrase, in that one call, and
+    // Rollway never reads what it gives.
+    let signer = host.keys.signer(&Key {
+        path: key.file.clone(),
+        askpass: key.askpass.clone(),
+    });
     let signer = signer.map_err(|error| refused(error.to_string()))?;
     let held = signer.public_key();
     if held.key_data() != named.key_data() {
@@ -67,7 +73,75 @@ pub(super) fn named<'a>(
             sign::fingerprint(held)
         )));
     }
-    Ok(signer)
+    Ok(match key.askpass {
+        Some(program) => Box::new(ByProgram {
+            signer,
+            file: key.file,
+            program,
+        }),
+        None => signer,
+    })
+}
+
+/// The signer of a key whose passphrase a program gives, which names that
+/// program where the key did not open.
+struct ByProgram<'a> {
+    signer: Box<dyn Signer + 'a>,
+    /// The key's file.
+    file: PathBuf,
+    program: PathBuf,
+}
+
+impl ByProgram<'_> {
+    /// Why the key did not open. `ssh-keygen` says the same of a program that
+    /// it can't run, of one that failed and of another key's passphrase.
+    fn unopened(&self) -> SignError {
+        let is = match self.program.metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => "is not there",
+            Ok(held) if !held.is_file() || held.permissions().mode() & 0o111 == 0 => {
+                "is no program that can run"
+            }
+            _ => "failed or gave another one",
+        };
+        let file = timber::plain(&self.file.display().to_string());
+        SignError::NotSigned {
+            program: timber::plain(&self.program.display().to_string()).into(),
+            why: format!(
+                "gives its passphrase, and it {is}; name the program with `timber init --key {file} --askpass <program>`"
+            ),
+        }
+    }
+}
+
+impl Signer for ByProgram<'_> {
+    fn public_key(&self) -> &PublicKey {
+        self.signer.public_key()
+    }
+
+    fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+        let signed = self.signer.sign(namespace, act);
+        signed.map_err(|error| match &error {
+            SignError::NotSigned { why, .. } if why.contains("incorrect passphrase") => {
+                self.unopened()
+            }
+            _ => error,
+        })
+    }
+
+    fn tell(&self, words: &str) {
+        self.signer.tell(words);
+    }
+}
+
+/// The line that asks for the touch of `key`, the last that its holder is told
+/// before it signs; none for a key that asks for none. `ssh-keygen` can give
+/// its own notice to the program for the passphrase, where nobody reads it.
+pub fn asks_touch(key: &PublicKey) -> Option<Page> {
+    (!sign::is_plain(key)).then(|| {
+        let mut page = Page::new();
+        page.push(Item::new(State::Waits, "Touch your key to sign it.").bold());
+        page
+    })
 }
 
 /// The signer of the key `key`, else of the key that timber names, once its
@@ -174,6 +248,7 @@ pub fn put_touch(json: &mut Value, key: &PublicKey) {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
     use std::sync::Arc;
 
     use weir_resident::kit::{self, Setup};
@@ -183,6 +258,7 @@ mod tests {
     use crate::ledger::given::Given;
     use crate::ledger::{AsLastRead, Unread};
     use crate::sign::soft::{Made, SoftKeys};
+    use crate::sign::SshKeygen;
 
     /// A key's file whose name controls a terminal, and that now holds another
     /// key: refused with the name as it is written, before any key signs.
@@ -206,6 +282,69 @@ mod tests {
             assert!(words.contains(r"key\u{1b}[2J"), "{words}");
             assert!(!words.chars().any(char::is_control), "{words}");
             assert_eq!(keys.signatures(), 0);
+        });
+    }
+
+    /// A program at `path` that gives `passphrase`. A shell writes it, so no
+    /// process that another test starts holds it open for writing when it runs.
+    fn gives(path: PathBuf, passphrase: &str) -> PathBuf {
+        let write = r#"printf '#!/bin/sh\necho %s\n' "$2" > "$1" && chmod 700 "$1""#;
+        let mut shell = Command::new("sh");
+        shell.args(["-c", write, "sh"]).arg(&path).arg(passphrase);
+        assert!(shell.status().unwrap().success());
+        path
+    }
+
+    /// `ssh-keygen` signs with a key that has a passphrase by the program that
+    /// timber names for it. One that is not there, that can't run, that fails
+    /// and that gives another passphrase are refused in one sentence, which
+    /// names the program and holds nothing that it gave.
+    #[test]
+    fn the_program_that_gives_the_passphrase() {
+        const RIGHT: &str = "only-for-this-test";
+        const WRONG: &str = "of-no-key-at-all";
+        kit::run(Setup::default(), |kit| async move {
+            let folder = kit.state().join("keys");
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("owner");
+            let mut makes = Command::new("ssh-keygen");
+            makes.args(["-q", "-t", "ed25519", "-C", "a test's own", "-N", RIGHT]);
+            assert!(makes.arg("-f").arg(&file).status().unwrap().success());
+            let public = std::fs::read_to_string(folder.join("owner.pub")).unwrap();
+            let public = PublicKey::from_openssh(public.trim()).unwrap();
+            let mut host = support::host(&kit, "");
+            host.keys = Box::new(SshKeygen::default());
+            let timber = crate::timber::script::Script::default();
+            host.timber = Box::new(timber.clone());
+            gives(folder.join("right"), RIGHT);
+            gives(folder.join("wrong"), WRONG);
+            gives(folder.join("fails"), &format!("{WRONG}; exit 1"));
+            std::fs::write(folder.join("text"), RIGHT).unwrap();
+            for (name, is) in [
+                ("right", None),
+                ("wrong", Some("failed or gave another one")),
+                ("fails", Some("failed or gave another one")),
+                ("text", Some("is no program that can run")),
+                ("missing", Some("is not there")),
+            ] {
+                let program = folder.join(name);
+                timber.names_with(&file, &public, Some(&program));
+                let signer = named(&host, "no key signs", "stop");
+                let signer = signer.unwrap_or_else(|_| panic!("timber names a key"));
+                let signed = signer.sign(NAMESPACE, b"an act");
+                let Some(is) = is else {
+                    sign::verify_any(&public, b"an act", &signed.unwrap()).unwrap();
+                    continue;
+                };
+                assert_eq!(
+                    signed.unwrap_err().to_string(),
+                    format!(
+                        "the key's program did not sign: {} gives its passphrase, and it {is}; name the program with `timber init --key {} --askpass <program>`",
+                        program.display(),
+                        file.display()
+                    )
+                );
+            }
         });
     }
 

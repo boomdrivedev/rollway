@@ -141,13 +141,15 @@ pub async fn approve(
         ),
     ));
     let approved = (v1::BoltApproved::NAME, args);
+    let touch = signing::asks_touch(signer.public_key());
+    let told: Vec<Page> = [told].into_iter().chain(touch).collect();
     let event = signing::signed(
         host,
         signer.as_ref(),
         &head,
         &[],
         approved,
-        &[told],
+        &told,
         "the approval",
     )?;
     let reached = host.store.write(&event).await?;
@@ -524,6 +526,7 @@ mod tests {
             assert_eq!(signature.namespace(), "rollway");
             key.verify("rollway", &bytes, &signature).unwrap();
             let told = flat(&keys.told());
+            assert!(told.ends_with("Touch your key to sign it."), "{told}");
             for named in ["the-bolt", ROLLWAY, HEAD, "member-7f3a"] {
                 assert!(told.contains(&flat(named)), "{named}: {told}");
             }
