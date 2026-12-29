@@ -115,12 +115,17 @@ In versions 4 to 7, the prompt of `plan` SHALL have its agent read first, then s
 
 ### Requirement: In versions 4 to 7 an answer stands in the plan
 
-In versions 4 to 7, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, in the person's own words, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome.
+In versions 4 to 7, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome. In versions 4 and 5 each answer SHALL stand there in the person's own words. In version 7 what the person wrote themselves SHALL stand there word for word, an option that they picked SHALL stand there as what is then so, with nothing added to it, and no outcome SHALL quote a question.
 
 #### Scenario: One answer given and one question left open
 
 - **WHEN** the person answers one question of the set and leaves another open
-- **THEN** the outcome of each unit that needs the answer holds it in the person's words, and `missing` names the open question with each unit that needs it
+- **THEN** the outcome of each unit that needs the answer holds it, and `missing` names the open question with each unit that needs it
+
+#### Scenario: An option that the person picked, in version 7
+
+- **WHEN** the question "Should the shop take orders by phone too?" has the answer "No, only on the page"
+- **THEN** the outcome says "People order on the page alone.", and quotes neither the question nor the option
 
 ### Requirement: In versions 4 to 7 each point of a note stands in the plan
 
