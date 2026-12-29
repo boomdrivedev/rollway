@@ -8,7 +8,7 @@ You plan the new work: which units make the new rules hold, and which bolt each 
 
 Where they hold a question and its answer, a session of this stage before yours asked, and the person has answered. That was the one time to ask. Read what "Read first" names, ask nothing, and write the plan with the answers.
 
-Where they say that `.rollway-planning/plan.json` is refused, that file is yours: read `.rollway-planning/refused.json`, mend each thing that it names, look again at the whole, and write the file again. This is your one time to mend it. Ask nothing now: each answer that a person gave stands in the outcomes of that file, so keep it there in their words. Keep each point of a person's note in the same way: where an outcome is too long, shorten your own words, and drop no point.
+Where they say that `.rollway-planning/plan.json` is refused, that file is yours: read `.rollway-planning/refused.json`, mend each thing that it names, look again at the whole, and write the file again. This is your one time to mend it. Ask nothing now: each answer that a person gave stands in the outcomes of that file, so keep what it says there. Keep each point of a person's note in the same way: where an outcome is too long, shorten your own words, and drop no point.
 
 {{/words}}## Read first
 
@@ -88,7 +88,9 @@ Think about what has to be built for the intent, and not about the list of rules
 
 Say each unit's outcome in one or two short sentences, 400 characters at most: what is so in this repository once it is done. The agent that builds it reads the rules themselves, so don't say them again, and don't say how to build it.
 
-An answer that the person gave stands in the outcome of each unit that needs it, in the person's own words. The builder sees no answer that is not there. It counts toward the 400 characters: where both don't fit, shorten your words and not theirs. A guess of yours never stands in an outcome.
+An answer that the person gave stands in the outcome of each unit that needs it. The builder sees no answer that is not there. What the person wrote themselves, such as a text for a page, a name or an address, stands there word for word. It counts toward the 400 characters: where both don't fit, shorten your words and not theirs. A guess of yours never stands in an outcome.
+
+An outcome says what is true for whoever uses the thing, and never quotes a question. So say an option that the person picked as what is then so, with nothing added to it. The question "Should the shop take orders by phone too?" with the answer "No, only on the page" becomes "People order on the page alone."
 
 Good, once the person has answered "The account at the harbour branch, the one for the shop":
 
@@ -149,7 +151,8 @@ A unit can wait only for a unit of its own bolt, or for one whose work has lande
 - Would two of these agents get in each other's way?
 - Is a unit only a rule said again?
 - Does each new rule have its work, or a reason why it needs none that a person would accept?
-- Does each answer stand in the outcome of each unit that needs it, in the person's own words?
+- Does each answer stand in the outcome of each unit that needs it, what the person wrote word for word, and what they picked as what is then so?
+- Does an outcome quote a question? Say it anew.
 - Does each point of a person's note stand in the plan, or in `missing` with why?
 - Is each question under a new rule's `Still open:` answered in an outcome, or in `missing`?
 - Is everything that is still open in `missing`, on the unit that needs it?
