@@ -78,7 +78,7 @@ fn refuses(standing: &Standing, name: &str, args: Value) -> Rule {
 }
 
 fn start(standing: &mut Standing, n: u8) {
-    takes(standing, "v2.UnitStarted", json!({"unit": id(n)}));
+    takes(standing, "v1.UnitStarted", json!({"unit": id(n)}));
 }
 
 /// The end `outcome` of the try number `attempt` of the unit `n`.
@@ -117,7 +117,7 @@ fn ended(outcome: &str) -> Standing {
     start(&mut standing, FIRST);
     takes(
         &mut standing,
-        "v5.WorkAttemptFinished",
+        "v1.WorkAttemptFinished",
         end(FIRST, 1, outcome),
     );
     standing
@@ -185,12 +185,12 @@ fn a_unit_that_came_back_in_a_bolt_that_landed() {
     assert_eq!(states(&standing)[0], UnitState::CameBack);
     let again = retry(FIRST, 1, None);
     assert_eq!(
-        refuses(&standing, "v5.WorkRetryRequested", again),
+        refuses(&standing, "v1.WorkRetryRequested", again),
         Rule::BoltNotOpen
     );
     let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
     let whole = removal(&standing, &unit(FIRST), Some(launch));
-    takes(&mut standing, "v5.WorkRemoved", whole);
+    takes(&mut standing, "v1.WorkRemoved", whole);
     assert_eq!(states(&standing), [UnitState::Dropped; 3]);
     assert_eq!(standing.plan.bolts[0].state, BoltState::Closed);
 }
@@ -237,7 +237,7 @@ fn a_launch_that_was_canceled_brings_its_unit_back() {
 #[test]
 fn a_refused_launch_of_a_queued_unit() {
     let mut standing = planned();
-    let event = "v5.WorkAttemptFinished";
+    let event = "v1.WorkAttemptFinished";
     let early = end(SECOND, 1, "refused");
     assert_eq!(refuses(&standing, event, early), Rule::WaitNotMerged);
     takes(&mut standing, event, end(FIRST, 1, "refused"));
@@ -249,7 +249,7 @@ fn a_refused_launch_of_a_queued_unit() {
 #[test]
 fn a_unit_tried_again() {
     let mut standing = ended("dropped");
-    let event = "v5.WorkRetryRequested";
+    let event = "v1.WorkRetryRequested";
     let another = retry(FIRST, 2, None);
     assert_eq!(refuses(&standing, event, another), Rule::LaunchNotLast);
     takes(&mut standing, event, retry(FIRST, 1, Some("Read the log.")));
@@ -262,7 +262,7 @@ fn a_unit_tried_again() {
     assert_eq!(refuses(&standing, event, twice), Rule::UnitNotCameBack);
 
     start(&mut standing, FIRST);
-    let event = "v5.WorkAttemptFinished";
+    let event = "v1.WorkAttemptFinished";
     let first = end(FIRST, 1, "dropped");
     assert_eq!(refuses(&standing, event, first), Rule::LaunchNotLast);
     takes(&mut standing, event, end(FIRST, 2, "landed"));
@@ -275,14 +275,14 @@ fn a_unit_tried_again() {
 fn a_landing_of_an_earlier_try() {
     let back = ended("dropped");
     let mut queued = back.clone();
-    takes(&mut queued, "v5.WorkRetryRequested", retry(FIRST, 1, None));
+    takes(&mut queued, "v1.WorkRetryRequested", retry(FIRST, 1, None));
     let mut runs = queued.clone();
     start(&mut runs, FIRST);
     for mut standing in [back, queued, runs] {
-        takes(&mut standing, "v2.UnitMerged", json!({"unit": id(FIRST)}));
+        takes(&mut standing, "v1.UnitMerged", json!({"unit": id(FIRST)}));
         assert_eq!(states(&standing)[0], UnitState::Merged);
         let late = end(FIRST, 2, "dropped");
-        let rule = refuses(&standing, "v5.WorkAttemptFinished", late);
+        let rule = refuses(&standing, "v1.WorkAttemptFinished", late);
         assert_eq!(rule, Rule::UnitNotStarted);
     }
 }
@@ -294,7 +294,7 @@ fn a_landing_of_an_earlier_try() {
 fn a_unit_dropped_with_what_waits_for_it() {
     let mut standing = ended("landed");
     start(&mut standing, SECOND);
-    let event = "v5.WorkAttemptFinished";
+    let event = "v1.WorkAttemptFinished";
     takes(&mut standing, event, end(SECOND, 1, "dropped"));
     assert_eq!(next(&standing), []);
     let launch = launch_id(DRIVE, WorkType::Unit, &id(SECOND), 1);
@@ -307,9 +307,9 @@ fn a_unit_dropped_with_what_waits_for_it() {
     ] {
         let mut other = whole.clone();
         other[field] = given;
-        assert_eq!(refuses(&standing, "v5.WorkRemoved", other), rule, "{field}");
+        assert_eq!(refuses(&standing, "v1.WorkRemoved", other), rule, "{field}");
     }
-    takes(&mut standing, "v5.WorkRemoved", whole);
+    takes(&mut standing, "v1.WorkRemoved", whole);
     let dropped = UnitState::Dropped;
     assert_eq!(states(&standing), [UnitState::Merged, dropped, dropped]);
     assert_eq!(next(&standing), [Due::RequestMerge(id(BOLT))]);
@@ -322,7 +322,7 @@ fn a_bolt_whose_units_were_all_dropped() {
     let mut standing = ended("dropped");
     let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
     let whole = removal(&standing, &unit(FIRST), Some(launch));
-    takes(&mut standing, "v5.WorkRemoved", whole);
+    takes(&mut standing, "v1.WorkRemoved", whole);
     assert_eq!(states(&standing), [UnitState::Dropped; 3]);
     assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
     assert!(standing.plan.lines.is_empty());
@@ -339,8 +339,8 @@ fn a_bolt_dropped() {
     let mut runs = standing.clone();
     start(&mut runs, SECOND);
     let early = removal(&runs, &bolt, None);
-    assert_eq!(refuses(&runs, "v5.WorkRemoved", early), Rule::BoltHasWork);
-    takes(&mut standing, "v5.WorkRemoved", whole);
+    assert_eq!(refuses(&runs, "v1.WorkRemoved", early), Rule::BoltHasWork);
+    takes(&mut standing, "v1.WorkRemoved", whole);
     let dropped = UnitState::Dropped;
     assert_eq!(states(&standing), [UnitState::Merged, dropped, dropped]);
     assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
@@ -353,8 +353,8 @@ fn bolt() -> Work {
     }
 }
 
-const ENDED: &str = "v5.WorkAttemptFinished";
-const RETRY: &str = "v5.WorkRetryRequested";
+const ENDED: &str = "v1.WorkAttemptFinished";
+const RETRY: &str = "v1.WorkRetryRequested";
 
 /// The end `outcome` of the try number `attempt` of the bolt.
 fn bolt_end(attempt: usize, outcome: &str) -> Value {
@@ -410,7 +410,7 @@ fn a_bolt_that_came_back_is_tried_again_and_then_dropped() {
         assert_eq!(standing.bolt_tries(&id(BOLT)).len(), 2);
         let launch = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 2);
         let whole = removal(&standing, &bolt(), Some(launch));
-        takes(&mut standing, "v5.WorkRemoved", whole);
+        takes(&mut standing, "v1.WorkRemoved", whole);
         assert_eq!(states(&standing), [UnitState::Dropped; 3]);
         assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
         assert_eq!(standing.bolt_came_back(&id(BOLT)), None);

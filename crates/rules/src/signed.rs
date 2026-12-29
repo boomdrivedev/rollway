@@ -152,18 +152,14 @@ pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
 }
 
 /// That an act on `proposal`, a waiting proposal of `standing`, which names
-/// it by `named`, read it as its last change leaves it: `read` is the last
-/// change that the act says its maker read, where it says one. An act of an
-/// old store names no hash, and is held to none.
+/// it by the hash `named`, read it as its last change leaves it: `read` is the
+/// last change that the act says its maker read, where it says one.
 pub(crate) fn unchanged(
     standing: &Standing,
     proposal: &Proposal,
-    named: Option<&str>,
+    named: &str,
     read: Option<u64>,
 ) -> Result<(), Refusal> {
-    let Some(named) = named else {
-        return Ok(());
-    };
     let last = proposal.last_change();
     let held = proposal_hash(standing, &proposal.proposal).unwrap_or_default();
     if held == named && read.is_none_or(|read| read == last) {
@@ -179,41 +175,40 @@ pub(crate) fn unchanged(
 }
 
 /// Whether `answer` counts whatever changed since its maker read the
-/// proposal: a send back that names its part by its hash, which is held to
-/// neither of its hashes. A change to a proposal and a parts set can need no
-/// signature, so neither must stop the member who takes a yes back.
+/// proposal: a send back, which is held to neither of its hashes. A change to
+/// a proposal and a parts set can need no signature, so neither must stop the
+/// member who takes a yes back.
 pub(crate) fn counts_always(answer: &AnswerPart) -> bool {
-    answer.answer == Answer::SentBack && answer.part_hash.is_some()
+    answer.answer == Answer::SentBack
 }
 
 /// That the maker of `answer`, a yes or a drop of a part of `proposal`, had
-/// read its newest parts set, send back and drop. An act of an old store does
-/// not say how far its maker had read, and is held to none.
+/// read its newest parts set, send back and drop.
 pub(crate) fn has_read_each_no(proposal: &Proposal, answer: &AnswerPart) -> Result<(), Refusal> {
     let must = proposal.must_read;
-    match answer.read_up_to {
-        Some(read) if read.number < must && !counts_always(answer) => Err(Refusal::new(
-            Rule::ProposalChangedSince,
-            format!(
-                "proposal {} is not as the maker of this answer read it: they had read the store up to event {}, and event {must} then set its parts, sent a part back or dropped one; read it again",
-                proposal.proposal, read.number
-            ),
-        )),
-        _ => Ok(()),
+    let read = answer.read_up_to.number;
+    if read >= must || counts_always(answer) {
+        return Ok(());
     }
+    Err(Refusal::new(
+        Rule::ProposalChangedSince,
+        format!(
+            "proposal {} is not as the maker of this answer read it: they had read the store up to event {read}, and event {must} then set its parts, sent a part back or dropped one; read it again",
+            proposal.proposal
+        ),
+    ))
 }
 
 /// That an answer to the part of `owner` of `proposal`, which names the part
-/// by `named`, read the part as it stands.
+/// by the hash `named`, read the part as it stands.
 pub(crate) fn part_unchanged(
     standing: &Standing,
     proposal: &str,
     owner: Option<&str>,
-    named: Option<&str>,
+    named: &str,
 ) -> Result<(), Refusal> {
-    let held = part_hash(standing, proposal, owner);
-    match (named, held) {
-        (Some(named), Some(held)) if named != held => Err(Refusal::new(
+    match part_hash(standing, proposal, owner) {
+        Some(held) if named != held => Err(Refusal::new(
             Rule::ProposalChangedSince,
             format!(
                 "the part of {} of proposal {proposal} is not as the maker of this answer read it: the answer names it by the hash {named}, and its hash is {held}; read it again",
@@ -341,17 +336,17 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
 fn as_read(
     standing: &Standing,
     proposal: &str,
-    whole: Option<(Option<String>, Option<u64>)>,
-    part: Option<(Option<String>, Option<String>)>,
+    whole: Option<(String, Option<u64>)>,
+    part: Option<(Option<String>, String)>,
 ) -> Result<(), String> {
     let Some(on) = standing.proposal(proposal) else {
         return Err(format!("no proposal {proposal} is made before it"));
     };
     if let Some((named, read)) = whole {
-        unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
+        unchanged(standing, on, &named, read).map_err(|refusal| refusal.words)?;
     }
     if let Some((owner, named)) = part {
-        part_unchanged(standing, proposal, owner.as_deref(), named.as_deref())
+        part_unchanged(standing, proposal, owner.as_deref(), &named)
             .map_err(|refusal| refusal.words)?;
     }
     Ok(())

@@ -394,7 +394,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 #### Scenario: An agent tries a unit again
 
 - **WHEN** an agent with a place runs `rollway retry` on a unit that came back
-- **THEN** the store gains `v5.WorkRetryRequested` with that place and no member, and the unit is queued
+- **THEN** the store gains `v1.WorkRetryRequested` with that place and no member, and the unit is queued
 
 #### Scenario: A key of no member
 
@@ -417,7 +417,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 #### Scenario: A drop with a unit that waits
 
 - **WHEN** a member drops a unit that came back, and a queued unit waits for it
-- **THEN** the words before the signature name the queued unit, and the store gains one `v5.WorkRemoved` that names it
+- **THEN** the words before the signature name the queued unit, and the store gains one `v1.WorkRemoved` that names it
 
 ### Requirement: A dropped bolt's place is given up by its command
 

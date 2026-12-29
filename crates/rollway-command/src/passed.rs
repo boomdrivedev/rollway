@@ -13,7 +13,7 @@ use livestore_schema::Event as _;
 use rollway_rules::Plan;
 use serde_json::{json, Value};
 
-use crate::events::{v1, v5};
+use crate::events::v1;
 use crate::sign;
 use crate::store::tables::PassedOver;
 
@@ -21,15 +21,12 @@ use crate::store::tables::PassedOver;
 /// generated name; the plan gives every other event. A test holds them to
 /// the names that the rules read as those acts
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub const ON_PROPOSALS: [&str; 8] = [
+pub const ON_PROPOSALS: [&str; 5] = [
     v1::ProposalMade::NAME,
     v1::ProposalChanged::NAME,
-    v5::ProposalChanged::NAME,
     v1::ProposalAnswered::NAME,
-    v5::ProposalAnswered::NAME,
-    v5::ProposalPartsSet::NAME,
-    v5::PartAnswered::NAME,
-    v5::ProposalPartAnswered::NAME,
+    v1::ProposalPartsSet::NAME,
+    v1::ProposalPartAnswered::NAME,
 ];
 
 /// Whether `act` is an act on a proposal.

@@ -16,9 +16,10 @@
 use proptest::prelude::*;
 use rollway_rules::act::{
     Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, OnBolt, OnUnit, OwnBolt,
-    Propose, ProposeElaboration, SetParts, SetPolicy,
+    Propose, ProposeElaboration, Read, SetParts, SetPolicy,
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
+use rollway_rules::signed::{part_hash, proposal_hash};
 use rollway_rules::{
     judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
     Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
@@ -242,6 +243,11 @@ fn drive(events: &[Event], mut each: impl FnMut(&Standing, &Act, &Judged, &Stand
     }
 }
 
+/// The hash by which an act names the proposal `proposal` as it stands.
+fn hash_of(standing: &Standing, proposal: &str) -> String {
+    proposal_hash(standing, proposal).unwrap()
+}
+
 /// That the offer of `refusal` of `act`, made in order against `standing`,
 /// is taken, and `act` after it.
 fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(), String> {
@@ -256,7 +262,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
     for offered in &refusal.offer {
         let made = Act::Change(ChangeProposal {
             proposal: change.proposal.clone(),
-            proposal_hash: None,
+            proposal_hash: hash_of(&trial, &change.proposal),
             number,
             change: offered.clone(),
         });
@@ -267,7 +273,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
     // Its maker reads the proposal again, as the offers leave it.
     let again = Act::Change(ChangeProposal {
         number,
-        proposal_hash: rollway_rules::signed::proposal_hash(&trial, &change.proposal),
+        proposal_hash: hash_of(&trial, &change.proposal),
         ..change.clone()
     });
     judge(&mut trial, &again)
@@ -449,8 +455,8 @@ fn two_units_in_a_bolt() -> (Standing, Vec<String>) {
     let proposal = standing.proposals[0].proposal.clone();
     let units = standing.yes_units(&proposal, 0).unwrap();
     let yes = Act::Answer(AnswerProposal {
+        proposal_hash: hash_of(&standing, &proposal),
         proposal,
-        proposal_hash: None,
         answer: Answer::Approved,
         changes: 0,
         units: units.clone(),
@@ -561,7 +567,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     let target = proposal.bolts[0].bolt.clone();
     let moved = Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
+        proposal_hash: hash_of(&standing, &proposal.proposal),
         number: 1,
         change: Change::Move {
             unit: units[1].clone(),
@@ -697,7 +703,7 @@ fn an_owner_names_its_bolt_before_and_after_the_yes() {
     assert_eq!(owner_of_no_bolt(&standing), None);
     let yes = Act::Answer(AnswerProposal {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
+        proposal_hash: hash_of(&standing, &proposal.proposal),
         answer: Answer::Approved,
         changes: 0,
         units: standing.yes_units(&proposal.proposal, 0).unwrap(),
@@ -747,20 +753,20 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
     let yes = |standing: &Standing, owner: &str, changes| {
         Act::AnswerPart(AnswerPart {
             proposal: proposal.proposal.clone(),
-            proposal_hash: None,
-            part_hash: None,
+            proposal_hash: hash_of(standing, &proposal.proposal),
+            part_hash: part_hash(standing, &proposal.proposal, Some(owner)).unwrap(),
             owner: Some(owner.to_owned()),
             answer: Answer::Approved,
             changes,
             units: standing
                 .part_yes_units(&proposal.proposal, Some(owner), changes)
                 .unwrap(),
-            read_up_to: None,
+            read_up_to: Read { number: 0 },
         })
     };
     let points = Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
+        proposal_hash: hash_of(&standing, &proposal.proposal),
         number: 1,
         change: Change::Points {
             unit: first.clone(),

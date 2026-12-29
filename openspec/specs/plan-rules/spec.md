@@ -147,7 +147,7 @@ A unit that has started SHALL go on, whatever it waited for (`a-unit-can-wait-fo
 
 ### Requirement: A started unit merges or comes back
 
-The end of a unit's launch SHALL merge the unit where it landed or was done, and SHALL bring it back where it was dropped, refused or canceled. The rules SHALL also bring back a queued unit whose turn has come and whose launch was refused. A `v1.UnitDropped` or `v2.UnitDropped` that a store holds SHALL drop a started unit.
+The end of a unit's launch SHALL merge the unit where it landed or was done, and SHALL bring it back where it was dropped, refused or canceled. The rules SHALL also bring back a queued unit whose turn has come and whose launch was refused. A `v1.UnitDropped` that a store holds SHALL drop a started unit.
 
 #### Scenario: A queued unit merged
 
@@ -299,15 +299,6 @@ The rules SHALL take an approval of an open bolt whose policy is manual or that 
 - **WHEN** an approval of a bolt that has closed is judged
 - **THEN** the rules refuse it under the rule that a bolt is not open
 
-### Requirement: A unit's run of version 2 is judged as version 1's
-
-The rules SHALL judge `v2.UnitStarted`, `v2.UnitMerged` and `v2.UnitDropped` as the same runs of version 1, whatever their `seq` holds.
-
-#### Scenario: A start of each version
-
-- **WHEN** a `v1.UnitStarted` and a `v2.UnitStarted` of one queued unit, the second with its `seq`, are each judged against the same plan
-- **THEN** the two verdicts are equal
-
 ### Requirement: A bolt's owner is set on an open bolt or on a bolt that a waiting proposal makes
 
 The rules SHALL take a bolt's owner set only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold the bolt's owner, which is a member or none, where the owner came from, and its intent, in place of any owner before. The rules SHALL take the owner whatever member it names.
@@ -349,7 +340,7 @@ The rules SHALL take a bolt's owner set only where its bolt is an open bolt of t
 
 ### Requirement: A bolt is left with no owner when its owner leaves
 
-The rules SHALL take a bolt left with no owner, `v5.BoltOwnerRemoved` or the older `v5.BoltUnowned`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
+The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
 
 #### Scenario: An open bolt whose owner left
 

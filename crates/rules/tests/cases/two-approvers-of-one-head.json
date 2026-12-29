@@ -133,7 +133,7 @@
     ]
   },
   "act": {
-    "name": "v2.BoltApproved",
+    "name": "v1.BoltApproved",
     "args": {
       "bolt": "b0000000000000000000000000000001",
       "artifact": "4e1f0a29c0de4e1f0a29c0de4e1f0a29c0de4e1f",

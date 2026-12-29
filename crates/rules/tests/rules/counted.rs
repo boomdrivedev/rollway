@@ -138,6 +138,14 @@ impl Store {
         taken.map_err(|refusal| (refusal.rule, refusal.words))
     }
 
+    /// Judges the change `own`, which nobody signed, of a proposal as it
+    /// stands.
+    fn changes(&mut self, own: &Value) -> Result<(), (Rule, String)> {
+        let maker = self.maker(DRIVE, None);
+        let args = made(&self.standing, "ProposalChanged", own.clone(), &maker);
+        self.takes("v1.ProposalChanged", &args.unwrap())
+    }
+
     /// That the rules pass over the event as an act that does not count,
     /// with `why`, and that the plan stays as it was.
     fn passes_over(&mut self, name: &str, args: &Value, why: &str) {
@@ -214,9 +222,9 @@ fn signed(key: &SoftKey, mut args: Value) -> Value {
     args
 }
 
-const YES: &str = "v5.ProposalAnswered";
-const PART: &str = "v5.ProposalPartAnswered";
-const SET: &str = "v5.ProposalPartsSet";
+const YES: &str = "v1.ProposalAnswered";
+const PART: &str = "v1.ProposalPartAnswered";
+const SET: &str = "v1.ProposalPartsSet";
 
 /// Ada signs with her first key and then with her second: the second act
 /// counts where it names the first by its hash, and not where it names none,
@@ -247,8 +255,8 @@ fn one_member_with_two_keys() {
 }
 
 /// A yes of another drive, of other words, of a key that no member holds, of
-/// a key with no touch, with no signature that reads and of the old form
-/// each change nothing, and the member's own yes after them counts.
+/// a key with no touch, with no signature that reads and that names its
+/// proposal by no hash each change nothing, and the member's own yes after them counts.
 #[test]
 fn a_yes_that_is_not_the_members_own() {
     let [_, key, _] = keys();
@@ -274,16 +282,13 @@ fn a_yes_that_is_not_the_members_own() {
     unread["signature"] = json!("yes");
     store.passes_over(YES, &unread, "not an SSH signature");
 
-    let old = json!({
-        "proposal": id(1), "answer": "approved", "changes": 0,
-        "units": store.standing.yes_units(&id(1), 0).unwrap(),
-        "notes": "", "at": "2026-12-10T10:00:00Z",
-    });
-    store.passes_over(
-        "v1.ProposalAnswered",
-        &signed(&key, old),
-        "no act of the form",
-    );
+    let mut of_no_hash = store.yes(1, DRIVE, None, &key);
+    of_no_hash.as_object_mut().unwrap().remove("proposal_hash");
+    let before = store.standing.clone();
+    let (rule, words) = store.takes(YES, &signed(&key, of_no_hash)).unwrap_err();
+    assert_eq!(rule, Rule::Unreadable, "{words}");
+    assert!(words.contains("missing field `proposal_hash`"), "{words}");
+    assert_eq!(store.standing, before);
 
     let yes = store.yes(1, DRIVE, None, &key);
     assert_eq!(store.takes(YES, &yes), Ok(()));
@@ -439,7 +444,7 @@ fn a_copy_of_an_older_act() {
         }],
         "at": "2026-12-10T09:10:00Z",
     });
-    assert_eq!(store.takes("v5.ProposalPartsSet", &parts), Ok(()));
+    assert_eq!(store.takes("v1.ProposalPartsSet", &parts), Ok(()));
     let first = store.yes(1, DRIVE, None, &key);
     assert_eq!(store.takes(YES, &first), Ok(()));
     let back = store.of_part(2, ADA, "sent-back", Some(act_hash(&first)), &key);
@@ -492,7 +497,7 @@ fn of_two_units() -> Store {
         "kind": "chore", "words": "More.", "points": 1, "claims": [], "waits": [],
     });
     let second = change(1, &json!({"act": "add", "unit": unit}));
-    assert_eq!(store.takes("v1.ProposalChanged", &second), Ok(()));
+    assert_eq!(store.changes(&second), Ok(()));
     store
 }
 
@@ -571,7 +576,7 @@ fn a_part_answered_after_a_change() {
         let act = store.of_part(1, ADA, answer, None, &key);
         let points = json!({"act": "points", "unit": id(changed), "points": 5});
         let points = change(2, &points);
-        assert_eq!(store.takes("v1.ProposalChanged", &points), Ok(()));
+        assert_eq!(store.changes(&points), Ok(()));
         if let Some(state) = state {
             assert_eq!(store.takes(PART, &act), Ok(()), "{answer}");
             assert_eq!(states(&store, 2), [state, PartState::Waiting]);
@@ -607,7 +612,7 @@ fn a_yes_taken_back_under_another_units_id() {
                 (number + 1, json!({"act": "add", "unit": unit})),
             ] {
                 let args = change(number, &act);
-                assert_eq!(store.takes("v1.ProposalChanged", &args), Ok(()));
+                assert_eq!(store.changes(&args), Ok(()));
             }
         };
         swap(&mut store, 2, 0xc1, 0xc9);
@@ -647,7 +652,7 @@ fn a_drop_that_a_change_to_no_part_overtook() {
         "kind": "chore", "words": "More.", "points": 1, "claims": [], "waits": [],
     });
     let second = of_third(change(1, &json!({"act": "add", "unit": unit})));
-    assert_eq!(store.takes("v1.ProposalChanged", &second), Ok(()));
+    assert_eq!(store.changes(&second), Ok(()));
     let mut set = of_third(parts_set(1, &[(ADA, &[0xc3]), (SAM, &[0xc4])]));
     for part in set["parts"].as_array_mut().unwrap() {
         part["bolts"] = json!([id(0xb3)]);
@@ -668,7 +673,7 @@ fn a_drop_that_a_change_to_no_part_overtook() {
         let drop = store.of_part(3, SAM, "dropped", None, &sams);
         let rename = json!({"act": "rename-bolt", "bolt": id(0xb1), "name": "another"});
         let rename = of_third(change(2, &rename));
-        assert_eq!(store.takes("v1.ProposalChanged", &rename), Ok(()));
+        assert_eq!(store.changes(&rename), Ok(()));
         store.passes_over(PART, &drop, "is not as the maker");
         assert!(store.standing.proposals[2].waits());
 
@@ -771,7 +776,7 @@ fn one_member_approves_and_drops_the_rest() {
             "kind": "chore", "words": "Rest.", "points": 1, "claims": [], "waits": [],
         });
         let third = change(2, &json!({"act": "add", "unit": unit}));
-        assert_eq!(store.takes("v1.ProposalChanged", &third), Ok(()));
+        assert_eq!(store.changes(&third), Ok(()));
         let set = parts_set(2, &[(ADA, &[0xc1]), (SAM, &[0xc3]), ("mbr-eve", &[0xc4])]);
         assert_eq!(store.takes(SET, &set), Ok(()));
         let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
@@ -815,7 +820,7 @@ fn a_part_that_another_set_fills() {
             "proposal": id(1), "number": number, "change": {"act": "add", "unit": unit},
             "place": null, "signature": null, "at": "2026-12-10T09:05:00Z",
         });
-        assert_eq!(store.takes("v1.ProposalChanged", &change), Ok(()));
+        assert_eq!(store.changes(&change), Ok(()));
     }
     let set = |adas: &[u8], sams: &[u8]| {
         let part = |owner: &str, units: &[u8]| {
@@ -828,7 +833,7 @@ fn a_part_that_another_set_fills() {
         })
     };
     let first = set(&[0xc1], &[0xc3, 0xc4]);
-    assert_eq!(store.takes("v5.ProposalPartsSet", &first), Ok(()));
+    assert_eq!(store.takes("v1.ProposalPartsSet", &first), Ok(()));
     let yes = store.of_part(1, ADA, "approved", None, &key);
     assert_eq!(store.takes(PART, &yes), Ok(()));
     let states = |store: &Store| -> Vec<PartState> {
@@ -838,7 +843,7 @@ fn a_part_that_another_set_fills() {
     assert_eq!(states(&store), [PartState::Approved, PartState::Waiting]);
 
     let filled = set(&[0xc1, 0xc3], &[0xc4]);
-    assert_eq!(store.takes("v5.ProposalPartsSet", &filled), Ok(()));
+    assert_eq!(store.takes("v1.ProposalPartsSet", &filled), Ok(()));
     assert_eq!(states(&store), [PartState::Waiting, PartState::Waiting]);
     let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
     assert_eq!(store.takes(PART, &sams_yes), Ok(()));
@@ -863,7 +868,7 @@ fn a_yes_to_an_older_reading() {
         "place": "0af7651916cd43dd8448eb211c80319c", "signature": null,
         "at": "2026-12-10T09:30:00Z",
     });
-    assert_eq!(store.takes("v1.ProposalChanged", &change), Ok(()));
+    assert_eq!(store.changes(&change), Ok(()));
     store.passes_over(YES, &yes, "is not as the maker");
     assert!(store.standing.proposals[0].waits());
 }
@@ -915,7 +920,7 @@ fn a_copied_unit_and_a_copied_answer_to_an_elaboration() {
 /// the form `rollway-act/1`.
 #[test]
 fn a_unit_removed() {
-    const REMOVED: &str = "v5.WorkRemoved";
+    const REMOVED: &str = "v1.WorkRemoved";
     let [_, key, _] = keys();
     let mut store = Store::new();
     let yes = store.yes(1, DRIVE, None, &key);
@@ -957,7 +962,7 @@ fn an_approval_in_anothers_name() {
         "at": "2026-12-10T10:00:00Z",
     });
     let args = signed(&key, approval);
-    store.passes_over("v2.BoltApproved", &args, "names mbr-sam as its approver");
+    store.passes_over("v1.BoltApproved", &args, "names mbr-sam as its approver");
 }
 
 /// The cloud's form of the check, in JSON: the verdict, the key, the member
@@ -1004,8 +1009,8 @@ fn an_event_that_does_not_read() {
     for event in [
         "{",
         "[]",
-        r#"{"name": "v5.ProposalAnswered"}"#,
-        r#"{"name": "v5.ProposalAnswered", "args": {"proposal": 7}}"#,
+        r#"{"name": "v1.ProposalAnswered"}"#,
+        r#"{"name": "v1.ProposalAnswered", "args": {"proposal": 7}}"#,
         r#"{"name": "v9.Unknown", "args": {}}"#,
     ] {
         let judged = judge_event_json(&standing, event, &place, &held).unwrap();

@@ -456,7 +456,7 @@ mod tests {
                 let planned = json!({
                     "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
                 });
-                support::write(&host, "v3.RepositoriesPlanned", planned).await;
+                support::write(&host, "v1.RepositoriesPlanned", planned).await;
                 let programs = flume(None);
                 let shown = json!({"decided_in": accepted_in}).to_string();
                 let shows = ["show", CLAIM, "--json"];

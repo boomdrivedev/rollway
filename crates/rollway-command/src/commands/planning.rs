@@ -27,7 +27,7 @@ use weir_resident::store::DriveId;
 use super::{moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
-use crate::events::{v1, v3, v5, Event};
+use crate::events::{v1, Event};
 use crate::flume;
 use crate::planning::acts::{self, Against, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
@@ -230,15 +230,15 @@ impl Proposed {
         let text = |field: &str| args[field].as_str().unwrap_or_default().to_owned();
         match event.name() {
             v1::ProposalMade::NAME => self.proposal = Some(text("proposal")),
-            v5::ProposalChanged::NAME => self.changes.push(Joined {
+            v1::ProposalChanged::NAME => self.changes.push(Joined {
                 proposal: text("proposal"),
                 number: args["number"].as_u64().unwrap_or_default(),
             }),
-            v5::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
+            v1::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
                 proposal: text("proposal"),
                 change: args["change"].as_u64().unwrap_or_default(),
             }),
-            v5::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
+            v1::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
                 bolt: text("bolt"),
                 owner: args["owner"].as_str().map(str::to_owned),
                 from: text("from"),
@@ -402,7 +402,7 @@ fn with_planned(
     let Some((point, repositories)) = whole else {
         return composed;
     };
-    let event = v3::RepositoriesPlanned {
+    let event = v1::RepositoriesPlanned {
         at: at.to_owned().into(),
         // A brief that reads gives no greater one.
         boom_point: i64::try_from(point).unwrap_or(i64::MAX).into(),
@@ -696,7 +696,7 @@ impl Held {
             let mut members = Vec::new();
             for proposal in standing.proposals.iter().filter(|each| each.waits()) {
                 let id = &proposal.proposal;
-                for args in reading.events(v5::ProposalChanged::NAME, "proposal", id)? {
+                for args in reading.events(v1::ProposalChanged::NAME, "proposal", id)? {
                     // A run's change names its place.
                     if args["place"].is_string() {
                         continue;
@@ -1514,7 +1514,7 @@ mod tests {
             planned["claims"] = json!([BEFORE]);
             support::approved(&by_hand, support::id(0xa1), &[], &[planned]).await;
             cloud.write(
-                "v2.UnitStarted",
+                "v1.UnitStarted",
                 json!({
                     "unit": unit, "place": support::PLACE, "branch": "main", "at": support::AT, "seq": 1,
                 }),
@@ -1771,8 +1771,8 @@ mod tests {
                     support::logged(&kit).await,
                     [
                         "v1.ProposalMade",
-                        "v5.BoltOwnerSet",
-                        "v5.ProposalPartsSet",
+                        "v1.BoltOwnerSet",
+                        "v1.ProposalPartsSet",
                         "v1.ElaborationProposed"
                     ]
                 );
@@ -1812,7 +1812,7 @@ mod tests {
             assert_eq!(
                 grouped,
                 [
-                    vec!["v1.ProposalMade", "v5.BoltOwnerSet", "v5.ProposalPartsSet"],
+                    vec!["v1.ProposalMade", "v1.BoltOwnerSet", "v1.ProposalPartsSet"],
                     vec!["v1.ElaborationProposed"],
                 ]
             );
@@ -1825,8 +1825,8 @@ mod tests {
                 support::logged(&kit).await,
                 [
                     "v1.ProposalMade",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalPartsSet",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalPartsSet",
                     "v1.ElaborationProposed"
                 ]
             );
@@ -1837,7 +1837,7 @@ mod tests {
             assert_eq!(proposal.units[0].claims, [SIGNS]);
             let bolt = proposal.bolts[0].bolt.clone();
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", &bolt))
+                .reading(|reading| reading.event(v1::BoltOwnerSet::NAME, "bolt", &bolt))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -1871,7 +1871,7 @@ mod tests {
             );
             let set = support::store(&kit)
                 .reading(|reading| {
-                    reading.event(v5::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
+                    reading.event(v1::ProposalPartsSet::NAME, "proposal", &proposal.proposal)
                 })
                 .await
                 .unwrap()
@@ -1967,10 +1967,10 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v5.ProposalChanged",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]]
             );
             let outcome = write(&mut host, composition).await;
@@ -1981,10 +1981,10 @@ mod tests {
                 [
                     "v1.ProposalMade",
                     "v1.ProposalChanged",
-                    "v5.ProposalChanged",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();
@@ -1999,7 +1999,7 @@ mod tests {
             };
             assert_eq!(added.bolt.as_ref(), Some(made));
             let owned = support::store(&kit)
-                .reading(|reading| reading.event(v5::BoltOwnerSet::NAME, "bolt", made))
+                .reading(|reading| reading.event(v1::BoltOwnerSet::NAME, "bolt", made))
                 .await
                 .unwrap()
                 .expect("the bolt's owner is logged");
@@ -2092,7 +2092,7 @@ mod tests {
             .await;
             support::commit(
                 &kit,
-                "v5.ProposalPartsSet",
+                "v1.ProposalPartsSet",
                 json!({
                     "proposal": proposal,
                     "change": 0,
@@ -2103,7 +2103,7 @@ mod tests {
             .await;
             support::commit(
                 &kit,
-                "v5.PartAnswered",
+                "v1.ProposalPartAnswered",
                 json!({
                     "proposal": proposal,
                     "owner": ada,
@@ -2156,9 +2156,9 @@ mod tests {
             assert_eq!(
                 grouped,
                 [vec![
-                    "v5.ProposalChanged",
-                    "v5.ProposalChanged",
-                    "v5.ProposalPartsSet",
+                    "v1.ProposalChanged",
+                    "v1.ProposalChanged",
+                    "v1.ProposalPartsSet",
                 ]]
             );
             let outcome = write(&mut host, composition).await;
@@ -2287,7 +2287,7 @@ mod tests {
             assert_eq!(support::logged(&kit).await, logged);
             let clash = &clashed["clashes"][0];
             assert_eq!(clash["clash"], "refused");
-            assert_eq!(clash["act"], "v5.ProposalChanged");
+            assert_eq!(clash["act"], "v1.ProposalChanged");
             assert_eq!(clash["rule"], "proposal-not-waiting");
             assert_eq!(clash["questions"], json!([2]));
             assert_eq!(
@@ -2297,8 +2297,8 @@ mod tests {
                     "v1.ProposalAnswered",
                     "v1.ProposalMade",
                     "v1.ProposalMade",
-                    "v5.BoltOwnerSet",
-                    "v5.ProposalPartsSet",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalPartsSet",
                 ]
             );
             let (standing, _) = support::store(&kit).read().await.unwrap();

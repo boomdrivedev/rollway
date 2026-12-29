@@ -80,7 +80,7 @@ fn the_published_hashes() {
                 "waits": [],
             }],
         }},
-        {"name": "v5.ProposalPartAnswered", "args": sent_back},
+        {"name": "v1.ProposalPartAnswered", "args": sent_back},
     ]);
     with(Standing::default(), of_no_owner.as_array().unwrap());
 }
@@ -108,7 +108,7 @@ fn the_published_yes_made_again() {
     assert_eq!(signed_bytes(&again), signed_bytes(&yes));
     again["signature"] = yes["signature"].clone();
     assert_eq!(again, yes);
-    check(&standing, "v5.ProposalPartAnswered", &yes, &log(&yes)).unwrap();
+    check(&standing, "v1.ProposalPartAnswered", &yes, &log(&yes)).unwrap();
 }
 
 /// Each field that the form adds, changed alone, is refused in words that
@@ -121,7 +121,7 @@ fn an_act_whose_field_was_changed() {
         let mut act = yes.clone();
         *act.pointer_mut(field).unwrap() = to;
         assert_ne!(signed_bytes(&act), signed_bytes(&yes), "{field}");
-        check(&standing, "v5.ProposalPartAnswered", &act, &log(&yes)).unwrap_err()
+        check(&standing, "v1.ProposalPartAnswered", &act, &log(&yes)).unwrap_err()
     };
     for (field, to, words) in [
         (
@@ -166,7 +166,7 @@ fn a_yes_after_a_change() {
             "number": next,
             "change": {"act": "points", "unit": "554bbe2532433dc4b4c79ab0d4fa6780", "points": 5},
         });
-        Act::from_event("v5.ProposalChanged", args).unwrap()
+        Act::from_event("v1.ProposalChanged", args).unwrap()
     };
     let refusal = judge(&mut standing.clone(), &change(&standing, json!("0"))).unwrap_err();
     assert_eq!(refusal.rule, Rule::ProposalChangedSince);
@@ -174,73 +174,22 @@ fn a_yes_after_a_change() {
     let taken = change(&standing, hash);
     judge(&mut standing, &taken).unwrap();
     let held = standing.clone();
-    let act = Act::from_event("v5.ProposalPartAnswered", yes).unwrap();
+    let act = Act::from_event("v1.ProposalPartAnswered", yes).unwrap();
     let refusal = judge(&mut standing, &act).unwrap_err();
     assert_eq!(refusal.rule, Rule::ProposalChangedSince);
     assert!(refusal.words.contains("read it again"), "{}", refusal.words);
     assert_eq!(standing, held);
 }
 
-/// The five older events, which name no hash, leave the plan that the events
-/// that Rollway writes leave.
+/// An act on a proposal that lacks a hash, or how far its maker had read, is
+/// no act that the rules read.
 #[test]
-fn an_old_stores_events() {
-    let published = published();
-    let steps = published["steps"].as_array().unwrap();
-    let bolt = &steps[0]["args"]["bolts"][0]["bolt"];
-    let owner = json!({
-        "bolt": bolt, "repository": "acme/site", "owner": "mbr-ada", "from": "intent",
-        "intent": "a-shop-exports-its-orders@6b0d2f4a8c1e",
-    });
-    let left = json!({"bolt": bolt, "repository": "acme/site", "member": "mbr-ada"});
-    let story = |changed: &str, answered: &str, set: &str, removed: &str| {
-        let mut change = steps[2]["args"].clone();
-        let mut yes = steps[3]["args"].clone();
-        if changed.starts_with("v1") {
-            for args in [&mut change, &mut yes] {
-                args.as_object_mut().unwrap().remove("proposal_hash");
-                args.as_object_mut().unwrap().remove("part_hash");
-            }
-        }
-        with(
-            Standing::default(),
-            &[
-                steps[0].clone(),
-                steps[1].clone(),
-                json!({"name": set, "args": owner}),
-                json!({"name": changed, "args": change}),
-                json!({"name": answered, "args": yes}),
-                json!({"name": removed, "args": left}),
-            ],
-        )
-    };
-    assert_eq!(
-        story(
-            "v1.ProposalChanged",
-            "v5.PartAnswered",
-            "v4.BoltOwned",
-            "v5.BoltUnowned"
-        ),
-        story(
-            "v5.ProposalChanged",
-            "v5.ProposalPartAnswered",
-            "v5.BoltOwnerSet",
-            "v5.BoltOwnerRemoved"
-        ),
-    );
-    let whole = |name: &str, hash: Option<String>| {
-        let mut yes = steps[3]["args"].clone();
-        let fields = yes.as_object_mut().unwrap();
-        fields.remove("part_hash");
-        fields.remove("proposal_hash");
-        fields.insert("changes".to_owned(), json!(0));
-        fields.extend(hash.map(|hash| ("proposal_hash".to_owned(), json!(hash))));
-        let made = with(Standing::default(), &steps[..1]);
-        with(made, &[json!({"name": name, "args": yes})])
-    };
-    let as_made = steps[2]["args"]["proposal_hash"].as_str().unwrap();
-    assert_eq!(
-        whole("v1.ProposalAnswered", None),
-        whole("v5.ProposalAnswered", Some(as_made.to_owned()))
-    );
+fn an_act_that_lacks_a_field_of_its_form() {
+    let (standing, yes) = before_the_yes();
+    for field in ["proposal_hash", "part_hash", "read_up_to"] {
+        let mut act = yes.clone();
+        act.as_object_mut().unwrap().remove(field);
+        let why = check(&standing, "v1.ProposalPartAnswered", &act, &log(&yes)).unwrap_err();
+        assert!(why.contains(&format!("missing field `{field}`")), "{why}");
+    }
 }

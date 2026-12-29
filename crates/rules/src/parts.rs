@@ -296,9 +296,8 @@ pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
 /// A member's answer to one part of a waiting proposal, in place of the
 /// part's answer before it. A yes and a drop are held to the proposal and to
 /// the part by the hashes that they name, and must have read the proposal's
-/// newest parts set, send back and drop. A send back that names its part by
-/// its hash is held to nothing of the proposal, and counts where the proposal
-/// has no such part.
+/// newest parts set, send back and drop. A send back is held to nothing of
+/// the proposal, and counts where the proposal has no such part.
 ///
 /// A send back takes away each yes, whoever gave it and whichever part it is
 /// for: a yes that was taken back never stands again. A drop takes away each
@@ -325,8 +324,12 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
     let changes = if counts_always {
         proposal.last_change()
     } else {
-        let named = answer.proposal_hash.as_deref();
-        unchanged(standing, proposal, named, Some(answer.changes))?;
+        unchanged(
+            standing,
+            proposal,
+            &answer.proposal_hash,
+            Some(answer.changes),
+        )?;
         has_read_each_no(proposal, answer)?;
         answer.changes
     };
@@ -354,9 +357,9 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             ),
         ));
     }
-    let named = answer.part_hash.as_deref();
     if !counts_always {
-        part_unchanged(standing, &answer.proposal, answer.owner.as_deref(), named)?;
+        let owner = answer.owner.as_deref();
+        part_unchanged(standing, &answer.proposal, owner, &answer.part_hash)?;
     }
     let units = part.map_or(&[][..], |part| &part.units);
     match answer.answer {
@@ -379,13 +382,11 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             }
         }
     }
-    let read = named.map(str::to_owned);
-    let read = read.or_else(|| part.map(|part| hash_of(&proposal.proposal, part)));
     let taken = PartAnswer {
         owner: answer.owner.clone(),
         answer: answer.answer,
         changes,
-        part_hash: read.unwrap_or_default(),
+        part_hash: answer.part_hash.clone(),
     };
     let is_dropped = |unit: &ProposedUnit| units.iter().any(|dropped| dropped.id == unit.id);
     let stays_at_a_drop = |yes: &PartAnswer| {

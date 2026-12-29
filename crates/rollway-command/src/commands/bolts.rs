@@ -7,8 +7,8 @@
 //! say ([`rollway_rules::due`], [`rollway_rules::records`]).
 //!
 //! Rollway's store holds a bolt's end, `v1.BoltClosed`, and not its start.
-//! It holds each ask for its merge by a number, `v5.BoltMergeRequested`, and
-//! the cancel of one, `v5.BoltMergeCancelRequested`, each before flume or the
+//! It holds each ask for its merge by a number, `v1.BoltMergeRequested`, and
+//! the cancel of one, `v1.BoltMergeCancelRequested`, each before flume or the
 //! merge queue is asked. Where the merge stands is flume's to say, so a pass
 //! that stops at any point asks for nothing twice. The number of an ask is
 //! the one past the newest that flume's store holds for the bolt's launch, or
@@ -29,7 +29,7 @@ use weir_resident::children::Run;
 use super::follow::{changes, quoted, waits, Change, Followed, Told, What};
 use super::run::{words_of, Clones};
 use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
-use crate::events::{v5, Event};
+use crate::events::{v1, Event};
 use crate::flume::{self, Launch, MergeRequest, Place, Queued};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Reading, Runs};
@@ -230,7 +230,7 @@ pub(super) fn next_ask(
         head: Some(head.to_owned()),
         is_canceled: false,
     };
-    let name = v5::BoltMergeRequested::NAME;
+    let name = v1::BoltMergeRequested::NAME;
     let event = of_ask(name, of, numbered, next.number, at, json!({ "head": head }))?;
     Ok(Some((next, event)))
 }
@@ -257,7 +257,7 @@ pub(super) fn cancel_of(
         head: ask.and_then(|ask| ask.head.clone()),
         is_canceled: true,
     };
-    let name = v5::BoltMergeCancelRequested::NAME;
+    let name = v1::BoltMergeCancelRequested::NAME;
     let event = of_ask(name, of, numbered, canceled.number, at, json!({}))?;
     Ok(Some((canceled, event)))
 }

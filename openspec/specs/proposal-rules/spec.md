@@ -360,7 +360,7 @@ A part's yes or drop that reads change K SHALL change the plan where each part o
 
 ### Requirement: An answer or a change that names an older proposal is refused
 
-A `v5.ProposalAnswered`, a `v5.ProposalPartAnswered` and a `v5.ProposalChanged` each name the proposal by its hash as their maker read it, and a part's answer the part by its own. The rules SHALL refuse one whose hash is not that of the proposal, or of the part, as it stands, under the rule that a proposal changed since, and SHALL say so, but for a part's send back. An older event names no hash, and the rules SHALL judge it by the change that it reads.
+A `v1.ProposalAnswered`, a `v1.ProposalPartAnswered` and a `v1.ProposalChanged` each name the proposal by its hash as their maker read it, and a part's answer the part by its own. The rules SHALL refuse one whose hash is not that of the proposal, or of the part, as it stands, under the rule that a proposal changed since, and SHALL say so, but for a part's send back. An event of one of these names that lacks a hash SHALL be refused as one that the rules cannot read, naming the field.
 
 #### Scenario: A yes after a change
 
@@ -369,7 +369,7 @@ A `v5.ProposalAnswered`, a `v5.ProposalPartAnswered` and a `v5.ProposalChanged` 
 
 ### Requirement: A yes and a drop have read each parts set and each no before them
 
-The rules SHALL keep, for each proposal, the number in the store's order of its newest parts set, part's send back or part's drop that they took, whether or not that one still stands. They SHALL refuse a part's yes or drop whose `read_up_to` names a lower number, under the rule that a proposal changed since. Another member's yes SHALL refuse none. The rules SHALL judge an event with no `read_up_to` without this.
+The rules SHALL keep, for each proposal, the number in the store's order of its newest parts set, part's send back or part's drop that they took, whether or not that one still stands. They SHALL refuse a part's yes or drop whose `read_up_to` names a lower number, under the rule that a proposal changed since. Another member's yes SHALL refuse none.
 
 #### Scenario: A yes that a send back overtook
 
@@ -425,7 +425,7 @@ The plan change SHALL leave out each unit that is in a dropped part: it SHALL ma
 
 ### Requirement: A whole answer is refused on a proposal with parts
 
-The rules SHALL refuse a whole answer, `v5.ProposalAnswered` or the older `v1.ProposalAnswered`, to a proposal that holds a parts set or a part's answer, under the rule that a proposal has parts. They SHALL judge a whole answer to any other proposal as before.
+The rules SHALL refuse a whole answer, `v1.ProposalAnswered`, to a proposal that holds a parts set or a part's answer, under the rule that a proposal has parts. They SHALL judge a whole answer to any other proposal as before.
 
 #### Scenario: A whole yes of a proposal with parts
 

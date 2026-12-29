@@ -55,14 +55,14 @@ use weir_resident::check;
 use weir_resident::health::{CaughtUp, SyncHealth};
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
-use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
+use super::acts::{Acts, PART_ANSWER, WHOLE_ANSWER};
 use super::cloud::{self, Wait, USUALLY_IN};
 use super::open::{self, Accounts, Build, Folders};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use super::{fields, query, spoken, STORE};
+use super::{fields, query, spoken, SPOKEN, STORE};
 use crate::background::Folder;
 use crate::commands::{moment, now};
-use crate::events::{v1, v2, v3, v5, Event};
+use crate::events::{v1, Event};
 use crate::heads;
 use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
 use crate::not_judged;
@@ -98,11 +98,11 @@ const OPENINGS: usize = 3;
 /// look again.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
 
-/// The names of a unit's merge, by their generated types, which
-/// [`Reading::landed`] selects. A test holds them to the names that the
+/// The name of a unit's merge, by its generated type, which
+/// [`Reading::landed`] selects. A test holds it to the names that the
 /// rules read as a unit's merge
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME];
+pub(crate) const MERGE: &str = v1::UnitMerged::NAME;
 
 /// The names of the unit runs that carry the number of the record of
 /// flume's store that each was read from, by their generated types, each of
@@ -110,25 +110,25 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 /// a run of a unit. A test holds them to the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const RUNS: [&str; 4] = [
-    v2::UnitStarted::NAME,
-    v2::UnitMerged::NAME,
-    v2::UnitDropped::NAME,
-    v5::WorkAttemptFinished::NAME,
+    v1::UnitStarted::NAME,
+    v1::UnitMerged::NAME,
+    v1::UnitDropped::NAME,
+    v1::WorkAttemptFinished::NAME,
 ];
 
 /// The names of the ask for a bolt's merge and of its cancel, by their
 /// generated types.
 const MERGE_ASKS: [&str; 2] = [
-    v5::BoltMergeRequested::NAME,
-    v5::BoltMergeCancelRequested::NAME,
+    v1::BoltMergeRequested::NAME,
+    v1::BoltMergeCancelRequested::NAME,
 ];
 
 /// The names of the events that a write commits as they are, since they are
 /// no acts: [`MERGE_ASKS`], and which repositories a planning run planned.
 const NO_ACTS: [&str; 3] = [
-    v5::BoltMergeRequested::NAME,
-    v5::BoltMergeCancelRequested::NAME,
-    v3::RepositoriesPlanned::NAME,
+    v1::BoltMergeRequested::NAME,
+    v1::BoltMergeCancelRequested::NAME,
+    v1::RepositoriesPlanned::NAME,
 ];
 
 /// The newest ask for a bolt's merge that the store holds.
@@ -198,7 +198,7 @@ pub struct MergedBolt {
     pub at: String,
 }
 
-/// Where a unit merged, as its `v1.UnitMerged` or `v2.UnitMerged` gives it.
+/// Where a unit merged, as its `v1.UnitMerged` gives it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct MergedUnit {
     pub unit: String,
@@ -493,6 +493,30 @@ impl Holding {
         self.tasks.close();
         self.tasks.wait().await;
     }
+
+    /// That Rollway reads each event of the store, whose copy went on
+    /// `behind` where it did not catch up; or what a person does where one is
+    /// of a form that this build does not read, so that no command shows or
+    /// writes a part of a plan. LiveStore shuts the store at an event of a
+    /// name that this build knows in another form, and passes over one of a
+    /// name that it does not know. An unknown name of a version that Rollway
+    /// speaks stops nothing.
+    fn reads(&self, drive: &DriveId, behind: Option<&Behind>) -> Result<(), String> {
+        let folder = self.store.folder();
+        if let Some(closed) = self.store.closed() {
+            return Err(open::told(closed.to_string(), folder));
+        }
+        if let Some(behind) = behind {
+            let told = open::told(behind.why.clone(), folder);
+            if told != behind.why {
+                return Err(told);
+            }
+        }
+        match self.reading(drive).of_another_version()? {
+            Some(event) => Err(open::start_over(&event, folder)),
+            None => Ok(()),
+        }
+    }
 }
 
 /// The open store as a command's one read reads it: the standing, the
@@ -768,6 +792,19 @@ impl Reading<'_> {
         Ok(count.unwrap_or_default())
     }
 
+    /// The name of the log's first event of a version that Rollway does not
+    /// speak, or none.
+    fn of_another_version(&self) -> Result<Option<String>, String> {
+        let spoken = SPOKEN.iter().map(|version| format!("'v{version}.*'"));
+        let spoken: Vec<String> = spoken.map(|name| format!("name NOT GLOB {name}")).collect();
+        let rows = self.log(&format!(
+            "SELECT name FROM eventlog WHERE {} ORDER BY seqNumGlobal LIMIT 1",
+            spoken.join(" AND ")
+        ))?;
+        let name = rows.first().and_then(|row| row["name"].as_str());
+        Ok(name.map(str::to_owned))
+    }
+
     /// The rows that `sql` reads from the store's log.
     fn log(&self, sql: &str) -> Result<Vec<Map<String, Value>>, String> {
         let id = self.store.id();
@@ -780,13 +817,13 @@ impl Reading<'_> {
     /// answer that approves, of a proposal or of a part, approval of a bolt,
     /// or answer to work that came back, each of which a run goes on from.
     pub fn newest_yes(&self) -> Result<i64, String> {
-        let answers = [WHOLE_ANSWERS, PART_ANSWERS].concat().join("', '");
+        let answers = [WHOLE_ANSWER, PART_ANSWER].join("', '");
         let rows = self.log(&format!(
             "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name IN ('{}', '{}', '{}') \
              OR (name IN ('{answers}') AND json_extract(argsJson, '$.answer') = 'approved')",
-            v2::BoltApproved::NAME,
-            v5::WorkRetryRequested::NAME,
-            v5::WorkRemoved::NAME
+            v1::BoltApproved::NAME,
+            v1::WorkRetryRequested::NAME,
+            v1::WorkRemoved::NAME
         ))?;
         let newest = rows.first().and_then(|row| row["newest"].as_i64());
         Ok(newest.unwrap_or_default())
@@ -820,9 +857,8 @@ impl Reading<'_> {
     }
 
     /// The unit of `units` that landed last and the revision at which it
-    /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
-    /// `v2.UnitMerged`, the names of `MERGES`, of one of `units` in the
-    /// store's order that the rules took, passing over each that they
+    /// landed: the `unit` and `revision` of the last event of [`MERGE`] of one
+    /// of `units` in the store's order that the rules took, passing over each that they
     /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
         let merges = self.merged_units()?.into_iter().rev();
@@ -830,10 +866,10 @@ impl Reading<'_> {
         Ok(of.next().map(|merge| (merge.unit, merge.revision)))
     }
 
-    /// Each unit that merged, the newest last: each event of [`MERGES`] that
+    /// Each unit that merged, the newest last: each event of [`MERGE`] that
     /// the rules took and that names its unit and its revision.
     pub fn merged_units(&self) -> Result<Vec<MergedUnit>, String> {
-        let merges = self.taken(&MERGES)?.into_iter();
+        let merges = self.taken(&[MERGE])?.into_iter();
         Ok(merges
             .filter_map(|(_, args)| serde_json::from_value(args).ok())
             .collect())
@@ -913,9 +949,9 @@ impl Reading<'_> {
 
     /// The newest entry of Boom's store to which a planning run planned every
     /// due rule of `repository`: the greatest `boom_point` of the store's
-    /// `v3.RepositoriesPlanned` that name it, or none.
+    /// `v1.RepositoriesPlanned` that name it, or none.
     pub fn planned_to(&self, repository: &str) -> Result<Option<u64>, String> {
-        let written = self.store.events(&[v3::RepositoriesPlanned::NAME]);
+        let written = self.store.events(&[v1::RepositoriesPlanned::NAME]);
         let written = written.map_err(|error| error.to_string())?;
         let named = written.iter().filter(|event| {
             let named = event.args["repositories"].as_array();
@@ -948,7 +984,7 @@ impl Reading<'_> {
             let ask = MergeAsk {
                 number,
                 head: head.or_else(|| held?.head.clone()),
-                is_canceled: event.name == v5::BoltMergeCancelRequested::NAME
+                is_canceled: event.name == v1::BoltMergeCancelRequested::NAME
                     || held.is_some_and(|held| held.is_canceled),
             };
             asks.insert(bolt.to_owned(), ask);
@@ -1304,13 +1340,21 @@ impl DriveStore {
     /// Whether the store is on this host already, or the cloud holds it, so
     /// that a read of it makes no store of a drive that has none.
     pub fn is_there(&self) -> bool {
-        let is_made = self.folders.as_ref().is_ok_and(|folders| {
-            let tools = [&folders.data, &folders.state];
-            tools
-                .iter()
-                .any(|tools| open::folder(tools, &self.drive).exists())
-        });
+        let folders = self.folders.as_ref();
+        let is_made = folders.is_ok_and(|folders| self.folder_of(folders).exists());
         is_made || self.syncing().is_some()
+    }
+
+    /// The store's folder in the one of `folders` that holds it, else in the
+    /// data folder.
+    fn folder_of(&self, folders: &Folders) -> PathBuf {
+        let [data, state] =
+            [&folders.data, &folders.state].map(|tools| open::folder(tools, &self.drive));
+        if state.exists() && !data.exists() {
+            state
+        } else {
+            data
+        }
     }
 
     /// The store's id, `rollway_<drive>`.
@@ -1371,8 +1415,9 @@ impl DriveStore {
     /// Opens the store on the current runtime, with its build, trying
     /// again while another process holds it, for up to `held_for`, and
     /// waits for its copy to catch up with the cloud; why where it does not
-    /// open, or where it needs its source and did not catch up. Its members'
-    /// acts count by `ledger`.
+    /// open, where it holds an event that Rollway does not read, or where it
+    /// needs its source and did not catch up. Its members' acts count by
+    /// `ledger`.
     async fn opened_by(&self, ledger: Arc<dyn Ledger>) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
@@ -1405,7 +1450,10 @@ impl DriveStore {
                         self.held_for.as_secs()
                     ));
                 }
-                Err(error) => break Err(error.to_string()),
+                Err(error) => {
+                    let folder = self.folder_of(&folders);
+                    break Err(open::told(error.to_string(), &folder));
+                }
                 Ok(store) => break Ok(store),
             }
         };
@@ -1418,12 +1466,18 @@ impl DriveStore {
                     tasks,
                     stop,
                 };
-                match self.behind().filter(|_| self.needs_source) {
-                    Some(behind) => {
+                let behind = self.behind();
+                let read = holding.reads(&self.drive, behind.as_ref());
+                let read = match behind.filter(|_| self.needs_source) {
+                    Some(behind) => read.and(Err(behind.why)),
+                    None => read,
+                };
+                match read {
+                    Ok(()) => Ok(holding),
+                    Err(why) => {
                         holding.shut().await;
-                        Err(behind.why)
+                        Err(why)
                     }
-                    None => Ok(holding),
                 }
             }
             Err(why) => {
@@ -1651,6 +1705,7 @@ fn waiting(store: &OpenStore) -> usize {
 #[cfg(test)]
 mod tests {
     use rollway_rules::Rule;
+    use serde::{Deserialize, Serialize};
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
 
@@ -1662,7 +1717,7 @@ mod tests {
     };
     use crate::store::open::Build;
     use crate::store::tables::tests::{
-        bolt_owned, client_of, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY,
+        as_made, bolt_owned, client_of, id, logged, proposal_made, unit, AT, CLAIM, PLACE, ROLLWAY,
         SIGNATURE,
     };
     use crate::store::tables::Reason;
@@ -1855,7 +1910,7 @@ mod tests {
         });
     }
 
-    /// The `v5.BoltOwnerSet` of the bolt of the proposal `n`, under
+    /// The `v1.BoltOwnerSet` of the bolt of the proposal `n`, under
     /// `repository`, owned by `mbr-ada` as the drive's member.
     fn owner(n: u8, repository: &str) -> Event {
         let bolt = id(0xb0 + n);
@@ -1868,7 +1923,7 @@ mod tests {
             AT,
         );
         args["repository"] = json!(repository);
-        Event::read("v5.BoltOwnerSet", args).unwrap()
+        Event::read("v1.BoltOwnerSet", args).unwrap()
     }
 
     /// A write of a proposal that makes a bolt, then that bolt's owner set
@@ -1899,7 +1954,7 @@ mod tests {
 
     /// A write of a proposal that makes a bolt, then that bolt's owner, to
     /// an empty store: the store holds the `v1.ProposalMade` and then the
-    /// `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the
+    /// `v1.BoltOwnerSet`, and its tables hold the proposal waiting and the
     /// bolt's owner.
     #[test]
     fn a_proposal_and_its_bolts_owner_in_one_write() {
@@ -1909,7 +1964,7 @@ mod tests {
             store.write_all(&write).await.unwrap();
             assert_eq!(
                 names(&kit, &local()).await,
-                ["v1.ProposalMade", "v5.BoltOwnerSet"]
+                ["v1.ProposalMade", "v1.BoltOwnerSet"]
             );
             let (standing, passed) = store.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1, "{standing:?}");
@@ -1946,7 +2001,7 @@ mod tests {
                 "signature": null,
                 "at": AT,
             });
-            let changed = Event::read("v1.ProposalChanged", change).unwrap();
+            let changed = filled(&store, "v1.ProposalChanged", change).await;
             store.write(&changed).await.unwrap();
             let answer = json!({
                 "proposal": made,
@@ -1957,7 +2012,8 @@ mod tests {
                 "signature": SIGNATURE,
                 "at": AT,
             });
-            let answered = Event::read("v1.ProposalAnswered", answer.clone()).unwrap();
+            let answered = filled(&store, "v1.ProposalAnswered", answer).await;
+            let answer = answered.args();
             store.write(&answered).await.unwrap();
 
             let (count, columns, logged, none) = store
@@ -2085,6 +2141,99 @@ mod tests {
             drop(holder);
             assert_eq!(names(&kit, &local()).await, Vec::<String>::new());
         });
+    }
+
+    /// A part's answer as an earlier Rollway wrote it, under a name that no
+    /// event has now.
+    #[derive(livestore_schema::Event, Deserialize, Serialize, Clone, Debug)]
+    #[event(name = "v5.PartAnswered")]
+    struct OlderAnswer {
+        proposal: String,
+    }
+
+    /// A unit's start as an earlier Rollway wrote it, under a name that
+    /// stands, with no number.
+    #[derive(livestore_schema::Event, Deserialize, Serialize, Clone, Debug)]
+    #[event(name = "v1.UnitStarted")]
+    struct OlderStart {
+        unit: String,
+    }
+
+    fn takes_any(name: &str) -> Result<weir_instance::Checker, weir_instance::Refused> {
+        const ANY: &str = r#"{"type": "object"}"#;
+        let versions = [(1, "UnitStarted"), (5, "PartAnswered")].map(|(number, event)| {
+            let files: &'static [(&str, &str)] = Box::leak(Box::new([(event, ANY)]));
+            weir_instance::Version {
+                number,
+                shared: None,
+                files,
+            }
+        });
+        weir_instance::checker(&versions, name)
+    }
+
+    /// The store that an earlier Rollway left with `older`, the event `name`:
+    /// each read and each write is refused in one sentence that says what to
+    /// do, and the store keeps its log. Once its folder is moved, the plan
+    /// starts over empty and takes a write.
+    fn an_older_store_says_how_to_start_over<E>(older: E, name: &'static str)
+    where
+        E: livestore_schema::Event,
+    {
+        kit::run(Setup::default(), move |kit| async move {
+            let opening = weir_resident::store::Opening::new(
+                &folders(&kit),
+                crate::store::STORE,
+                "local",
+                livestore_schema::Schema::builder().materialize::<E, _>(|_, _| Ok(Vec::new())),
+                weir_resident::check::Spoken {
+                    names: &["v1.UnitStarted", "v5.PartAnswered"],
+                    checker: takes_any,
+                    makers: &[],
+                },
+                build(),
+            );
+            let (tasks, stop) = (kit.tasks().tracker(), kit.tasks().token().child_token());
+            let left = weir_resident::store::open(opening, tasks, stop).await;
+            let left = left.unwrap_or_else(|error| panic!("the store did not open: {error}"));
+            left.commit(vec![older.into()]).await.unwrap();
+            left.shut().await.unwrap();
+            drop(left);
+
+            let folder = open::folder(kit.data(), &local());
+            let says = format!(
+                "the store at {} holds `{name}` in a form that this Rollway does not read: \
+                 where an earlier Rollway wrote it, start over with an empty plan by moving \
+                 that folder to another place, which keeps it as your copy, or, where the cloud \
+                 keeps the drive, by making a new drive; where a newer one wrote it, update \
+                 Rollway",
+                folder.display()
+            );
+            let store = local_store(&kit);
+            for _ in 0..2 {
+                assert_eq!(store.read().await.unwrap_err(), says);
+                match store.write(&proposal(1, ROLLWAY)).await {
+                    Err(WriteError::Failed(why)) => assert_eq!(why, says),
+                    other => panic!("the write answered {other:?}"),
+                }
+            }
+
+            std::fs::rename(&folder, kit.data().join("kept")).unwrap();
+            assert_eq!(store.read().await.unwrap().0, Standing::default());
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+        });
+    }
+
+    #[test]
+    fn a_store_with_an_event_of_an_older_name() {
+        let proposal = id(0xa1);
+        an_older_store_says_how_to_start_over(OlderAnswer { proposal }, "v5.PartAnswered");
+    }
+
+    #[test]
+    fn a_store_with_an_event_of_an_older_form() {
+        let unit = id(0xc1);
+        an_older_store_says_how_to_start_over(OlderStart { unit }, "v1.UnitStarted");
     }
 
     /// An act written to a drive that an account's `host.toml` names with
@@ -2247,9 +2396,16 @@ mod tests {
         });
     }
 
-    /// The position is 0 over an empty log and over a log of version 1's
-    /// runs, which carry no number, and the greatest number over a log of
-    /// version 2's, whatever their order. A run that the rules passed over
+    /// The event `name` with `args`, filled by [`as_made`] at the head of
+    /// `store`.
+    async fn filled(store: &DriveStore, name: &str, args: Value) -> Event {
+        let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.count()?));
+        let (standing, count) = store.reading(read).await.unwrap();
+        Event::read(name, as_made(&standing, count, name, args)).unwrap()
+    }
+
+    /// The position is 0 over a log of no run, and the greatest number over a
+    /// log of runs, whatever their order. A run that the rules passed over
     /// moves nothing, whatever its number, and nor does the end of a bolt's
     /// launch, which they take.
     #[test]
@@ -2273,7 +2429,7 @@ mod tests {
                     "signature": SIGNATURE,
                     "at": AT,
                 });
-                let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+                let yes = filled(&store, "v1.ProposalAnswered", yes).await;
                 store.write(&yes).await.unwrap();
             }
             let commit = |name: &'static str, unit: u8, mut args: Value| {
@@ -2288,41 +2444,29 @@ mod tests {
                 }
             };
             let revision = "a".repeat(40);
-            commit(
-                "v1.UnitStarted",
-                0xc1,
-                json!({"place": PLACE, "branch": "bolt/b"}),
-            )
-            .await;
-            commit(
-                "v1.UnitMerged",
-                0xc1,
-                json!({"branch": "bolt/b", "revision": revision}),
-            )
-            .await;
             assert_eq!(position().await, Ok(0));
             commit(
-                "v2.UnitStarted",
+                "v1.UnitStarted",
                 0xc2,
                 json!({"place": PLACE, "branch": "bolt/b", "seq": 20}),
             )
             .await;
             assert_eq!(position().await, Ok(20));
             commit(
-                "v2.UnitMerged",
+                "v1.UnitMerged",
                 0xc2,
                 json!({"branch": "bolt/b", "revision": revision, "seq": 131}),
             )
             .await;
             commit(
-                "v2.UnitStarted",
+                "v1.UnitStarted",
                 0xc3,
                 json!({"place": PLACE, "branch": "bolt/c", "seq": 44}),
             )
             .await;
             assert_eq!(position().await, Ok(131));
             commit(
-                "v2.UnitMerged",
+                "v1.UnitMerged",
                 0xcf,
                 json!({"branch": "bolt/b", "revision": revision, "seq": 9_007_199_254_740_991_i64}),
             )
@@ -2340,7 +2484,7 @@ mod tests {
                 "seq": 9_007_199_254_740_991_i64,
                 "at": AT,
             });
-            let end = Event::read("v5.WorkAttemptFinished", end).unwrap();
+            let end = Event::read("v1.WorkAttemptFinished", end).unwrap();
             let (_, before) = store.read().await.unwrap();
             store.write(&end).await.unwrap();
             let (_, passed) = store.read().await.unwrap();
@@ -2383,9 +2527,11 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let store = local_store(&kit);
             let write = |name: &'static str, args: Value| {
-                let event = Event::read(name, args).unwrap();
                 let store = store.clone();
-                async move { store.write(&event).await.unwrap() }
+                async move {
+                    let event = filled(&store, name, args).await;
+                    store.write(&event).await.unwrap();
+                }
             };
             let answered = |at: &str| {
                 json!({
@@ -2401,7 +2547,7 @@ mod tests {
             store.write(&proposal(1, ROLLWAY)).await.unwrap();
             write("v1.ProposalAnswered", answered("2026-12-12T10:00:00Z")).await;
             let again = answered("2026-12-19T10:00:00Z");
-            let again = Event::read("v1.ProposalAnswered", again).unwrap();
+            let again = filled(&store, "v1.ProposalAnswered", again).await;
             let copy = held(&kit, &local()).await;
             copy.commit(vec![again.input().unwrap()]).await.unwrap();
             copy.shut().await.unwrap();
@@ -2427,7 +2573,7 @@ mod tests {
             }
             write("v1.ProposalMade", parted).await;
             write(
-                "v5.ProposalPartsSet",
+                "v1.ProposalPartsSet",
                 json!({
                     "proposal": id(0xa2),
                     "change": 0,
@@ -2444,7 +2590,7 @@ mod tests {
                 ("mbr-sam", 0xc3, "2026-12-15T10:00:00Z"),
             ] {
                 write(
-                    "v5.PartAnswered",
+                    "v1.ProposalPartAnswered",
                     json!({
                         "proposal": id(0xa2),
                         "owner": owner,
@@ -2473,7 +2619,7 @@ mod tests {
             );
 
             write(
-                "v2.UnitStarted",
+                "v1.UnitStarted",
                 json!({"unit": id(0xc1), "place": PLACE, "branch": "bolt/one", "at": AT, "seq": 3}),
             )
             .await;

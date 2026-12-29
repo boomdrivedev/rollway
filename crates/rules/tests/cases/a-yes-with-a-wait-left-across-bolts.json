@@ -108,7 +108,16 @@
   "act": {
     "name": "v1.ProposalAnswered",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalAnswered",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "936d3397bda8631b8ebdd4a69acd519ffd86166d3a7107670e7ece7b3c3de817",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "answer": "approved",
       "changes": 1,
       "units": [

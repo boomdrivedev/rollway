@@ -529,12 +529,12 @@ mod tests {
             let start = json!({
                 "unit": first, "place": PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
             });
-            write(&host, "v2.UnitStarted", start).await;
+            write(&host, "v1.UnitStarted", start).await;
             let merge = json!({
                 "unit": first, "revision": "b".repeat(40), "branch": "bolt/the-bolt",
                 "at": AT, "seq": 21,
             });
-            write(&host, "v2.UnitMerged", merge).await;
+            write(&host, "v1.UnitMerged", merge).await;
 
             let unit = show(&mut host, Some("second"), false).await.unwrap();
             assert_eq!(unit.json["unit"]["id"], json!(second));

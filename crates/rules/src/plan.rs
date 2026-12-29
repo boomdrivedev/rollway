@@ -166,7 +166,7 @@ pub enum BoltState {
     Dropped,
 }
 
-/// A unit of the plan: version 1's `unit`, with where it stands.
+/// A unit of the plan: the store's `unit`, with where it stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     pub id: String,
@@ -196,7 +196,7 @@ pub enum UnitState {
     Dropped,
 }
 
-/// A unit as an act gives it, new to the plan: version 1's `unit`.
+/// A unit as an act gives it, new to the plan: the store's `unit`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewUnit {
     pub id: String,

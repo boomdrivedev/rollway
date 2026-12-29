@@ -2917,9 +2917,9 @@ mod tests {
                 assert_eq!(
                     asks(&kit).await,
                     [
-                        "v5.BoltMergeRequested",
-                        "v5.BoltMergeCancelRequested",
-                        "v5.BoltMergeRequested",
+                        "v1.BoltMergeRequested",
+                        "v1.BoltMergeCancelRequested",
+                        "v1.BoltMergeRequested",
                     ]
                 );
             });
@@ -3260,7 +3260,7 @@ mod tests {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": support::PLACE, "at": support::AT});
-            support::write(&host, "v2.BoltPolicySet", policy).await;
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
             let (_, outcome) = followed(&mut host).await;
@@ -3281,12 +3281,12 @@ mod tests {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": support::PLACE, "at": support::AT});
-            support::write(&host, "v2.BoltPolicySet", policy).await;
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             let yes = json!({
                 "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
             });
             let yes = support::signed_by(&support::a_key(), yes);
-            support::write(&host, "v2.BoltApproved", yes).await;
+            support::write(&host, "v1.BoltApproved", yes).await;
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
             let words = left(followed(&mut host).await.1);

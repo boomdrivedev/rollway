@@ -172,7 +172,7 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
 
 test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
   const { standing, act } = read("the-first-of-two-yeses.json");
-  expect(act.name).toBe("v5.PartAnswered");
+  expect(act.name).toBe("v1.ProposalPartAnswered");
   const [proposal] = standing.proposals;
   expect(proposal.parts.at(-1).parts.map((part) => part.owner)).toHaveLength(2);
   const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
@@ -213,7 +213,7 @@ test("the module makes the published yes, gives the bytes that its member signs,
   const checked = (args) =>
     rules.check_act(
       JSON.stringify(standing),
-      JSON.stringify({ name: "v5.ProposalPartAnswered", args }),
+      JSON.stringify({ name: "v1.ProposalPartAnswered", args }),
       JSON.stringify({ drive, before: read_up_to.number, head: read_up_to.head, signers_last_act }),
     );
   expect(JSON.parse(checked(yes)).signed).toBe(made.signed);
@@ -244,17 +244,19 @@ test("the module says what a plan changes alike before its yes and after it, and
     const [entry] = JSON.parse(rules.proposed(JSON.stringify(read), JSON.stringify(replaced)));
     return { bolts: entry.bolt_changes, units: entry.unit_changes };
   };
-  const yes = {
-    name: "v1.ProposalAnswered",
-    args: {
-      proposal,
-      answer: "approved",
-      changes: 0,
-      units: units
-        .filter((unit) => unit.does !== "drop")
-        .map((unit) => ({ unit: unit.id, claims: unit.claims })),
-    },
+  const own = {
+    proposal,
+    answer: "approved",
+    changes: 0,
+    units: units
+      .filter((unit) => unit.does !== "drop")
+      .map((unit) => ({ unit: unit.id, claims: unit.claims })),
   };
+  const read_up_to = { number: 0, head: "0".repeat(64) };
+  const maker = { drive: "local", read_up_to, signers_last_act: null };
+  const texts = [standing, own, maker].map((value) => JSON.stringify(value));
+  const { args } = JSON.parse(rules.made_act(texts[0], "ProposalAnswered", texts[1], texts[2]));
+  const yes = { name: "v1.ProposalAnswered", args };
   const { taken } = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(yes)));
   const before = changesOf(standing);
   expect(before.bolts[0].more_points).toBe(4);

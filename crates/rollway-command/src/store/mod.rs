@@ -26,40 +26,28 @@ use serde_json::Value;
 use weir_resident::check::{Fields, Spoken};
 use weir_resident::store::OpenStore;
 
-use crate::events::{self, v1, v2, v3, v4, v5};
+use crate::events::{self, v1};
 
 /// The store's name: a drive's store is `rollway_<drive>`.
 pub const STORE: &str = "rollway";
 
-/// The versions of Rollway's store that Rollway speaks, each one of
-/// [`events::VERSIONS`] that `marks.json` of the pinned published copy
-/// marks stable: versions 1 and 2, version 3, which carries the repositories
-/// that a planning run planned, version 4, which carries a bolt's owner,
-/// and version 5, which carries a proposal's parts, each part's answer and
-/// a bolt left with no owner
-/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
-pub const SPOKEN: &[u32] = &[1, 2, 3, 4, 5];
+/// The versions of Rollway's store that Rollway speaks: its one version
+/// (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format).
+pub const SPOKEN: &[u32] = events::VERSIONS;
 
 /// Each event that names its maker, by its generated name, with the field
 /// that names it, as the cloud names them for Rollway's store: a bolt's hold
-/// and its release, each by `by`. The cloud names no maker of version 2's
-/// and version 3's events, and a bolt's owner and each event of version 5, which Rollway
-/// writes, name none (an-event-that-names-its-maker-is-pushed-by-its-maker).
+/// and its release, each by `by`. The cloud names no maker of any other event
+/// (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltReleased::NAME, "by")];
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would
-/// refuse: the name of each event of [`SPOKEN`], the generated builder of a checker, and [`MAKERS`]
+/// refuse: the name of each event, the generated builder of a checker, and [`MAKERS`]
 /// (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
-    static NAMES: LazyLock<Vec<&str>> = LazyLock::new(|| {
-        let of = |number: &u32| format!("v{number}.");
-        let versions: Vec<String> = SPOKEN.iter().map(of).collect();
-        let is_spoken = |name: &&str| versions.iter().any(|version| name.starts_with(version));
-        events::NAMES.iter().copied().filter(is_spoken).collect()
-    });
     Spoken {
-        names: &NAMES,
+        names: events::NAMES,
         checker: events::checker,
         makers: MAKERS,
     }
@@ -69,16 +57,16 @@ pub fn spoken() -> Spoken {
 /// name and a JSON Pointer into its arguments.
 type Field = (&'static str, &'static str);
 
-/// The published schemas of the versions that Rollway holds, which
+/// The published schema of the version that Rollway holds, which
 /// [`fields`] reads.
-const SCHEMAS: [weir_instance::Version<'static>; 5] =
-    [v1::SCHEMA, v2::SCHEMA, v3::SCHEMA, v4::SCHEMA, v5::SCHEMA];
+const SCHEMAS: [weir_instance::Version<'static>; 1] = [v1::SCHEMA];
 
 /// Each definition of the schemas that is an identifier's: a signature, the
 /// id of a drive, a place, a launch or a planning object, a record of Boom, a
 /// hash, a revision or a member.
 const IDENTIFIERS: &[&str] = &[
     "act_signature",
+    "approver_signature",
     "drive",
     "entry",
     "id",
@@ -124,7 +112,7 @@ const NAME_FIELDS: &[&str] = &["branch"];
 /// computer takes neither for one. Each other text, a unit's words, a bolt's
 /// goal, a note or a reason, is refused where it holds one. No field may hold
 /// a path, since the store can sync. The fields are read once from the
-/// schemas, so an event that a version adds is among them.
+/// schema, so an event that it gains is among them.
 pub fn fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| fields_of(IDENTIFIERS, IDENTIFIER_FIELDS));
     static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| fields_of(NAMES, NAME_FIELDS));

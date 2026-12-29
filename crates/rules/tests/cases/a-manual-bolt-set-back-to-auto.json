@@ -127,7 +127,7 @@
     ]
   },
   "act": {
-    "name": "v2.BoltPolicySet",
+    "name": "v1.BoltPolicySet",
     "args": {
       "bolt": "b0000000000000000000000000000001",
       "policy": "auto",

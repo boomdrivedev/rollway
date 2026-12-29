@@ -94,7 +94,7 @@
     ]
   },
   "act": {
-    "name": "v4.BoltOwned",
+    "name": "v1.BoltOwnerSet",
     "args": {
       "bolt": "b0000000000000000000000000000001",
       "repository": "boomdrivedev/boom",

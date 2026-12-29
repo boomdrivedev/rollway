@@ -137,7 +137,16 @@
   "act": {
     "name": "v1.ProposalChanged",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalChanged",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "d122898da4e63964a96cdde6dfc7fdc789179eabb10ad482cb78a84de505851b",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "number": 2,
       "change": {
         "act": "add",

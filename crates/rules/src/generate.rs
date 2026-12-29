@@ -10,13 +10,10 @@
 //! owner with each part's answers, and the ends, retries and removals of the
 //! plan's work, so that most acts are taken. Each act is
 //! given as the store's log holds its event, `{ name, args }`, with every
-//! argument that versions 1, 2, 4 and 5 of Rollway's store require: a
-//! time, a place or a signature of a fixed armored form, a proposal's point
+//! argument that the version of Rollway's store requires: a time, a place or a signature of a fixed armored form, a proposal's point
 //! and reasons, a start's and a landing's branch and revision, a policy's
 //! setter, a unit run's `seq`, a bolt owner's branch, an answer's notes, and
-//! a leaver's ledger entry and units. A unit's run is now of version 1 and
-//! now of version 2, and an act on a proposal or a bolt's owner now of the
-//! events that Rollway writes and now of the older ones.
+//! a leaver's ledger entry and units.
 
 use livestore_schema::Event as _;
 use proptest::prelude::*;
@@ -25,10 +22,10 @@ use serde_json::{json, Map, Value};
 
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
-    FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Remove,
-    Retry, SetParts, SetPolicy, UnownBolt, Work, WorkType,
+    FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Read,
+    Remove, Retry, SetParts, SetPolicy, UnownBolt, Work, WorkType,
 };
-use crate::events::{v1, v2, v4, v5};
+use crate::events::v1;
 use crate::proposing::View;
 use crate::signed::{part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
@@ -48,7 +45,7 @@ const ON_SCALE: [u32; 5] = [1, 2, 3, 5, 8];
 pub const CLAIM: &str = "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab";
 /// The place of each act that an agent makes, as flume's store names one.
 pub const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
-/// The signature of each act that a member makes: version 1's armored form,
+/// The signature of each act that a member makes: the store's armored form,
 /// over no key.
 pub const SIGNATURE: &str =
     "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n";
@@ -282,7 +279,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         }),
         16 => own_bolt(standing, seed),
         17 => set_parts(standing, seed),
-        18 | 20 => answer_part(standing, seed),
+        18 | 20 => answer_part(standing, seed, fresh),
         21 | 24 => finish_try(standing, seed),
         22 => retry(standing, seed),
         23 => remove(standing, seed),
@@ -402,6 +399,28 @@ fn remove(standing: &Standing, seed: &Seed) -> Act {
     })
 }
 
+/// The hash that names nothing.
+fn no_hash() -> String {
+    "0".repeat(64)
+}
+
+/// The hash by which an act of `seed` names the proposal `proposal`: now and
+/// then that of another, as where it changed since the act's maker read it.
+fn hash_by(standing: &Standing, seed: &Seed, proposal: &str) -> String {
+    let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
+    hash.unwrap_or_else(no_hash)
+}
+
+/// The number of the newest event that the maker of an act of `seed` had
+/// read: now and then of a maker who had read nothing of the store.
+fn read_up_to(seed: &Seed, fresh: &Fresh) -> u64 {
+    if seed.c % 16 == 15 {
+        0
+    } else {
+        fresh.events.into()
+    }
+}
+
 /// The waiting proposal that `at` picks, if one waits.
 fn waiting_at(standing: &Standing, at: u8) -> Option<&Proposal> {
     let waiting: Vec<&Proposal> = standing
@@ -509,21 +528,24 @@ fn set_parts(standing: &Standing, seed: &Seed) -> Act {
 /// the part's units that the proposal adds, changes or moves at the change
 /// it read, a send back or a drop, of a part that the proposal has, and
 /// now and then of a member's part that it does not have.
-fn answer_part(standing: &Standing, seed: &Seed) -> Act {
+fn answer_part(standing: &Standing, seed: &Seed, fresh: &Fresh) -> Act {
+    let read_up_to = Read {
+        number: read_up_to(seed, fresh),
+    };
     let Some(proposal) = waiting_at(standing, seed.a) else {
         return Act::AnswerPart(AnswerPart {
             proposal: "e".repeat(32),
-            proposal_hash: None,
-            part_hash: None,
+            proposal_hash: no_hash(),
+            part_hash: no_hash(),
             owner: None,
             answer: Answer::Approved,
             changes: 0,
             units: Vec::new(),
-            read_up_to: None,
+            read_up_to,
         });
     };
     let last = proposal.last_change();
-    let changes = if seed.c.is_multiple_of(5) {
+    let changes = if seed.c.is_multiple_of(10) {
         last.saturating_sub(1)
     } else {
         last
@@ -548,13 +570,14 @@ fn answer_part(standing: &Standing, seed: &Seed) -> Act {
     };
     Act::AnswerPart(AnswerPart {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
-        part_hash: None,
+        proposal_hash: hash_by(standing, seed, &proposal.proposal),
+        part_hash: part_hash(standing, &proposal.proposal, owner.as_deref())
+            .unwrap_or_else(no_hash),
         owner,
         answer,
         changes,
         units,
-        read_up_to: None,
+        read_up_to,
     })
 }
 
@@ -801,7 +824,7 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Change(ChangeProposal {
             proposal: "e".repeat(32),
-            proposal_hash: None,
+            proposal_hash: no_hash(),
             number: 1,
             change: Change::Drop {
                 unit: "a".repeat(32),
@@ -885,7 +908,7 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
     Act::Change(ChangeProposal {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
+        proposal_hash: hash_by(standing, seed, &proposal.proposal),
         number,
         change,
     })
@@ -902,14 +925,14 @@ fn answer(standing: &Standing, seed: &Seed) -> Act {
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Answer(AnswerProposal {
             proposal: "e".repeat(32),
-            proposal_hash: None,
+            proposal_hash: no_hash(),
             answer: Answer::Approved,
             changes: 0,
             units: Vec::new(),
         });
     };
     let last = proposal.last_change();
-    let changes = if seed.c.is_multiple_of(3) {
+    let changes = if seed.c.is_multiple_of(8) {
         last.saturating_sub(1)
     } else {
         last
@@ -927,7 +950,7 @@ fn answer(standing: &Standing, seed: &Seed) -> Act {
     };
     Act::Answer(AnswerProposal {
         proposal: proposal.proposal.clone(),
-        proposal_hash: None,
+        proposal_hash: hash_by(standing, seed, &proposal.proposal),
         answer,
         changes,
         units,
@@ -999,56 +1022,33 @@ fn read_args(act: &impl Serialize) -> Value {
 }
 
 /// The fields that the form `rollway-act/1` adds to `act`, an act on a
-/// proposal or a removal, and none for any other: now and then with the hash of another
-/// proposal, as where it changed since its maker read it, and now and then of
-/// a maker who had read nothing of the store.
-fn form(
-    standing: &Standing,
-    act: &Act,
-    seed: &Seed,
-    fresh: &Fresh,
-    by_member: bool,
-) -> Map<String, Value> {
-    let (name, proposal, part) = match act {
-        Act::Change(change) => ("ProposalChanged", &change.proposal, None),
-        Act::Answer(answer) => ("ProposalAnswered", &answer.proposal, None),
-        Act::AnswerPart(answer) => (
-            "ProposalPartAnswered",
-            &answer.proposal,
-            Some(answer.owner.as_deref()),
-        ),
-        Act::Remove(_) => ("WorkRemoved", &String::new(), None),
+/// proposal or a removal, and none for any other.
+fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, Value> {
+    let name = match act {
+        Act::Change(_) => "ProposalChanged",
+        Act::Answer(_) => "ProposalAnswered",
+        Act::AnswerPart(_) => "ProposalPartAnswered",
+        Act::Remove(_) => "WorkRemoved",
         _ => return Map::new(),
     };
-    let another = "0".repeat(64);
-    let hash = proposal_hash(standing, proposal).filter(|_| !seed.d.is_multiple_of(16));
     let signed = by_member || !matches!(act, Act::Change(_));
-    let read = if seed.c % 16 == 15 { 0 } else { fresh.events };
-    let mut fields = Map::new();
-    let mut add = |name: &str, value: Value| fields.insert(name.to_owned(), value);
-    add("format", json!(FORMAT));
-    add("act", json!(name));
-    add("drive", json!("local"));
-    if !matches!(act, Act::Remove(_)) {
-        add("proposal_hash", json!(hash.as_ref().unwrap_or(&another)));
-    }
-    if let Some(owner) = part {
-        let hash = part_hash(standing, proposal, owner);
-        add("part_hash", json!(hash.as_ref().unwrap_or(&another)));
-    }
-    add("read_up_to", json!({"number": read, "head": another}));
-    let last = (signed && fresh.events > 0).then_some(&another);
-    add("signers_last_act", json!(last));
-    fields
+    let read = json!({"number": read_up_to(seed, fresh), "head": no_hash()});
+    let last = (signed && fresh.events > 0).then(no_hash);
+    let fields = [
+        ("format", json!(FORMAT)),
+        ("act", json!(name)),
+        ("drive", json!("local")),
+        ("read_up_to", read),
+        ("signers_last_act", json!(last)),
+    ];
+    let named = fields.map(|(field, value)| (field.to_owned(), value));
+    named.into_iter().collect()
 }
 
 /// `act` as the store's log holds its event: its name, by its generated
 /// type, and the arguments that the rules read with every other argument
-/// that its version requires.
-/// The `seed`'s `d` picks whether a member or an agent made an act that
-/// either makes, and its `c` whether a unit's run is of version 1 or of
-/// version 2, which adds the number of the event of flume's store that it
-/// was read from.
+/// that the event requires. The `seed`'s `d` picks whether a member or an
+/// agent made an act that either makes.
 fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     let at = format!(
         "2026-12-10T{:02}:{:02}:00Z",
@@ -1057,8 +1057,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     );
     let revision = format!("{:040x}", fresh.events + 1);
     let by_member = seed.d.is_multiple_of(2);
-    let second = seed.c & 1 == 1;
-    let newer = fresh.events.is_multiple_of(2);
     let (place, signature) = if by_member {
         (Value::Null, json!(SIGNATURE))
     } else {
@@ -1080,20 +1078,12 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             }),
         ),
         Act::Change(change) => (
-            if newer {
-                v5::ProposalChanged::NAME
-            } else {
-                v1::ProposalChanged::NAME
-            },
+            v1::ProposalChanged::NAME,
             read_args(change),
             json!({"place": place, "signature": signature, "at": at}),
         ),
         Act::Answer(answer) => (
-            if newer {
-                v5::ProposalAnswered::NAME
-            } else {
-                v1::ProposalAnswered::NAME
-            },
+            v1::ProposalAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
@@ -1129,36 +1119,24 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             )
         }
         Act::StartUnit(on) => (
-            if second {
-                v2::UnitStarted::NAME
-            } else {
-                v1::UnitStarted::NAME
-            },
+            v1::UnitStarted::NAME,
             read_args(on),
             json!({"place": PLACE, "branch": format!("unit/{}", on.unit), "at": at}),
         ),
         Act::MergeUnit(on) => (
-            if second {
-                v2::UnitMerged::NAME
-            } else {
-                v1::UnitMerged::NAME
-            },
+            v1::UnitMerged::NAME,
             read_args(on),
             json!({"branch": format!("unit/{}", on.unit), "revision": revision, "at": at}),
         ),
         Act::DropUnit(on) => (
-            if second {
-                v2::UnitDropped::NAME
-            } else {
-                v1::UnitDropped::NAME
-            },
+            v1::UnitDropped::NAME,
             read_args(on),
             json!({"place": PLACE, "at": at}),
         ),
         Act::FinishTry(end) => {
             let landed = end.outcome == Outcome::Landed;
             (
-                v5::WorkAttemptFinished::NAME,
+                v1::WorkAttemptFinished::NAME,
                 read_args(end),
                 json!({
                     "branch": landed.then(|| format!("unit/{}", end.work.id)),
@@ -1169,7 +1147,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             )
         }
         Act::Retry(retry) => (
-            v5::WorkRetryRequested::NAME,
+            v1::WorkRetryRequested::NAME,
             read_args(retry),
             json!({
                 "member": by_member.then_some(MEMBER),
@@ -1177,7 +1155,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             }),
         ),
         Act::Remove(remove) => (
-            v5::WorkRemoved::NAME,
+            v1::WorkRemoved::NAME,
             read_args(remove),
             json!({"signature": SIGNATURE, "at": at}),
         ),
@@ -1192,44 +1170,32 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::SetPolicy(set) => (
-            v2::BoltPolicySet::NAME,
+            v1::BoltPolicySet::NAME,
             read_args(set),
             json!({"by": if by_member { MEMBER } else { PLACE }, "at": at}),
         ),
         Act::Approve(approve) => (
-            v2::BoltApproved::NAME,
+            v1::BoltApproved::NAME,
             read_args(approve),
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::OwnBolt(own) => (
-            if newer {
-                v5::BoltOwnerSet::NAME
-            } else {
-                v4::BoltOwned::NAME
-            },
+            v1::BoltOwnerSet::NAME,
             read_args(own),
             json!({"branch": format!("bolt/{}", bolt_name(standing, &own.bolt)), "at": at}),
         ),
         Act::SetParts(set) => (
-            v5::ProposalPartsSet::NAME,
+            v1::ProposalPartsSet::NAME,
             read_args(set),
             json!({"at": at}),
         ),
         Act::AnswerPart(answer) => (
-            if newer {
-                v5::ProposalPartAnswered::NAME
-            } else {
-                v5::PartAnswered::NAME
-            },
+            v1::ProposalPartAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
         Act::UnownBolt(unown) => (
-            if newer {
-                v5::BoltOwnerRemoved::NAME
-            } else {
-                v5::BoltUnowned::NAME
-            },
+            v1::BoltOwnerRemoved::NAME,
             read_args(unown),
             json!({
                 "branch": format!("bolt/{}", bolt_name(standing, &unown.bolt)),
@@ -1245,12 +1211,10 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             act,
             Act::StartUnit(_) | Act::MergeUnit(_) | Act::DropUnit(_)
         );
-        if run && second {
+        if run {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
-        if newer || matches!(act, Act::Remove(_)) {
-            args.extend(form(standing, act, seed, fresh, by_member));
-        }
+        args.extend(form(act, seed, fresh, by_member));
     }
     Event {
         name: name.to_owned(),

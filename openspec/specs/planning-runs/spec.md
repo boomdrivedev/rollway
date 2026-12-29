@@ -193,7 +193,7 @@ For a due repository that a waiting proposal covers, the run SHALL write its new
 #### Scenario: New work joins a waiting proposal
 
 - **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
-- **THEN** one commit of the store holds two new `v5.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it, with the bolt's owner, and then the proposal's parts set at change 3
+- **THEN** one commit of the store holds two new `v1.ProposalChanged` on that proposal, numbered 2 and 3: the new bolt, then the unit added in it, with the bolt's owner, and then the proposal's parts set at change 3
 
 ### Requirement: The run proposes each due intent's next elaboration
 
@@ -215,31 +215,31 @@ The run SHALL write each act through Rollway's store, judged at the head of the 
 
 ### Requirement: A run of every due rule writes which repositories it planned
 
-Where the brief gives a repository's `boom_point`, `propose` and `change` SHALL write one `v3.RepositoriesPlanned` that names each such repository, the point and the brief's place. It SHALL be the last event of the run's last write, or a write by itself where the run proposes nothing. A run SHALL write none at its start, and none where it fails, clashes or is refused.
+Where the brief gives a repository's `boom_point`, `propose` and `change` SHALL write one `v1.RepositoriesPlanned` that names each such repository, the point and the brief's place. It SHALL be the last event of the run's last write, or a write by itself where the run proposes nothing. A run SHALL write none at its start, and none where it fails, clashes or is refused.
 
 #### Scenario: Nothing to build
 
 - **WHEN** a run of every due rule finds that each needs no work
-- **THEN** the store holds one `v3.RepositoriesPlanned` with the brief's point, and no more where the step runs again
+- **THEN** the store holds one `v1.RepositoriesPlanned` with the brief's point, and no more where the step runs again
 
 #### Scenario: A run that proposes and names its repository
 
 - **WHEN** a run of every due rule makes a proposal
-- **THEN** `v3.RepositoriesPlanned` is the last event that it writes
+- **THEN** `v1.RepositoriesPlanned` is the last event that it writes
 
 ### Requirement: A run names no repository of which a rule is later
 
-`v3.RepositoriesPlanned` SHALL name a repository only where no accepted rule that binds it is later, also a rule that the brief does not name, since the entry of Boom that it gives would hide that rule once its turn comes. So a run SHALL name no repository whose brief gives no `boom_point`: its rules were chosen, or a rule of it was later when the brief was made.
+`v1.RepositoriesPlanned` SHALL name a repository only where no accepted rule that binds it is later, also a rule that the brief does not name, since the entry of Boom that it gives would hide that rule once its turn comes. So a run SHALL name no repository whose brief gives no `boom_point`: its rules were chosen, or a rule of it was later when the brief was made.
 
 #### Scenario: A run of chosen rules
 
 - **WHEN** an ask names one rule, and its run finds that the rule needs no work
-- **THEN** the store holds no `v3.RepositoriesPlanned`
+- **THEN** the store holds no `v1.RepositoriesPlanned`
 
 #### Scenario: A later rule that the brief does not name
 
 - **WHEN** a brief names the one due rule of a repository and gives no `boom_point`, since another rule of it is later, and the run finds that the due rule needs no work
-- **THEN** the store holds no `v3.RepositoriesPlanned`
+- **THEN** the store holds no `v1.RepositoriesPlanned`
 
 ### Requirement: A run names no repository of which it left a rule
 
@@ -248,7 +248,7 @@ A run SHALL name no repository where it leaves a rule of its brief: one with no 
 #### Scenario: A rule left for later
 
 - **WHEN** a run of every due rule leaves one unplanned, since its intent is only proposed
-- **THEN** the store holds no `v3.RepositoriesPlanned`
+- **THEN** the store holds no `v1.RepositoriesPlanned`
 
 ### Requirement: A step run again proposes nothing twice
 
@@ -331,22 +331,22 @@ Where the brief names no member for a new bolt's repository, and none of the int
 
 ### Requirement: The run writes each new bolt's owner with the act that proposes the bolt
 
-The run SHALL write one `v5.BoltOwnerSet` for each new bolt that it proposes, naming the bolt, its repository, its branch `bolt/<name>`, its owner, where the owner came from and its intent. It SHALL write it in the same commit as the `v1.ProposalMade` or the `v5.ProposalChanged` that proposes the bolt, after that event. The run SHALL set no owner of an open bolt. `.rollway-planning/proposed.json` SHALL name each owner that the run wrote.
+The run SHALL write one `v1.BoltOwnerSet` for each new bolt that it proposes, naming the bolt, its repository, its branch `bolt/<name>`, its owner, where the owner came from and its intent. It SHALL write it in the same commit as the `v1.ProposalMade` or the `v1.ProposalChanged` that proposes the bolt, after that event. The run SHALL set no owner of an open bolt. `.rollway-planning/proposed.json` SHALL name each owner that the run wrote.
 
 #### Scenario: A proposal with a new bolt
 
 - **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
-- **THEN** one commit of the store holds the `v1.ProposalMade` and then one `v5.BoltOwnerSet` of the new bolt, on the branch `bolt/<the bolt's name>`, and `.rollway-planning/proposed.json` names both events
+- **THEN** one commit of the store holds the `v1.ProposalMade` and then one `v1.BoltOwnerSet` of the new bolt, on the branch `bolt/<the bolt's name>`, and `.rollway-planning/proposed.json` names both events
 
 #### Scenario: A new bolt that joins a waiting proposal
 
 - **WHEN** a waiting proposal of `boomdrivedev/rollway` holds one change, and the answers put a claim of that repository in a new bolt
-- **THEN** one commit of the store holds the `v5.ProposalChanged` numbered 2, which makes the new bolt, and then the bolt's `v5.BoltOwnerSet`, and the change numbered 3 adds the unit in it
+- **THEN** one commit of the store holds the `v1.ProposalChanged` numbered 2, which makes the new bolt, and then the bolt's `v1.BoltOwnerSet`, and the change numbered 3 adds the unit in it
 
 #### Scenario: A unit in an open bolt
 
 - **WHEN** the answers put a claim of a due repository in an open bolt of the plan
-- **THEN** the run writes no `v5.BoltOwnerSet`, and the open bolt keeps the owner that it had
+- **THEN** the run writes no `v1.BoltOwnerSet`, and the open bolt keeps the owner that it had
 
 ### Requirement: The run puts each unit in the part of each owner of its intents
 
@@ -369,12 +369,12 @@ The run SHALL put each unit that it proposes in the part of each owner of the in
 
 ### Requirement: The run writes a proposal's parts with the act that makes it or joins work to it
 
-The run SHALL write one `v5.ProposalPartsSet` for each proposal that it makes, at change 0, and for each waiting proposal that it joins work to, at the last change that it writes, in the same write as those acts and after them. A unit that the waiting proposal's newest parts set names SHALL keep its parts. `.rollway-planning/proposed.json` SHALL name each parts set that the run wrote.
+The run SHALL write one `v1.ProposalPartsSet` for each proposal that it makes, at change 0, and for each waiting proposal that it joins work to, at the last change that it writes, in the same write as those acts and after them. A unit that the waiting proposal's newest parts set names SHALL keep its parts. `.rollway-planning/proposed.json` SHALL name each parts set that the run wrote.
 
 #### Scenario: A proposal with its parts
 
 - **WHEN** `rollway planning propose` runs on answers that put a claim of a due repository in a new bolt, and no proposal waits on the repository
-- **THEN** one commit of the store holds the `v1.ProposalMade`, the bolt's `v5.BoltOwnerSet` and the proposal's `v5.ProposalPartsSet` at change 0, and `.rollway-planning/proposed.json` names each of them
+- **THEN** one commit of the store holds the `v1.ProposalMade`, the bolt's `v1.BoltOwnerSet` and the proposal's `v1.ProposalPartsSet` at change 0, and `.rollway-planning/proposed.json` names each of them
 
 #### Scenario: Earlier units keep their parts
 

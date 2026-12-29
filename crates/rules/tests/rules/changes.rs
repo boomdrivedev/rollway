@@ -5,6 +5,7 @@
 //! same standing's whole text.
 
 use rollway_rules::act::{AnswerProposal, ChangeProposal};
+use rollway_rules::signed::proposal_hash;
 use rollway_rules::{
     judge, Act, BoltChange, BoltIs, Change, Proposed, Replaced, Standing, UnitChange, UnitIs,
     UnitState,
@@ -59,7 +60,7 @@ fn change(standing: &mut Standing, changes: impl IntoIterator<Item = Change>) {
             proposal: PROPOSAL.to_owned(),
             number,
             change,
-            proposal_hash: None,
+            proposal_hash: proposal_hash(standing, PROPOSAL).unwrap(),
         });
         judge(standing, &act).unwrap_or_else(|refusal| panic!("{refusal:?}"));
     }
@@ -73,7 +74,7 @@ fn approve(standing: &mut Standing) {
         answer: rollway_rules::act::Answer::Approved,
         changes,
         units: standing.yes_units(PROPOSAL, changes).unwrap(),
-        proposal_hash: None,
+        proposal_hash: proposal_hash(standing, PROPOSAL).unwrap(),
     });
     judge(standing, &yes).unwrap_or_else(|refusal| panic!("{refusal:?}"));
 }

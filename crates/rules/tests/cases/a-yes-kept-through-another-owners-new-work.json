@@ -138,9 +138,19 @@
     ]
   },
   "act": {
-    "name": "v5.PartAnswered",
+    "name": "v1.ProposalPartAnswered",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalPartAnswered",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "029f3f6e85817bd6679d3bf297a9ba7e026ef8d0b13e472f0cdf92e8e52ba8be",
+      "part_hash": "619a2b1d0d7181302d0e7dba2b18c9cbbee389eb24dd5ce0c238d60c43db9963",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
       "answer": "approved",
       "changes": 1,

@@ -91,7 +91,7 @@
     ]
   },
   "act": {
-    "name": "v5.ProposalPartsSet",
+    "name": "v1.ProposalPartsSet",
     "args": {
       "proposal": "e0000000000000000000000000000001",
       "change": 1,

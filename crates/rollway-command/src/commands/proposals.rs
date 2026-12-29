@@ -330,7 +330,7 @@ mod tests {
             .await;
             support::write(
                 &host,
-                "v5.ProposalPartsSet",
+                "v1.ProposalPartsSet",
                 json!({
                     "proposal": proposal,
                     "change": 0,
@@ -352,7 +352,7 @@ mod tests {
             ] {
                 support::write(
                     &host,
-                    "v5.PartAnswered",
+                    "v1.ProposalPartAnswered",
                     json!({
                         "proposal": proposal,
                         "owner": owner,

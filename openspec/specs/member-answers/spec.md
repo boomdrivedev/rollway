@@ -7,22 +7,22 @@ How a member answers a waiting proposal with Rollway's commands, approving it, s
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v1.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
 
 #### Scenario: A yes
 
 - **WHEN** a member approves a waiting proposal of one part that makes a bolt with two units, with `--notes "Yes."`
-- **THEN** the store holds one `v5.ProposalPartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
+- **THEN** the store holds one `v1.ProposalPartAnswered`, approved, naming the part's owner and reading the proposal's last change, with the notes `Yes.`, and the plan holds the bolt open with its two units queued
 
 #### Scenario: A proposal sent back
 
 - **WHEN** a member sends one part of a waiting proposal of two parts back
-- **THEN** the store holds one `v5.ProposalPartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
+- **THEN** the store holds one `v1.ProposalPartAnswered`, sent back, naming that part's owner and no unit, the proposal waits, and the plan stands as it stood
 
 #### Scenario: The first yes of two parts
 
 - **WHEN** a member approves member A's part of a waiting proposal of two parts, with `--part` naming A
-- **THEN** the store holds one `v5.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
+- **THEN** the store holds one `v1.ProposalPartAnswered` of A's part, the answer says that the proposal waits on the other part, and the plan stands as it stood
 
 ### Requirement: An answered proposal's planning run waits on nobody
 
@@ -296,14 +296,9 @@ Where the cloud gave no head of the drive's ledger just now, the words told befo
 - **WHEN** a member approves a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
 - **THEN** the words told before the touch and the answer each name that time
 
-### Requirement: An answer of the older events does not count
+### Requirement: An act that names no drive and no hash does not count
 
-`v1.ProposalAnswered`, `v5.PartAnswered`, `v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so none of them SHALL count. Each SHALL be passed over with its reason, and none SHALL stop the store.
-
-#### Scenario: A signed answer of the older form
-
-- **WHEN** a `v1.ProposalAnswered` that a member's key signed is judged
-- **THEN** it is passed over under `act-not-counted`, saying that nothing says what its member read, and the proposal waits
+`v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so neither SHALL count. Each SHALL be passed over with its reason, that nothing says what its member read, and neither SHALL stop the store.
 
 #### Scenario: A copied answer to an elaboration and a copied unit
 
@@ -354,4 +349,4 @@ An answer command SHALL answer the part that `--part` names by its owner's membe
 #### Scenario: The part of no owner
 
 - **WHEN** a member approves a proposal of member A's part and a part of no owner, with `--part none`
-- **THEN** the store holds one `v5.ProposalPartAnswered` whose `owner` is null
+- **THEN** the store holds one `v1.ProposalPartAnswered` whose `owner` is null

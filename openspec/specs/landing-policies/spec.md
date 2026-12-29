@@ -7,17 +7,17 @@ How a bolt's promotion policy and its approvals are set with Rollway's commands:
 
 ### Requirement: A member or an agent sets a bolt's promotion policy
 
-`rollway bolt policy <bolt> <policy>` SHALL write one `v2.BoltPolicySet` of the bolt that it names, with the policy `auto` or `manual` and no signature, judged by Rollway's rules at the head of the host's copy of the store. Its `by` SHALL be the place that `--place` gives, 32 lowercase hexadecimal digits, else the member whom the drive's ledger holds the key for that timber names on this computer. It SHALL take no `--key`.
+`rollway bolt policy <bolt> <policy>` SHALL write one `v1.BoltPolicySet` of the bolt that it names, with the policy `auto` or `manual` and no signature, judged by Rollway's rules at the head of the host's copy of the store. Its `by` SHALL be the place that `--place` gives, 32 lowercase hexadecimal digits, else the member whom the drive's ledger holds the key for that timber names on this computer. It SHALL take no `--key`.
 
 #### Scenario: A member sets a bolt manual
 
 - **WHEN** timber names a key that the drive's ledger holds for `member-7f3a`, and `rollway bolt policy the-bolt manual` is run on an open bolt with no policy
-- **THEN** the store holds one `v2.BoltPolicySet` of the bolt, `manual`, by `member-7f3a`, the plan holds the bolt manual, and no key was asked to sign
+- **THEN** the store holds one `v1.BoltPolicySet` of the bolt, `manual`, by `member-7f3a`, the plan holds the bolt manual, and no key was asked to sign
 
 #### Scenario: An agent sets a bolt's policy with its place
 
 - **WHEN** `rollway bolt policy the-bolt manual --place 0af7651916cd43dd8448eb211c80319c` is run, and timber names no key
-- **THEN** the store holds one `v2.BoltPolicySet` of the bolt by `0af7651916cd43dd8448eb211c80319c`
+- **THEN** the store holds one `v1.BoltPolicySet` of the bolt by `0af7651916cd43dd8448eb211c80319c`
 
 #### Scenario: A manual bolt set back to auto
 
@@ -46,21 +46,21 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 #### Scenario: The repository given
 
 - **WHEN** the same command is run with `--repository boomdrivedev/sluice`
-- **THEN** the store holds one `v2.BoltPolicySet` of `boomdrivedev/sluice`'s bolt
+- **THEN** the store holds one `v1.BoltPolicySet` of `boomdrivedev/sluice`'s bolt
 
 #### Scenario: A bolt by its id
 
 - **WHEN** `rollway bolt policy <id> manual` is run with the id of an open bolt
-- **THEN** the store holds one `v2.BoltPolicySet` of that bolt
+- **THEN** the store holds one `v1.BoltPolicySet` of that bolt
 
 ### Requirement: An approver approves one head of a bolt
 
-`rollway approve --bolt <bolt>` SHALL write one signed `v2.BoltApproved` of the bolt, with the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, as its `artifact`, and the member whom the host's copy of the account's ledger holds the signing key for as its `approver`. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
+`rollway approve --bolt <bolt>` SHALL write one signed `v1.BoltApproved` of the bolt, with the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, as its `artifact`, and the member whom the host's copy of the account's ledger holds the signing key for as its `approver`. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
 
 #### Scenario: A manual bolt approved at a head
 
 - **WHEN** the host's copy of the ledger holds the approver's key for `member-7f3a`, and the approver approves a manual bolt with `--artifact` of a full commit id
-- **THEN** the store holds one `v2.BoltApproved` of the bolt with that artifact and the approver `member-7f3a`, and the plan gives the bolt approved at that artifact by `member-7f3a`
+- **THEN** the store holds one `v1.BoltApproved` of the bolt with that artifact and the approver `member-7f3a`, and the plan gives the bolt approved at that artifact by `member-7f3a`
 
 #### Scenario: The head where the newest unit landed
 

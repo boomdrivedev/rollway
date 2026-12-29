@@ -20,7 +20,7 @@ fn named(acts: &[PassedOver]) -> String {
         return String::new();
     };
     let what = match first.event.split_once('.').map_or("", |(_, name)| name) {
-        "ProposalAnswered" | "PartAnswered" | "ProposalPartAnswered" => "the answer to",
+        "ProposalAnswered" | "ProposalPartAnswered" => "the answer to",
         "BoltApproved" => "the approval of",
         "WorkRemoved" => "the drop of",
         _ => "the signed change of",
@@ -94,7 +94,7 @@ mod tests {
         assert_eq!((refusal(&[]), line(&[])), (None, None));
         let act = |n: u8| PassedOver {
             number: i64::from(n),
-            event: "v5.ProposalPartAnswered".to_owned(),
+            event: "v1.ProposalPartAnswered".to_owned(),
             words: "its head was refused.".to_owned(),
             proposal: Some(id(n)),
             ..PassedOver::default()
@@ -134,7 +134,7 @@ mod tests {
                 assert_eq!(acts.len(), usize::from(n == 1), "{acts:?}");
                 assert_eq!(store.not_judged(), acts);
                 if n == 2 {
-                    assert_eq!(over[0].event, "v5.ProposalPartAnswered");
+                    assert_eq!(over[0].event, "v1.ProposalPartAnswered");
                     assert_eq!(over[0].rule, "act-not-counted");
                     assert!(standing.plan.units.is_empty());
                     return;

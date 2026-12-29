@@ -311,6 +311,36 @@ pub async fn open(
     weir_resident::store::open(opening, tasks, stop).await
 }
 
+/// `why` the store in `folder` does not read, and where that is an event in a
+/// form that this build does not read, what the person does, in one sentence.
+pub(crate) fn told(why: String, folder: &Path) -> String {
+    match of_another_form(&why) {
+        Some(event) => start_over(event, folder),
+        None => why,
+    }
+}
+
+/// The event that LiveStore's failure `why` names as one of another form than
+/// its type. LiveStore gives the failure as text alone.
+fn of_another_form(why: &str) -> Option<&str> {
+    let (_, named) = why.split_once("invalid args for ")?;
+    named.split_once(": ").map(|(event, _)| event)
+}
+
+/// What a person does where the store in `folder` holds `event` in a form that
+/// this build does not read. Rollway reads one form of each event
+/// (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format),
+/// and moves no store by itself, since what it held is then in the copy alone.
+pub(crate) fn start_over(event: &str, folder: &Path) -> String {
+    format!(
+        "the store at {} holds `{event}` in a form that this Rollway does not read: where an \
+         earlier Rollway wrote it, start over with an empty plan by moving that folder to \
+         another place, which keeps it as your copy, or, where the cloud keeps the drive, by \
+         making a new drive; where a newer one wrote it, update Rollway",
+        folder.display()
+    )
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use weir_resident::health::SyncHealth;
@@ -478,6 +508,18 @@ pub(crate) mod tests {
             folder(Path::new("/d/rollway"), &local()),
             Path::new("/d/rollway/stores/rollway_local")
         );
+    }
+
+    /// A store that fails for another reason keeps that reason's words.
+    #[test]
+    fn a_store_that_fails_otherwise_is_told_as_it_was() {
+        let folder = Path::new("/d/rollway/stores/rollway_local");
+        for why in [
+            "another leader holds the store",
+            "the head of its session's tables could not be read",
+        ] {
+            assert_eq!(told(why.to_owned(), folder), why);
+        }
     }
 
     /// A drive that no account's `host.toml` names has no backend, and its

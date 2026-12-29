@@ -38,7 +38,7 @@
     ]
   },
   "act": {
-    "name": "v5.BoltUnowned",
+    "name": "v1.BoltOwnerRemoved",
     "args": {
       "bolt": "b0000000000000000000000000000001",
       "repository": "boomdrivedev/rollway",

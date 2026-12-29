@@ -52,7 +52,7 @@ A pass SHALL start only units of the plan, which holds a unit only by a yes that
 - **WHEN** a store's log holds a yes of a proposal of one unit whose notes changed after its signature, and a pass runs
 - **THEN** flume is asked to run nothing, the plan holds no such unit, and the proposal waits
 
-#### Scenario: A unit added by the older event
+#### Scenario: A unit added by an act that names no hash
 
 - **WHEN** a store's log holds a `v1.UnitAdded` that carries no signature, one over another unit, or a member's own
 - **THEN** the store passes it over under `act-not-counted`, and the plan holds no such unit
@@ -161,22 +161,22 @@ Rollway SHALL ask flume for the folder of a unit's repository by its address, `<
 
 ### Requirement: Each run is recorded from flume's store with its number
 
-Rollway SHALL write a unit's start and its landing as `v2.UnitStarted` and `v2.UnitMerged`, and each other end of its launch as `v5.WorkAttemptFinished`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch that flume took, nor from an answer of sluice. A merge SHALL name the commit that the end gives and the branch that the unit started from.
+Rollway SHALL write a unit's start and its landing as `v1.UnitStarted` and `v1.UnitMerged`, and each other end of its launch as `v1.WorkAttemptFinished`, each from one record of flume's store, with that record's number as `seq` and its time as `at`. It SHALL write none from the answer to a launch that flume took, nor from an answer of sluice. A merge SHALL name the commit that the end gives and the branch that the unit started from.
 
 #### Scenario: A start
 
 - **WHEN** flume's store holds, as number 20, the launch of a place for a unit, from `bolt/the-bolt`
-- **THEN** the pass writes `v2.UnitStarted` of the unit with the place, that branch, the launch's time and `seq` 20
+- **THEN** the pass writes `v1.UnitStarted` of the unit with the place, that branch, the launch's time and `seq` 20
 
 #### Scenario: A merge
 
 - **WHEN** flume's store holds, as number 31, the end of a started unit's place, landed at a commit
-- **THEN** the pass writes `v2.UnitMerged` of the unit with that commit, the branch that it started from, the end's time and `seq` 31
+- **THEN** the pass writes `v1.UnitMerged` of the unit with that commit, the branch that it started from, the end's time and `seq` 31
 
 #### Scenario: A drop
 
 - **WHEN** flume's store holds, as number 32, the end of a started unit's place, dropped
-- **THEN** the pass writes `v5.WorkAttemptFinished` of the unit with its launch, the outcome `dropped`, the end's time and `seq` 32, and the unit came back
+- **THEN** the pass writes `v1.WorkAttemptFinished` of the unit with its launch, the outcome `dropped`, the end's time and `seq` 32, and the unit came back
 
 ### Requirement: A refusal that flume holds no record of is recorded with its words
 
@@ -185,7 +185,7 @@ Where flume refuses a launch and its store holds no record of it, Rollway SHALL 
 #### Scenario: A launch that flume refuses
 
 - **WHEN** flume refuses the launch of a unit in its answer
-- **THEN** the pass writes one `v5.WorkAttemptFinished` of the unit with the outcome `refused`, flume's words and a null `seq`
+- **THEN** the pass writes one `v1.WorkAttemptFinished` of the unit with the outcome `refused`, flume's words and a null `seq`
 
 ### Requirement: A unit ends with its launch
 
@@ -261,7 +261,7 @@ Rollway's position in flume's store SHALL be the greatest `seq` of the unit runs
 #### Scenario: The position reads every run that carries a number
 
 - **WHEN** the tests read which events of the Rust's list of names carry `seq`, among those that the rules read as an act
-- **THEN** they are the events that move the position once the rules take them as a unit's run, `v2.UnitStarted`, `v2.UnitMerged`, `v2.UnitDropped` and `v5.WorkAttemptFinished`
+- **THEN** they are the events that move the position once the rules take them as a unit's run, `v1.UnitStarted`, `v1.UnitMerged`, `v1.UnitDropped` and `v1.WorkAttemptFinished`
 
 ### Requirement: A record that no run can hold is named and changes nothing
 
@@ -485,7 +485,7 @@ Where flume knows no `flume merge`, or holds no id of the launch of a bolt's pla
 
 ### Requirement: A command takes the ask for a bolt's merge back
 
-On a drive with no cloud, `rollway drop --bolt`, and `rollway bolt policy` with `manual`, SHALL take back the ask for the bolt's merge that stands: by `v5.BoltMergeCancelRequested`, and then by `flume merge <id> --number <n> --cancel`. The answer SHALL say whether that came in time, and with `--json` SHALL give it as `merge`, with `taken_back` and `words`.
+On a drive with no cloud, `rollway drop --bolt`, and `rollway bolt policy` with `manual`, SHALL take back the ask for the bolt's merge that stands: by `v1.BoltMergeCancelRequested`, and then by `flume merge <id> --number <n> --cancel`. The answer SHALL say whether that came in time, and with `--json` SHALL give it as `merge`, with `taken_back` and `words`.
 
 #### Scenario: A bolt set to manual while its merge is asked for
 
@@ -536,7 +536,7 @@ Where a bolt's drop is refused after the ask for its merge was taken back, the r
 
 ### Requirement: A pass takes the ask for a merge back for a new unit
 
-Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v5.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
+Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v1.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
 
 #### Scenario: A unit added while the merge is under test
 
