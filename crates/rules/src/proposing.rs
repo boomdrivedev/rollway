@@ -9,9 +9,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
+use crate::changes::{self, Replaced};
 use crate::judge::{
-    across, bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
-    waits_hold,
+    bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
+    waits_hold, waits_in_reach,
 };
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
@@ -169,6 +170,7 @@ impl View {
                         held: false,
                         policy: None,
                         approvals: Vec::new(),
+                        came_back: false,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -240,15 +242,26 @@ impl Standing {
     /// The proposal `proposal` as its changes up to the one numbered
     /// `changes` leave it: its bolts in its order, then each open bolt that
     /// a change names, and its units in the order of their ids, each unit
-    /// of the plan that a change touches read from the plan as it stands.
-    /// None where no proposal `proposal` is made.
+    /// of the plan that a change touches read from the plan before the
+    /// proposal; and what it changes of each. None where no proposal
+    /// `proposal` is made.
     pub fn proposed(&self, proposal: &str, changes: u64) -> Option<Proposed> {
+        self.proposed_with(proposal, changes, &[])
+    }
+
+    /// The proposal as [`Standing::proposed`] gives it, where `replaced` is
+    /// what the caller knows from Boom of the rules that were replaced, by
+    /// which it says why a unit is dropped.
+    pub fn proposed_with(
+        &self,
+        proposal: &str,
+        changes: u64,
+        replaced: &[Replaced],
+    ) -> Option<Proposed> {
         let proposal = self.proposal(proposal)?;
-        let view = View::of(proposal, &self.plan, changes);
-        Some(Proposed {
-            bolts: view.bolts,
-            units: view.units.into_values().collect(),
-        })
+        let before = changes::before(proposal, &self.plan);
+        let view = View::of(proposal, before.unwrap_or(&self.plan), changes);
+        Some(changes::read(view, before, &self.plan, replaced))
     }
 }
 
@@ -332,6 +345,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
     let view = View::made(&propose.bolts, &propose.units);
     check(&standing.plan, &view, &propose.repositories)?;
     standing.proposals.push(Proposal {
+        must_read: 0,
         proposal: id.clone(),
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),
@@ -340,6 +354,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         state: ProposalState::Waiting,
         parts: Vec::new(),
         answers: Vec::new(),
+        found: None,
     });
     Ok(())
 }
@@ -467,13 +482,7 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
         if unit.state != UnitState::Queued || !touched {
             continue;
         }
-        for wait in &unit.waits {
-            if let Some(waited) = left.unit(wait) {
-                if waited.state != UnitState::Merged && !unit.beside(waited) {
-                    return Err(across(unit, waited));
-                }
-            }
-        }
+        waits_in_reach(&left, unit)?;
     }
     for dropped in view.units.values().filter(|unit| unit.does == Does::Drop) {
         if let Some(waiter) = waiter(&left, &dropped.id) {
@@ -706,8 +715,8 @@ fn touched_unit(
 }
 
 /// That the plan as `change` leaves it, `left`, holds the rules of the
-/// change's kind: a moved unit's waits are in its bolt or merged; a name
-/// is free; waits name units, make no circle and stay in one bolt; and no
+/// change's kind: a moved unit's waits are in its bolt or have landed; a
+/// name is free; waits name units, make no circle and stay in one bolt; and no
 /// unit that stays waits for a dropped one. `view` is the proposal before
 /// the change, over `plan` as it stands.
 fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), Refusal> {
@@ -716,14 +725,7 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             let Some(moved) = left.unit(unit) else {
                 return Ok(());
             };
-            for wait in &moved.waits {
-                if let Some(waited) = left.unit(wait) {
-                    if waited.state != UnitState::Merged && !moved.beside(waited) {
-                        return Err(across(moved, waited));
-                    }
-                }
-            }
-            Ok(())
+            waits_in_reach(left, moved)
         }
         Change::NewBolt { bolt, .. } | Change::RenameBolt { bolt, .. } => {
             let Some(named) = left.bolt(bolt) else {
@@ -779,7 +781,8 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
 
 /// The moves that take along each unit that the moved `unit` waits for,
 /// at any remove, and that is neither in the bolt `target` nor merged,
-/// the farthest wait first.
+/// the farthest wait first. A merged unit moves no more, so where its bolt
+/// has not landed no offer helps, and [`offered`] gives none.
 fn move_offer(left: &Plan, unit: &str, target: Option<&str>) -> Vec<Change> {
     fn visit(
         left: &Plan,
@@ -885,6 +888,8 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             ),
         ));
     }
+    let last = View::of(proposal, &standing.plan, proposal.last_change());
+    let found = changes::found(&last, &standing.plan);
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -915,6 +920,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
         }
     };
     standing.proposals[index].state = state;
+    standing.proposals[index].found = Some(found);
     Ok(())
 }
 
@@ -931,7 +937,7 @@ pub(crate) fn units_agree(
     for unit in given {
         let claims = unit.claims.iter().map(String::as_str).collect();
         if named.insert(&unit.unit, claims).is_some() {
-            return differ(format!("the yes names unit {} twice", unit.unit));
+            return differ(format!("the approval names unit {} twice", unit.unit));
         }
     }
     for unit in staying {
@@ -939,13 +945,13 @@ pub(crate) fn units_agree(
         match named.get(unit.id.as_str()) {
             None => {
                 return differ(format!(
-                    "the yes does not name unit {} ({}), which {at} adds, changes or moves",
+                    "the approval does not name unit {} ({}), which {at} adds, changes or moves",
                     unit.id, unit.name
                 ));
             }
             Some(given) if *given != claims => {
                 return differ(format!(
-                    "the yes names unit {} ({}) with the claims {}, and {at} gives it {}",
+                    "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
                     unit.id,
                     unit.name,
                     listed(given),
@@ -958,7 +964,7 @@ pub(crate) fn units_agree(
     for unit in named.keys() {
         if !staying.iter().any(|staying| staying.id == *unit) {
             return differ(format!(
-                "the yes names unit {unit}, which {at} does not add, change or move"
+                "the approval names unit {unit}, which {at} does not add, change or move"
             ));
         }
     }
@@ -1076,6 +1082,7 @@ mod tests {
             held: false,
             policy: None,
             approvals: Vec::new(),
+            came_back: false,
         });
         standing
             .plan

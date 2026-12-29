@@ -1,6 +1,7 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
-//! clone, the launch of a place and the end of one, and a place's status:
+//! clone, the kinds that can run there, the launch of a place and the end of
+//! one, and a place's status:
 //! its stages, the head of its branch, its tasks, and what its agent does.
 //! Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
@@ -10,8 +11,8 @@
 //!
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
 //! good (a-call-that-can-wait-never-holds-a-queue): a read or a done at the
-//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge
-//! at [`SUBMIT_FOR`]. [`is_slow`] knows the words of a read that got no
+//! family's limit for a try, a launch at [`LAUNCH_FOR`] and the ask for a bolt's merge,
+//! or its cancel, at [`SUBMIT_FOR`]. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
 //! answer names. The pass reads flume's store again after its launches, so it
 //! finds that place there.
@@ -39,7 +40,7 @@ pub const FLUME: &str = "flume";
 /// launch of a flume that hangs.
 pub const LAUNCH_FOR: Duration = Duration::from_secs(60 * 60);
 
-/// The most that the ask for a bolt's merge may take. It runs no setup, and
+/// The most that the ask for a bolt's merge, or its cancel, may take. It runs no setup, and
 /// flume waits up to 60 seconds for each line of the merge queue's answer.
 pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
 
@@ -88,10 +89,38 @@ pub struct Launch {
     /// The branch to start from, or none for the repository's default
     /// branch.
     pub base: Option<String>,
+    /// The rules that the work must keep, each as `<name>@<version>`: flume
+    /// gives their text to the stages that ask for it, and reads none from
+    /// the brief.
+    pub rules: Vec<String>,
     pub brief: String,
     /// The recipient of the place's ends, or none for the one that flume
     /// finds.
     pub recipient: Option<String>,
+    /// The head of the branch that flume kept of an earlier try, for the
+    /// place to take that branch up, or none to cut a new one.
+    pub take_up: Option<String>,
+    /// The id that Rollway gives the launch, by which a request to merge its
+    /// place names it, or none. flume starts a launch once for its id.
+    pub id: Option<String>,
+}
+
+/// Why flume started nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlaunched {
+    pub words: String,
+    /// Whether flume itself refused it, in its own words. Else nobody knows
+    /// what flume did: it did not run, did not end in time or broke.
+    pub is_refusal: bool,
+}
+
+impl From<String> for Unlaunched {
+    fn from(words: String) -> Unlaunched {
+        Unlaunched {
+            words,
+            is_refusal: false,
+        }
+    }
 }
 
 /// The recipient that Rollway names where flume finds nobody to answer a
@@ -104,12 +133,21 @@ pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
 }
 
+/// Whether flume refused a launch in `words` because it takes no id of its
+/// caller's: it knows no such option, or it gives the launches of the drive
+/// their ids itself. It then made nothing.
+fn takes_no_id(words: &str) -> bool {
+    words.contains("unexpected argument '--id'")
+        || words.contains("whose launches with an id come as its offers")
+}
+
 /// The reads of flume, each of which has a limit, as their calls name them.
-const READS: [&str; 4] = [LAUNCHES, CLONE, STATUS, LIST];
+const READS: [&str; 5] = [LAUNCHES, CLONE, STATUS, LIST, STORE];
 const LAUNCHES: &str = "flume launches";
 const CLONE: &str = "flume clone";
 const STATUS: &str = "flume status";
 const LIST: &str = "flume list";
+const STORE: &str = "flume store";
 
 /// What flume runs on, as the words of a call that was stopped name it.
 const HOST: &str = "the host";
@@ -124,7 +162,7 @@ pub fn is_slow(words: &str) -> bool {
 }
 
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@2", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@5", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with
@@ -163,6 +201,11 @@ pub struct Made {
 #[serde(default)]
 pub struct Place {
     pub store_id: Option<String>,
+    /// The id that its launch was given, or none where it was given none.
+    pub launch_id: Option<String>,
+    /// Its location, the folder of its tree.
+    #[serde(deserialize_with = "or_none")]
+    pub place: Option<PathBuf>,
     /// The head of its branch.
     #[serde(deserialize_with = "or_none")]
     pub head: Option<String>,
@@ -179,10 +222,32 @@ pub struct Place {
     pub submission: Option<Submission>,
     /// The move that the place waits on its caller for.
     pub waiting_on: Option<Waiting>,
+    /// What somebody holds of the place, whichever move it is on.
+    #[serde(deserialize_with = "or_none")]
+    pub holds: Vec<Held>,
     /// The run of a kind with a statechart.
     pub statechart: Option<Chart>,
     /// The fixes that flume launched for a base place, each live or ended.
     pub fixes: Vec<Fix>,
+}
+
+/// A hold as flume records it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    /// `stage`, `submission`, or `waiting` for the move that the place waits
+    /// on its caller for.
+    pub on: String,
+    /// The stage that it is on, `<region>.<stage>`.
+    #[serde(deserialize_with = "or_none")]
+    pub stage: Option<String>,
+    /// Who placed it, `<stream>/<role>`; flume does not know it of each.
+    #[serde(deserialize_with = "or_none")]
+    pub by: Option<String>,
+    #[serde(deserialize_with = "moment")]
+    pub since: Option<OffsetDateTime>,
+    #[serde(deserialize_with = "or_none")]
+    pub words: Option<String>,
 }
 
 /// A field that Rollway shows and does nothing by: one of another form is as
@@ -236,6 +301,34 @@ impl Place {
         waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
     }
 
+    /// The hold on the move that the place waits for now, or none. A hold on
+    /// a later stage, or on the submission while a stage asks, holds back
+    /// nothing yet. Where flume gives the wait as on hold and no hold of it,
+    /// the hold has the wait's own words and moment.
+    pub fn hold(&self) -> Option<Held> {
+        let waiting = self.waiting_on.as_ref()?;
+        if let Some(held) = self.holds.iter().find(|held| held.on == "waiting") {
+            return Some(held.clone());
+        }
+        if !waiting.is_on_hold() {
+            return None;
+        }
+        let is_of_it = |held: &&Held| match waiting.stage.as_deref() {
+            Some(stage) => {
+                let of = held.stage.as_deref().map(stage_name);
+                held.on == "stage" && of == Some(stage_name(stage))
+            }
+            None => held.on == "submission",
+        };
+        let held = self.holds.iter().find(is_of_it).cloned();
+        let held = held.unwrap_or_default();
+        Some(Held {
+            words: held.words.or_else(|| waiting.words.clone()),
+            since: held.since.or(waiting.since),
+            ..held
+        })
+    }
+
     /// When the agent of the current stage began, or none where flume does
     /// not give it, as for a kind with no statechart.
     pub fn began(&self) -> Option<OffsetDateTime> {
@@ -245,6 +338,12 @@ impl Place {
         let region = regions.find(|each| each.region == run && each.state == "working")?;
         region.since
     }
+}
+
+/// A stage's own name in its session's, `<region>.<stage>#<entry>/<session>`.
+pub fn stage_name(session: &str) -> &str {
+    let stage = session.split_once('#').map_or(session, |(stage, _)| stage);
+    stage.rsplit('.').next().unwrap_or(stage)
 }
 
 /// A stage of a place.
@@ -322,6 +421,10 @@ pub struct OwnTask {
 pub struct Submission {
     /// `none`, or what the merge queue holds, under `found`.
     read: Value,
+    /// How many times flume submitted the place.
+    pub submits: i64,
+    /// The last outcome that flume's own store holds of it, or null.
+    verdict: Value,
 }
 
 /// Where a submission stands in the merge queue.
@@ -334,6 +437,18 @@ pub enum Queued {
 }
 
 impl Submission {
+    /// Whether flume's store shows that the last submission was withdrawn.
+    /// flume takes a launch on the place's branch from then on.
+    pub fn is_withdrawn(&self) -> bool {
+        self.verdict == "withdrawn"
+    }
+
+    /// The branch that the submission lands on, or none where the merge
+    /// queue holds none.
+    pub fn target(&self) -> Option<&str> {
+        self.read.pointer("/found/submission/target")?.as_str()
+    }
+
     /// The submission's id in the merge queue and where it stands, or none
     /// where the merge queue holds none.
     pub fn queued(&self) -> Option<(&str, Queued)> {
@@ -362,12 +477,24 @@ pub struct Waiting {
     /// Why, in one word of flume's.
     pub why: String,
     pub words: Option<String>,
+    #[serde(deserialize_with = "moment")]
+    pub since: Option<OffsetDateTime>,
 }
 
 impl Waiting {
     /// Whether a base place waits for the ask for its merge.
     pub fn is_for_a_request(&self) -> bool {
         self.why == "unsubmitted"
+    }
+
+    /// Whether the stage or the submission itself waits by a hold.
+    pub fn is_on_hold(&self) -> bool {
+        self.why == "on_hold"
+    }
+
+    /// Whether the place waits for an answer to its question.
+    pub fn is_question(&self) -> bool {
+        self.why == "answer" || matches!(self.act.as_str(), "answer" | "decide")
     }
 }
 
@@ -454,6 +581,78 @@ pub fn status(run: &dyn Run, folder: &Path, place: &str) -> Result<Option<Place>
     read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
 }
 
+/// The newest version of a kind that flume holds for a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    /// Its source and its name, `<source>/<name>`.
+    pub name: String,
+    pub version: u32,
+    /// Why flume would not run it there and land its branch, in flume's
+    /// words, or none where it would.
+    pub refused: Option<String>,
+}
+
+/// The kinds that flume holds for the repository in `folder`, each at its
+/// newest version, in the order that flume gives them.
+pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        status: Status,
+    }
+    #[derive(Deserialize)]
+    struct Status {
+        repositories: Vec<Bound>,
+    }
+    #[derive(Deserialize)]
+    struct Bound {
+        kinds: Vec<Lands>,
+    }
+    #[derive(Deserialize)]
+    struct Lands {
+        kind: String,
+        #[serde(default)]
+        lands: Option<bool>,
+        #[serde(default)]
+        refused: Option<String>,
+    }
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", "--binding", "--json", "--repository"])
+        .arg(folder);
+    let answer = asked(run, Call::new(STATUS, command, TRY_FOR))?;
+    let answer = read::<Answer>(STATUS, answer)?;
+    let mut newest: Vec<Kind> = Vec::new();
+    for held in answer
+        .status
+        .repositories
+        .into_iter()
+        .flat_map(|one| one.kinds)
+    {
+        let Some((name, version)) = held.kind.split_once('@') else {
+            continue;
+        };
+        let Ok(version) = version.parse::<u32>() else {
+            continue;
+        };
+        let refused = held.refused.or_else(|| match held.lands {
+            Some(true) => None,
+            Some(false) => Some("it does not land".to_owned()),
+            None => Some("flume did not read whether it lands".to_owned()),
+        });
+        let kind = Kind {
+            name: name.to_owned(),
+            version,
+            refused,
+        };
+        match newest.iter_mut().find(|one| one.name == kind.name) {
+            Some(one) if one.version < version => *one = kind,
+            Some(_) => {}
+            None => newest.push(kind),
+        }
+    }
+    Ok(newest)
+}
+
 /// A place that `flume list` gives: every place on the host but those that
 /// landed or were dropped, whichever folder it was launched from.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -502,25 +701,124 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
     asked(run, Call::new("flume retry", command, SUBMIT_FOR)).map(|_| ())
 }
 
+/// A request to merge the branch of a base place, as flume's store holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct MergeRequest {
+    /// The id of the place's launch.
+    pub launch: String,
+    /// Its number, from 1, which its caller counts for the launch.
+    #[serde(rename = "request_number")]
+    pub number: i64,
+    /// Whether its caller took it back. It can merge first all the same.
+    pub canceled: bool,
+    /// Each status that it had, the last of which stands.
+    statuses: Vec<MergeStatus>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct MergeStatus {
+    status: String,
+    reason: Option<String>,
+}
+
+impl MergeRequest {
+    /// The word of its newest status, or none where flume has not done it
+    /// yet.
+    pub fn status(&self) -> Option<&str> {
+        self.statuses.last().map(|newest| &*newest.status)
+    }
+
+    /// Whether flume still works for it: it did not merge, end or fail, and
+    /// was not canceled. A new try after that takes the next number.
+    pub fn stands(&self) -> bool {
+        matches!(self.status(), None | Some("queued" | "blocked"))
+    }
+
+    /// Why nothing merges by it, in flume's words, or none where the merge
+    /// queue has it, it merged or flume does it later.
+    pub fn refusal(&self) -> Option<&str> {
+        let newest = self.statuses.last()?;
+        let is_taken = matches!(&*newest.status, "queued" | "merged");
+        (!is_taken).then(|| newest.reason.as_deref().unwrap_or(&newest.status))
+    }
+}
+
+/// Each request to merge that flume's store of `drive` holds, or none from a
+/// flume that knows no `flume merge`.
+pub fn merge_requests(run: &dyn Run, drive: &str) -> Result<Option<Vec<MergeRequest>>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        stores: Vec<Store>,
+    }
+    #[derive(Deserialize)]
+    struct Store {
+        drive: String,
+        merge_requests: Option<Vec<MergeRequest>>,
+    }
+    let mut command = Command::new(FLUME);
+    command.args(["store", "--json"]);
+    let answer = asked(run, Call::new(STORE, command, TRY_FOR))?;
+    let stores = read::<Answer>(STORE, answer)?.stores;
+    let store = stores.into_iter().find(|store| store.drive == drive);
+    let store = store.ok_or_else(|| format!("flume gives no open store of the drive {drive}"))?;
+    Ok(store.merge_requests)
+}
+
+/// Asks flume, by the request `number`, to merge the base place of `launch`
+/// at the commit `head`, or takes that request back where `head` is none,
+/// and gives the request as flume's store then holds it. The same number
+/// asked again is the same request.
+pub fn merge(
+    run: &dyn Run,
+    drive: &str,
+    launch: &str,
+    number: i64,
+    head: Option<&str>,
+) -> Result<MergeRequest, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        merge: Merge,
+    }
+    #[derive(Deserialize)]
+    struct Merge {
+        request: MergeRequest,
+    }
+    const MERGE: &str = "flume merge";
+    let mut command = Command::new(FLUME);
+    command
+        .args(["merge", launch, "--number"])
+        .arg(number.to_string());
+    match head {
+        Some(head) => command.args(["--head", head]),
+        None => command.arg("--cancel"),
+    };
+    command.args(["--drive", drive, "--json"]);
+    let answer = asked(run, Call::new(MERGE, command, SUBMIT_FOR))?;
+    read::<Answer>(MERGE, answer).map(|answer| answer.merge.request)
+}
+
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
+/// Where flume takes no id of the launch, it is asked again with none.
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
-pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
-    match launched(run, launch) {
-        Err(words) if launch.recipient.is_none() && finds_no_recipient(&words) => launched(
-            run,
-            &Launch {
-                recipient: Some(RECIPIENT.to_owned()),
-                ..launch.clone()
-            },
-        ),
-        answer => answer,
+pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
+    let mut launch = launch.clone();
+    loop {
+        match launched(run, &launch) {
+            Err(why) if launch.recipient.is_none() && finds_no_recipient(&why.words) => {
+                launch.recipient = Some(RECIPIENT.to_owned());
+            }
+            Err(why) if launch.id.is_some() && takes_no_id(&why.words) => launch.id = None,
+            answer => return answer,
+        }
     }
 }
 
 /// Asks flume once for `launch`.
-fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
+fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
     let mut command = Command::new(FLUME);
     command
         .args(["launch", "--json", "--drive", &launch.drive])
@@ -530,6 +828,9 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     if let Some(base) = &launch.base {
         command.args(["--base", base]);
     }
+    for rule in &launch.rules {
+        command.args(["--rule", rule]);
+    }
     // In one argument, so that a brief that begins with a hyphen is no
     // option.
     if !launch.brief.is_empty() {
@@ -538,29 +839,53 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, String> {
     if let Some(recipient) = &launch.recipient {
         command.args(["--recipient", recipient]);
     }
-    let answer = asked(run, Call::new("flume launch", command, LAUNCH_FOR))?;
-    serde_json::from_value(answer["launched"]["place"].clone())
-        .map_err(|_| format!("flume launched the place, and its answer does not name it: {answer}"))
+    if let Some(head) = &launch.take_up {
+        command.args(["--take-up", head]);
+    }
+    if let Some(id) = &launch.id {
+        command.args(["--id", id]);
+    }
+    let answer = answered(run, Call::new("flume launch", command, LAUNCH_FOR))?;
+    // An earlier ask of the same launch got no answer, and made the place.
+    if let Some(place) = answer["already_launched"]["place"].as_str() {
+        return Ok(Made {
+            place: place.to_owned(),
+            store_id: Some(place.to_owned()),
+        });
+    }
+    serde_json::from_value(answer["launched"]["place"].clone()).map_err(|_| {
+        let words = "flume launched the place, and its answer does not name it";
+        format!("{words}: {answer}").into()
+    })
 }
 
-/// The JSON that flume answers `call` with, or why there is none: flume did
-/// not run or did not end within the call's limit, or it refused, in its own
+/// The JSON that the program of `call`, flume or the merge queue, answers it
+/// with, or why there is none: it did not run or did not end within the call's limit, or it refused, in its own
 /// words.
-fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
+pub(crate) fn asked(run: &dyn Run, call: Call) -> Result<Value, String> {
+    answered(run, call).map_err(|why| why.words)
+}
+
+/// The same, with whether the program itself refused it.
+fn answered(run: &dyn Run, call: Call) -> Result<Value, Unlaunched> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
         .output(call, &Halt::default())
         .map_err(|error| format!("{what} did not run: {error}"))?;
     match ended.stopped {
-        Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, HOST, limit)),
-        Some(Stopped::Halted) => return Err(weir_bounded::halted(&what, HOST)),
+        Some(Stopped::AtLimit) => return Err(weir_bounded::stopped(&what, HOST, limit).into()),
+        Some(Stopped::Halted) => return Err(weir_bounded::halted(&what, HOST).into()),
         None => {}
     }
     let answer = serde_json::from_slice::<Value>(&ended.stdout);
     if ended.status.is_some_and(|status| status.success()) {
-        return answer.map_err(|error| format!("{what}'s answer is no JSON: {error}"));
+        return answer.map_err(|error| format!("{what}'s answer is no JSON: {error}").into());
     }
-    Err(refusal(&what, &ended, answer.ok()))
+    let answer = answer.ok();
+    Err(Unlaunched {
+        is_refusal: answer.as_ref().and_then(programs::reason).is_some(),
+        words: refusal(&what, &ended, answer),
+    })
 }
 
 /// flume's words for its refusal of the call `what`: the reason of its
@@ -624,13 +949,97 @@ mod tests {
             kind: "change".into(),
             name: "the-unit".into(),
             base: Some("bolt/the-bolt".into()),
+            rules: vec!["b-rule@0123456789ab".into(), "a-rule@ba9876543210".into()],
             brief: "--The words.".into(),
             recipient: Some("boomdrive/planner".into()),
+            take_up: Some("a".repeat(40)),
+            id: None,
         }
     }
 
+    /// The asks for a merge by a number, and what flume's store holds of
+    /// them; none from a flume whose store gives no request.
+    #[test]
+    fn the_requests_to_merge() {
+        let head = "a".repeat(40);
+        let request = |status: Value| {
+            json!({
+                "launch": "lch-1", "request_number": 2, "head": head, "at": "2026-12-27T10:00:00Z",
+                "canceled": false, "open": false, "statuses": [status],
+            })
+        };
+        let rejected = request(json!({"status": "rejected", "reason": "its work is over"}));
+        let script = Scripted::default();
+        let merge_of = ["merge", "lch-1", "--number", "2"];
+        let asked = [&merge_of[..], &["--head", &head, "--drive", "d1", "--json"]].concat();
+        let answer = json!({"merge": {"drive": "d1", "request": rejected}});
+        script.script(FLUME, &asked, Answer::code(0).stdout(answer.to_string()));
+        let given = merge(&script, "d1", "lch-1", 2, Some(&head)).unwrap();
+        assert_eq!(given.number, 2);
+        assert_eq!(given.refusal(), Some("its work is over"));
+        assert!(!given.stands());
+
+        let canceled = request(json!({"status": "canceled", "reason": null}));
+        let asked = [&merge_of[..], &["--cancel", "--drive", "d1", "--json"]].concat();
+        let answer = json!({"merge": {"drive": "d1", "request": canceled}});
+        script.script(FLUME, &asked, Answer::code(0).stdout(answer.to_string()));
+        let given = merge(&script, "d1", "lch-1", 2, None).unwrap();
+        assert_eq!(given.status(), Some("canceled"));
+
+        let queued = request(json!({"status": "queued", "reason": null}));
+        for (requests, count) in [(Some(json!([queued])), Some(1)), (None, None)] {
+            let mut store = json!({"store": "flume_d1", "drive": "d1", "places": []});
+            if let Some(requests) = requests {
+                store["merge_requests"] = requests;
+            }
+            let answer = json!({"stores": [store], "closed": []}).to_string();
+            let run = answering(Answer::code(0).stdout(answer));
+            let held = merge_requests(&run, "d1").unwrap();
+            assert_eq!(held.as_ref().map(Vec::len), count);
+            assert!(held.iter().flatten().all(MergeRequest::stands));
+            assert!(merge_requests(&run, "d2").is_err());
+        }
+    }
+
+    /// A launch names the id that it is given. A flume that takes none is
+    /// asked again without it, and one that made the place already names it.
+    #[test]
+    fn the_id_of_a_launch() {
+        let named = Launch {
+            id: Some("lch-1".into()),
+            ..a_launch()
+        };
+        let refusal = |reason: &str| {
+            let answer = json!({"refused": {"refusal": {"reason": reason}}});
+            Answer::code(1).stdout(answer.to_string())
+        };
+        for why in [
+            "unexpected argument '--id' found",
+            "the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive",
+        ] {
+            struct Refusing(Mutex<Vec<bool>>, Answer);
+            impl Run for Refusing {
+                fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                    self.0.lock().unwrap().push(call.command().get_args().any(|each| each == "--id"));
+                    answering(self.1.clone()).output(call, halt)
+                }
+            }
+            let run = Refusing(Mutex::default(), refusal(why));
+            launch(&run, &named).unwrap_err();
+            assert_eq!(*run.0.lock().unwrap(), [true, false]);
+        }
+        let answer =
+            json!({"already_launched": {"launch_id": "lch-1", "place": PLACE, "end": null}});
+        let run = answering(Answer::code(0).stdout(answer.to_string()));
+        assert_eq!(
+            launch(&run, &named).unwrap().store_id.as_deref(),
+            Some(PLACE)
+        );
+    }
+
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base and no recipient.
+    /// launch with every field, and one with no base, no rule and no
+    /// recipient.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -640,7 +1049,9 @@ mod tests {
         launch(&script, &a_launch()).unwrap_err();
         let plain = Launch {
             base: None,
+            rules: Vec::new(),
             recipient: None,
+            take_up: None,
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
@@ -666,9 +1077,15 @@ mod tests {
         let whole = [
             "--base",
             "bolt/the-bolt",
+            "--rule",
+            "b-rule@0123456789ab",
+            "--rule",
+            "a-rule@ba9876543210",
             "--brief=--The words.",
             "--recipient",
             "boomdrive/planner",
+            "--take-up",
+            &"a".repeat(40),
         ];
         assert_eq!(
             arguments,
@@ -721,6 +1138,7 @@ mod tests {
                             name: "the-unit".into(),
                             kind: "flume/change@5".into(),
                             repository: Some("boomdrivedev/rollway".into()),
+                            branch: Some("change/the-unit".into()),
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
                         }),
@@ -732,6 +1150,8 @@ mod tests {
                             outcome: "landed".into(),
                             commit: Some(commit),
                             ended_at: "2026-12-12T11:00:00Z".into(),
+                            reason: None,
+                            head: None,
                         }),
                     },
                 ],
@@ -779,18 +1199,25 @@ mod tests {
         assert_eq!(launch(&run, &a_launch()), Ok(made));
         let run = answering(Answer::code(0).stdout("{}"));
         let why = launch(&run, &a_launch()).unwrap_err();
-        assert!(why.starts_with("flume launched the place"), "{why}");
+        assert!(why.words.starts_with("flume launched the place"), "{why:?}");
+        assert!(!why.is_refusal);
     }
 
-    /// A refusal is flume's reason alone, in the one form and in today's; in
+    /// A refusal is flume's reason alone, in the one form and in today's, and
+    /// no other failure is one: in
     /// JSON with no reason, the whole of it; with no JSON, its standard error; with
     /// neither, how it ended; and a program that does not run says so.
     #[test]
     fn flumes_refusal_in_its_words() {
         let reason = "the base bolt/the-bolt does not stand";
         let refused = json!({"refused": {"refusal": {"reason": reason}}}).to_string();
-        let said = |answer: Answer| launch(&answering(answer), &a_launch()).unwrap_err();
-        assert_eq!(said(Answer::code(1).stdout(refused)), reason);
+        let why = launch(&answering(Answer::code(1).stdout(refused)), &a_launch()).unwrap_err();
+        assert_eq!((why.words.as_str(), why.is_refusal), (reason, true));
+        let said = |answer: Answer| {
+            let why = launch(&answering(answer), &a_launch()).unwrap_err();
+            assert_eq!(why.is_refusal, why.words == reason, "{why:?}");
+            why.words
+        };
         let error = json!({"error": {
             "kind": "not_found",
             "message": reason,
@@ -805,7 +1232,7 @@ mod tests {
         );
         let silent = said(Answer::code(3));
         assert!(silent.contains("exit status: 3"), "{silent}");
-        let absent = launch(&Scripted::default(), &a_launch()).unwrap_err();
+        let absent = launch(&Scripted::default(), &a_launch()).unwrap_err().words;
         assert!(absent.starts_with("flume launch did not run: "), "{absent}");
     }
 
@@ -883,6 +1310,86 @@ mod tests {
         assert!(!agent.waits_for_its_own() && agent.own_tasks.is_empty());
     }
 
+    /// The hold on the move that a place waits for: on the wait itself, on
+    /// the next stage and on the submission, with who placed it where flume
+    /// gives that; and none for a hold on a later move, nor for a place that
+    /// waits for nothing.
+    #[test]
+    fn the_hold_of_a_place() {
+        let on = |on: &str, stage: Option<&str>, words: &str| {
+            json!({
+                "on": on, "stage": stage, "by": "example/planner", "since": 1_798_321_310,
+                "words": words,
+            })
+        };
+        let waits = |why: &str, stage: Option<&str>| {
+            json!({
+                "act": "retry", "why": why, "stage": stage, "since": 1_798_321_310,
+                "words": "The wait's own.",
+            })
+        };
+        let named = |words: &str| Some((Some("example/planner".to_owned()), words.to_owned()));
+        let apply = Some("main.apply#1/1");
+        let cases = [
+            (
+                json!({
+                    "holds": [on("submission", None, "Later."), on("waiting", None, "Not yet.")],
+                    "waiting_on": waits("answer", apply),
+                }),
+                named("Not yet."),
+            ),
+            (
+                json!({
+                    "holds": [
+                        on("stage", Some("main.propose"), "Over."),
+                        on("stage", Some("main.apply"), "After the first."),
+                    ],
+                    "waiting_on": waits("on_hold", apply),
+                }),
+                named("After the first."),
+            ),
+            (
+                json!({
+                    "holds": [on("submission", None, "Lands later.")],
+                    "waiting_on": waits("on_hold", None),
+                }),
+                named("Lands later."),
+            ),
+            (
+                json!({
+                    "holds": [{"on": "submission", "since": 1_798_321_310}],
+                    "waiting_on": waits("on_hold", None),
+                }),
+                Some((None, "The wait's own.".to_owned())),
+            ),
+            (
+                json!({"waiting_on": waits("on_hold", apply)}),
+                Some((None, "The wait's own.".to_owned())),
+            ),
+            (
+                json!({
+                    "holds": [on("submission", None, "Lands later.")],
+                    "waiting_on": waits("answer", apply),
+                }),
+                None,
+            ),
+            (
+                json!({"holds": [on("submission", None, "Lands later.")]}),
+                None,
+            ),
+        ];
+        for (given, hold) in cases {
+            let place: Place = serde_json::from_value(given.clone()).unwrap();
+            let found = place.hold();
+            if let Some(held) = &found {
+                let since = held.since.map(OffsetDateTime::unix_timestamp);
+                assert_eq!(since, Some(1_798_321_310), "{given}");
+            }
+            let found = found.map(|held| (held.by, held.words.unwrap()));
+            assert_eq!(found, hold, "{given}");
+        }
+    }
+
     /// The words of each read of flume that was stopped at its limit, alone
     /// and inside other words, and no words of flume's own, nor those of
     /// another program that was stopped.
@@ -903,8 +1410,8 @@ mod tests {
         }
     }
 
-    /// Each read has the family's limit, the launch an hour and the ask for a
-    /// merge five minutes; and a read and a launch that are stopped at their
+    /// Each read has the family's limit, the launch an hour, and the ask for a
+    /// merge and its cancel five minutes; and a read and a launch that are stopped at their
     /// limits each name the call and its limit.
     #[test]
     fn the_limit_of_each_call() {
@@ -933,16 +1440,18 @@ mod tests {
         status(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(
-            why.contains("flume launch ") && why.contains("3600s"),
-            "{why}"
+            why.words.contains("flume launch ") && why.words.contains("3600s"),
+            "{why:?}"
         );
         submit(&run, Path::new("/clones/rollway"), "bolt--the-bolt").unwrap_err();
+        merge(&run, "d1", "lch-1", 1, None).unwrap_err();
+        merge_requests(&run, "d1").unwrap_err();
         list(&run).unwrap_err();
         done(&run, Path::new("/clones/rollway"), "plan--ask-1").unwrap_err();
         let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
         assert_eq!(
             *run.0.lock().unwrap(),
-            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, TRY_FOR, TRY_FOR]
+            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, minutes, TRY_FOR, TRY_FOR, TRY_FOR]
         );
     }
 }

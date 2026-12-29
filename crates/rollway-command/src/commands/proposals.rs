@@ -1,13 +1,15 @@
 //! `rollway proposals`: the proposals that wait, or with `--all` every
 //! proposal, each answered one with its answer, and each with its parts,
 //! each with its owner and its state, then the acts on them that the store
-//! passed over
+//! passed over. It says first where approved work is left and nothing runs
+//! it ([`super::idle`])
 //! (a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
 use rollway_rules::Standing;
 use serde_json::json;
 
+use super::idle::Idle;
 use super::{Answer, Host, Outcome, Refused};
 use crate::passed;
 use crate::sheet;
@@ -32,6 +34,10 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
+    let idle = Idle::of(host, &standing);
+    if let Some(idle) = &idle {
+        idle.tell(host);
+    }
     let mut text = String::new();
     let mut listed = Vec::new();
     for proposal in &standing.proposals {
@@ -57,7 +63,11 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
     text.push_str(&section.text);
     Ok(Answer {
         text,
-        json: json!({ "proposals": listed, "passed_over": section.json }),
+        json: json!({
+            "proposals": listed,
+            "passed_over": section.json,
+            "run": idle.map(|idle| idle.json(host)),
+        }),
     })
 }
 
@@ -91,6 +101,30 @@ mod tests {
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, OTHER, ROLLWAY, SIGNATURE};
 
+    /// Approved work that nothing runs is said before the list, and not once
+    /// a run is at work.
+    #[test]
+    fn nothing_runs_what_was_approved() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&id(0xc1), "tidy")]).await;
+            support::last_ran(&host, "2026-12-11T08:51:00Z");
+            let warned = support::warned(&mut host);
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert_eq!(
+                warned.take(),
+                "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
+                 Start it: rollway run --follow\n"
+            );
+            assert_eq!(listed.json["run"]["next"], json!(["rollway run --follow"]));
+            assert_eq!(listed.json["run"]["since_at"], "2026-12-11T08:51:00Z");
+            let _held = host.store.run().unwrap().take().await.unwrap();
+            let listed = proposals(&mut host, false).await.unwrap();
+            assert_eq!(warned.take(), "");
+            assert_eq!(listed.json["run"]["at_work"], true);
+        });
+    }
+
     /// The store holds an approved proposal and a waiting one: the list
     /// gives the waiting one alone, and the list of all gives both, the
     /// approved one marked approved. The answer is committed with no judge.
@@ -117,6 +151,8 @@ mod tests {
                 "at": AT,
             });
             support::commit(&kit, "v1.ProposalAnswered", answer).await;
+            let hold = json!({"bolt": bolt, "by": "mbr-ada", "at": AT});
+            support::write(&host, "v1.BoltHeld", hold).await;
             support::made(
                 &host,
                 &waiting,
@@ -128,7 +164,11 @@ mod tests {
             )
             .await;
 
+            let warned = support::warned(&mut host);
             let listed = proposals(&mut host, false).await.unwrap();
+            // Its bolt is held, so no run starts its unit.
+            assert_eq!(warned.take(), "");
+            assert_eq!(listed.json["run"]["next"], json!([]));
             assert_eq!(
                 listed.text,
                 format!(
@@ -266,8 +306,8 @@ mod tests {
         });
     }
 
-    /// A waiting proposal of member A's part, approved, and member B's
-    /// part, sent back: the list gives its parts as A approved and B sent
+    /// A waiting proposal of member B's part, sent back, and member A's
+    /// part, approved after it: the list gives its parts as A approved and B sent
     /// back, and its JSON gives `parts` as A `approved` and B `sent-back`.
     #[test]
     fn a_proposal_of_two_parts() {
@@ -303,12 +343,12 @@ mod tests {
             )
             .await;
             for (owner, answer, units) in [
+                (sam, "sent-back", json!([])),
                 (
                     ada,
                     "approved",
                     json!([{"unit": id(0xc1), "claims": [support::CLAIM]}]),
                 ),
-                (sam, "sent-back", json!([])),
             ] {
                 support::write(
                     &host,

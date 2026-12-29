@@ -13,12 +13,14 @@
 //! command starts (the-service-manager-starts-each-resident), so it is
 //! started apart from the child call, which ends each child with its owner.
 
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -50,11 +52,18 @@ pub struct Lock(File);
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        is_in_use(&self.0);
         // A process that another thread starts at this moment holds a copy
         // of the file until it runs its program, so the end of this one
         // alone could free the lock late.
         let _ = self.0.unlock();
     }
+}
+
+/// Marks the lock's file `lock` as in use now, by the time of its last
+/// change, so that the time stays once its holder died.
+fn is_in_use(lock: &File) {
+    let _ = lock.set_modified(SystemTime::now());
 }
 
 impl Folder {
@@ -97,7 +106,10 @@ impl Folder {
         let file = options.write(true).create(true).truncate(false);
         let file = file.open(&lock).map_err(unopened)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Lock(file))),
+            Ok(()) => {
+                is_in_use(&file);
+                Ok(Some(Lock(file)))
+            }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(unopened(error)),
         }
@@ -116,6 +128,14 @@ impl Folder {
         is_held
     }
 
+    /// When the lock was last seen in use, or none where nothing ever held
+    /// it. A run says so at each look, so of one that died this is at most
+    /// one look, or one launch, too early.
+    pub fn last_held(&self) -> Option<OffsetDateTime> {
+        let lock = std::fs::metadata(self.lock()).ok()?;
+        lock.modified().ok().map(OffsetDateTime::from)
+    }
+
     /// What the last run that read Rollway's store read, by the file.
     pub fn last_read(&self) -> Option<Read> {
         let lines = Reader::of(self).new_lines().into_iter().rev();
@@ -127,6 +147,12 @@ impl Folder {
             .next()
     }
 
+    /// Whether the run that holds the lock has read the yes `yes`. Where
+    /// nothing holds it, no run has, whatever the file says.
+    pub fn is_reading(&self, yes: &Yes) -> bool {
+        self.is_held() && self.is_amid_a_run() && self.last_read().is_some_and(|read| read.has(yes))
+    }
+
     /// Whether the file ends in the middle of a run.
     pub fn is_amid_a_run(&self) -> bool {
         let last = Reader::of(self).new_lines().pop();
@@ -134,21 +160,48 @@ impl Folder {
     }
 }
 
-/// How far a run read Rollway's store: how many events its log held, and
-/// the number of its newest yes, or 0.
+/// A yes of Rollway's store. A store that is begun anew counts from the
+/// start again, so a number alone names no yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Yes {
+    /// Its number in the store's log.
+    pub number: i64,
+    /// The store, by the first event of its log.
+    pub store: String,
+}
+
+/// How far a run read Rollway's store: how many events its log held, the
+/// number of its newest yes, or 0, and the store, by the first event of its
+/// log. A line of an earlier version names no store.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Read {
     pub count: u64,
     pub yes: i64,
+    pub store: String,
     pub at: String,
+}
+
+impl Read {
+    /// Whether it read the yes `yes`.
+    pub fn has(&self, yes: &Yes) -> bool {
+        self.store == yes.store && self.yes >= yes.number
+    }
+
+    /// Its newest yes.
+    pub fn newest(&self) -> Yes {
+        Yes {
+            number: self.yes,
+            store: self.store.clone(),
+        }
+    }
 }
 
 /// What an agent does, as a line holds it.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Does {
-    piece: String,
+    unit: String,
     stage: String,
     began_at: Option<String>,
     /// Whether it waits for what it started itself, since `since_at`.
@@ -161,7 +214,7 @@ impl From<&Doing> for Does {
     fn from(doing: &Doing) -> Does {
         let own = doing.waits.as_ref();
         Does {
-            piece: doing.piece.clone(),
+            unit: doing.unit.clone(),
             stage: doing.stage.clone(),
             began_at: doing.began.map(moment),
             waits: own.is_some(),
@@ -179,7 +232,7 @@ impl From<Does> for Doing {
             since: read(does.since_at),
         };
         Doing {
-            piece: does.piece,
+            unit: does.unit,
             stage: does.stage,
             began: read(does.began_at),
             waits: does.waits.then_some(own),
@@ -294,12 +347,13 @@ impl Lines {
     }
 
     /// Writes how far the run read Rollway's store. The first one begins a
-    /// new file where its yes is newer than the last that the file holds.
+    /// new file where its yes is newer than the last that the file holds,
+    /// or of another store.
     pub fn read(&mut self, read: &Read) {
         let value = json!({ "read": read });
         if self.file.is_none() {
             let last = self.folder.last_read();
-            if last.is_none_or(|last| last.yes < read.yes) {
+            if last.is_none_or(|last| last.store != read.store || last.yes < read.yes) {
                 if let Ok(file) = self.fresh(&value) {
                     self.file = Some(file);
                     return;
@@ -307,6 +361,14 @@ impl Lines {
             }
         }
         self.write(&value);
+    }
+
+    /// Says that the run is at work still, by its lock.
+    pub fn is_at_work(&self) {
+        // It opens the file beside the holder's, whose lock that leaves.
+        if let Ok(lock) = File::open(self.folder.lock()) {
+            is_in_use(&lock);
+        }
     }
 
     /// Writes what the agents do now, where that changed.
@@ -355,34 +417,96 @@ impl Lines {
     }
 }
 
+/// Whether the variable `name` names the window that a command runs in: the
+/// place or the standing agent that flume runs there, whom flume answers,
+/// or the pane of a terminal multiplexer.
+fn is_of_the_window(name: &OsString) -> bool {
+    let name = name.to_string_lossy();
+    let mut kinds = ["FLUME_", "HERDR_", "REX_", "ZELLIJ"].iter();
+    kinds.any(|kind| name.starts_with(kind)) || name == "TMUX" || name == "TMUX_PANE"
+}
+
 /// The program `program` as the run for the yes of the number `yes` on
-/// `drive`: with this process's variables but the owner of its children,
-/// which the run outlives, and with no input and no output.
-fn run_for(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Command {
-    let mut run = Command::new(program);
-    run.args(["--drive", drive.as_str(), "run", "--follow", "--for-yes"])
-        .arg(yes.to_string())
-        .current_dir(folder.path())
+/// `drive`: with this process's variables, whose names are `variables`, but
+/// the owner of its children, which the run outlives, and those of the
+/// window that starts it, and with no input and no output. Its places
+/// belong to the drive: their questions go to the recipient of the drive's
+/// name, which no window has to hold.
+fn run_for(
+    program: &Path,
+    drive: &DriveId,
+    folder: &Folder,
+    yes: i64,
+    variables: impl Iterator<Item = OsString>,
+) -> Command {
+    let mut run = apart(program, drive, folder.path(), variables);
+    run.args([
+        "run",
+        "--follow",
+        "--recipient",
+        drive.as_str(),
+        "--for-yes",
+    ])
+    .arg(yes.to_string());
+    run
+}
+
+/// The program `program` on `drive`, to run in `folder` apart from the command
+/// that starts it, as [`run_for`] says; the caller gives its command.
+fn apart(
+    program: &Path,
+    drive: &DriveId,
+    folder: &Path,
+    variables: impl Iterator<Item = OsString>,
+) -> Command {
+    let mut command = Command::new(program);
+    for name in variables.filter(is_of_the_window) {
+        command.env_remove(name);
+    }
+    command
+        .args(["--drive", drive.as_str()])
+        .current_dir(folder)
         .env_remove(OWNER)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    run
+    command
+}
+
+/// The command of `rollway` that gives timber the head of a drive's store.
+pub const GIVE_HEAD: &str = "give-head";
+
+/// Starts `program`, a `rollway`, in `folder` to give timber the head of the
+/// store of `drive` ([`crate::heads`]), and does not wait for it. It leads a
+/// process group of its own from its first moment: the command that starts it
+/// ends at once, and a terminal that closes then, or a caller that ends the
+/// command's group, would else end it before it gave the head.
+pub fn give_head(program: &Path, drive: &DriveId, folder: &Path) -> io::Result<()> {
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut gives = apart(program, drive, folder, variables);
+    std::fs::create_dir_all(folder)?;
+    let mut child = gives.arg(GIVE_HEAD).process_group(0).spawn()?;
+    // A run that follows a plan lives for hours and writes often, and each
+    // child that ended stays in the system's table until it is waited for.
+    std::thread::Builder::new().spawn(move || child.wait())?;
+    Ok(())
 }
 
 /// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
 /// on `drive`, whose run's folder is `folder`, and does not wait for it.
 pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Result<(), String> {
-    let mut run = run_for(program, drive, folder, yes);
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut run = run_for(program, drive, folder, yes, variables);
     let begun = std::fs::create_dir_all(folder.path()).and_then(|()| run.spawn());
     begun
         .map(drop)
         .map_err(|error| format!("{} does not run: {error}", program.display()))
 }
 
-/// Takes this process, a run that [`begin`] started, into a session of its
-/// own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
-/// One that leads its process group already, as in a shell, stays.
+/// Takes this process, which [`begin`] started, into a session of its own, so
+/// that neither a hangup nor a Ctrl-C of the terminal reaches it. One that
+/// leads its process group already, as in a shell or from [`give_head`], stays
+/// in its session, whose terminal signals its group for neither.
 pub fn leaves_the_terminal() {
     let _ = rustix::process::setsid();
 }
@@ -414,6 +538,37 @@ mod tests {
             drop(held);
             assert!(!folder.is_held());
             assert!(folder.take().await.unwrap().is_some());
+        });
+    }
+
+    /// The lock's last use: none before the first, its holder's end, and a
+    /// run's last look where the holder died.
+    #[test]
+    fn the_locks_last_use() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            assert_eq!(folder.last_held(), None);
+            let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_115_600);
+            let ages = || {
+                let lock = OpenOptions::new().write(true).open(folder.lock());
+                lock.unwrap().set_modified(long_ago).unwrap();
+                assert_eq!(folder.last_held(), Some(long_ago.into()));
+            };
+            let held = folder.take().await.unwrap().unwrap();
+            assert!(folder.last_held().is_some());
+            ages();
+            assert!(folder.is_held());
+            assert_eq!(
+                folder.last_held(),
+                Some(long_ago.into()),
+                "a look is no use"
+            );
+            Lines::of(&folder).is_at_work();
+            assert!(folder.last_held() > Some(long_ago.into()));
+            assert!(folder.is_held(), "the holder keeps the lock");
+            ages();
+            drop(held);
+            assert!(folder.last_held() > Some(long_ago.into()));
         });
     }
 
@@ -451,32 +606,87 @@ mod tests {
         });
     }
 
-    /// The run for a yes: its arguments, its folder, and the variables that
-    /// it does not take from its starter.
+    /// The run for a yes: its arguments, with the drive as the recipient of
+    /// its places' ends, its folder, and the variables that it does not take
+    /// from its starter, each that names the window among them.
     #[test]
     fn the_program_for_yes() {
         let folder = Folder::of(Path::new("/state/rollway"), &local());
-        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9);
+        let window = [
+            "FLUME_PLACE",
+            "FLUME_RECIPIENT",
+            "HERDR_PANE_ID",
+            "TMUX",
+            "ZELLIJ",
+        ];
+        let names = window.iter().chain(&["HOME", "PATH", "TMUX_TMPDIR"]);
+        let names = names.map(OsString::from);
+        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9, names);
         assert_eq!(run.get_program(), "/bin/rollway");
         let arguments: Vec<_> = run.get_args().collect();
-        let expected = ["--drive", "local", "run", "--follow", "--for-yes", "9"];
+        let expected = [
+            "--drive",
+            "local",
+            "run",
+            "--follow",
+            "--recipient",
+            "local",
+            "--for-yes",
+            "9",
+        ];
         assert_eq!(arguments, expected);
         let runs = Path::new("/state/rollway/runs/rollway_local");
         assert_eq!(run.get_current_dir(), Some(runs));
         let variables: Vec<_> = run.get_envs().collect();
-        assert_eq!(variables, [("WEIR_RESIDENT_OWNER".as_ref(), None)]);
+        let removed = window.iter().chain(&["WEIR_RESIDENT_OWNER"]);
+        let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
+        removed.sort_unstable();
+        assert_eq!(variables, removed);
+    }
+
+    /// The process that gives a head gets the command of the drive, and leads
+    /// its own process group from its start, before it runs a line of its own.
+    /// The system says the group and `ps` does not: `ps` runs as root, and the
+    /// sandbox of a sluice run on a Mac starts no such program. The process
+    /// lives until its file is gone, so that it has a group to ask for.
+    #[test]
+    fn the_process_of_a_head_leads_its_own_group() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("rollway");
+        let script = "#!/bin/sh\necho $$ \"$@\" > new\nmv new said\n\
+                      while [ -e said ]; do sleep 0.05; done\n";
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let heads = folder.path().join("heads");
+        give_head(&program, &local(), &heads).unwrap();
+        let ends = std::time::Instant::now() + Duration::from_secs(30);
+        let said = loop {
+            if let Ok(said) = std::fs::read_to_string(heads.join("said")) {
+                break said;
+            }
+            assert!(std::time::Instant::now() < ends, "it says nothing");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let said: Vec<&str> = said.split_whitespace().collect();
+        let process = rustix::process::Pid::from_raw(said[0].parse().unwrap());
+        assert!(process.is_some(), "it names no process");
+        assert_eq!(rustix::process::getpgid(process).ok(), process);
+        assert_eq!(said[1..], ["--drive", "local", "give-head"]);
+        std::fs::remove_file(heads.join("said")).unwrap();
     }
 
     fn read(yes: i64) -> Read {
         Read {
             count: 14,
             yes,
+            store: "first".into(),
             at: "2026-12-11T09:00:00Z".into(),
         }
     }
 
-    fn landed(piece: &str) -> Change {
-        Change::of("acme/atlas", piece, What::Landed)
+    fn landed(unit: &str) -> Change {
+        Change::of("acme/atlas", unit, What::Landed)
     }
 
     fn text(folder: &Folder) -> String {
@@ -494,13 +704,13 @@ mod tests {
                 |seconds: i64| OffsetDateTime::from_unix_timestamp(1_796_115_600 + seconds).ok();
             let doing = [
                 Doing {
-                    piece: "first".into(),
+                    unit: "first".into(),
                     stage: "code".into(),
                     began: at(0),
                     waits: None,
                 },
                 Doing {
-                    piece: "second".into(),
+                    unit: "second".into(),
                     stage: "verify".into(),
                     began: None,
                     waits: Some(OwnTask {
@@ -533,7 +743,7 @@ mod tests {
             assert_eq!(
                 does["doing"][1],
                 json!({
-                    "piece": "second", "stage": "verify", "began_at": null, "waits": true,
+                    "unit": "second", "stage": "verify", "began_at": null, "waits": true,
                     "since_at": "2026-12-01T09:01:00Z", "description": "run the suite",
                 })
             );
@@ -547,7 +757,7 @@ mod tests {
     fn the_lines_of_another_version() {
         let of = |value: Value| Line::of(value.to_string().as_bytes());
         let sparse = json!({
-            "change": "tasks", "piece": "first", "given": {"claims": ["a@1"]},
+            "change": "tasks", "unit": "first", "given": {"claims": ["a@1"]},
             "tasks": {"done": 1}, "moon": 3,
         });
         let Some(Line::Record(change, value)) = of(sparse.clone()) else {
@@ -560,7 +770,7 @@ mod tests {
         assert_eq!(change.tasks.unwrap().total, 0);
 
         for value in [
-            json!({"change": "eclipsed", "piece": "a"}),
+            json!({"change": "eclipsed", "unit": "a"}),
             json!({"moon": 3}),
         ] {
             assert_eq!(of(value.clone()), Some(Line::Unknown(value)));
@@ -626,6 +836,14 @@ mod tests {
             let last = Line::Last(json!({"done": true}));
             assert_eq!(reader.new_lines(), [&since[..], &[last]].concat());
             assert_eq!(folder.last_read(), Some(read(12)));
+
+            let anew = Read {
+                store: "anew".into(),
+                ..read(2)
+            };
+            Lines::of(&folder).read(&anew);
+            assert_eq!(text(&folder).lines().count(), 1);
+            assert_eq!(folder.last_read(), Some(anew));
         });
     }
 }

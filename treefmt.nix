@@ -86,7 +86,8 @@ in
   # its WebAssembly module, the rules' tables of cases, of the judge, of
   # what is due, of a unit's brief and of the readings, and the test of their WebAssembly
   # module, the command line's tables of cases of a planning run's answers,
-  # of a draft and of the settings, and the Claude Code plugin's manifest,
+  # of a draft and of the settings, the examples of what an agent of a
+  # planning run writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
   # rules:format, rules:lint, command:format,
   # claude-code:format and claude-code:lint check by, so the two never
@@ -108,11 +109,13 @@ in
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/due/*.json"
       "crates/rules/tests/readings/*.json"
+      "crates/rules/tests/waiting/*.json"
       "crates/rules/tests/signed/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/settings/*.json"
+      "plugins/boomdrive/tests/examples/*.json"
       "plugins/claude-code/.claude-plugin/*.json"
     ];
   };

@@ -10,6 +10,7 @@
 //! write, and `acts` the signed acts of its log, each checked.
 
 pub mod acts;
+pub mod cloud;
 pub mod drive_store;
 pub mod materialize;
 pub mod open;
@@ -32,24 +33,23 @@ pub const STORE: &str = "rollway";
 
 /// The versions of Rollway's store that Rollway speaks, each one of
 /// [`events::VERSIONS`] that `marks.json` of the pinned published copy
-/// marks stable: versions 1 and 2, version 4, which carries a bolt's owner,
+/// marks stable: versions 1 and 2, version 3, which carries the repositories
+/// that a planning run planned, version 4, which carries a bolt's owner,
 /// and version 5, which carries a proposal's parts, each part's answer and
 /// a bolt left with no owner
-/// (each-tool-offers-only-schema-versions-the-cloud-speaks). Version 3, the
-/// repositories that a planning run planned, is in the copy and its Rust,
-/// and Rollway does not write it, so weir refuses a commit of it.
-pub const SPOKEN: &[u32] = &[1, 2, 4, 5];
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
+pub const SPOKEN: &[u32] = &[1, 2, 3, 4, 5];
 
 /// Each event that names its maker, by its generated name, with the field
 /// that names it, as the cloud names them for Rollway's store: a bolt's hold
 /// and its release, each by `by`. The cloud names no maker of version 2's
-/// events, and a bolt's owner and each event of version 5, which Rollway
+/// and version 3's events, and a bolt's owner and each event of version 5, which Rollway
 /// writes, name none (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[(v1::BoltHeld::NAME, "by"), (v1::BoltReleased::NAME, "by")];
 
 /// Rollway's store as the cloud speaks it, given beside its schema at each
 /// opening, so that weir's commit refuses what the cloud's object would
-/// refuse: the name of each event of [`SPOKEN`], the generated check, and [`MAKERS`]
+/// refuse: the name of each event of [`SPOKEN`], the generated builder of a checker, and [`MAKERS`]
 /// (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     static NAMES: LazyLock<Vec<&str>> = LazyLock::new(|| {
@@ -60,7 +60,7 @@ pub fn spoken() -> Spoken {
     });
     Spoken {
         names: &NAMES,
-        check: events::check,
+        checker: events::checker,
         makers: MAKERS,
     }
 }

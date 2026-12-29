@@ -46,6 +46,12 @@ pub struct Repository {
     pub owner: Option<String>,
     pub reasons: Vec<Reason>,
     pub claims: Vec<Claim>,
+    /// The number of the newest entry of Boom's store that `claims` were read
+    /// after, given where they are every due rule of the repository and no
+    /// accepted rule that binds it is later ([`crate::waiting::Is::Later`]).
+    /// A brief of chosen rules gives none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boom_point: Option<u64>,
 }
 
 /// Why a repository is due, in the form of version 1's `reason`.
@@ -118,6 +124,8 @@ pub(crate) struct GivenRepository {
     owner: Option<Value>,
     reasons: Vec<Reason>,
     claims: Vec<GivenClaim>,
+    #[serde(default)]
+    boom_point: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -191,6 +199,7 @@ pub fn read(text: &str) -> Result<Brief, String> {
         }
         repositories.push(repository(at, given)?);
     }
+    are_of_one_point("the brief", &repositories)?;
 
     Ok(Brief {
         drive: given.drive,
@@ -280,7 +289,43 @@ pub(crate) fn repository(at: usize, given: GivenRepository) -> Result<Repository
         owner,
         reasons: given.reasons,
         claims,
+        boom_point: given
+            .boom_point
+            .map(|point| boom_point(&format!("{field}.boom_point"), &point))
+            .transpose()?,
     })
+}
+
+/// The greatest number of an entry that version 3's `boom_point` takes, the
+/// greatest whole number that a JavaScript host holds exactly.
+const LAST_POINT: u64 = 9_007_199_254_740_991;
+
+/// The number of an entry of Boom's store that `given`, the field `field`,
+/// gives: version 3's `boom_point`.
+fn boom_point(field: &str, given: &Value) -> Result<u64, String> {
+    let point = given.as_u64().filter(|point| *point <= LAST_POINT);
+    point.ok_or_else(|| {
+        format!(
+            "the brief's {field} {given} is not the number of an entry of Boom's store: a whole number from 0 to {LAST_POINT}"
+        )
+    })
+}
+
+/// That each of `repositories` which gives a `boom_point` gives the same one:
+/// two mean that the caller read two states of Boom. `what` names the text
+/// that gives them.
+pub(crate) fn are_of_one_point(what: &str, repositories: &[Repository]) -> Result<(), String> {
+    let points = repositories.iter().enumerate();
+    let mut points = points.filter_map(|(at, one)| Some((at, one.boom_point?)));
+    let Some((first, point)) = points.next() else {
+        return Ok(());
+    };
+    match points.find(|(_, other)| *other != point) {
+        Some((at, other)) => Err(format!(
+            "{what} gives two points of Boom's store, {point} at repositories[{first}].boom_point and {other} at repositories[{at}].boom_point"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The claim that `given`, the field `field`, gives, each of its fields

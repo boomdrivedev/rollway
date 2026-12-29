@@ -5,6 +5,10 @@
 //! commit compiles this library no more
 //! (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 
+// A future past clippy's 16 KB lies on the heap: each function that awaits it
+// holds it too, and a debug build copies it on the stack at each await.
+#![cfg_attr(not(test), warn(clippy::large_futures))]
+
 // The store's events, which the rules hold as weir's generator writes them
 // (each-stores-events-have-one-schema-and-one-generator), so each path
 // `crate::events::…` names the rules' module.
@@ -17,17 +21,22 @@ pub mod commits;
 pub mod draft;
 pub mod drive;
 pub mod flume;
+pub mod heads;
+pub mod intents;
 pub mod ledger;
+pub mod not_judged;
 pub mod passed;
 pub mod planning;
 pub mod programs;
 pub mod settings;
 pub mod sheet;
 pub mod sign;
+pub mod sluice;
 pub mod store;
+pub mod timber;
 mod version;
 
-pub use command::main;
+pub use command::{main, main_by_ledger};
 pub use version::Build;
 
 #[cfg(test)]
@@ -73,7 +82,7 @@ mod tests {
     /// Each example of each event file of the pinned published copy, walked
     /// by the generated list of names, reads as its generated event and as
     /// Rollway's rules read it: `v3.RepositoriesPlanned` and version 5's runs
-    /// of the plan's work, which Rollway does not write, as no act, and each
+    /// of the plan's work and merges of its bolts as no act, and each
     /// example of each other event as the act of its event, a newer event as
     /// the act of the one that it follows. The
     /// act is held to the event by a `match` of the generated `Event` with
@@ -115,10 +124,7 @@ mod tests {
                         | Event::BoltMergeCancelRequested(_)
                         | Event::BoltMergeRequested(_)
                         | Event::BoltMergeStatusChanged(_)
-                        | Event::WorkAttemptFinished(_)
                         | Event::WorkAttemptStarted(_)
-                        | Event::WorkRemoved(_)
-                        | Event::WorkRetryRequested(_)
                 ) {
                     assert_eq!(
                         Act::from_event(name, example.clone()),
@@ -168,10 +174,10 @@ mod tests {
                     | Event::BoltMergeCancelRequested(_)
                     | Event::BoltMergeRequested(_)
                     | Event::BoltMergeStatusChanged(_)
-                    | Event::WorkAttemptFinished(_)
-                    | Event::WorkAttemptStarted(_)
-                    | Event::WorkRemoved(_)
-                    | Event::WorkRetryRequested(_) => unreachable!("it reads as no act"),
+                    | Event::WorkAttemptStarted(_) => unreachable!("it reads as no act"),
+                    Event::WorkAttemptFinished(_) => (matches!(act, Act::FinishTry(_)), None),
+                    Event::WorkRemoved(_) => (matches!(act, Act::Remove(_)), None),
+                    Event::WorkRetryRequested(_) => (matches!(act, Act::Retry(_)), None),
                     Event::BoltOwned(_) | Event::BoltOwnerSet(_) => {
                         (matches!(act, Act::OwnBolt(_)), None)
                     }

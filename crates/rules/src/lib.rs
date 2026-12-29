@@ -20,6 +20,8 @@
 
 pub mod act;
 mod brief;
+mod changes;
+pub mod counted;
 mod due;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
@@ -32,25 +34,34 @@ pub mod events;
 pub mod generate;
 mod json;
 mod judge;
+mod missing;
+pub mod owners;
 mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
 pub mod records;
 pub mod signed;
+pub mod tries;
 mod turns;
 pub mod verdict;
+pub mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod written;
 
 pub use act::{Act, Unreadable};
-pub use brief::unit_brief;
+pub use brief::{unit_brief, unit_brief_with, Serves};
+pub use changes::{
+    BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
+};
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, judge_json, made_act_json, part_standings_json, proposed_json,
-    unit_brief_json,
+    check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
+    part_standings_json, proposed_json, unit_brief_json,
 };
-pub use judge::{judge, verdict};
+pub use judge::{judge, judge_at, verdict};
+pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
     Policy, Standing, Unit, UnitState,
@@ -59,5 +70,7 @@ pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};
+pub use written::{Note, On, Written};

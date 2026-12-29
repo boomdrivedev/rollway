@@ -1,0 +1,30 @@
+{
+  "answers": [
+    {
+      "question": 2,
+      "answer": "keep"
+    },
+    {
+      "question": 2,
+      "answer": "amend",
+      "words": "The unit's words, as the rule's new version needs them."
+    },
+    {
+      "question": 2,
+      "answer": "split",
+      "units": [
+        {
+          "unit": "sign-a-change",
+          "kind": "change",
+          "words": "Each change is signed.",
+          "points": 2,
+          "waits": []
+        }
+      ]
+    },
+    {
+      "question": 2,
+      "answer": "cancel"
+    }
+  ]
+}

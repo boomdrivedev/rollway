@@ -1,0 +1,16 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/a-move-away-from-a-unit-that-merged-into-an-open-bolt.json
+---
+clashes: [
+  {
+    "clash": "refused",
+    "questions": [
+      1
+    ],
+    "act": "v1.ProposalMade",
+    "rule": "wait-across-bolts",
+    "words": "the unit use-a-key waits for trust-a-key, and the answers do not leave the two in one bolt: outside its own bolt, a unit waits only for work that has landed, so move both or neither"
+  }
+]

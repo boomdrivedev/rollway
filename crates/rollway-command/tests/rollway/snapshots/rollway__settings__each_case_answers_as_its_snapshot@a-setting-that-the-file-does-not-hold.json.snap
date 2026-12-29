@@ -4,4 +4,4 @@ expression: answer(case)
 input_file: crates/rollway-command/tests/settings/a-setting-that-the-file-does-not-hold.json
 ---
 file: /h/.config/rollway/config.toml
-refused: Rollway's settings /h/.config/rollway/config.toml are not read: unknown field `colour`, expected `key`
+refused: /h/.config/rollway/config.toml holds the setting `colour`, and Rollway has no settings: remove it

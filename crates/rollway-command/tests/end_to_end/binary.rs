@@ -13,12 +13,19 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
 
 use rollway_command::drive::local;
 use rollway_command::events::Event;
+use rollway_command::sign::NAMESPACE;
+use rollway_command::store::drive_store::Reading;
 use rollway_command::store::{open, DriveStore};
+use rollway_rules::act::WorkType;
+use rollway_rules::{launch_id, signed};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
+
+use crate::members::{key, Members};
 
 pub const ROLLWAY: &str = "boomdrivedev/rollway";
 
@@ -370,27 +377,43 @@ fn an_ask_end_to_end() {
             "statement": "Each act of a member is signed by their key.",
         }]}),
     );
+    let intent = "members-trust-the-plan";
+    let shown = answers(
+        "claim.json",
+        json!({"statement": "Each act of a member is signed by their key.", "intents": [{
+            "intent": intent,
+            "version": "5e6f7a8b9c0d",
+            "subject": "Members trust the plan.",
+            "state": "in_progress",
+        }]}),
+    );
     let cloned = answers("clone.json", json!({"clone": {"folder": place}}));
+    let bound = answers(
+        "bound.json",
+        json!({"status": {"repositories": [{"kinds": [
+            {"kind": "flume/change@13", "lands": true},
+        ]}]}}),
+    );
     let launched = answers(
         "launched.json",
         json!({"launched": {"place": {
             "place": place,
             "store_id": id,
-            "identity": "rollway/plan@2",
+            "identity": "rollway/plan@5",
         }}}),
     );
     stand_in(
         &bin,
         "boom",
         &format!(
-            "#!/bin/sh\ncase $1 in\nrepo) cat '{registered}' ;;\nquery) cat '{standing}' ;;\n*) exit 2 ;;\nesac\n"
+            "#!/bin/sh\ncase $1 in\nrepo) cat '{registered}' ;;\nquery) cat '{standing}' ;;\nshow) cat '{shown}' ;;\n*) exit 2 ;;\nesac\n"
         ),
     );
     stand_in(
         &bin,
         "flume",
         &format!(
-            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
+            "#!/bin/sh\ncase $1 in\nclone) cat '{cloned}' ;;\nlist) echo '{{\"list\": {{\"places\": []}}}}' ;;\nstatus) cat '{bound}' ;;\nlaunch)\n  while [ \"$1\" != --params-file ]; do shift; done\n  cp \"$2\" '{}'\n  cat '{launched}'\n  ;;\n*) exit 2 ;;\nesac\n",
             kept.display()
         ),
     );
@@ -422,7 +445,11 @@ fn an_ask_end_to_end() {
     assert_eq!(asked.status.code(), Some(0), "{asked:?}");
     let answer = printed(&asked);
     assert_eq!(answer["claims"], json!([claim]));
-    assert_eq!(answer["kind"], "rollway/plan@2");
+    assert_eq!(answer["already"], json!([]));
+    assert_eq!(answer["already_unread"], Value::Null);
+    let served = &answer["brief"]["repositories"][0]["claims"][0]["intents"][0];
+    assert_eq!(served["intent"], format!("{intent}@5e6f7a8b9c0d"));
+    assert_eq!(answer["kind"], "rollway/plan@5");
     assert_eq!(answer["id"], id);
     for folder in ["data", "state"] {
         let stores = home.join(folder).join("rollway/stores");
@@ -463,68 +490,43 @@ launches)
 esac
 "#;
 
-/// The signature of the yes of [`approved_plan`], over its other arguments:
-/// a security key made in software signed it once, and the key is not kept.
-const YES: &str = "\
------BEGIN SSH SIGNATURE-----\n\
-U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgDyDP1S\n\
-5tUpcx8AUkYkflEt4vmLE+vtUlLW9xqUZb4v4AAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
-AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQGJKgkmfOX\n\
-KH3EEKi/FBqwQgyrpaAwhaL+Y8gOP7FxSZsTqF8T9kgkmYBXjxJ6b39g0kSQt21iv2akut\n\
-eBll9g8BAAAAAQ==\n\
------END SSH SIGNATURE-----\n\
-";
-
 /// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
 /// the drive `local`'s store of the scratch folder `home`.
 pub fn approved_plan(home: &Path) {
     let (proposal, bolt, unit) = ("a1".repeat(16), "b1".repeat(16), "c1".repeat(16));
     let at = "2026-12-10T09:00:00Z";
-    let events = [
-        (
-            "v1.ProposalMade",
-            json!({
-                "proposal": proposal,
-                "repositories": [ROLLWAY],
-                "place": null,
-                "point": 0,
-                "reasons": [{"why": "asked", "link": null}],
-                "bolts": [{
-                    "bolt": bolt,
-                    "repository": ROLLWAY,
-                    "name": "the-bolt",
-                    "goal": "A drive runs its plan.",
-                    "new": true,
-                }],
-                "units": [{
-                    "does": "add",
-                    "id": unit,
-                    "repository": ROLLWAY,
-                    "bolt": bolt,
-                    "name": "first",
-                    "kind": "change",
-                    "words": "The first unit.",
-                    "points": 3,
-                    "claims": [],
-                    "waits": [],
-                }],
-                "at": at,
-            }),
-        ),
-        (
-            "v1.ProposalAnswered",
-            json!({
-                "proposal": proposal,
-                "answer": "approved",
-                "changes": 0,
-                "units": [{"unit": unit, "claims": []}],
-                "notes": "",
-                "signature": YES,
-                "at": at,
-            }),
-        ),
-    ];
+    let events = [(
+        "v1.ProposalMade",
+        json!({
+            "proposal": proposal,
+            "repositories": [ROLLWAY],
+            "place": null,
+            "point": 0,
+            "reasons": [{"why": "asked", "link": null}],
+            "bolts": [{
+                "bolt": bolt,
+                "repository": ROLLWAY,
+                "name": "the-bolt",
+                "goal": "A drive runs its plan.",
+                "new": true,
+            }],
+            "units": [{
+                "does": "add",
+                "id": unit,
+                "repository": ROLLWAY,
+                "bolt": bolt,
+                "name": "first",
+                "kind": "change",
+                "words": "The first unit.",
+                "points": 3,
+                "claims": [],
+                "waits": [],
+            }],
+            "at": at,
+        }),
+    )];
     write(home, &events);
+    approve(home, &proposal);
 }
 
 /// Writes `events`, each by its name and its arguments, to the drive
@@ -534,19 +536,45 @@ pub fn write(home: &Path, events: &[(&str, Value)]) {
         .iter()
         .map(|(name, args)| Event::read(name, args.clone()).unwrap())
         .collect();
-    let (data, state) = (home.join("data/rollway"), home.join("state/rollway"));
-    let store = DriveStore::new(
-        Some(data),
-        Some(state),
+    runtime().block_on(store(home).write_all(&events)).unwrap();
+}
+
+/// Approves the whole proposal `proposal` of the drive `local`'s store of the
+/// scratch folder `home`, signed by the key of the tests' member.
+pub fn approve(home: &Path, proposal: &str) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = runtime().block_on(store(home).reading(read)).unwrap();
+    let own = json!({
+        "proposal": proposal,
+        "answer": "approved",
+        "changes": 0,
+        "units": standing.yes_units(proposal, 0).unwrap(),
+        "notes": "",
+        "at": "2026-12-10T09:00:00Z",
+    });
+    let maker = acts.maker(Some(&key().public_key()));
+    let mut yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
+    yes["signature"] = json!(key().sign(NAMESPACE, &signed::signed_bytes(&yes)));
+    write(home, &[("v5.ProposalAnswered", yes)]);
+}
+
+/// The drive `local`'s store of the scratch folder `home`.
+fn store(home: &Path) -> DriveStore {
+    DriveStore::new(
+        Some(home.join("data/rollway")),
+        Some(home.join("state/rollway")),
         local(),
         None,
         open::Build::new("a-test", "a-test"),
-    );
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    )
+    .by_ledger(Arc::new(Members))
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .unwrap();
-    runtime.block_on(store.write_all(&events)).unwrap();
+        .unwrap()
 }
 
 /// The built `rollway run` over a store whose approved plan has one unit,
@@ -584,12 +612,15 @@ fn a_pass_with_a_stand_in_flume() {
     assert_eq!(answer["started"][0]["number"], 20);
 
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    // The bolt's launch gives the id that its merge is asked for by.
+    let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --id {id}");
     assert_eq!(
         asked.lines().collect::<Vec<_>>(),
         [
             "launches --json --drive local --after 0",
             "clone --json boomdrivedev/rollway",
-            "launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner",
+            &of_the_bolt,
             "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
             "launches --json --drive local --after 20",
         ]

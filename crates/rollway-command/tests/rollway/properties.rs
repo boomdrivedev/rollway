@@ -17,18 +17,41 @@
 //! the property runs 32 cases. Example tests beside it show a reader the
 //! property.
 
+use std::sync::Arc;
+
 use livestore_schema::Event as _;
 use proptest::prelude::*;
 use rollway_command::drive::local;
 use rollway_command::events::{v1, v2, v4, v5, Event};
+use rollway_command::ledger::Ledger;
+use rollway_command::sign::PublicKey;
 use rollway_command::store::open::{self, Folders};
 use rollway_command::store::query;
 use rollway_command::store::tables::{self, PassedOver};
+use rollway_rules::counted::{Checked, Holder, Place};
 use rollway_rules::generate::{self, Seed};
-use rollway_rules::{judge, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
+use rollway_rules::{judge_at, Act, OwnerSource, PartAnswer, PartsSet, ProposalState, Standing};
 use serde_json::Value;
 use weir_resident::kit::{self, Kit, Setup};
 use weir_resident::store::OpenStore;
+
+/// A ledger that counts each act as it is given: the generator signs none,
+/// and the property is of the acts that count.
+struct Unsigned;
+
+impl Ledger for Unsigned {
+    fn named(&self) -> String {
+        "none".to_owned()
+    }
+
+    fn holder(&self, _: &PublicKey) -> Result<Option<Holder>, String> {
+        Ok(None)
+    }
+
+    fn checked(&self, _: &Standing, _: &str, _: &Value, _: &Place) -> Option<Checked> {
+        None
+    }
+}
 
 /// Rollway's store for the drive `local`, in the kit's data folder or state
 /// folder, with a build of the test's own.
@@ -41,6 +64,7 @@ async fn opened(kit: &Kit) -> OpenStore {
         &folders,
         open::Build::new("a-test", "a-test"),
         &local(),
+        Arc::new(Unsigned),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -70,6 +94,9 @@ fn row(
     rule: String,
     words: String,
 ) -> PassedOver {
+    // Work is named as the bolt or the unit that its type says.
+    let of_work = |kind: &str| (args["work"]["type"] == kind).then_some("/work/id");
+    let (of_bolt, of_unit) = (of_work("bolt"), of_work("unit"));
     // The proposal, the bolt, the unit, the place, the member and the
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
@@ -125,6 +152,16 @@ fn row(
             [None, None, Some("/unit"), None, None, None]
         }
         v5::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
+        v5::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
+        v5::WorkRetryRequested::NAME => [
+            None,
+            of_bolt,
+            of_unit,
+            Some("/place"),
+            Some("/member"),
+            None,
+        ],
+        v5::WorkRemoved::NAME => [None, of_bolt, of_unit, None, None, Some("/signature")],
         v2::BoltApproved::NAME => [
             None,
             Some("/bolt"),
@@ -167,7 +204,8 @@ impl Judged {
     fn take(&mut self, number: i64, name: &str, args: &Value) {
         let act = Act::from_event(name, args.clone())
             .unwrap_or_else(|unreadable| panic!("{name} does not read: {unreadable:?}"));
-        if let Err(refusal) = judge(&mut self.standing, &act) {
+        let place = u64::try_from(number).unwrap();
+        if let Err(refusal) = judge_at(&mut self.standing, &act, place) {
             let Ok(Value::String(rule)) = serde_json::to_value(refusal.rule) else {
                 panic!("{:?} writes no word", refusal.rule);
             };
@@ -297,7 +335,7 @@ fn a_proposal_worked_and_one_refused() {
             ..Seed::default()
         },
         Seed {
-            kind: 0xe7,
+            kind: 0xe1,
             a: 1,
             ..Seed::default()
         },

@@ -1,7 +1,7 @@
 //! `rollway approve`, `rollway send-back` and `rollway drop`: a member's
 //! answer to one part of a waiting proposal, signed on the host by their
-//! security key through weir's signing crate
-//! (a-members-answer-in-rollway-is-signed-on-the-host-by-their-security-key;
+//! own key through weir's signing crate
+//! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom;
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
@@ -9,7 +9,8 @@
 //! The answer reads the store and shuts it, names the proposal and the
 //! part, which `--part` names by its owner where the proposal has several,
 //! and judges the act against the standing before any key is asked. It
-//! then finds the key and checks its type, and tells the member what the
+//! then finds the key and checks its type, checks the whole event with its
+//! notes as the store does at the commit, and tells the member what the
 //! answer takes, has the key sign the RFC 8785 JSON of the event's
 //! arguments without `signature` and checks the signature, through the two
 //! steps of [`signing`] that an approval of a bolt shares, with no store
@@ -19,7 +20,9 @@
 //! names the proposal and the part by the hashes that the member read, so an
 //! answer to a proposal that changed since is refused, and says so.
 //!
-//! An approval says when it was signed and how many pieces start now. Where
+//! An approval names, before the key signs, each unit of an earlier plan
+//! that starts with it ([`super::starts`]), and says after it when it was
+//! signed and how many units start now. Where
 //! it leaves work in the plan of a drive with no cloud, it starts the
 //! drive's run in the background ([`crate::background`]), once its event is
 //! written, and in a terminal the command goes on with the run's lines
@@ -34,20 +37,24 @@ use rollway_rules::signed::made;
 use rollway_rules::{
     judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 
+use super::idle::Idle;
 use super::planned;
 use super::proposals::own;
 use super::signing;
+use super::starts::Starts;
 use super::watch::{self, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, Answer, Host, Refused, FOLLOW, PROPOSALS,
+    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused, FOLLOW,
+    PROPOSALS,
 };
 use crate::events::{v5, Event};
 use crate::flume;
+use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
 use crate::sign::{self, Signer};
-use crate::store::acts::Acts;
+use crate::store::drive_store::{Head, Reached};
 
 /// A member's answer, as its command names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +79,15 @@ impl Answering {
             Answering::Approve => ("approved", "approves", "is approved"),
             Answering::SendBack => ("sent-back", "sends back", "is sent back"),
             Answering::Drop => ("dropped", "drops", "is dropped"),
+        }
+    }
+
+    /// What a member calls the answer.
+    fn named(self) -> &'static str {
+        match self {
+            Answering::Approve => "approval",
+            Answering::SendBack => "send back",
+            Answering::Drop => "drop",
         }
     }
 }
@@ -187,11 +203,11 @@ fn started(before: &Standing, after: &Standing) -> Vec<String> {
     started.map(|unit| unit.name.clone()).collect()
 }
 
-/// `count` pieces, in words.
-pub(super) fn pieces(count: usize) -> String {
+/// `count` units, in words.
+pub(super) fn units(count: usize) -> String {
     match count {
-        1 => "1 piece".to_owned(),
-        more => format!("{more} pieces"),
+        1 => "1 unit".to_owned(),
+        more => format!("{more} units"),
     }
 }
 
@@ -213,7 +229,7 @@ pub(super) struct Judged<'a> {
     /// The units that a yes makes or changes, and none of another answer.
     units: Vec<AnsweredUnit>,
     /// The standing that the answer leaves.
-    after: Standing,
+    pub(super) after: Standing,
 }
 
 impl<'a> Judged<'a> {
@@ -241,6 +257,8 @@ impl<'a> Judged<'a> {
             answer: answering.given(),
             changes,
             units: units.clone(),
+            // The rules judge it here on the standing that it reads.
+            read_up_to: None,
         });
         let mut after = standing.clone();
         judge(&mut after, &act)?;
@@ -255,16 +273,17 @@ impl<'a> Judged<'a> {
         })
     }
 
-    /// The arguments of the answer's `v5.ProposalPartAnswered` with the
-    /// notes `notes`, at `at`, after the signed acts `acts` of the store:
-    /// it tells the key's holder `words`, and `signer` signs them.
+    /// The answer's `v5.ProposalPartAnswered` with the notes `notes`, at
+    /// `at`, signed by `signer` as [`signing::signed`] says, for one write
+    /// with the events `before` at `head`: it tells the key's holder `words`.
     pub(super) fn signed(
         &self,
-        acts: &Acts,
+        head: &Head,
+        before: &[Event],
         signer: &dyn Signer,
         (notes, at): (&str, &str),
         words: &str,
-    ) -> Result<Value, Refused> {
+    ) -> Result<Event, Refused> {
         let own = json!({
             "proposal": self.proposal,
             "owner": self.owner,
@@ -274,23 +293,17 @@ impl<'a> Judged<'a> {
             "notes": notes,
             "at": at,
         });
-        let maker = acts.maker(Some(signer.public_key()));
-        let mut args =
+        let maker = head.acts.maker(Some(signer.public_key()));
+        let args =
             made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
-        args["signature"] = json!(signing::signed(signer, &args, words, "the answer")?);
-        Ok(args)
+        let event = (v5::ProposalPartAnswered::NAME, args);
+        signing::signed(signer, head, before, event, words, "the answer")
     }
-}
-
-/// The `v5.ProposalPartAnswered` of the signed arguments `args`.
-pub(super) fn event_of(args: Value) -> Result<Event, Refused> {
-    Event::write(v5::ProposalPartAnswered::NAME, args)
-        .map_err(|refused| Refused::Words(format!("the answer is refused: {refused}")))
 }
 
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
-/// the key of Rollway's settings. The member reads the sheet before they
+/// the key that timber names. The member reads the sheet before they
 /// sign, with every word where `full`. An approval of the proposal starts
 /// the drive's run in the background, where the drive has no cloud and the
 /// plan holds work.
@@ -303,21 +316,28 @@ pub async fn answer(
     key: Option<&Path>,
     full: bool,
 ) -> Result<Written, Refused> {
+    if answering == Answering::Approve {
+        if let Some(idle) = Idle::read(host).await? {
+            idle.tell(host);
+        }
+    }
     let read = host
         .store
-        .reading(|reading| {
-            let standing = reading.standing()?;
-            let id = match one_waiting(&standing, given, &[]) {
+        .reading_to_sign(|reading| {
+            let head = reading.head()?;
+            let id = match one_waiting(&head.standing, given, &[]) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
             let columns = own(&reading.proposals()?, &id);
             let has_place = planned::has_place(reading, &id)?;
-            Ok(Ok((standing, id, columns, reading.acts()?, has_place)))
+            Ok(Ok((head, id, columns, has_place, reading.ledger())))
         })
         .await
         .map_err(Refused::Words)?;
-    let (standing, id, columns, acts, has_place) = read?;
+    let (head, id, columns, has_place, ledger) = read?;
+    let told = Told::of(&*ledger);
+    let standing = &head.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -329,9 +349,9 @@ pub async fn answer(
     } else {
         parts.first().and_then(|part| part.owner.clone())
     };
-    let judged = Judged::of(&standing, answering, &id, owner)?;
+    let judged = Judged::of(standing, answering, &id, owner)?;
 
-    let signer = signing::signer(host, key, "the answer")?;
+    let signer = signing::signer(host, key, "the answer").await?;
 
     let (_, does, done) = answering.words();
     let whose = part_words(judged.owner.as_deref());
@@ -339,7 +359,7 @@ pub async fn answer(
     let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
-        Statements::of(host, &standing, &id)
+        Statements::of(host, standing, &id, &*ledger)
     } else {
         Statements::default()
     };
@@ -348,11 +368,11 @@ pub async fn answer(
         ..Look::of(host, &id, full)
     };
     let sheet = sheet::drawn(
-        &standing,
+        standing,
         &id,
         &columns,
         &statements,
-        &acts.answers(&id),
+        &head.acts.answers(&id),
         &[],
         "",
         &look,
@@ -362,9 +382,14 @@ pub async fn answer(
     let approves = after
         .proposal(&id)
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
-    let starts = started(&standing, after);
+    let is_yes = approves && answering == Answering::Approve;
+    let starts = if is_yes {
+        Starts::of(host, (standing, after), Some(&id))
+    } else {
+        Starts::default()
+    };
     let does = if full {
-        let starts_words = match &starts[..] {
+        let starts_words = match &started(standing, after)[..] {
             [] => String::new(),
             names => format!(" The units that can then start: {}.", listed(names)),
         };
@@ -384,14 +409,34 @@ pub async fn answer(
     } else {
         "Your key signs it now.".to_owned()
     };
-    let words = format!("{sheet}\n{does}{key_words}\n");
+    let also = starts.asked(host.width);
+    let of_ledger = sheet::ledger_lines(&told, host.width);
+    let words = format!("{of_ledger}{also}{sheet}\n{does}{key_words}\n");
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
-    let mut args = judged.signed(&acts, signer.as_ref(), given, &words)?;
-    host.store.write(&event_of(args.clone())?).await?;
+    let event = judged.signed(&head, &[], signer.as_ref(), given, &words)?;
+    let reached = host.store.write(&event).await?;
+    let mut args = event.args();
     args["key"] = json!(fingerprint);
+    signing::put_touch(&mut args, signer.public_key());
+    if reached == Reached::Waits {
+        // The proposal stands as it stood until the cloud takes the answer,
+        // so its planning run's place stays too.
+        args["state"] = json!(ProposalState::Waiting);
+        told.put(&mut args);
+        let act = format!(
+            "Your {} of {whose}, of {},",
+            answering.named(),
+            time_of_day(now, host.offset)
+        );
+        let next = next_command(host, &format!("rollway show {id}"));
+        let mut answer = waits_for_cloud(&act, next, args);
+        answer.text.push_str(&of_ledger);
+        return Ok(Written::alone(answer));
+    }
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
+    told.put(&mut args);
     let time = time_of_day(now, host.offset);
     let mut text = if full {
         format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}\n")
@@ -405,10 +450,14 @@ pub async fn answer(
         },
         run: None,
         see: None,
+        unread: String::new(),
     };
+    let (mut line, mut unread) = (String::new(), String::new());
     let mut next = None;
-    if approves && answering == Answering::Approve {
-        let mut count = starts.len();
+    if is_yes {
+        let count = starts.count();
+        written.answer.json["starts"] = json!(count);
+        written.answer.json["from_before"] = starts.json();
         let has_cloud = host.store.syncing().is_some();
         if !has_cloud {
             let command = next_command(host, FOLLOW);
@@ -423,29 +472,30 @@ pub async fn answer(
         let words = match begun {
             Err(why) => {
                 // The yes stands, and a person starts what it brings.
-                count = 0;
-                written.answer.json["not_begun"] = json!(why);
+                watch::starts_nothing(&mut written.answer.json, &why);
                 format!("Nothing started: {why}.")
             }
             Ok(run) => {
                 written.run = run;
+                let from_before = starts.words_of_earlier();
                 match (count, has_cloud) {
-                    (0, _) => "No piece starts yet.".to_owned(),
-                    (_, true) => format!("The cloud starts {}.", pieces(count)),
-                    (1, false) => "1 piece starts now.".to_owned(),
-                    (_, false) => format!("{} start now.", pieces(count)),
+                    (0, _) => "No unit starts yet.".to_owned(),
+                    (_, true) => format!("The cloud starts {}.", units(count)),
+                    (1, false) => format!("1 unit starts now{from_before}."),
+                    (_, false) => format!("{} start now{from_before}.", units(count)),
                 }
             }
         };
-        written.answer.json["starts"] = json!(count);
-        text.push_str(&format!("Yes, signed at {time}. {words}\n"));
+        line = format!("Approved, signed at {time}. {words}\n");
+        unread = format!("Approved, signed at {time}. {}\n", watch::UNREAD);
+        text.push_str(&line);
     } else {
         text.push_str(&format!(
             "Signed at {time}: {whose} {done}, and {}.\n",
             proposal_words(after, &id, changes)
         ));
         if answering == Answering::Approve {
-            written.answer.json["starts"] = json!(starts.len());
+            written.answer.json["starts"] = json!(started(standing, after).len());
         }
         // A drop of the last part that waited approves the proposal, and
         // only a yes starts a run.
@@ -475,6 +525,8 @@ pub async fn answer(
     if let Some(next) = next {
         written.answer.json["next"] = json!([next]);
     }
+    text.push_str(&of_ledger);
+    written.unread = text.replacen(&line, &unread, 1);
     written.answer.text = text;
     Ok(written)
 }
@@ -497,19 +549,24 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::sync::Arc;
+    use std::time::Duration;
 
     use rollway_rules::signed::act_hash;
     use rollway_rules::{BoltState, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
+    use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::{Outcome, Vars};
+    use crate::ledger::own::{plain, Log};
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
     use crate::sign::Key;
+    use crate::timber::script::Script;
 
     /// The answer of a command that returns.
     async fn answer(
@@ -586,6 +643,37 @@ mod tests {
             .unwrap()
     }
 
+    /// Approved work that nothing runs is said before a yes is signed, and
+    /// before no other answer.
+    #[test]
+    fn a_yes_beside_work_that_nothing_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let left = [support::no_bolt(&id(0xc9), "tidy")];
+            support::approved(&host, id(0xa9), &[], &left).await;
+            let proposal = waiting(&host).await;
+            let warned = support::warned(&mut host);
+            for (answering, expected) in [
+                (Answering::SendBack, ""),
+                (
+                    Answering::Approve,
+                    "Nothing runs on this drive, and 1 unit waits for it. \
+                     Start it: rollway run --follow\n",
+                ),
+            ] {
+                // The yes is refused, and what nothing runs is said still.
+                let given = (
+                    Some(proposal.as_str()),
+                    Some("Again."),
+                    Some(path.as_path()),
+                );
+                let (proposal, notes, key) = given;
+                let _ = answer(&mut host, answering, proposal, None, notes, key, false).await;
+                assert_eq!(warned.take(), expected);
+            }
+        });
+    }
+
     /// A yes of a proposal of one part with `--notes "Yes."`: the store
     /// holds one `v5.ProposalPartAnswered`, approved, naming the part's owner, none,
     /// reading the proposal's last change, with the notes, and the plan
@@ -632,17 +720,42 @@ mod tests {
             assert_eq!(states, [UnitState::Queued, UnitState::Queued]);
             assert_eq!(keys.signatures(), 1);
             let told = keys.told();
-            assert!(told.starts_with("Build these 2 pieces?\n"), "{told}");
+            assert!(told.starts_with("Build these 2 units?\n"), "{told}");
             assert!(
                 told.ends_with(&format!("\n{proposal}\n\nYour key signs it now.\n")),
                 "{told}"
             );
             assert_eq!(
                 answer.text,
-                "Yes, signed at 3:51 PM. 2 pieces start now.\nSee it: rollway run --follow\n"
+                "Approved, signed at 3:51 PM. 2 units start now.\nSee it: rollway run --follow\n"
             );
             assert_eq!(answer.json["starts"], 2);
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+        });
+    }
+
+    /// Notes that the store refuses at the commit, and notes past their
+    /// length, are refused before the key is told anything or signs, for each
+    /// answer.
+    #[test]
+    fn notes_that_the_store_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            waiting(&host).await;
+            let mut cases = support::refused_words().to_vec();
+            cases.push(("a ".repeat(4001), "/notes"));
+            for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+                for (notes, why) in &cases {
+                    let key = Some(&*path);
+                    let refused =
+                        answer(&mut host, given, None, None, Some(notes), key, false).await;
+                    let said = crate::commands::printed(&refused, false).stderr;
+                    assert!(said.contains(why) && !said.contains(notes), "{said}");
+                    let asked = (keys.signatures(), &*keys.told());
+                    assert_eq!(asked, (0, ""), "{given:?} {why}");
+                }
+            }
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
         });
     }
 
@@ -661,7 +774,7 @@ mod tests {
         begun
     }
 
-    /// Approves a proposal of the pieces and units `units` at 15:51 on the
+    /// Approves a proposal of the units `units` at 15:51 on the
     /// host's clock, and gives the answer and the yeses that a run was
     /// started for.
     async fn yes_to(kit: &Kit, units: &[Value], fails: bool) -> (Answer, Vec<i64>) {
@@ -677,14 +790,13 @@ mod tests {
     }
 
     /// The first line after the touch, and one run for the yes, after its
-    /// event is written: of three pieces, of one, and where the run does not
+    /// event is written: of three units, of one, and where the run does not
     /// start.
     #[test]
-    fn a_yes_starts_its_pieces() {
-        let see = "See it: rollway run --follow\n";
+    fn a_yes_starts_its_units() {
         for (count, fails, words) in [
-            (3, false, "3 pieces start now."),
-            (1, false, "1 piece starts now."),
+            (3, false, "3 units start now."),
+            (1, false, "1 unit starts now."),
             (1, true, "Nothing started: no program."),
         ] {
             kit::run(Setup::default(), move |kit| async move {
@@ -692,9 +804,11 @@ mod tests {
                     .map(|n| support::no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
                     .collect();
                 let (answer, begun) = yes_to(&kit, &given, fails).await;
+                let does = if fails { "Start" } else { "See" };
+                let see = format!("{does} it: rollway run --follow\n");
                 assert_eq!(
                     answer.text,
-                    format!("Yes, signed at 3:51 PM. {words}\n{see}")
+                    format!("Approved, signed at 3:51 PM. {words}\n{see}")
                 );
                 assert_eq!(begun, [2]);
                 assert_eq!(answer.json["starts"], if fails { 0 } else { count });
@@ -709,10 +823,55 @@ mod tests {
         }
     }
 
-    /// A yes whose one unit waits for a unit that runs: no piece starts, and
+    /// Units that were approved before and never started: the words above
+    /// the question name them, and the line after the touch and the JSON
+    /// count them. While a run is at work, which starts them itself, and
+    /// beside the cloud, none is said to start with the yes.
+    #[test]
+    fn a_yes_names_the_earlier_units_that_it_starts() {
+        for (own, runs, asked, words) in [
+            (3, "nothing", "This also starts 2 units that you approved before: Mend the gate, sweep up.\nBuild these 3 units?\n", "5 units start now, 2 of them from before."),
+            (1, "run", "Build this unit?\n", "1 unit starts now."),
+            (1, "cloud", "Build this unit?\n", "The cloud starts 1 unit."),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let mut gate = support::no_bolt(&id(0xd1), "gate");
+                gate["words"] = json!("Mend the gate\n\nIt hangs.");
+                let sweep = support::no_bolt(&id(0xd2), "sweep-up");
+                support::approved(&host, id(0xa1), &[], &[gate, sweep]).await;
+                let units: Vec<Value> = (0..own)
+                    .map(|n| support::no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
+                    .collect();
+                support::made(&host, &id(0xa2), &[], &units).await;
+                let folder = host.store.run().unwrap();
+                let _held = match runs {
+                    "run" => folder.take().await.unwrap(),
+                    _ => None,
+                };
+                let _cloud = if runs == "cloud" {
+                    Some(support::with_the_cloud(&kit, &mut host).await)
+                } else {
+                    None
+                };
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+                let answer = answer.unwrap();
+                let told = keys.told();
+                assert!(told.starts_with(asked), "{told}");
+                let line = format!("Approved, signed at 9:00 AM UTC. {words}\n");
+                assert!(answer.text.starts_with(&line), "{}", answer.text);
+                let earlier = answer.json["from_before"].as_array().unwrap().len();
+                assert_eq!(earlier, if runs == "nothing" { 2 } else { 0 });
+                assert_eq!(answer.json["starts"], u64::from(own) + earlier as u64);
+            });
+        }
+    }
+
+    /// A yes whose one unit waits for a unit that runs: no unit starts, and
     /// the run is started, as work is left.
     #[test]
-    fn a_yes_starts_no_piece_that_waits() {
+    fn a_yes_starts_no_unit_that_waits() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, path) = host_with_key(&kit);
             let begun = begins(&mut host, false);
@@ -727,7 +886,7 @@ mod tests {
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(
                 answer.unwrap().text,
-                "Yes, signed at 9:00 AM UTC. No piece starts yet.\nSee it: rollway run --follow\n"
+                "Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"
             );
             assert_eq!(begun.take(), [5]);
         });
@@ -803,7 +962,7 @@ mod tests {
                 &[support::no_bolt(&id(0xc1), "tidy")],
             )
             .await;
-            support::with_the_cloud(&kit, &mut host);
+            let _cloud = support::with_the_cloud(&kit, &mut host).await;
             let yes = Answering::Approve;
             let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
@@ -811,11 +970,58 @@ mod tests {
             let answer = written.returned();
             assert_eq!(
                 answer.text,
-                "Yes, signed at 9:00 AM UTC. The cloud starts 1 piece.\n"
+                "Approved, signed at 9:00 AM UTC. The cloud starts 1 unit.\n"
             );
             assert_eq!(answer.json["starts"], 1);
             assert_eq!(answer.json["next"], Value::Null);
             assert!(begun.take().is_empty());
+        });
+    }
+
+    /// A proposal waits to reach a cloud that does not answer, which can put
+    /// other events before it: a yes to it is refused before a touch, and
+    /// writes nothing.
+    #[test]
+    fn a_yes_while_an_event_waits_for_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            support::with_a_silent_cloud(&kit, &mut host);
+            let before = support::logged(&kit).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let words = format!("{refused:?}");
+            assert!(words.contains("1 event of rollway_local waits"), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// Each answer with a key that the drive's ledger holds for no member is
+    /// refused with the drive's page, though an event waits for the cloud: the
+    /// key is told and asked nothing, and nothing is written.
+    #[test]
+    fn an_answer_with_a_key_that_the_ledger_lacks() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            support::with_a_silent_cloud(&kit, &mut host);
+            support::by_ledger(&mut host, &[]);
+            let before = support::logged(&kit).await;
+            for answering in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+                let (id, notes) = (Some(&*proposal), Some("Split it."));
+                let refused =
+                    answer(&mut host, answering, id, None, notes, Some(&path), false).await;
+                let Err(Refused::Words(words)) = refused else {
+                    panic!("{refused:?}");
+                };
+                assert!(words.starts_with("This key isn't yours"), "{words}");
+                assert!(words.ends_with("/a/a/d/local"), "{words}");
+            }
+            assert_eq!(keys.told(), "");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
         });
     }
 
@@ -890,7 +1096,7 @@ mod tests {
     }
 
     /// A member answers two parts, one after the other: the second answer
-    /// names the first by its hash, and both verify.
+    /// names the first by its hash, and both count.
     #[test]
     fn the_second_answer_names_the_first() {
         kit::run(Setup::default(), |kit| async move {
@@ -907,9 +1113,196 @@ mod tests {
             }
             assert_eq!(signed[0]["signers_last_act"], Value::Null);
             assert_eq!(signed[1]["signers_last_act"], act_hash(&signed[0]));
-            let acts = host.store.reading(|reading| reading.acts()).await.unwrap();
-            assert_eq!(acts.unverified_unit(&id(0xc1)), None);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units.len(), 2);
         });
+    }
+
+    /// Where nothing says whose key signs, a yes is refused with what is
+    /// missing, before a touch.
+    #[test]
+    fn a_yes_with_no_copy_of_the_ledger() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let unread = crate::ledger::Unread(crate::ledger::NO_LEDGER.to_owned());
+            host.store = host.store.clone().by_ledger(std::sync::Arc::new(unread));
+            let before = support::logged(&kit).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let refused = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let words = format!("{refused:?}");
+            assert!(words.contains(crate::ledger::NO_LEDGER), "{words}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// An answer while the ledger is as last read says from when it is, in its
+    /// text and in its JSON.
+    #[test]
+    fn an_answer_by_a_ledger_as_last_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let since = support::ledger_as_last_read(&mut host);
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let answered = answer(&mut host, yes, id, None, None, Some(&path), false).await;
+            let answer = answered.unwrap();
+            assert!(answer.text.contains(since), "{}", answer.text);
+            assert_eq!(answer.json["ledger_as_last_read"]["since"], since);
+        });
+    }
+
+    /// An answer whose push meets another event that reached the cloud first,
+    /// a change of the proposal or its same parts set anew. The answer names
+    /// the store as its sheet read it, so the store passes a yes and a drop
+    /// over, and the command says so with what to do, and nowhere that it is
+    /// signed. A send back counts.
+    #[test]
+    fn an_answer_that_another_event_came_before() {
+        for (answering, is_change) in [
+            (Answering::Approve, true),
+            (Answering::Approve, false),
+            (Answering::Drop, true),
+            (Answering::Drop, false),
+            (Answering::SendBack, true),
+            (Answering::SendBack, false),
+        ] {
+            kit::run(Setup::default(), move |kit| {
+                overtaken(kit, answering, is_change)
+            });
+        }
+    }
+
+    /// The answer `answering` whose push a change of the proposal, or its
+    /// parts set anew, overtakes.
+    async fn overtaken(kit: Kit, answering: Answering, is_change: bool) {
+        let (mut host, _, path) = host_with_key(&kit);
+        let (store, cloud) = support::synced(&kit).await;
+        host.store = store;
+        let proposal = waiting(&host).await;
+        let pushes = cloud.pushes_of(TOKEN).len();
+        cloud.hold_pushes_of(TOKEN);
+        let first = async {
+            while cloud.pushes_of(TOKEN).len() == pushes {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if is_change {
+                let points = json!({
+                    "proposal": proposal,
+                    "number": 1,
+                    "change": {"act": "points", "unit": id(0xc1), "points": 5},
+                    "place": PLACE,
+                    "signature": null,
+                    "at": AT,
+                });
+                cloud.write("v1.ProposalChanged", points);
+            } else {
+                let part = json!({
+                    "owner": null, "intents": [], "bolts": [id(0xb1)],
+                    "units": [id(0xc1), id(0xc2)],
+                });
+                let set = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
+                cloud.write("v5.ProposalPartsSet", set);
+            }
+            cloud.let_pushes_go(TOKEN);
+        };
+        let given = Some(&*proposal);
+        let notes = Some("Split it.");
+        let answered = answer(&mut host, answering, given, None, notes, Some(&path), false);
+        let (answered, ()) = tokio::join!(answered, first);
+        let (standing, _) = host.store.read().await.unwrap();
+        let held = standing.proposal(&proposal).unwrap();
+        assert!(held.waits());
+        if answering == Answering::SendBack {
+            answered.expect("a send back counts whatever changed");
+            assert_eq!(held.answers.len(), 1);
+            return;
+        }
+        let words = format!("{:?}", answered.expect_err("the answer does not count"));
+        assert!(words.contains("the store passed over"), "{words}");
+        assert!(words.contains("rollway show"), "{words}");
+        assert!(!words.to_lowercase().contains("signed"), "{words}");
+        assert_eq!(held.answers, []);
+    }
+
+    /// A proposal whose second unit names the first twice among its waits:
+    /// each answer to it counts, as the tables give the waits that the log
+    /// gives, and so the same hash; and the plan keeps both.
+    #[test]
+    fn an_answer_to_a_unit_that_names_a_wait_twice() {
+        for (answering, state) in [
+            (Answering::Approve, ProposalState::Approved),
+            (Answering::SendBack, ProposalState::Waiting),
+            (Answering::Drop, ProposalState::Dropped),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path) = host_with_key(&kit);
+                let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
+                let units = [
+                    unit(&first, Some(&bolt), "first", &[]),
+                    unit(&id(0xc2), Some(&bolt), "second", &[&first, &first]),
+                ];
+                support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+                let given = Some(&*proposal);
+                let notes = Some("As it is.");
+                answer(&mut host, answering, given, None, notes, Some(&path), false)
+                    .await
+                    .unwrap();
+                let read = |reading: &crate::store::drive_store::Reading<'_>| {
+                    Ok((reading.standing()?, reading.acts()?.standing().clone()))
+                };
+                let (tables, log) = host.store.reading(read).await.unwrap();
+                assert_eq!(tables, log);
+                let held = tables.proposal(&proposal).unwrap();
+                assert_eq!(held.state, state);
+                assert_eq!(held.units[1].waits, [first.clone(), first.clone()]);
+                if state == ProposalState::Approved {
+                    assert_eq!(tables.plan.units[1].waits, [first.clone(), first]);
+                }
+            });
+        }
+    }
+
+    /// Each answer whose push does not end within the wait: the command says
+    /// that it waits, and nowhere that it is signed or that anything starts.
+    #[test]
+    fn an_answer_that_waits_to_reach_the_cloud() {
+        for answering in [Answering::Approve, Answering::SendBack, Answering::Drop] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let (store, cloud) = support::synced(&kit).await;
+                host.store = store;
+                let proposal = waiting(&host).await;
+                let push_for = Duration::from_millis(200);
+                host.store = host.store.clone().waiting(Duration::from_secs(5), push_for);
+                cloud.hold_pushes_of(TOKEN);
+                let given = Some(&*proposal);
+                let notes = Some("As it is.");
+                let answered = answer(&mut host, answering, given, None, notes, Some(&path), false);
+                let answer = answered.await.unwrap();
+                assert_eq!(keys.signatures(), 1);
+                assert!(
+                    answer.text.contains("waits to reach the cloud"),
+                    "{}",
+                    answer.text
+                );
+                let words = answer.text.to_lowercase();
+                for not in ["signed", "is approved", "the cloud starts"] {
+                    assert!(!words.contains(not), "{words}");
+                }
+                assert_eq!(answer.json["waits_for_cloud"], true);
+                assert_eq!(answer.json["state"], "waiting");
+                assert_eq!(answer.json["starts"], Value::Null);
+                assert_eq!(
+                    answer.json["next"],
+                    json!([format!("rollway show {proposal}")])
+                );
+                cloud.let_pushes_go(TOKEN);
+            });
+        }
     }
 
     /// A yes that names no proposal: of the one that waits it is the
@@ -1013,7 +1406,7 @@ mod tests {
             assert_eq!(answer.json["starts"], 0);
             assert_eq!(answer.json["next"], json!(["rollway show"]));
             assert!(keys.told().contains(&format!(
-                "Build this piece?\nyou answer the part of {ADA}: first\n"
+                "Build this unit?\nyou answer the part of {ADA}: first\n"
             )));
             assert!(keys.told().contains(&format!(
                 "The plan does not change with it, and the proposal then waits on the part of {SAM}."
@@ -1036,7 +1429,7 @@ mod tests {
             .returned();
             assert_eq!(second.json["state"], "approved");
             let told = keys.told();
-            let opens = format!("Build this piece?\nyou answer the part of {SAM}: second\n");
+            let opens = format!("Build this unit?\nyou answer the part of {SAM}: second\n");
             let told = &told[told.find(&opens).unwrap()..];
             let first = format!(
                 "  the part of {ADA}   approved\n    units: first\n    notes: Keep it small.\n  the part of {SAM}   waiting\n    units: second\n"
@@ -1262,81 +1655,148 @@ mod tests {
         });
     }
 
-    /// No `--key`, with Rollway's settings naming the key
-    /// `~/.ssh/id_ecdsa_sk` and the passphrase program `/bin/askpass`, and
-    /// `HOME` set to `/h`: the signer is asked for `/h/.ssh/id_ecdsa_sk` with
-    /// `/bin/askpass`, which weir-sign's `ssh-keygen` gets as `SSH_ASKPASS`,
-    /// with `SSH_ASKPASS_REQUIRE` set to `force`, as weir-sign's own tests
-    /// show.
+    /// The host of a test on a computer with no account, whose own ledger holds
+    /// the plain key `owner` as its owner's and `machine` as a machine's, with
+    /// the keys and what timber answers. timber names the owner's key.
+    fn on_its_own_computer(kit: &Kit) -> (Host, SoftKeys, Script, [PathBuf; 2]) {
+        let mut host = support::host(kit, "");
+        let keys = SoftKeys::default();
+        let paths = ["owner", "machine"].map(|name| kit.state().join(name));
+        // The keys of the seeds 1 and 2, as they are made in turn.
+        let [owner, _] = paths.each_ref().map(|path| keys.make(path, Made::Plain));
+        let timber = Script::default();
+        let log = Log::made(&plain(1)).with_machine(&plain(2), &plain(1));
+        timber.ledger(log.given());
+        timber.names(&paths[0], &owner);
+        host.keys = Box::new(keys.clone());
+        host.timber = Box::new(timber.clone());
+        host.store = host.store.clone().by_timber(Arc::new(timber.clone()));
+        (host, keys, timber, paths)
+    }
+
+    /// The words of the refusal of a yes to `proposal`, signed by `key`, else
+    /// by the key that timber names, which signs nothing and writes nothing.
+    async fn refused_yes(
+        kit: &Kit,
+        host: &mut Host,
+        keys: &SoftKeys,
+        proposal: &str,
+        key: Option<&Path>,
+    ) -> String {
+        let before = (keys.signatures(), support::logged(kit).await);
+        let yes = Answering::Approve;
+        let refused = answer(host, yes, Some(proposal), None, None, key, false).await;
+        let after = (keys.signatures(), support::logged(kit).await);
+        assert_eq!(after, before);
+        match refused {
+            Err(Refused::Words(words)) => words,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// On a computer with no account, a yes with no `--key` is signed by the
+    /// plain key that timber names and counts by the computer's own ledger. The
+    /// member is told that the key asks for no touch, and the answer says that
+    /// none signed it.
     #[test]
-    fn the_key_and_its_passphrase_program_from_the_settings() {
+    fn a_yes_by_a_plain_key_of_the_computers_own_ledger() {
         kit::run(Setup::default(), |kit| async move {
-            let mut host = support::host(&kit, "");
+            let (mut host, keys, _, [owner, _]) = on_its_own_computer(&kit);
+            let proposal = waiting(&host).await;
+            let yes = Answering::Approve;
+            let id = Some(&*proposal);
+            let answer = answer(&mut host, yes, id, None, None, None, false).await;
+            let answer = answer.unwrap();
+            assert_eq!(answer.json["state"], "approved");
+            assert_eq!(answer.json["touch"], false);
+            assert!(keys.told().contains("asks for no touch"), "{}", keys.told());
+            assert_eq!(keys.asked(), [Key::at(owner)]);
+            assert_eq!(keys.signatures(), 1);
+            let passed_over = host.store.reading(|reading| reading.passed_over());
+            assert_eq!(passed_over.await.unwrap(), []);
+            assert_eq!(host.store.not_judged(), []);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units.len(), 2);
+        });
+    }
+
+    /// Each yes that a computer with no account refuses before a key signs: by
+    /// a machine's key, by a file that is now of another key than timber names,
+    /// and with no ledger, whose refusal names the command that makes it.
+    #[test]
+    fn a_yes_that_the_computers_own_ledger_does_not_take() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, timber, [owner, machine]) = on_its_own_computer(&kit);
+            let proposal = waiting(&host).await;
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, Some(&machine)).await;
+            assert!(words.contains("of the machine deploy"), "{words}");
+
+            timber.names(&owner, &plain(2).public_key());
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for key in [plain(1), plain(2)] {
+                let key = sign::fingerprint(&key.public_key());
+                assert!(words.contains(&key), "{key}: {words}");
+            }
+
+            let none = Script::default();
+            host.timber = Box::new(none.clone());
+            // A computer that never had one keeps nothing of it.
+            std::fs::remove_dir_all(kit.data().join("ledgers")).unwrap();
+            host.store = host.store.clone().by_timber(Arc::new(none));
+            for key in [None, Some(&*owner)] {
+                let words = refused_yes(&kit, &mut host, &keys, &proposal, key).await;
+                assert!(words.contains("timber init --key <file>"), "{words}");
+            }
+        });
+    }
+
+    /// No `--key`: the signer is asked for the file that timber names, with no
+    /// passphrase program. Where Rollway's settings still name a key, the yes is
+    /// refused naming the file and the command that names the key to timber.
+    #[test]
+    fn the_key_that_timber_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let timber = Script::default();
+            let key = keys.make(&path, Made::Ed25519Sk);
+            timber.names(&path, &key);
+            host.timber = Box::new(timber);
             let config = kit.state().join("config");
+            let file = config.join("rollway").join("config.toml");
             std::fs::create_dir_all(config.join("rollway")).unwrap();
-            std::fs::write(
-                config.join("rollway").join("config.toml"),
-                "key = { path = \"~/.ssh/id_ecdsa_sk\", askpass = \"/bin/askpass\" }\n",
-            )
-            .unwrap();
+            std::fs::write(&file, "key = { path = \"~/.ssh/id_ecdsa_sk\" }\n").unwrap();
             host.vars = Vars {
                 home: Some(PathBuf::from("/h")),
                 xdg_config_home: Some(config),
             };
-            let keys = SoftKeys::default();
-            keys.make(Path::new("/h/.ssh/id_ecdsa_sk"), Made::Ed25519Sk);
-            host.keys = Box::new(keys.clone());
             let proposal = waiting(&host).await;
-            answer(
-                &mut host,
-                Answering::Approve,
-                Some(&proposal),
-                None,
-                None,
-                None,
-                false,
-            )
-            .await
-            .unwrap();
-            assert_eq!(
-                keys.asked(),
-                [Key {
-                    path: PathBuf::from("/h/.ssh/id_ecdsa_sk"),
-                    askpass: Some(PathBuf::from("/bin/askpass")),
-                }]
-            );
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for named in [
+                &*file.display().to_string(),
+                "timber init --key ~/.ssh/id_ecdsa_sk",
+            ] {
+                assert!(words.contains(named), "{named}: {words}");
+            }
+            assert_eq!(keys.asked(), []);
+
+            std::fs::remove_file(&file).unwrap();
+            let signer = signing::signer(&host, None, "the answer").await;
+            assert!(signer.is_ok());
+            assert_eq!(keys.asked(), [Key::at(path)]);
         });
     }
 
-    /// No `--key`, and Rollway's settings name no key: refused naming
-    /// `--key` and the settings file, and nothing is written.
+    /// No `--key`, and timber names none: refused naming `--key` and the
+    /// command that names one to timber, and nothing is written.
     #[test]
     fn no_key() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, _) = host_with_key(&kit);
-            host.vars = Vars {
-                home: Some(PathBuf::from("/h")),
-                xdg_config_home: None,
-            };
             let proposal = waiting(&host).await;
-            let refused = answer(
-                &mut host,
-                Answering::Approve,
-                Some(&proposal),
-                None,
-                None,
-                None,
-                false,
-            )
-            .await
-            .unwrap_err();
-            let Refused::Words(words) = refused else {
-                panic!("{refused:?}");
-            };
-            assert!(words.contains("--key"), "{words}");
-            assert!(words.contains("/h/.config/rollway/config.toml"), "{words}");
-            assert_eq!(keys.signatures(), 0);
-            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+            let words = refused_yes(&kit, &mut host, &keys, &proposal, None).await;
+            for named in ["give --key <key>", "timber init --key <file>"] {
+                assert!(words.contains(named), "{named}: {words}");
+            }
         });
     }
 

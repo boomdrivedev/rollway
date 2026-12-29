@@ -1,0 +1,140 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "example/garden",
+          "name": "the-garden-has-a-guide",
+          "goal": "The garden has a guide.",
+          "state": "open",
+          "held": false
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-lists-each-plant",
+          "kind": "change",
+          "words": "The guide shows five plants, by name.",
+          "points": 2,
+          "claims": ["the-guide-lists-every-plant@111111111111"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000002",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "a-sign-names-each-plant",
+          "kind": "change",
+          "words": "A sign at the gate names each plant.",
+          "points": 1,
+          "claims": ["a-sign-names-each-plant@333333333333"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000003",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-opens-fast",
+          "kind": "change",
+          "words": "The guide opens within a second.",
+          "points": 2,
+          "claims": ["the-guide-opens-fast@555555555555"],
+          "waits": [],
+          "state": "started"
+        },
+        {
+          "id": "a0000000000000000000000000000004",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-prints",
+          "kind": "change",
+          "words": "The guide prints on one sheet.",
+          "points": 1,
+          "claims": ["the-guide-opens-fast@555555555555"],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "a0000000000000000000000000000005",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-has-a-cover",
+          "kind": "change",
+          "words": "The guide has a cover.",
+          "points": 1,
+          "claims": ["the-guide-opens-fast@555555555555"],
+          "waits": [],
+          "state": "merged"
+        },
+        {
+          "id": "a0000000000000000000000000000006",
+          "repository": "example/garden",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "the-guide-has-a-map",
+          "kind": "change",
+          "words": "The guide has a map.",
+          "points": 5,
+          "claims": ["the-guide-opens-fast@555555555555"],
+          "waits": [],
+          "state": "dropped"
+        }
+      ],
+      "lines": {
+        "example/garden": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["example/garden"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "change",
+            "id": "a0000000000000000000000000000001",
+            "repository": "example/garden",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "the-guide-lists-each-plant",
+            "kind": "change",
+            "words": "The guide shows every plant, by name and picture, and each links to its page.",
+            "points": 3,
+            "claims": ["the-guide-lists-every-plant@222222222222"],
+            "waits": []
+          },
+          {
+            "does": "drop",
+            "id": "a0000000000000000000000000000002",
+            "repository": "example/garden",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "a-sign-names-each-plant",
+            "kind": "change",
+            "words": "A sign at the gate names each plant.",
+            "points": 1,
+            "claims": ["a-sign-names-each-plant@333333333333"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000007",
+            "repository": "example/garden",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "each-plant-has-a-page",
+            "kind": "change",
+            "words": "A visitor opens a plant from the guide and reads when it blooms.",
+            "points": 3,
+            "claims": ["each-plant-has-a-page@444444444444"],
+            "waits": ["a0000000000000000000000000000001"]
+          }
+        ],
+        "changes": [],
+        "state": "waiting"
+      }
+    ]
+  }
+}

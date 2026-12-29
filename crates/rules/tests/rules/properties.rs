@@ -6,8 +6,8 @@
 //! their shape apart from the plan, a bolt set manual stays manual, each
 //! owner names a bolt, a proposal that a part's answer approves or drops
 //! had a yes or a drop that stands of each of its parts, and the units
-//! whose turn has come are the starts that the rules take outside held
-//! bolts. The crate's generator
+//! whose turn has come are the starts that the rules take outside bolts that
+//! are held or came back. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -20,8 +20,8 @@ use rollway_rules::act::{
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::{
-    judge, turns, Act, Change, ElaborationState, OwnerSource, Part, PartState, Policy, Proposal,
-    ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
+    Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -32,8 +32,10 @@ fn read(event: &Event) -> Act {
 
 /// Why `standing`'s plan is out of shape, if it is: a unit in a bolt of
 /// another repository, a unit that waits for itself, a queued unit that
-/// waits for a unit that is neither in its bolt nor merged, an open bolt
-/// that is not once in its repository's line or a closed bolt in one, or a
+/// waits for a unit that is not in its bolt and has not landed, but for a
+/// chore that waits for a chore of its repository, an open bolt
+/// that is not once in its repository's line or a closed bolt in one, a bolt
+/// that came back and is closed or has no try that merged nothing, or a
 /// repository in two waiting proposals.
 fn out_of_shape(standing: &Standing) -> Option<String> {
     let plan = &standing.plan;
@@ -55,17 +57,27 @@ fn out_of_shape(standing: &Standing) -> Option<String> {
         }
         if unit.state == UnitState::Queued {
             for wait in &unit.waits {
-                let beside = plan.unit(wait).is_some_and(|waited| {
-                    waited.state == UnitState::Merged
-                        || (waited.bolt == unit.bolt && waited.repository == unit.repository)
+                let in_reach = plan.unit(wait).is_some_and(|waited| match &waited.bolt {
+                    None => {
+                        waited.state == UnitState::Merged
+                            || (unit.bolt.is_none() && waited.repository == unit.repository)
+                    }
+                    Some(bolt) if unit.bolt.as_ref() == Some(bolt) => true,
+                    Some(bolt) => {
+                        let bolt = plan.bolt(bolt).unwrap();
+                        waited.state == UnitState::Merged && bolt.state == BoltState::Closed
+                    }
                 });
-                if !beside {
+                if !in_reach {
                     return Some(format!("unit {} waits across bolts for {wait}", unit.id));
                 }
             }
         }
     }
     for bolt in &plan.bolts {
+        if bolt.came_back && standing.bolt_came_back(&bolt.bolt).is_none() {
+            return Some(format!("bolt {} is back from no try", bolt.bolt));
+        }
         let places = plan
             .lines
             .values()
@@ -205,7 +217,9 @@ fn ended_with_a_part_waiting(before: &Standing, act: &Act, after: &Standing) -> 
     }
     let mut read = after.clone();
     read.plan = before.plan.clone();
-    let parts = read.part_standings(&answer.proposal, answer.changes)?;
+    // The answer that ended it says at which change the rules took it.
+    let at = after.proposal(&answer.proposal)?.answers.last()?.changes;
+    let parts = read.part_standings(&answer.proposal, at)?;
     parts
         .into_iter()
         .find(|part| !matches!(part.state, PartState::Approved | PartState::Dropped))
@@ -261,10 +275,10 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
 }
 
 /// Why the units that `turns` gives for `standing` are not its turns, if
-/// they are not: one whose start the rules refuse or whose bolt is held,
+/// they are not: one whose start the rules refuse or whose bolt is held or back,
 /// one given twice or out of the order of the repositories' names, their
-/// lines and then their pieces with no bolt, or one left out whose start the rules take
-/// outside a held bolt.
+/// lines and then their units with no bolt, or one left out whose start the rules take
+/// outside such a bolt.
 fn turns_out_of_shape(standing: &Standing) -> Option<String> {
     let plan = &standing.plan;
     let starts = |unit: &Unit| {
@@ -273,14 +287,14 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
         });
         judge(&mut standing.clone(), &start).is_ok()
     };
-    let held = |unit: &Unit| {
+    let waits = |unit: &Unit| {
         let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
-        bolt.is_some_and(|bolt| bolt.held)
+        bolt.is_some_and(|bolt| bolt.held || bolt.came_back)
     };
     let given = turns(standing);
     for unit in &plan.units {
         let times = given.iter().filter(|turn| turn.id == unit.id).count();
-        let due = starts(unit) && !held(unit);
+        let due = starts(unit) && !waits(unit);
         if times != usize::from(due) {
             return Some(format!(
                 "unit {} is given {times} times, and its turn has come: {due}",
@@ -305,7 +319,7 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
 
 proptest! {
     /// After each act, the units whose turn has come are those whose start
-    /// the rules take and whose bolt is not held, each once and in order.
+    /// the rules take and whose bolt is neither held nor back, each once and in order.
     #[test]
     fn turns_are_the_starts_the_rules_take_outside_held_bolts(events in generate::sequences()) {
         drive(&events, |_, act, _, after| {
@@ -702,6 +716,7 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
             units: standing
                 .part_yes_units(&proposal.proposal, Some(owner), changes)
                 .unwrap(),
+            read_up_to: None,
         })
     };
     let points = Act::Change(ChangeProposal {

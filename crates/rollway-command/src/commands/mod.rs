@@ -9,7 +9,8 @@
 //! `--json`, the one form of the family's tools
 //! (every-tool-prints-an-error-in-one-json-form), with exit 1. A planning
 //! run whose answers clash commits the clashes, prints an error too, and
-//! exits 3, so that the run reaches its larger model.
+//! exits 3, so that the run reaches its larger model. Each other exit of a
+//! planning run's command takes the run to its next stage.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -21,17 +22,20 @@ use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
 
-use crate::ledger::Ledger;
+use crate::not_judged;
 use crate::sheet;
 use crate::sign::Keys;
 use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
+use crate::timber::Ask;
 
 pub mod answer;
 pub mod approval;
 pub mod ask;
+pub mod back;
 mod bolts;
 pub mod follow;
+mod idle;
 pub mod plan;
 mod planned;
 pub mod planning;
@@ -42,8 +46,12 @@ pub mod run;
 pub mod show;
 pub mod signing;
 pub mod start;
+mod starts;
+pub mod status;
 #[cfg(test)]
 pub(crate) mod support;
+pub mod taken;
+pub mod unit;
 pub mod watch;
 
 /// What a command reads from the host beside its arguments.
@@ -63,9 +71,9 @@ pub struct Host {
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
     /// The signer of a member's answer, for the key that a command names.
     pub keys: Box<dyn Keys>,
-    /// The reader of the host's copy of its account's ledger: the member
-    /// whom it holds a key for (rollway-keeps-the-members-key-in-its-own-settings).
-    pub ledger: Ledger,
+    /// timber, which names the key that signs where a command names none
+    /// (rollway-signs-with-the-key-that-timber-names).
+    pub timber: Box<dyn Ask>,
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
@@ -73,6 +81,9 @@ pub struct Host {
     /// or says why it does not start. The run outlives the command, so it is
     /// apart from `run`.
     pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
+    /// Tells a person one line at once, before the command's answer: that
+    /// something is wrong with the drive. It says nothing with `--json`.
+    pub warn: Box<dyn Fn(&str)>,
     /// How many columns wide a sheet's words are.
     pub width: usize,
 }
@@ -146,6 +157,9 @@ pub enum Refused {
     /// A planning run's answers clash: it committed the clashes, which
     /// this answer names, for the larger model: the kind `conflict`.
     Clashes(Answer),
+    /// A planning run's command committed what it found or refused, and its
+    /// exit, the number, says which stage runs next.
+    Goes(Answer, u8),
 }
 
 impl From<Refusal> for Refused {
@@ -165,6 +179,81 @@ impl From<WriteError> for Refused {
 
 /// What a command gives.
 pub type Outcome = Result<Answer, Refused>;
+
+/// `outcome` as the command that used `store` gives it, with what its reader
+/// must know of what it read: see [`with_not_judged`] and [`as_last_read`].
+pub(crate) fn as_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    as_last_read(store, with_not_judged(store, outcome))
+}
+
+/// `outcome` as the command that used `store` gives it: where the store holds
+/// an act that nothing can judge, an answer's first line names it with why,
+/// and its JSON has `not_judged`. A refusal says that itself, where it is for
+/// that.
+fn with_not_judged(store: &DriveStore, outcome: Outcome) -> Outcome {
+    let acts = store.not_judged();
+    let Some(line) = not_judged::line(&acts) else {
+        return outcome;
+    };
+    outcome.map(|mut answer| {
+        answer.text.insert_str(0, &format!("{line}\n"));
+        if let Some(members) = answer.json.as_object_mut() {
+            members.insert("not_judged".to_owned(), not_judged::json(&acts));
+        }
+        answer
+    })
+}
+
+/// `outcome` as the command that used `store` gives it: where the host's copy
+/// did not catch up with the cloud, its first line says so, with since when
+/// and how old that is, and its JSON has `as_last_read`; and a refusal says it after its words,
+/// since what it did not find can be in the cloud
+/// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
+    let Some(behind) = store.behind() else {
+        return outcome;
+    };
+    let last = behind.since.as_ref().map_or_else(
+        || "This host has never read all that the cloud holds".to_owned(),
+        |since| {
+            let old = OffsetDateTime::parse(since, &Rfc3339)
+                .map(|since| format!(", {} ago", follow::length(since, now())))
+                .unwrap_or_default();
+            format!("It last held all that the cloud holds at {since}{old}")
+        },
+    );
+    let why = behind.within.map_or_else(
+        || "the cloud can't be reached now".to_owned(),
+        |within| {
+            format!(
+                "this host's copy of the plan did not catch up with the cloud within {} seconds",
+                within.as_secs()
+            )
+        },
+    );
+    let line = format!("As last read: {why}. {last}.");
+    let mut refused = match outcome {
+        Ok(mut answer) => {
+            answer.text.insert_str(0, &format!("{line}\n"));
+            if let Some(members) = answer.json.as_object_mut() {
+                let read = json!({"since": behind.since, "why": behind.why});
+                members.insert("as_last_read".to_owned(), read);
+            }
+            return Ok(answer);
+        }
+        Err(refused) => refused,
+    };
+    match &mut refused {
+        Refused::Rules(Refusal { words, .. })
+        | Refused::InvalidInput(words)
+        | Refused::NotFound { words, .. }
+        | Refused::Ambiguous { words, .. }
+        | Refused::Words(words) => words.push_str(&format!(". {line}")),
+        // A planning run's own, whose store is read from its source alone.
+        _ => {}
+    }
+    Err(refused)
+}
 
 /// What a command prints, and its exit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +287,12 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
                 },
                 stderr: String::new(),
                 exit: 0,
+            }
+        }
+        Err(Refused::Goes(answer, exit)) => {
+            return Printed {
+                exit: *exit,
+                ..printed_on(&Ok(answer.clone()), json, drive)
             }
         }
         Err(refused) => refused,
@@ -242,7 +337,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
-        Refused::Clashes(answer) => answer.text.clone(),
+        Refused::Clashes(answer) | Refused::Goes(answer, _) => answer.text.clone(),
     }
 }
 
@@ -274,6 +369,7 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
                 Vec::new(),
             )
         }
+        Refused::Goes(answer, _) => ("failed", answer.text.trim(), Vec::new()),
     };
     let next: Vec<String> = next
         .into_iter()
@@ -332,6 +428,16 @@ fn on_drive(command: String, drive: Option<&str>) -> String {
     }
 }
 
+/// Whether `act`, the arguments of a signed act, names `id` anywhere.
+pub(crate) fn names(act: &Value, id: &str) -> bool {
+    match act {
+        Value::String(text) => text == id,
+        Value::Array(items) => items.iter().any(|item| names(item, id)),
+        Value::Object(members) => members.values().any(|member| names(member, id)),
+        _ => false,
+    }
+}
+
 /// The command that shows the proposals that wait.
 const WAITING: &str = "rollway proposals";
 
@@ -343,6 +449,9 @@ const FOLLOW: &str = "rollway run --follow";
 
 /// The command that shows the plan.
 const PLAN: &str = "rollway plan";
+
+/// The command that shows what waits for a person, and what runs.
+const STATUS: &str = "rollway status";
 
 /// The command that shows what a refusal under `rule` is about, or none
 /// where the draft alone is wrong or no command shows it. The match has no
@@ -374,12 +483,18 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::UnitUnknown
         | Rule::UnitNotQueued
         | Rule::UnitNotStarted
+        | Rule::WorkChangedSince
+        | Rule::DependentsDiffer
         | Rule::UnitOfAnotherRepository
         | Rule::UnitWaitedFor
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
         | Rule::WaitNotMerged => Some(PLAN),
+        Rule::UnitNotCameBack
+        | Rule::BoltNotCameBack
+        | Rule::BoltRetryNotAMembers
+        | Rule::LaunchNotLast => Some(STATUS),
         Rule::NamedTwice
         | Rule::LineAfterItself
         | Rule::PointsOffScale
@@ -387,7 +502,10 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::IntentWaits
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
-        | Rule::ElaborationNotWaiting => None,
+        | Rule::ElaborationNotWaiting
+        | Rule::ActNotCounted
+        | Rule::ActNotJudged
+        | Rule::Unreadable => None,
     }
 }
 
@@ -401,11 +519,13 @@ fn pretty(value: &Value) -> String {
 /// `command`, a command of Rollway's, on the drive of `host`, for a person
 /// to run next. The drive `local` goes unnamed.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
-    let drive = host.store.drive().as_str();
-    on_drive(
-        command.to_owned(),
-        Some(drive).filter(|drive| *drive != "local"),
-    )
+    command_on(host.store.drive().as_str(), command)
+}
+
+/// The same on the drive `drive`.
+fn command_on(drive: &str, command: &str) -> String {
+    let drive = Some(drive).filter(|drive| *drive != "local");
+    on_drive(command.to_owned(), drive)
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,
@@ -552,6 +672,21 @@ pub fn moment(at: OffsetDateTime) -> String {
         .expect("a moment in UTC is always written in RFC 3339")
 }
 
+/// The answer of a command whose signed act, which `act` names, waits on the
+/// host's copy: that it waits, since the cloud can still put another event
+/// before it by which it doesn't count, and `next`, the command that shows
+/// how things stand. It calls no such act signed.
+fn waits_for_cloud(act: &str, next: String, mut json: Value) -> Answer {
+    json["waits_for_cloud"] = json!(true);
+    json["next"] = json!([next]);
+    Answer {
+        text: format!(
+            "{act} waits to reach the cloud, which can still pass it over, so nothing starts or changes yet.\nSee how things stand: {next}\n"
+        ),
+        json,
+    }
+}
+
 /// The time of day of `at` on a clock at `offset`, as `3:51 PM`, or in UTC,
 /// which it then says.
 fn time_of_day(at: OffsetDateTime, offset: Option<UtcOffset>) -> String {
@@ -583,6 +718,12 @@ pub fn new_id() -> Result<String, String> {
     Ok(format!("{:032x}", *last))
 }
 
+/// The last 8 digits of `id`, which tell a name from another of the same
+/// minute: an id's last digits are random, and its first are its moment.
+fn last_digits(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
+}
+
 #[cfg(test)]
 mod tests {
     use weir_resident::kit::{self, Setup};
@@ -593,7 +734,7 @@ mod tests {
     fn refusal() -> Refused {
         Refused::Rules(Refusal {
             rule: Rule::WaitAcrossBolts,
-            words: "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged"
+            words: "unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed"
                 .into(),
             offer: vec![Change::Move {
                 unit: "02".into(),
@@ -612,7 +753,7 @@ mod tests {
         assert_eq!(printed.stdout, "");
         assert_eq!(
             printed.stderr,
-            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged\n\
+            "rollway: refused under wait-across-bolts: unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed\n\
              it offers these changes, in this order:\n  \
              {\"act\":\"move\",\"unit\":\"02\",\"bolt\":\"0a\"}\n"
         );
@@ -631,7 +772,7 @@ mod tests {
             value,
             json!({"error": {
                 "kind": "refused",
-                "message": "unit 01 (a) waits for unit 02 (b), which is neither in bolt 0a nor merged",
+                "message": "unit 01 (a) waits for unit 02 (b) of bolt 0b (c), which has not landed: put unit 01 (a) into that bolt, or plan it once that bolt has landed",
                 "next": ["rollway plan"],
                 "rule": "wait-across-bolts",
                 "offer": [{"act": "move", "unit": "02", "bolt": "0a"}],
@@ -719,7 +860,16 @@ mod tests {
     /// with it, or under none.
     #[test]
     fn the_commands_that_help_with_each_rule() {
-        let table: [(Option<&str>, &[&str]); 4] = [
+        let table: [(Option<&str>, &[&str]); 5] = [
+            (
+                Some("rollway status"),
+                &[
+                    "unit-not-came-back",
+                    "bolt-not-came-back",
+                    "bolt-retry-not-a-members",
+                    "launch-not-last",
+                ],
+            ),
             (Some("rollway proposals"), &["repository-waits"]),
             (
                 Some("rollway proposals --all"),
@@ -753,6 +903,8 @@ mod tests {
                     "unit-unknown",
                     "unit-not-queued",
                     "unit-not-started",
+                    "work-changed-since",
+                    "dependents-differ",
                     "unit-of-another-repository",
                     "unit-waited-for",
                     "name-taken",
@@ -772,6 +924,9 @@ mod tests {
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "act-not-counted",
+                    "act-not-judged",
+                    "unreadable",
                 ],
             ),
         ];

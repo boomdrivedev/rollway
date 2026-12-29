@@ -48,12 +48,12 @@ For a planned claim that no unit of its repository names, the walk SHALL ask whi
 
 ### Requirement: A queued unit on another version of a claim asks what becomes of it
 
-For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, split or cancel the unit. A started unit that does so SHALL be listed in flight, with no question.
+For a queued unit that names, at another version, a planned claim of a repository that no proposal waits on, the walk SHALL ask whether to keep, amend, move, split or cancel the unit. The question SHALL give each open bolt of the repository, those that its waiting proposal makes among them, and say of each unit in work whether it has begun. A unit that has started or came back and does so SHALL be listed in flight, with no question.
 
 #### Scenario: A queued unit and a started unit on an older version
 
-- **WHEN** a queued unit and a started unit of a repository that no proposal waits on each name an older version of a planned claim
-- **THEN** the walk asks one question of the queued unit, giving the unit, the claim's version and the version that the unit names, and lists the started unit in flight
+- **WHEN** a queued unit, a started unit and one that came back, of a repository that no proposal waits on, each name an older version of a planned claim
+- **THEN** the walk asks one question of the queued unit, giving the unit, the claim's version and the version that the unit names, and lists the other two in flight
 
 ### Requirement: The walk commits its questions in the place
 
@@ -107,12 +107,75 @@ Where no answer clashes, the run SHALL write one `v1.ProposalMade` that covers e
 
 ### Requirement: Keep, amend, split and cancel change a queued unit through the proposal
 
-The proposal SHALL leave a kept unit as it is, change an amended unit's words and the claim's version, drop a split unit and add each of its parts in its bolt naming the claim's version, and drop a cancelled unit.
+The proposal SHALL change a kept unit to the claim's version with its words as they are, change an amended unit's words and the claim's version, drop a split unit and add each of its parts in its bolt naming the claim's version, and drop a cancelled unit.
 
 #### Scenario: Each answer about a queued unit
 
 - **WHEN** four queued units on an older version are answered keep, amend, split into two, and cancel
-- **THEN** the proposal does not touch the first, changes the second with its new words and the claim's version, drops the third and adds its two parts in its bolt, and drops the fourth
+- **THEN** the proposal changes the first to the claim's version alone, changes the second with its new words and the claim's version, drops the third and adds its two parts in its bolt, and drops the fourth
+
+### Requirement: An answer moves a queued unit to another bolt
+
+An answer `move` SHALL put the unit into the open bolt of its repository that it names, or into a new bolt where it gives a goal, and SHALL give why in one line of at most 300 characters. It MAY give the unit new words. The proposal SHALL hold the unit as moved, with the rule at the version that is due.
+
+#### Scenario: A move to an open bolt and to a new one
+
+- **WHEN** a queued unit on an older version of a due rule is answered `move` with an open bolt, and in another run with a new bolt and its goal
+- **THEN** the proposal moves the unit there, naming the rule's version, and the second makes the bolt too and sets its owner
+
+### Requirement: A move names a bolt that takes the unit
+
+A move to a bolt that is no open bolt and no new one, or whose merge is asked for, SHALL clash as `name-unknown`. A new bolt that a move and `plan.json` both make SHALL be one bolt where they give it one goal, and clash as `bolt-differs` else.
+
+#### Scenario: A bolt that names nothing
+
+- **WHEN** a move names a bolt that is not open, with no goal
+- **THEN** the run clashes as `name-unknown` with that question, and writes nothing
+
+### Requirement: A run says each move with why
+
+`rollway planning change` SHALL say each move with why, and `planned.json` SHALL give it in `moved`.
+
+#### Scenario: The reason of a move
+
+- **WHEN** an answer moves a unit since the note of its part asks for it
+- **THEN** the run says the unit, the goal of the bolt that it moves to, and why
+
+### Requirement: A move leaves no wait across two bolts
+
+The run SHALL check each unit that waits for a moved one, and each that a moved one waits for, as the answers leave them. Where the two stand in different bolts, or one of them in none, and the work of the second has not landed, the run SHALL clash as `refused` with the rule `wait-across-bolts` and the question of each move and of the unit that waits, where one asks of it, and SHALL write nothing.
+
+#### Scenario: A unit left behind
+
+- **WHEN** a unit is moved, and another unit of its old bolt waits for it
+- **THEN** the run clashes as `refused` with the question of the move, naming both units
+
+### Requirement: A unit whose work has begun is not moved
+
+An answer about a unit of a sent-back part, and `plan.json` where a part was sent back, MAY name in `begun` each unit that has started or came back and that the note asks to move. A name of no such unit SHALL be refused. `rollway planning change` SHALL change nothing of a begun unit.
+
+#### Scenario: A note that asks to move a started unit
+
+- **WHEN** a part is sent back with a note, and the answer about its unit names a started unit in `begun`
+- **THEN** the run says that the started unit is not moved since its work has begun, with the member who asked, and the proposal does not touch it
+
+### Requirement: A run says which units stay since their work has begun
+
+`rollway planning change` SHALL say each unit that is named in `begun`, and each begun unit that a sent-back part changes, moves or drops, with the member who sent the part back. `planned.json` SHALL give them in `begun`. A unit that begins after the find, that an answer moves and that names the rule as it is due, SHALL be said so too.
+
+#### Scenario: A unit of the part that has begun
+
+- **WHEN** a unit that a sent-back part changes starts before the find
+- **THEN** no question asks of it, and the run says that it is not moved since its work has begun, with the member who sent the part back
+
+### Requirement: A cancel gives its reason
+
+`rollway planning change` SHALL take a cancel only with `why`, one line of at most 300 characters. A cancel with none SHALL clash as `unreadable`, and one with a longer reason as `words-too-long`. The reason SHALL be kept and said as that of a rule that needs no work, for each due rule that the cancelled unit named and that no other unit of the run names. `rollway planning propose` SHALL take a cancel with no reason.
+
+#### Scenario: A cancel with and without its reason
+
+- **WHEN** the small model cancels the one unit on a changed rule with no `why`, and the larger model settles it with one
+- **THEN** the command exits 3, and then proposes the drop and says `Nothing to build:` with that reason under the rule
 
 ### Requirement: New work for a repository that waits joins its waiting proposal
 
@@ -134,12 +197,72 @@ The run SHALL write one `v1.ElaborationProposed` for each next elaboration that 
 
 ### Requirement: The run writes each act at the head and commits what it wrote
 
-The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, it SHALL stop, commit the clashes naming that act and its refusal, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
+The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, it SHALL stop, commit the clashes naming that act and its refusal, with `.rollway-planning/proposed.json`, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
 
 #### Scenario: A run that proposes
 
 - **WHEN** `rollway planning propose` runs in a git worktree on answers that clash nowhere
 - **THEN** the branch holds one new commit, of `.rollway-planning/proposed.json` alone, naming the proposal that the store holds, and the command exits 0
+
+### Requirement: A run of every due rule writes which repositories it planned
+
+Where the brief gives a repository's `boom_point`, `propose` and `change` SHALL write one `v3.RepositoriesPlanned` that names each such repository, the point and the brief's place. It SHALL be the last event of the run's last write, or a write by itself where the run proposes nothing. A run SHALL write none at its start, and none where it fails, clashes or is refused.
+
+#### Scenario: Nothing to build
+
+- **WHEN** a run of every due rule finds that each needs no work
+- **THEN** the store holds one `v3.RepositoriesPlanned` with the brief's point, and no more where the step runs again
+
+#### Scenario: A run that proposes and names its repository
+
+- **WHEN** a run of every due rule makes a proposal
+- **THEN** `v3.RepositoriesPlanned` is the last event that it writes
+
+### Requirement: A run names no repository of which a rule is later
+
+`v3.RepositoriesPlanned` SHALL name a repository only where no accepted rule that binds it is later, also a rule that the brief does not name, since the entry of Boom that it gives would hide that rule once its turn comes. So a run SHALL name no repository whose brief gives no `boom_point`: its rules were chosen, or a rule of it was later when the brief was made.
+
+#### Scenario: A run of chosen rules
+
+- **WHEN** an ask names one rule, and its run finds that the rule needs no work
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
+#### Scenario: A later rule that the brief does not name
+
+- **WHEN** a brief names the one due rule of a repository and gives no `boom_point`, since another rule of it is later, and the run finds that the due rule needs no work
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
+### Requirement: A run names no repository of which it left a rule
+
+A run SHALL name no repository where it leaves a rule of its brief: one with no intent in progress, or one whose unit stays on another version.
+
+#### Scenario: A rule left for later
+
+- **WHEN** a run of every due rule leaves one unplanned, since its intent is only proposed
+- **THEN** the store holds no `v3.RepositoriesPlanned`
+
+### Requirement: A step run again proposes nothing twice
+
+A planning command that runs again on the same files SHALL end as it did, also where its files are committed as it would write them. Where the store holds the first write of the run's acts, `propose` and `change` SHALL write only the writes that the store does not hold, with the ids that they had.
+
+#### Scenario: A step whose commit stands
+
+- **WHEN** `rollway planning change` runs again after it proposed, and its files are committed
+- **THEN** it exits 0 with the same answer, and the store holds no new event
+
+#### Scenario: A run that stopped between two writes
+
+- **WHEN** a run stopped after the store took its proposal and before its next elaboration, and the command runs again
+- **THEN** the store holds that one proposal and the elaboration, and `proposed.json` is committed
+
+### Requirement: The run keeps the acts that it writes
+
+Before the store takes an act, `propose` and `change` SHALL write to `proposed.json` each act of the run and the git hash of each file that the acts came from. Where the store holds none of the acts, or one of the files differs, a later run of the command SHALL compose its acts again.
+
+#### Scenario: Answers that were settled after
+
+- **WHEN** a command runs again after a file that its acts came from changed
+- **THEN** it composes its acts from the files as they stand
 
 ### Requirement: The built command line walks and proposes in a worktree
 
@@ -166,7 +289,7 @@ A brief SHALL give each intent that a claim serves with its owner: a member's id
 
 ### Requirement: Each new bolt takes the drive's member, else the one owner of its intents
 
-For each new bolt that the run proposes, the owner SHALL be the member whom the brief names for the bolt's repository, from `drive`. Where the brief names none, the owner SHALL be the one owner of the intents that the claims of the bolt's units serve, from `intent`, naming the first such intent. Where no such intent has an owner, or they have more than one owner, the bolt SHALL have no owner, from `intent`, naming no intent.
+For each new bolt that the run proposes, the owner SHALL be the member whom the brief names for the bolt's repository, from `drive`. Where the brief names none, the owner SHALL be the one owner of the intents that the claims of the bolt's units serve, from `intent`, naming the first such intent. Where they have more than one owner, or there is no intent, the bolt SHALL have no owner, from `intent`, naming no intent.
 
 #### Scenario: The drive's member
 
@@ -187,6 +310,15 @@ For each new bolt that the run proposes, the owner SHALL be the member whom the 
 
 - **WHEN** the brief names no member for a due repository, and a new bolt's one unit makes hold a claim that serves no intent
 - **THEN** the bolt has no owner, from `intent`, naming no intent
+
+### Requirement: A new bolt of intents that nobody owns names the first of them
+
+Where the brief names no member for a new bolt's repository, and none of the intents that the claims of the bolt's units serve has an owner, the bolt SHALL have no owner, from `intent`, naming the first such intent.
+
+#### Scenario: An intent that nobody owns
+
+- **WHEN** the brief names no member for a due repository, and the claims of a new bolt's units serve one intent, whose owner the brief gives as null
+- **THEN** the bolt has no owner, from `intent`, naming that intent
 
 ### Requirement: The run writes each new bolt's owner with the act that proposes the bolt
 
@@ -240,9 +372,18 @@ The run SHALL write one `v5.ProposalPartsSet` for each proposal that it makes, a
 - **WHEN** a waiting proposal's parts set puts its one unit in member A's part, and the answers join a unit of member B's intent to it
 - **THEN** the new parts set gives A's part with the earlier unit and B's part with the new unit
 
+### Requirement: A cancelled unit's other rules wait again
+
+A rule that a cancelled unit named and that was not due SHALL get no reason from the run. Once the cancel is approved it SHALL wait for a plan again, unless another unit names it.
+
+#### Scenario: A unit of two rules
+
+- **WHEN** a unit names a rule with a new version and a rule that did not change, and a run cancels it
+- **THEN** the reason of the cancel is said for the first rule alone, and the second waits again once the proposal is approved
+
 ### Requirement: A sent-back part's new units are placed again
 
-The walk SHALL take no claim as covered by a unit that a waiting proposal adds and that is in a part whose send back stands. Each claim that only such units covered SHALL ask where its unit goes, with each such part's owner, its units' names and the send back's notes. For each such claim that the answers place, the run SHALL drop each such unit that names it before it joins the new work.
+The walk SHALL take no claim as covered by a unit that a waiting proposal adds and that is in a part whose send back stands. Each claim that only such units covered SHALL ask where its unit goes, with each such part's owner, its units' names and the send back's notes. For each such claim that an answer gives a unit, new or of the plan, or says to need no work, the run SHALL drop each such unit that names it before it joins the new work.
 
 #### Scenario: The walk asks again with the notes
 
@@ -253,6 +394,57 @@ The walk SHALL take no claim as covered by a unit that a waiting proposal adds a
 
 - **WHEN** the answers place that claim in an open bolt of the plan, and `rollway planning propose` runs
 - **THEN** one commit of the store holds the drop of the sent-back unit, the new unit added in the open bolt, and the proposal's parts set, and A's part then waits on a member
+
+### Requirement: A unit that a sent-back part changed, moved or dropped is asked of again
+
+A queued unit of the plan that a waiting proposal changes, moves or drops in a part whose send back stands SHALL stand for the run as the plan holds it. Where it names a claim of the brief, at whatever version, the walk SHALL ask once what becomes of it, also where another unit covers the claim, with the part's owner, who sent it back and the notes. It SHALL ask at the first claim that the unit names at another version, else at the first that it names.
+
+#### Scenario: A sent-back move
+
+- **WHEN** a waiting proposal moves a queued unit to another bolt, that part is sent back, and the find reads a brief with the claim that the unit names at the brief's version
+- **THEN** `questions.json` asks what becomes of the unit, and gives it in the bolt that the plan holds it in
+
+### Requirement: The answer about a unit of a sent-back part replaces what the part did
+
+What an answer makes of such a unit SHALL take the place of what the part made of it, starting from the unit as the plan holds it. Where the part neither drops the unit nor gives it other claims or words than the answer, the run SHALL give the proposal the changes of its bolt, name, kind, points and waits that differ. Else it SHALL drop the unit where the part has not, and add it again under a new id, in the same parts, with each wait on it moved to the new one.
+
+#### Scenario: A sent-back change
+
+- **WHEN** a part that changes a queued unit's words is sent back, and the unit is amended
+- **THEN** the proposal drops the unit and adds one of its name, in its bolt and its part, with the words of the answer and the claim's version, and the part waits on a member
+
+#### Scenario: A sent-back drop
+
+- **WHEN** a part that drops a queued unit is sent back, and the unit is kept
+- **THEN** the proposal adds one of its name, with its words, its points and its bolt as the plan holds them
+
+#### Scenario: A sent-back move that is kept
+
+- **WHEN** a part that moves a queued unit is sent back, and the unit is kept
+- **THEN** the proposal moves the same unit back to its bolt, and changes nothing else
+
+#### Scenario: A move that the note asks for
+
+- **WHEN** a part that changes a queued unit's points is sent back, and the unit is answered `move` with another open bolt
+- **THEN** the proposal moves the same unit there with the points that the plan holds, shows the bolt that it came from, and the part waits on a member
+
+### Requirement: A unit of a sent-back part that ends stays dropped
+
+A split and a cancel of a unit that a sent-back part changed, moved or dropped SHALL leave it dropped. An answer that leaves a unit waiting for one that the proposal drops SHALL clash as `refused`.
+
+#### Scenario: A kept unit that waits for a cancelled one
+
+- **WHEN** a sent-back part holds two units, the first waits for the second, and the answers keep the first and cancel the second
+- **THEN** the run clashes as `refused` with both questions, and changes nothing
+
+### Requirement: A run is given a sent-back part whole, with its note once
+
+`given.md`, and `questions.json` where a question is of a unit that such a part changed, moved or dropped, SHALL each hold the part once and whole: its owner, the member who sent it back where the ledger says who, their note word for word, and each unit that it adds, changes, moves or drops, as the plan holds it and as the part had it. A proposal of several due repositories SHALL give its parts under the first of them alone.
+
+#### Scenario: One part with an add, a change, a move and a drop
+
+- **WHEN** a part that adds one unit, changes one, moves one and drops one is sent back with a note, and the find runs
+- **THEN** each of the two files holds the note once with the member who wrote it and all four units, and the answers and the session's plan replace what the part did to each
 
 ### Requirement: A run whose brief names no place takes its place from flume
 
@@ -281,3 +473,272 @@ Where the answers of a run clash, `rollway planning propose` with `--json` SHALL
 
 - **WHEN** `rollway planning propose` runs with `--json` on answers that give one new bolt two goals
 - **THEN** it exits 3, `error` holds the kind `conflict`, one clash `bolt-differs` in `clashes` and the commit in `committed`, and the committed `clashes.json` holds `clashes` and `written` at its top
+
+### Requirement: The find writes all that is due and the whole plan
+
+`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; each intent that a due rule serves; and each due rule.
+
+#### Scenario: A drive with no constitution
+
+- **WHEN** Boom holds no constitution and no context
+- **THEN** the first lines of `given.md` say so
+
+### Requirement: A run plans with the kinds that can run
+
+Before a model starts, the find SHALL ask flume which of the brief's kinds can run in each due repository whose rules a model plans, by the same reading as an ask's. `given.md`, each question of `questions.json` and the checks of what the models write SHALL take these kinds alone. Each kind left out SHALL be given in one line with flume's reason, and a unit that names it SHALL be refused with that reason.
+
+#### Scenario: A repository that takes no change
+
+- **WHEN** a brief names `change`, `fix` and `chore`, and flume refuses `change` in its repository
+- **THEN** `given.md` gives `fix` and `chore`, and flume's reason for `change`, and a plan whose unit is a `change` is refused with that reason
+
+### Requirement: A run with no kind that can run stops
+
+Where flume runs none of the brief's kinds in a due repository whose rules a model plans, or does not answer, the find SHALL fail with why, and commit nothing.
+
+#### Scenario: No kind is left
+
+- **WHEN** flume refuses each kind of the brief in its repository
+- **THEN** the find exits 1 with flume's words for each kind, names `.config/flume.toml`, and commits nothing
+
+### Requirement: The session is given each open bolt whole
+
+`given.md` SHALL give each open bolt of a due repository with its goal, its state, its owner and the paths that its branch has changed, each of its units with its words, its state, its rules and its waits, and each waiting proposal with each part that was sent back. A bolt that a waiting proposal makes SHALL be there as an open one.
+
+#### Scenario: A plan with open bolts
+
+- **WHEN** the find reads a plan with a bolt that waits, a bolt in progress whose branch changed a file, a waiting proposal that makes a bolt, and an open bolt of another repository
+- **THEN** `given.md` holds the first three whole, the changed file under the second, and the fourth in one line
+
+### Requirement: Each due rule is given whole or the run stops
+
+For each due rule, `given.md` SHALL hold its statement, its longer text and each narrative that it names or that includes it, read from the host's Boom at the brief's version. For a rule that a unit names at another version it SHALL also hold the lines that differ. Where Boom does not give one of these versions, the find SHALL fail, name it with Boom's words, and commit nothing.
+
+#### Scenario: A changed rule
+
+- **WHEN** a queued unit names a due rule at an older version
+- **THEN** `given.md` holds the rule whole and the lines that the new version takes out and adds
+
+#### Scenario: A rule that Boom does not give
+
+- **WHEN** Boom refuses to show a due rule
+- **THEN** the find exits 1, names the rule, and commits nothing
+
+### Requirement: The session is given each intent that it plans for
+
+For each intent that the brief gives for a due rule, `given.md` SHALL hold what `boom intent show` gives of it: its words and the text under them at the version that the brief gives, its newer words where it has them, its state, and the claims accepted under it. It SHALL name the due rules that serve the intent and the command that gives it again, and each due rule SHALL name its intents.
+
+#### Scenario: A due rule under an intent
+
+- **WHEN** a due rule serves an intent whose words have a newer version
+- **THEN** `given.md` holds the intent's words and text at the brief's version, its newer words, and `boom intent show` with the intent's name
+
+### Requirement: An intent that Boom does not give stops the run
+
+Where Boom does not give an intent of a due rule at the brief's version, the find SHALL fail, name the intent with Boom's words, and commit nothing.
+
+#### Scenario: An intent that Boom does not give
+
+- **WHEN** Boom refuses to show an intent that the brief gives for a due rule
+- **THEN** the find exits 1, names the intent, and commits nothing
+
+### Requirement: The find marks the bolts that a due rule touches
+
+The find SHALL mark each open bolt of a due repository with a unit that names a new rule at any version, a unit that names a rule whose source is a due rule, a changed path that a due rule binds, or a rule that binds a context which a due rule binds. `given.md` and `found.json` SHALL give each marked bolt with why.
+
+#### Scenario: Two marks
+
+- **WHEN** one bolt has a unit on a rule that rests on a due rule, and another changed a path that a due rule binds
+- **THEN** both are marked, each with its reason, and no other is
+
+### Requirement: The find sorts each due rule
+
+A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, and left out where one names it at the brief's version. `found.json` SHALL give each unit that stays on another version of a due rule with why no question asks of it: it has started or came back, or a proposal waits in its repository. A rule that a unit names which a sent-back part changes, moves or drops SHALL be changed where the unit is asked of at it, at whatever version.
+
+#### Scenario: A started unit
+
+- **WHEN** the find reads a changed rule that one queued unit and one started unit name
+- **THEN** the rule is changed, and `found.json` gives the started unit as one that stays
+
+### Requirement: The find counts a unit that a proposal touches both ways
+
+A unit that a waiting proposal touches SHALL count both as the proposal leaves it and as the plan holds it. One that a part sent back adds SHALL NOT count, and one that such a part changes, moves or drops SHALL count as the plan holds it alone.
+
+#### Scenario: A sent-back change to the due version
+
+- **WHEN** a waiting proposal changes a queued unit to the version of a due rule, and that part is sent back
+- **THEN** the rule is changed, and a packet asks what becomes of the unit
+
+### Requirement: Changed work is asked in packets
+
+`questions.json` SHALL ask what becomes of each queued unit on another version of a due rule where no proposal waits in its repository, and of each that a sent-back part changes, moves or drops, and nothing else. The questions of one bolt SHALL follow each other. Each SHALL give the lines that differ between the two versions, and why the change crosses a context's edge, where the rule binds two contexts or more or changed under units of two repositories.
+
+#### Scenario: What a packet asks
+
+- **WHEN** a changed rule that binds one context is named by one queued unit and one started unit, and a new rule is due too
+- **THEN** `questions.json` holds one question, of the queued unit, with the lines that differ and no crossing
+
+### Requirement: The find's exit says which stage runs next
+
+The find SHALL exit 0 where a rule is new and no packet is asked, 5 where a packet is asked and no rule is new, 6 where both are so, and 7 where neither is.
+
+#### Scenario: Each way
+
+- **WHEN** the find reads a brief with a new rule, one with a changed rule of a queued unit, one with both, and one whose rule a unit names already
+- **THEN** it exits 0, 5, 6 and 7
+
+### Requirement: The session's file is checked before anything is written
+
+Where a rule is new, `rollway planning change <brief>` SHALL check `plan.json` against `found.json` and the plan, and judge the acts that it gives. Where it refuses, it SHALL write nothing to Rollway's store, commit `refused.json` with each refusal, and exit 4. A second refusal in one run SHALL exit 1.
+
+#### Scenario: A refusal and its second
+
+- **WHEN** `plan.json` leaves out one of two new rules, and the file that the session writes next does so too
+- **THEN** the command exits 4 and `refused.json` names the rule, then exits 1 with the same words, and the store holds no new event
+
+### Requirement: The session's file answers each new rule once
+
+The check SHALL refuse a new rule that has no answer, or more than one, of these: new units that name it, an open unit that makes it hold, and a reason why it needs no work. It SHALL refuse a rule that is not new in the repository.
+
+#### Scenario: A rule with no answer
+
+- **WHEN** `plan.json` leaves out one of three new rules
+- **THEN** `refused.json` names it
+
+### Requirement: A unit says more than its rules
+
+The check SHALL refuse a unit whose outcome is empty, or holds no word besides the statements of the rules that it names; a name that is not in kebab case or that an open unit has; a kind that the brief does not name; and points that are off the scale.
+
+#### Scenario: A rule said again
+
+- **WHEN** the outcome of a unit is the statement of its one rule in other letters and marks
+- **THEN** `refused.json` says that the outcome is only its rules said again
+
+### Requirement: A unit's words are short
+
+`rollway planning change <brief>` SHALL take at most 400 characters as the words of a unit. It SHALL refuse a new unit of `plan.json` over that, and a packet's answer that amends or splits a unit into words over that SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the count. The count SHALL leave out the lines that say what is missing.
+
+#### Scenario: A unit over the bound
+
+- **WHEN** the outcome of a new unit has 401 characters
+- **THEN** the command exits 4 and `refused.json` names the unit and the count, and an outcome of 400 characters is taken
+
+#### Scenario: A packet's answer over the bound
+
+- **WHEN** the small model amends a unit with words of 401 characters
+- **THEN** the command exits 3 with the clash `words-too-long` and the count, and with that question settled in fewer it proposes
+
+### Requirement: What is missing names the units that need it
+
+Each entry of `missing` in `plan.json` SHALL give one line that says what is missing, and each new or open unit that needs it. It MAY name the due rule that leaves it open. The check SHALL refuse an entry with no words or more than one line, with no unit, with a name that is no new unit and no open unit, and with a rule that is not due. It SHALL refuse an outcome that opens with `Missing: `.
+
+#### Scenario: A thing that no rule asks for
+
+- **WHEN** an entry names a queued unit of the plan and no rule
+- **THEN** the file passes
+
+#### Scenario: An entry that names no unit
+
+- **WHEN** an entry of `missing` has no unit
+- **THEN** `refused.json` says that it names no unit that needs it
+
+### Requirement: What is missing opens the words of its units
+
+`rollway planning change` SHALL write each entry of `missing` as a line `Missing: <sentence>` at the head of the words of each new unit and of each waiting unit that it names, once, and SHALL change no other word of a waiting unit. It SHALL change nothing of a unit that has started. `planned.json` SHALL give what such a unit lacks, and so SHALL a new proposal, as a reason `signal` whose link is `Missing for <the unit's title>, which has begun: <sentence>`.
+
+#### Scenario: A new unit and a waiting one
+
+- **WHEN** one entry names a new unit and a queued unit
+- **THEN** the proposal adds the first and changes the second, and the words of both open with the same line
+
+#### Scenario: A started unit in a new proposal
+
+- **WHEN** an entry names a started unit, and the run makes a new proposal
+- **THEN** the proposal's reasons as the store keeps them hold the sentence, and the proposal touches the unit in nothing
+
+### Requirement: The session's file says where each unit goes and why
+
+The check SHALL refuse a new unit with no place or two, a new bolt with no goal or no unit, a marked bolt with no answer of keep, amend, split or cancel, an answer that the file contradicts, and a place, a new bolt or an answer with no reason of one line. An answer of amend MAY have none.
+
+#### Scenario: A marked bolt with no answer
+
+- **WHEN** the find marked two bolts and `plan.json` answers for one
+- **THEN** `refused.json` names the other
+
+### Requirement: The session's file holds no order that Rollway can't keep
+
+The check SHALL refuse a wait on a unit of another bolt that has not landed, a wait of a unit in a bolt on a unit in no bolt that has not merged, a new unit in a bolt whose merge is asked for, and a new unit of the name of one that a member dropped from the waiting proposal.
+
+#### Scenario: A wait across two bolts
+
+- **WHEN** a new unit of a new bolt waits for a queued unit of an open bolt
+- **THEN** `refused.json` says that the new unit goes into that bolt
+
+#### Scenario: A chore that waits for a chore
+
+- **WHEN** a new unit in no bolt waits for another new unit in no bolt
+- **THEN** the file passes, and the proposal holds the wait
+
+### Requirement: Two open bolts touch no path together without a reason
+
+The check SHALL refuse one path that a bolt which takes a new unit touches together with another open bolt, by the paths of the new units, the paths that the file gives for an answered bolt, and the paths that a bolt's branch has changed, unless `beside` names both bolts and the path with why it does no harm.
+
+#### Scenario: One file in two bolts
+
+- **WHEN** a new bolt's unit touches a file that a bolt in progress changed
+- **THEN** `refused.json` names the file and both bolts, and with a `beside` for them the file passes
+
+### Requirement: A change across a context's edge reaches the larger model
+
+`rollway planning change <brief>` SHALL check the packets' answers as `propose` does. A question that says why its change crosses a context's edge SHALL clash until `settled.json` answers it. A clash SHALL write nothing to Rollway's store, commit `clashes.json` and exit 3. A second clash in one run SHALL exit 1.
+
+#### Scenario: A rule of two contexts
+
+- **WHEN** the small model answers `keep` to a question whose rule binds two contexts
+- **THEN** the command exits 3 with the clash `crosses-context`, and with that question settled it proposes
+
+### Requirement: The run writes new and changed work as one proposal
+
+Where nothing is refused and nothing clashes, `rollway planning change` SHALL write the new work and the packets' answers as the acts of a planning run, in one proposal for the repositories that no proposal waits on, and joined to the waiting proposal of each other. It SHALL commit `planned.json`, with each choice and its reason, and `proposed.json`.
+
+#### Scenario: New and changed work together
+
+- **WHEN** one rule is new, one changed under a queued unit, and the answer amends that unit
+- **THEN** one proposal holds the new unit and the amended one
+
+#### Scenario: Nothing due
+
+- **WHEN** no rule is new or changed and no `plan.json` is there
+- **THEN** the command proposes each due elaboration, if any, and exits 0
+
+### Requirement: A run says where there is nothing to build
+
+For each due rule that `plan.json` says needs no work, `rollway planning change` SHALL say `Nothing to build: <why>`, with the rule and the intents that the brief gives it, each by its version. `planned.json` and the answer's JSON SHALL give each in `nothing_to_build`, as its `repository`, `rule`, `intents` and `why`.
+
+#### Scenario: A rule that main holds
+
+- **WHEN** the one new rule of a run holds already, as `plan.json` says with why
+- **THEN** the command says why under the rule and its intent, exits 0, and the store holds no new event but which repositories the run planned, where its brief held every due rule
+
+#### Scenario: One rule with a unit and one with none
+
+- **WHEN** one new rule needs a unit and another needs no work
+- **THEN** one proposal holds the unit, and the command says why there is nothing to build for the other
+
+### Requirement: A run ends short where an act cannot be judged
+
+Where the store holds an act that cannot be judged, each planning command that reads the plan SHALL exit 1 with the act, the ledger's own reason and what to do. It SHALL write nothing to the store, and never say that there is nothing to build.
+
+#### Scenario: A new rule after a yes, by three ledgers
+
+- **WHEN** a repository's one proposal was approved, built and its bolt closed, and a run for a new rule of that repository reads the store by a ledger that holds the yes's key, by one that does not read, and by one that reads and holds another key alone
+- **THEN** the first makes a proposal of its own, the second exits 1 with the ledger's reason and writes no event, and the third joins the work to the proposal, which waits
+
+### Requirement: A rule is named on the open unit that makes it hold
+
+A new rule that an open unit makes hold SHALL be named on that unit where the unit waits. Where the unit has started, `planned.json` SHALL give the rule, the unit and the reason, and the run SHALL change nothing of it. A unit that a waiting proposal adds SHALL keep each wait on it.
+
+#### Scenario: A unit of a waiting proposal
+
+- **WHEN** a plan names a rule on a unit that a waiting proposal adds, and another unit waits for it
+- **THEN** the proposal then holds the unit with the rule, and the other unit still waits for it

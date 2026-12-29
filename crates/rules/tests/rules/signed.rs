@@ -153,10 +153,10 @@ fn an_act_whose_field_was_changed() {
     }
 }
 
-/// An answer to a proposal that changed after its member read it is refused,
+/// A yes to a proposal that changed after its member read it is refused,
 /// whichever part the change touched, and so is a change of one.
 #[test]
-fn an_answer_after_a_change() {
+fn a_yes_after_a_change() {
     let (mut standing, yes) = before_the_yes();
     let change = |standing: &Standing, hash: Value| {
         let next = standing.proposals[0].last_change() + 1;

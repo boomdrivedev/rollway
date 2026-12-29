@@ -127,7 +127,12 @@ input_file: crates/rules/tests/cases/the-owner-stays-once-the-yes-makes-the-bolt
           }
         ],
         "changes": [],
-        "state": "approved"
+        "state": "approved",
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ],
     "owners": [

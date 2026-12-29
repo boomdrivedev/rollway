@@ -9,6 +9,9 @@
 // a-tools-webassembly-module-has-one-recipe-built-for-size). The machine's
 // build writes the snapshots (tests/brief/composed.rs and
 // tests/brief/briefs.rs).
+// Its `waiting` is held to the answers that the cases of
+// crates/rules/tests/waiting hold themselves, as rules:test holds the
+// machine's build to them.
 // crates/brief/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_BRIEF_WASM.
 
@@ -79,6 +82,20 @@ describe("the module reads each case as the machine's build does", () => {
       );
     });
   }
+});
+
+describe("the module says which rules wait for a plan as the machine's build does", () => {
+  const waiting = join(tests, "..", "..", "rules", "tests", "waiting");
+  for (const file of readdirSync(waiting).sort()) {
+    test(file, () => {
+      const { given, answer } = JSON.parse(readFileSync(join(waiting, file), "utf8"));
+      expect(JSON.parse(brief.waiting(JSON.stringify(given)))).toEqual(answer);
+    });
+  }
+
+  test("throws an Error for text that does not read", () => {
+    expect(thrown(() => brief.waiting("{}"))).toBeInstanceOf(Error);
+  });
 });
 
 test("the module throws an Error for a brief past the bound", () => {

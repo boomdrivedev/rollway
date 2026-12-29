@@ -1,13 +1,13 @@
 # member-answers Specification
 
 ## Purpose
-How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's security key and checked before Rollway records it, and how a reader checks the signature of an answer that the store holds.
+How a member answers a waiting proposal with Rollway's commands, approving it, sending it back or dropping it, each answer signed by the member's own key and checked before Rollway records it, and which answers count.
 
 ## Requirements
 
 ### Requirement: A member approves, sends back or drops one part of a waiting proposal
 
-`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given.
+`rollway approve`, `rollway send-back` and `rollway drop` SHALL each write one signed `v5.ProposalPartAnswered` for one part of the proposal that they name, judged by Rollway's rules at the head of the host's copy. The answer SHALL read the proposal's changes up to its last when the command read it, and SHALL carry the notes of `--notes`, empty where none are given. Its `read_up_to` SHALL be the number of the sheet that the command showed, not of the moment of the touch.
 
 #### Scenario: A yes
 
@@ -42,23 +42,41 @@ Before the key is asked to sign, the command SHALL print the proposal's sheet, w
 - **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
 - **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
 
+### Requirement: The member reads which earlier units start with the yes
+
+Where a yes approves the proposal, starts the drive's run, and that run also starts units that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `This also starts <n> units that you approved before:`, or `1 unit`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
+
+#### Scenario: Two units from before
+
+- **WHEN** nothing runs the plan, which holds two approved units that never started, and a member approves a proposal of three units
+- **THEN** the words told before the signature open with `This also starts 2 units that you approved before: Mend the gate, sweep up.` and then the question, and the answer says `5 units start now, 2 of them from before.`
+
+### Requirement: An answer names no earlier unit that its yes does not start
+
+Where a run is at work, which starts the earlier units without the yes, or where the drive has the cloud, neither the words before the signature nor the answer SHALL speak of earlier units. They SHALL name no unit whose approval does not verify.
+
+#### Scenario: A run at work
+
+- **WHEN** a plan with two approved units that never started has a run at work, or its drive has the cloud, and a member approves a proposal of one unit
+- **THEN** the words told open with the question, and the answer counts the one unit alone
+
 ### Requirement: An answer says when it was signed and what starts now
 
-After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many pieces start now with a yes that approves the proposal, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
+After the signature, the command SHALL give the time of day of the answer, in the host's zone, or in UTC, saying so, where the host gives none. The same line SHALL say how many units start now with a yes that approves the proposal, and how many of them are from before, and else what the proposal still waits on. The proposal's id, the changes that the answer read and the key's fingerprint SHALL stand in the text with `--full` alone, and in the JSON always.
 
 #### Scenario: The line after the touch
 
 - **WHEN** a member approves without `--full`, at 15:51 on the host's clock, a proposal of one part that gives three units their turn
-- **THEN** the first line after the signature is `Yes, signed at 3:51 PM. 3 pieces start now.`, and the text names no id and no fingerprint
+- **THEN** the first line after the signature is `Approved, signed at 3:51 PM. 3 units start now.`, and the text names no id and no fingerprint
 
 #### Scenario: A yes that gives nothing its turn
 
 - **WHEN** a member approves a proposal whose one unit waits for a unit that runs, and then one part of a proposal of two
-- **THEN** the first says `No piece starts yet.` after the time, and the second names the part that the proposal waits on
+- **THEN** the first says `No unit starts yet.` after the time, and the second names the part that the proposal waits on
 
 ### Requirement: An answer that approves names the command that follows the work
 
-Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next, after `See it:`, or after `Start it:` where the run did not start. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
 
 #### Scenario: A drop of the last part
 
@@ -83,7 +101,16 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 - **WHEN** a member approves a proposal that a member already dropped
 - **THEN** the command is refused under `proposal-not-waiting`, no key is asked to sign, and the store holds the events that it held before
 
-### Requirement: The member's security key signs the answer
+### Requirement: An answer that the store would refuse is refused before the key is asked
+
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or a path of the computer, or are too long, the command SHALL be refused.
+
+#### Scenario: Notes that the store refuses
+
+- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
+- **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
+
+### Requirement: The member's own key signs the answer
 
 The answer's `signature` SHALL be an armored SSH signature in the namespace `rollway`, made by `ssh-keygen -Y sign` with the member's key through weir's signing crate, `weir-sign`, over the RFC 8785 canonical JSON of the event's arguments without `signature`. Rollway SHALL hold no store while the key waits for its touch.
 
@@ -92,37 +119,60 @@ The answer's `signature` SHALL be an armored SSH signature in the namespace `rol
 - **WHEN** a member approves a proposal with a security key made in software
 - **THEN** the event's signature verifies by that key, in the namespace `rollway`, over the RFC 8785 JSON of the event's arguments without `signature`
 
-### Requirement: The key comes from --key, else Rollway's settings
+### Requirement: The key comes from --key, else from timber
 
-The key SHALL be the private key file that `--key` names, else the `path` of the table `key` of Rollway's settings, `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`. Where the settings name `askpass`, the signing program SHALL get it as `SSH_ASKPASS`, with `SSH_ASKPASS_REQUIRE=force`. Each path SHALL be absolute or start with `~/`.
+The key SHALL be the private key file that `--key` names, else the file that timber names as the key that signs for the person on this computer, which Rollway asks as it asks for the ledger, by the command `timber keys signing --json` where the socket does not answer (`rollway-signs-with-the-key-that-timber-names@d5f190da9546`). Where the public half beside that file is not the key that timber names, the command SHALL be refused naming both fingerprints and the file, before any key signs.
 
-#### Scenario: The key and its passphrase program from the settings
+#### Scenario: The key that timber names
 
-- **WHEN** Rollway's settings hold `key = { path = "~/.ssh/id_ecdsa_sk", askpass = "/bin/askpass" }` with `HOME` set to `/h`, and a member approves with no `--key`
-- **THEN** the signing program is given `/h/.ssh/id_ecdsa_sk`, with `SSH_ASKPASS` set to `/bin/askpass` and `SSH_ASKPASS_REQUIRE` to `force`
+- **WHEN** timber names a key and its file, and a member approves with no `--key`
+- **THEN** the signing program is given that file
+
+#### Scenario: A file that is of another key
+
+- **WHEN** the file that timber names holds another key than the one that timber names, and a member approves with no `--key`
+- **THEN** the command is refused naming both fingerprints, no key is asked to sign, and nothing is written
 
 #### Scenario: No key
 
-- **WHEN** a member approves with no `--key`, and Rollway's settings name no key
-- **THEN** the command is refused naming `--key` and the settings file, and nothing is written
+- **WHEN** a member approves with no `--key`, and timber names no key
+- **THEN** the command is refused naming `--key` and `timber init --key <file>`, and nothing is written
 
-#### Scenario: Each kind of refusal of the settings
+### Requirement: Rollway has no settings
+
+Rollway SHALL take no setting from a file. Where a command that needs a person's key is given none, and the file `$XDG_CONFIG_HOME/rollway/config.toml`, else `~/.config/rollway/config.toml`, holds a setting, the command SHALL be refused naming the file and the setting, before timber is asked. For the setting `key` the refusal SHALL name `timber init --key` with the path that the setting gives, and say to remove the setting. A file that is missing or holds no setting SHALL change nothing.
+
+#### Scenario: A file that names a key
+
+- **WHEN** the file holds `key = { path = "~/.ssh/id_ecdsa_sk" }`, and a member approves with no `--key`
+- **THEN** the command is refused naming the file and `timber init --key ~/.ssh/id_ecdsa_sk`, and nothing is written
+
+#### Scenario: Each kind of file
 
 - **WHEN** each case of the settings' table of cases, the variables and the file's text, is read
-- **THEN** each answer, the key that it names or the refusal's words, equals its snapshot
+- **THEN** each answer, that there is no setting or the refusal's words, equals its snapshot
 
-### Requirement: Only a security key signs an answer
+### Requirement: A plain key signs an answer only by a computer's own ledger
 
-Rollway SHALL read the key's public half from `<key>.pub`, and SHALL refuse a key that is not of the type `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`, naming its type, before it runs the signing program.
+Rollway SHALL read the key's public half from `<key>.pub`. On a drive that an account names it SHALL refuse a key that is not of the type `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`, naming its type, before it runs the signing program. By a computer's own ledger it SHALL take a plain SSH key too, whose signature has no user-presence flag to check.
 
-#### Scenario: A key that is no security key
+#### Scenario: A plain key on an account's drive
 
-- **WHEN** a member approves with `--key` naming a key whose public half is of the type `ssh-ed25519`
+- **WHEN** a member approves on a drive that an account names with `--key` naming a key whose public half is of the type `ssh-ed25519`
 - **THEN** the command is refused naming `ssh-ed25519`, no signing program runs, and nothing is written
+
+### Requirement: An act says where no touch signed it
+
+Before a plain SSH key signs, Rollway SHALL tell its holder that the key asks for no touch and signs at once. The JSON of an answer, of an approval, of a drop and of a start that such a key signed SHALL hold `touch` as false, and that of any other SHALL hold no `touch`. The act's signature holds the key, so every later reader can tell the same.
+
+#### Scenario: A yes by a plain key
+
+- **WHEN** a member approves with a plain SSH key that this computer's own ledger holds for its owner
+- **THEN** the key's holder is told before it signs that it asks for no touch, and the answer's JSON holds `touch` as false
 
 ### Requirement: Rollway checks the signature before it writes the answer
 
-Rollway SHALL check the answer's signature with weir-sign's check in the namespace `rollway`, and SHALL write the answer only where its signature is in the namespace `rollway`, hashed with SHA-512, by the key that was asked, verifies over the bytes that were signed, and has its user-presence flag set, so that a touch made it. Otherwise, or where the signing program fails, the command SHALL be refused, saying why in weir-sign's words or naming the key's type, and nothing SHALL be written.
+Rollway SHALL check the answer's signature with weir-sign's check in the namespace `rollway`, and SHALL write the answer only where its signature is in that namespace, hashed with SHA-512, by the key that was asked, verifies over the bytes that were signed, and has a security key's user-presence flag set, so that a touch made it. Otherwise, or where the signing program fails, the command SHALL be refused, saying why in weir-sign's words or naming the key's type, and nothing SHALL be written.
 
 #### Scenario: A signature with no user-presence flag
 
@@ -131,7 +181,7 @@ Rollway SHALL check the answer's signature with weir-sign's check in the namespa
 
 #### Scenario: A plain key's signature
 
-- **WHEN** a signature that a key of the type `ssh-ed25519` made is checked
+- **WHEN** a signature that a key of the type `ssh-ed25519` made is checked for a drive that an account names
 - **THEN** it is refused saying that a key of type `ssh-ed25519` signs without showing its person present
 
 #### Scenario: Each kind of refusal of a signature
@@ -141,12 +191,17 @@ Rollway SHALL check the answer's signature with weir-sign's check in the namespa
 
 ### Requirement: An answer names what the member read and the member's last act
 
-Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive, the proposal and the part by their hashes as the member read them, how far the store was read by its number and its head, and the hash of the last act that the same key signed in the store, or none. One library of rules SHALL make the bytes that are signed and the hashes, and SHALL check them.
+Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive, the proposal and the part by their hashes as the member read them, how far the store was read by its number and its head, and the hash of the last act that the member signed in the store, by any of their keys, a revoked one too, or none. One library of rules SHALL make the bytes that are signed and the hashes, and SHALL check them.
 
 #### Scenario: A member's second answer
 
 - **WHEN** a member approves one part of a proposal and then the other, with one key
-- **THEN** the first answer names no act before it, the second names the first by its hash, and both verify
+- **THEN** the first answer names no act before it, the second names the first by its hash, and both count
+
+#### Scenario: A member with two keys
+
+- **WHEN** a member signs one answer with one of their keys, the ledger revokes that key, and the member signs the next with another
+- **THEN** the second counts where it names the first by its hash, and not where it names none
 
 #### Scenario: An answer to a proposal that changed since
 
@@ -156,21 +211,136 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 #### Scenario: A field changed after its signature
 
 - **WHEN** any field of a signed answer is changed and the answer is checked
-- **THEN** it does not verify
+- **THEN** it does not count
 
-### Requirement: The sheet checks the signature of each answer that it gives
+### Requirement: Only an act that follows its member's last act becomes the last
 
-The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. It SHALL check the signature of each answer's event, read from the store's log, by the check that a write and `rollway run` make, and SHALL say that it verifies, or why it does not. The sheet without `--full` SHALL give an answer that does not verify, and why.
+An act SHALL become its member's last act only where it names this drive and names the member's last act before it, whether or not it then counts. A copy of an older act, and an act on another drive, SHALL change nothing of what the member's next act names.
+
+#### Scenario: A copy of an older act
+
+- **WHEN** a member answers one proposal and then sends a part of another back, and the store's order then holds a copy of the first answer and a yes to the part that names it
+- **THEN** each is passed over under `act-not-counted`, the part stays sent back, and the member's last act is the send back
+
+### Requirement: An answer counts only by its member's own signature
+
+An answer SHALL count only where its signature verifies by weir-sign's check, shows a touch unless a plain SSH key made it and the ledger is a computer's own, and is by a key that the drive's ledger holds for a member, over an act of the form `rollway-act/1` that names this drive, the proposal's hash and the part's as they stand, or for a part's send back neither, the store's head and the member's last act. An answer that does not count SHALL change nothing, and its proposal SHALL wait.
+
+#### Scenario: A yes that is not the member's own
+
+- **WHEN** a yes is judged that names another drive, holds other words than were signed, or carries the signature of a key that the ledger holds for no member
+- **THEN** it is passed over under `act-not-counted` saying why, the proposal waits, and the member's own yes after it is taken
+
+#### Scenario: A yes to an older reading
+
+- **WHEN** a proposal changes after a member signed a yes to it, and the yes is judged
+- **THEN** it is passed over under `act-not-counted`, and the proposal waits
+
+#### Scenario: A drive whose ledger does not read
+
+- **WHEN** a member approves a proposal of the drive `local` on a computer whose own ledger does not read
+- **THEN** the command is refused saying so, no key is asked to sign, and nothing is written
+
+### Requirement: A key that is no member's is sent to the drive's page
+
+Each command that has a member sign SHALL ask the drive's ledger whose the key is before the key is told or asked anything. Where the ledger was read just now and holds the key for no member, and the store syncs with a cloud, the command SHALL be refused with "This key isn't yours on this drive yet. Answer on the drive's page:" and that page's address, `<cloud's origin>/a/<account>/d/<drive>`. Any other refusal of the key SHALL be the act's check's own.
+
+#### Scenario: An answer with a key that the ledger lacks
+
+- **WHEN** a member approves, sends back or drops a part on a drive of an account, with a security key that the account's ledger holds for no member
+- **THEN** the command is refused saying that the key isn't theirs on the drive yet, with the address of the drive's page, no key is asked to sign, and nothing is written
+
+#### Scenario: A ledger that could not be read just now
+
+- **WHEN** the cloud gives no head of the ledger just now, and a member approves with a key that the ledger as last read holds for no member
+- **THEN** the command is refused before a touch, saying that the drive's ledger holds the key for no member
+
+### Requirement: A yes is proven where the ledger's copy is out of other programs' reach
+
+A yes is proven to each host and cloud that keeps its own copy of the ledger where no other program can write. On a host where an agent runs as the person, that agent can make this host count a yes that no member gave. No other host and no cloud takes it. Each host SHALL count a yes by its own copy of the ledger, and by no other host's count.
+
+#### Scenario: A host whose copy another program wrote
+
+- **WHEN** a program that runs as the person writes a key of its own into one host's copy of the ledger, and a yes by that key reaches another host, whose copy does not hold the key
+- **THEN** the other host passes the yes over under `act-not-counted`
+
+### Requirement: An answer that the store passed over is told as passed over
+
+After the push of a signed act, the command SHALL read from the store's log whether the act counted. Where the store passed it over, as where another event came before it in the store's order, the command SHALL be refused, saying that the store passed it over, why, that what stood before it still stands, and what to do. It SHALL say of no such act that it is signed.
+
+#### Scenario: A send back that another event reached the store before
+
+- **WHEN** a member sends a part back, and a change to that part reaches the cloud before the send back does
+- **THEN** the send back counts, and the command says that the part is sent back
+
+#### Scenario: A yes or a drop that another event reached the store before
+
+- **WHEN** a member approves or drops a part, and a change of the proposal, or its same parts set anew, reaches the cloud before the answer does
+- **THEN** the command is refused saying that the store passed the answer over and that `rollway show` shows how things stand, and says nowhere that it is signed
+
+### Requirement: A signed act that has not reached the cloud is told as waiting
+
+Where the push of a signed act has not ended once the write's wait of 30 seconds ends, the command SHALL say that the act waits to reach the cloud, which can still pass it over, and SHALL give the command that shows how things stand. It SHALL say of no such act that it is signed, and SHALL say of nothing that it starts, is approved or is dropped. The JSON SHALL give `waits_for_cloud` as true, and an answer's `state` as `waiting`. The place of the proposal's planning run SHALL stay as it is.
+
+#### Scenario: An answer whose push does not end
+
+- **WHEN** a member approves, sends back or drops the one part of a proposal, and the cloud takes no push within the wait
+- **THEN** the command says that the answer waits to reach the cloud, and says nowhere that it is signed
+
+### Requirement: An answer says from when the ledger is where it was not read just now
+
+Where the cloud gave no head of the drive's ledger just now, the words told before the signature and the answer SHALL say from when the ledger is, and that a key revoked since then still counts here. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
+
+#### Scenario: A yes while the ledger is as last read
+
+- **WHEN** a member approves a proposal on a host that last took a head of the ledger at a known time, and the cloud gives none now
+- **THEN** the words told before the touch and the answer each name that time
+
+### Requirement: An answer of the older events does not count
+
+`v1.ProposalAnswered`, `v5.PartAnswered`, `v1.ElaborationAnswered` and `v1.UnitAdded` name neither a drive nor what they are about by its hash, so none of them SHALL count. Each SHALL be passed over with its reason, and none SHALL stop the store.
+
+#### Scenario: A signed answer of the older form
+
+- **WHEN** a `v1.ProposalAnswered` that a member's key signed is judged
+- **THEN** it is passed over under `act-not-counted`, saying that nothing says what its member read, and the proposal waits
+
+#### Scenario: A copied answer to an elaboration and a copied unit
+
+- **WHEN** the store's log holds a copy of a member's signed `v1.ElaborationAnswered` of a waiting elaboration, and one of their signed `v1.UnitAdded` in an open bolt
+- **THEN** each is passed over under `act-not-counted` with that reason, the elaboration waits, the plan holds no such unit, and the store goes on
+
+### Requirement: A key counts for the acts of its time
+
+A key SHALL count for an act where it stood when the first head that holds the act entered the ledger, and for an act that no head holds while the key stands.
+
+#### Scenario: An act after its key was revoked
+
+- **WHEN** the ledger revoked a key after it held a head of the store's first 4 events, and the event numbered 5 is an answer by that key that names its member's last act
+- **THEN** the answer does not count, and it is its member's last act still
+
+### Requirement: A ledger that is not read to its end judges no later act
+
+Where the ledger holds an entry that Rollway's build cannot read, a key SHALL count only for the acts that the largest of the store's heads before that entry holds. A later act by the key SHALL not be judged, saying at which entry the read stopped, and no command SHALL ask the key to sign.
+
+#### Scenario: An entry of a later version
+
+- **WHEN** the ledger holds a head of the store's first 3 events and then an entry that the build cannot read, and the events numbered 3 and 4 are answers by one member's key
+- **THEN** the first counts, and the second cannot be judged, under `act-not-judged`, naming the entry before which the read stopped
+
+### Requirement: The sheet gives the key of each answer that it gives
+
+The full sheet SHALL give a whole answer, and each part's newest answer, with what it answered, the changes that it read, its notes and the SHA-256 fingerprint of the key that signed it. Each answer that it gives counts, by the one check that the store's tables and a write make, or is said to be one that cannot be judged, with why. It SHALL give an answer that does not count among the acts passed over, with why.
 
 #### Scenario: An answer that verifies
 
 - **WHEN** a proposal whose one part a member approved with a security key is shown with `--full`
 - **THEN** the sheet gives the part approved, the key's fingerprint, and that the signature verifies
 
-#### Scenario: An answer that does not verify
+#### Scenario: An answer that does not count
 
-- **WHEN** a proposal is shown whose part's answer the store holds with a signature over other bytes
-- **THEN** the full sheet gives the answer, the key's fingerprint, and that the signature does not verify, saying why
+- **WHEN** a proposal is shown for which the store's log holds an answer with a signature over other bytes
+- **THEN** the sheet gives the proposal waiting, and the answer among its acts passed over under `act-not-counted`, with the key's fingerprint and why
 
 ### Requirement: A command names a part by its owner
 

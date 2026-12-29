@@ -7,5 +7,12 @@
 
 pub mod acts;
 pub mod answers;
+pub mod change;
 pub mod commit;
+pub mod find;
+pub mod given;
+pub mod kinds;
+pub mod open;
+pub mod paths;
+pub mod reasons;
 pub mod walk;

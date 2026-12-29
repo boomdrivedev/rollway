@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::{moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v5, Event};
+use crate::ledger::Told;
 use crate::sheet::{self, Look, Statements};
 use crate::store::tables::{ProposalColumns, Reason};
 
@@ -35,7 +36,10 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
     };
     let (standing, count) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.count()?)))
+        .reading(|reading| {
+            reading.judged()?;
+            Ok((reading.standing()?, reading.count()?))
+        })
         .await
         .map_err(Refused::Words)?;
     let made = made(host, &text, place, &standing, count)?;
@@ -120,13 +124,16 @@ pub(super) fn made(
 pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     host.store.write_all(&made.events).await?;
     let id = &made.proposal;
+    let ledger = host.store.ledger().await;
+    let told = Told::of(&*ledger);
     // The sheet is drawn from the standing that the read gave with the
     // proposal taken into it; where the head had moved past the read, the
     // answer names the proposal alone.
     let drawn = made.after.as_ref().ok().and_then(|after| {
-        let statements = Statements::of(host, after, id);
+        let statements = Statements::of(host, after, id, &*ledger);
         let look = Look::of(host, id, false);
-        sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)
+        let sheet = sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)?;
+        Some(sheet::with_ledger(sheet, &told, host.width))
     });
     let words = format!("proposal {id} is made\n");
     Ok(match drawn {
@@ -186,7 +193,7 @@ mod tests {
     const FLUME: &str = "boomdrivedev/flume";
 
     /// A draft with a new bolt and its two units in `ROLLWAY`, the second
-    /// waiting for the first, and a piece with no bolt in `FLUME`.
+    /// waiting for the first, and a unit with no bolt in `FLUME`.
     fn draft() -> String {
         json!({
             "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
@@ -229,7 +236,7 @@ mod tests {
 
     /// The draft proposed on standard input: the store holds one
     /// `v1.ProposalMade` that covers both repositories, with the bolt new,
-    /// its two units in it and the last piece in no bolt, each added, then one
+    /// its two units in it and the last unit in no bolt, each added, then one
     /// `v5.ProposalPartsSet` at change 0, written with it, whose one part
     /// of no owner names no intent, the bolt and the three units, and the
     /// answer names the proposal's id with its sheet.
@@ -282,12 +289,13 @@ mod tests {
                 format!(
                     "proposal {made} is made\n\
                      \n\
-                     Build these 3 pieces?\n\
+                     Build these 3 units?\n\
                      why: it was asked for, the move of the drive from crew\n\
                      \n\
                      {ROLLWAY}\n\
                      \x20 A drive plans with Rollway's commands.\n\
                      \x20   new\n\
+                     \x20   Goes to main by itself once its checks pass.\n\
                      \x20   + rollways commands       change, 5 points\n\
                      \x20       An agent proposes, and a member answers.\n\
                      \x20       rules: a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom\n\
@@ -297,6 +305,10 @@ mod tests {
                      \n\
                      {FLUME}\n\
                      \x20 + move to the next parser   chore, 1 point\n\
+                     \x20     Goes to main by itself once its checks pass.\n\
+                     \n\
+                     The agents get more words than are shown here. To read them all:\n\
+                     \x20 rollway show {made} --full\n\
                      \n\
                      {made}\n"
                 )

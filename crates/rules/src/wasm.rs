@@ -9,24 +9,99 @@ use wasm_bindgen::prelude::*;
 
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
-/// proposals, and gives the verdict's JSON text. Throws an `Error` whose
+/// proposals, and gives the verdict's JSON text. It reads no signature, so a
+/// page asks it what an act would do, and `judge_event` judges the events of
+/// a store. Throws an `Error` whose
 /// words say why where a text cannot be read.
 #[wasm_bindgen]
 pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
     crate::judge_json(standing, act).map_err(|words| JsError::new(&words))
 }
 
+/// Judges the event of a store whose JSON text is `event`, with its
+/// signature, against the standing that the events before it leave: a yes, a
+/// unit added and each other act of a member is taken only where the
+/// signature verifies with a key that the drive's ledger holds for a member,
+/// over what the store holds. `place` is the JSON text of `{ "drive",
+/// "number", "head", "last_acts" }`: the event's number, the head of the
+/// store's tree at the number that its `read_up_to` names, or null where the
+/// store holds no such event before it, and each member's last act by their
+/// id. `ledger` is the JSON text of `{ "keys": [{ "member", "key",
+/// "registered", "revoked" }], "heads": [{ "entry", "size" }], "incomplete"
+/// }`: each key that the ledger ever held for a member, a revoked one too,
+/// the heads of this store that it holds, and null, or why there can be more
+/// keys than these.
+///
+/// The caller proves what it gives, and the answer is no better than that:
+///
+/// - `head` comes from the caller's own tree over the store's log, and never
+///   from the event, which the check compares with it.
+/// - `heads` are only those that the store's own object wrote, each of which
+///   the caller held to its own tree at that size. One that a host names
+///   itself in is left out.
+/// - `keys` hold every key up to a head of the ledger that the caller
+///   checked. Where they do not, as past an entry that the caller cannot
+///   read, `incomplete` says why, and `heads` are those before that entry. A
+///   key then counts only for the acts that the largest of them holds, and
+///   nothing judges a later act by it, nor one by a key that is not listed.
+///
+/// It gives the JSON text of `{
+/// "verdict", "key", "member", "last_act" }`, whose `last_act`, where it is
+/// not null, the caller keeps as the member's last act. The cloud calls it
+/// for each event that it folds and for each that it is asked to store
+/// (a-carried-act-counts-only-by-its-makers-own-signature).
+///
+/// An act that nothing can judge is refused under `act-not-judged`, and is
+/// neither a yes nor none: a caller that meets one takes no act that turns on
+/// it until its ledger is complete, and never reads it as `act-not-counted`,
+/// an act that is wrong.
+///
+/// An event that does not read, or that is no act, is refused under
+/// `unreadable`: the caller passes it over and goes on. Throws an `Error`
+/// whose words say why only where `standing`, `place` or `ledger`, the
+/// caller's own texts, cannot be read.
+#[wasm_bindgen]
+pub fn judge_event(
+    standing: &str,
+    event: &str,
+    place: &str,
+    ledger: &str,
+) -> Result<String, JsError> {
+    crate::judge_event_json(standing, event, place, ledger).map_err(|words| JsError::new(&words))
+}
+
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
-/// "state", "changes", "bolts", "units" }`: the repositories that it
-/// covers and where it stands, `waiting`, `approved`, `sent-back` or
-/// `dropped`, as the rules left them. A materializer calls it once for each event that it folds
+/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes" }`:
+/// the repositories that it covers and where it stands, `waiting`,
+/// `approved`, `sent-back` or `dropped`, as the rules left them, and what it
+/// changes of the plan, before its answer and after, which whoever shows it
+/// only draws (a-bolt-plans-change-is-computed-by-code):
+///
+/// - each of `unit_changes`, one for each of `units`, is `{ "id", "is",
+///   "was", "from", "why" }`: `new`, `changed` or `dropped`; the whole unit as
+///   the plan held it before; `{ "bolt", "name" }` of where it came from, if
+///   it moved; and `{ "claim", "by" }`, the rule for which it was dropped and
+///   the one that replaced that;
+/// - each of `bolt_changes`, one for each bolt that the proposal touches, is
+///   `{ "bolt", "repository", "name", "goal", "is", "was", "more_points",
+///   "stays", "moves" }`: `new`, `changed` or `named`; its `{ "name", "goal" }`
+///   before; the points that the proposal adds to it, never 0; `{ "id",
+///   "name", "words", "points" }` of each unit in work that stays as it is,
+///   null where that is not known; and `{ "bolt", "name", "units" }` of each
+///   bolt that units of it move to, with their ids. A moved unit stands, with
+///   its points, in the bolt that it moves to alone.
+///
+/// Each of these is null where there is none. `replaced`, which a host can
+/// leave out, is the JSON text of what Boom says of replaced rules, a list of
+/// `{ "claim", "by" }`, each `<name>@<version>`. Without it `why` knows only
+/// the newer versions that the proposal itself names. A materializer calls it once for each event that it folds
 /// (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
-/// Throws an `Error` whose words say why where the text cannot be read.
+/// Throws an `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
-pub fn proposed(standing: &str) -> Result<String, JsError> {
-    crate::proposed_json(standing).map_err(|words| JsError::new(&words))
+pub fn proposed(standing: &str, replaced: Option<String>) -> Result<String, JsError> {
+    crate::proposed_json(standing, replaced.as_deref()).map_err(|words| JsError::new(&words))
 }
 
 /// Reads where each part of each proposal of the standing whose JSON text
@@ -41,13 +116,41 @@ pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
 }
 
+/// Reads whom each proposal of the standing whose JSON text is `standing`
+/// counts for at its last change: the member whose key signed the yes that
+/// put its intent in progress
+/// (work-takes-the-owner-of-the-intent-it-comes-from).
+///
+/// - `log` is the JSON text of a list of the entries of Boom's log, in its
+///   order, each `{ "counted", "signed", "signature" }`. A host can leave out
+///   each entry whose act is on no intent;
+/// - `claims` is that of a list of `{ "claim", "intents" }`, the intents that
+///   each claim names in Boom, each `<name>@<version>`, which is read for a
+///   part that names no intent;
+/// - `ledger` is that of the drive's ledger, as `judge_event` takes it.
+///
+/// It gives the JSON text of a list of one entry for each proposal,
+/// `{ "proposal", "changes", "owner", "parts" }`, each part `{ "part",
+/// "owner", "intents" }`: `part` names the part as an answer does, and each of
+/// `intents` is `{ "intent", "owner" }`. An `owner` that is null counts for
+/// each member, and none says who can answer
+/// (an-item-has-one-owner-or-none). Throws an `Error` whose words say why
+/// where a text cannot be read.
+#[wasm_bindgen]
+pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<String, JsError> {
+    crate::owners_json(standing, log, claims, ledger).map_err(|words| JsError::new(&words))
+}
+
 /// Gives what is due of the plan of the standing whose JSON text is
 /// `standing`, where `places` is the JSON text of a list of what is known of
 /// its bolts' places, each `{ "bolt", "stage", "head_commit" }`: `stage` is
 /// `branch-created`, `merge-requested`, `merge-failed`, `merged` or
-/// `dropped`, and a bolt with no place is in no entry. It gives the JSON text
-/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }` or
-/// `{ "request_merge": <id> }`, in the order in which each is done
+/// `dropped`, and a bolt with no place is in no entry: one that a member tries
+/// again has none until its next launch makes one. Of a bolt that came back,
+/// `came_back` in the standing, nothing is due. It gives the JSON text
+/// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
+/// `{ "request_merge": <id> }` or
+/// `{ "cancel_merge": <id> }`, in the order in which each is done
 /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
@@ -55,15 +158,26 @@ pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
     crate::due_json(standing, places).map_err(|words| JsError::new(&words))
 }
 
-/// Gives the brief of the launch of the unit whose id is `unit`, of the plan
-/// of the standing whose JSON text is `standing`: the Markdown that the
-/// launch carries, with the unit's words, its claims, the names of the units
-/// that it waited for, and its bolt's name and goal
-/// (a-units-launch-carries-only-its-unit). Throws an `Error` whose words say
-/// why where the standing cannot be read or holds no such unit.
+/// Gives the brief of the launch on `drive`, by its id, of the unit whose id
+/// is `unit`, of the plan of the standing whose JSON text is `standing`: the
+/// Markdown that the launch carries, with the unit's words, what people wrote
+/// on its plan where `judge_event` left the standing, its claims, its bolt's
+/// name and the path to the rest
+/// (a-units-launch-carries-only-its-unit). `serves`, which a host can leave
+/// out, is the JSON text of the intents of the unit's claims as Boom holds
+/// them, a list of `{ "intent", "words" }`. Without it the brief names the
+/// intents of the unit's part of its proposal, by their versions. Throws an
+/// `Error` whose words say why where the standing or the intents cannot be
+/// read, or the standing holds no such unit.
 #[wasm_bindgen]
-pub fn unit_brief(standing: &str, unit: &str) -> Result<String, JsError> {
-    crate::unit_brief_json(standing, unit).map_err(|words| JsError::new(&words))
+pub fn unit_brief(
+    standing: &str,
+    unit: &str,
+    drive: &str,
+    serves: Option<String>,
+) -> Result<String, JsError> {
+    crate::unit_brief_json(standing, unit, drive, serves.as_deref())
+        .map_err(|words| JsError::new(&words))
 }
 
 /// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over

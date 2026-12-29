@@ -36,8 +36,9 @@ setup = "proto"
 # While nobody uses Rollway, a merge checks format, lint, types and specs, and
 # the tests, tagged check-fast alone, run by hand.
 #
-# A bolt requires each output task that main requires, so a bolt's version
-# carries the files that a version of main does.
+# A bolt doesn't build the three archives: a merge into a bolt waits up to five
+# minutes for them, which main alone asks for, once GitHub's jobs run again. This
+# departs from a-bolts-merge-builds-the-same-files-as-a-merge-into-main.
 [branches."bolt/*"]
 # The three archives are off since 28 December 2026: GitHub's jobs can't fetch
 # moon's plugins at their old address. They come back, all together, once a Sluice

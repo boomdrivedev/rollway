@@ -1,5 +1,5 @@
 //! What is due next of a plan: which bolt's place starts, which unit
-//! starts, and which bolt's merge is asked for
+//! starts, and which bolt's merge is asked for or whose ask is taken back
 //! (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). It reads
 //! the plan and what its caller knows of the bolts' places, and calls
 //! nothing, so the command line on a drive with no cloud and the cloud do
@@ -13,7 +13,8 @@ use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
 use crate::turns::turns;
 
 /// What is known of the place of an open bolt. A bolt that no such record
-/// names has no place yet.
+/// names has no place yet, and so has one that is tried again, until its next
+/// launch makes one: the place of an earlier launch is given no more.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoltPlace {
     pub bolt: String,
@@ -47,6 +48,9 @@ pub enum Due {
     StartUnit(String),
     /// The merge of the bolt into its repository's branch is asked for.
     RequestMerge(String),
+    /// The ask for the merge of the bolt is taken back, since a unit joined
+    /// the bolt after it.
+    CancelMerge(String),
 }
 
 impl Plan {
@@ -60,12 +64,15 @@ impl Plan {
 
 /// What is due of `standing` now, where `places` is what is known of its
 /// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its pieces with no bolt.
+/// in the order of its line and then its units with no bolt.
 ///
 /// A bolt's place is due before its first unit, and its units once its
 /// branch stands and while no request for its merge does. Its merge is due
 /// once its units have ended, and for a manual bolt once an approval names
-/// its head. Of a held bolt nothing is due.
+/// its head. While its merge is asked for and a unit of it is queued, the
+/// ask is due to be taken back, and the unit once no ask stands. Of a held
+/// bolt nothing is due, nor of one that came back, until a member's retry.
+/// Its place is then due again, also where each unit of it has merged.
 pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let plan = &standing.plan;
     let turns = turns(standing);
@@ -77,14 +84,18 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let mut due = Vec::new();
     for repository in repositories {
         for id in plan.lines.get(repository).into_iter().flatten() {
-            let Some(bolt) = plan.bolt(id).filter(|bolt| bolt.is_open() && !bolt.held) else {
+            let Some(bolt) = plan.bolt(id).filter(|bolt| is_at_work(bolt)) else {
                 continue;
             };
             let place = places.iter().find(|place| place.bolt == *id);
             match place.map(|place| place.stage) {
                 None => {
                     let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    if units.any(|unit| unit.state == UnitState::Queued) {
+                    let is_again = !standing.bolt_tries(id).is_empty();
+                    if units.any(|unit| {
+                        unit.state == UnitState::Queued
+                            || is_again && unit.state != UnitState::Dropped
+                    }) {
                         due.push(Due::StartBolt(id.clone()));
                     }
                 }
@@ -96,7 +107,13 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
                         due.push(Due::RequestMerge(id.clone()));
                     }
                 }
-                Some(BoltStage::MergeRequested | BoltStage::Merged | BoltStage::Dropped) => {}
+                Some(BoltStage::MergeRequested) => {
+                    let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
+                    if units.any(|unit| unit.state == UnitState::Queued) {
+                        due.push(Due::CancelMerge(id.clone()));
+                    }
+                }
+                Some(BoltStage::Merged | BoltStage::Dropped) => {}
             }
         }
         let with_no_bolt = turns
@@ -105,6 +122,12 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
         due.extend(with_no_bolt.map(start));
     }
     due
+}
+
+/// Whether something can be due of `bolt`: it is open, nobody holds it, and it
+/// waits for no answer.
+fn is_at_work(bolt: &Bolt) -> bool {
+    bolt.is_open() && !bolt.held && !bolt.came_back
 }
 
 fn is_in(unit: &Unit, bolt: &str) -> bool {
@@ -118,13 +141,10 @@ pub fn waits_for_approval(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
 }
 
 /// Whether the merge of `bolt` at `place` waits for nothing, or for an
-/// approval alone: the bolt is open and not held, its units have ended, and
+/// approval alone: the bolt is open, not held and not back, its units have ended, and
 /// nobody has asked for its merge.
 fn is_ready(plan: &Plan, bolt: &Bolt, place: &BoltPlace) -> bool {
-    bolt.is_open()
-        && !bolt.held
-        && place.stage == BoltStage::BranchCreated
-        && plan.has_ended_units(&bolt.bolt)
+    is_at_work(bolt) && place.stage == BoltStage::BranchCreated && plan.has_ended_units(&bolt.bolt)
 }
 
 /// Whether the merge of `bolt` at the head of `place` waits for no approval

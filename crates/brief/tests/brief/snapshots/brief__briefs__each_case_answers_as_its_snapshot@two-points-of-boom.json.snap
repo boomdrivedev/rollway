@@ -1,0 +1,6 @@
+---
+source: crates/brief/tests/brief/briefs.rs
+expression: answer(&case)
+input_file: crates/brief/tests/briefs/two-points-of-boom.json
+---
+refused: the brief gives two points of Boom's store, 4725 at repositories[0].boom_point and 4726 at repositories[1].boom_point

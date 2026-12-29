@@ -1,0 +1,80 @@
+//! `rollway status`: first what waits for a person, each unit and each bolt that
+//! came back with how its launch ended, and each bolt whose place was dropped or whose
+//! merge failed, with the commands that answer it
+//! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
+//! what is still to start. Rollway's store holds each end of a unit, and
+//! flume says where a bolt's place stands, on a drive with no cloud.
+
+use rollway_rules::records::branch;
+use rollway_rules::UnitState;
+use serde_json::{json, Value};
+
+use super::idle::Idle;
+use super::plan::{name_in, waits_words};
+use super::{back, bolts, Answer, Host, Outcome, Refused};
+use crate::ledger::Told;
+use crate::sheet;
+
+/// What waits, runs and is still to start of the plan of the host's store.
+pub async fn status(host: &mut Host) -> Outcome {
+    let read = host.store.reading(|reading| {
+        let not_yet = reading.acts_not_yet(|_| true)?;
+        let read = (reading.standing()?, reading.runs()?);
+        Ok((read, not_yet))
+    });
+    let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
+    let idle = Idle::of(host, &standing);
+    if let Some(idle) = &idle {
+        idle.tell(host);
+    }
+    let mut waiting: Vec<_> = back::units(host, &standing)
+        .into_iter()
+        .map(|(_, change)| change)
+        .collect();
+    waiting.extend(back::bolts(host, &standing));
+    if idle.is_some() {
+        waiting.extend(bolts::waiting(host, &standing, &runs));
+    }
+    let mut text = String::new();
+    let mut waits = Vec::new();
+    for answer in waiting.iter().map(|change| change.answer()) {
+        text.push_str(&answer.text);
+        waits.push(answer.json);
+    }
+    if waits.is_empty() {
+        text.push_str("nothing came back\n");
+    }
+    let run = idle.map_or(Value::Null, |idle| idle.json(host));
+    let mut json = json!({"waiting": waits, "run": run});
+    let plan = &standing.plan;
+    for (key, word, state) in [
+        ("started", "runs", UnitState::Started),
+        ("queued", "queued", UnitState::Queued),
+    ] {
+        let units = plan.units.iter().filter(|unit| unit.state == state);
+        let listed = units.map(|unit| {
+            let waits = unit.waits.iter().filter(|id| {
+                let waited = plan.unit(id);
+                // A unit that has started waits for nothing.
+                state == UnitState::Queued
+                    && waited.is_none_or(|waited| !plan.base_holds(unit, waited))
+            });
+            let mut waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
+            // Its bolt came back, so it waits for the bolt's answer first.
+            let bolt = unit.bolt.as_ref();
+            let bolt = bolt.filter(|bolt| standing.bolt_came_back(bolt).is_some());
+            if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
+                waits.insert(0, branch(&bolt.name));
+            }
+            let line = format!("{word:<9} {}  {}", unit.name, waits_words(&waits));
+            text.push_str(&format!("{}\n", line.trim_end()));
+            json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits})
+        });
+        json[key] = Value::Array(listed.collect());
+    }
+    let told = Told {
+        not_for_good: host.store.told_not_for_good(not_yet),
+        ..Told::default()
+    };
+    Ok(sheet::with_ledger(Answer { text, json }, &told, host.width))
+}

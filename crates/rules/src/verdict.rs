@@ -79,7 +79,7 @@ pub enum Rule {
     BoltHeld,
     /// A release of a bolt that is not held.
     BoltNotHeld,
-    /// A close of a bolt with a queued or started unit.
+    /// A close or a removal of a bolt with a started unit.
     BoltHasWork,
     /// A bolt moved after itself.
     LineAfterItself,
@@ -88,10 +88,26 @@ pub enum Rule {
     /// An act on no unit of the plan or the proposal.
     UnitUnknown,
     /// A change, a move, a drop or a start of a unit that is not queued,
-    /// or a change on a unit that the proposal drops.
+    /// a change on a unit that the proposal drops, or a removal of a unit
+    /// that is neither queued nor back.
     UnitNotQueued,
-    /// A merge or a drop of a unit that is not started.
+    /// An end of a unit that is not started.
     UnitNotStarted,
+    /// A retry of a unit that did not come back.
+    UnitNotCameBack,
+    /// A retry of a bolt that did not come back.
+    BoltNotCameBack,
+    /// A retry of a bolt that came back, from an agent's place: a bolt's own
+    /// question is a member's alone.
+    BoltRetryNotAMembers,
+    /// An end that the plan holds already, or an answer that names another
+    /// launch than the work's last that ended.
+    LaunchNotLast,
+    /// A removal that does not name just the units that go with its work
+    /// (a-unit-that-came-back-is-tried-again-or-dropped).
+    DependentsDiffer,
+    /// A removal of work that changed after its maker read it.
+    WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
     /// A name that an open bolt or a unit in work of the repository holds.
@@ -100,13 +116,15 @@ pub enum Rule {
     PointsOffScale,
     /// A wait on no unit of the plan or the proposal.
     WaitUnknown,
-    /// A wait on a unit that is neither in the unit's bolt nor merged.
+    /// A wait on a unit that is not in the unit's own bolt and whose work
+    /// has not landed.
     WaitAcrossBolts,
     /// Waits that make a circle.
     WaitsCircle,
     /// A drop of a unit that a unit that stays waits for.
     UnitWaitedFor,
-    /// A start of a unit that waits for a unit that has not merged.
+    /// A start of a unit that waits for a unit that has not merged, or that
+    /// merged into another bolt that has not landed.
     WaitNotMerged,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
@@ -132,11 +150,22 @@ pub enum Rule {
     /// A whole answer to a proposal that holds a parts set or a part's
     /// answer (a-proposal-takes-a-yes-for-each-owners-part).
     ProposalHasParts,
+    /// A member's act whose signature does not verify with a key that the
+    /// drive's ledger holds for them, over what the store holds
+    /// (a-carried-act-counts-only-by-its-makers-own-signature).
+    ActNotCounted,
+    /// A member's act of which nothing says whether it counts, as the drive's
+    /// ledger does not read or is not known up to the act: it is neither a
+    /// yes nor none (a-gate-check-fails-what-it-cannot-read).
+    ActNotJudged,
+    /// An event of a store that the rules cannot read, or that is no act on
+    /// the plan or a proposal: the store passes it over, and goes on.
+    Unreadable,
 }
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 39] = [
+    pub const ALL: [Rule; 48] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -158,6 +187,12 @@ impl Rule {
         Rule::UnitUnknown,
         Rule::UnitNotQueued,
         Rule::UnitNotStarted,
+        Rule::UnitNotCameBack,
+        Rule::BoltNotCameBack,
+        Rule::BoltRetryNotAMembers,
+        Rule::LaunchNotLast,
+        Rule::DependentsDiffer,
+        Rule::WorkChangedSince,
         Rule::UnitOfAnotherRepository,
         Rule::NameTaken,
         Rule::PointsOffScale,
@@ -176,5 +211,8 @@ impl Rule {
         Rule::PartsDiffer,
         Rule::PartUnknown,
         Rule::ProposalHasParts,
+        Rule::ActNotCounted,
+        Rule::ActNotJudged,
+        Rule::Unreadable,
     ];
 }

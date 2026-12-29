@@ -13,7 +13,9 @@ use rollway_command::drive::local;
 use rustix::process::{getpid, getsid, kill_process, kill_process_group, Pid, Signal};
 use serde_json::{json, Value};
 
-use crate::binary::{approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY};
+use crate::binary::{
+    approve, approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY,
+};
 
 /// The stand-in `flume`: it keeps each call's arguments in `asked`, and its
 /// store in `records`, a record a line. A place lands once `lands--<name>`
@@ -22,6 +24,7 @@ use crate::binary::{approved_plan, example, printed, program, rollway, stand_in,
 const FLUME: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" | head -n 1 >> "$here/asked"
+env | grep -E '^(FLUME_|HERDR_)' >> "$here/window"
 records="$here/records"
 touch "$records"
 next() { echo $(($(wc -l < "$records") + 1)); }
@@ -46,6 +49,7 @@ launch)
     --kind) kind=$2 ;;
     --name) name=$2 ;;
     --base) base=$2 ;;
+    --recipient) echo "$2" >> "$here/recipients" ;;
     esac
     shift
   done
@@ -77,18 +81,6 @@ retry)
 *) refuses "$act was asked" ;;
 esac
 "#;
-
-/// The signature of the yes of [`second_yes`], made as the one of
-/// `approved_plan` was.
-const YES: &str = "\
------BEGIN SSH SIGNATURE-----\n\
-U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgFZ0edQ\n\
-L3a5CfSnLHo2bEOMm60+SLxLhZ0BSjRjwummIAAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\n\
-AAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQLgR/qWY2I\n\
-qiAFqHLlGxl/AGJJV8iMrmMhLfmcZj3NccsWhjQQWoaMjyBCGwXTgFw/yqtYCWbXoRFApM\n\
-0S4tAAQBAAAAAQ==\n\
------END SSH SIGNATURE-----\n\
-";
 
 /// The runs of a scratch folder whose plan is that of `approved_plan`.
 struct Runs {
@@ -156,6 +148,11 @@ impl Runs {
         let state = self.home.path().join("state/rollway");
         let mut begins = self.command(&example("begins"));
         begins.arg(self.bin("rollway")).arg("local").arg(state);
+        // The window that it starts in.
+        begins
+            .env("FLUME_PLACE", self.home.path())
+            .env("FLUME_RECIPIENT", "a-window")
+            .env("HERDR_PANE_ID", "w1:p1");
         std::os::unix::process::CommandExt::process_group(&mut begins, 0);
         let mut begins = begins.arg(yes.to_string()).spawn().unwrap();
         let group = Pid::from_child(&begins);
@@ -236,7 +233,7 @@ fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Writes a second proposal, of the piece `second`, and its yes.
+/// Writes a second proposal, of the unit `second`, and its yes.
 fn second_yes(home: &Path) {
     let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
     let at = "2026-12-10T09:00:00Z";
@@ -261,24 +258,14 @@ fn second_yes(home: &Path) {
         }],
         "at": at,
     });
-    let yes = json!({
-        "proposal": proposal,
-        "answer": "approved",
-        "changes": 0,
-        "units": [{"unit": unit, "claims": []}],
-        "notes": "",
-        "signature": YES,
-        "at": at,
-    });
-    write(
-        home,
-        &[("v1.ProposalMade", made), ("v1.ProposalAnswered", yes)],
-    );
+    write(home, &[("v1.ProposalMade", made)]);
+    approve(home, &proposal);
 }
 
 /// The program that started the run has ended, and its process group is
 /// killed: the run is in another session, takes the unit and its bolt to
-/// main, and ends.
+/// main, and ends. flume gets nothing of the window, and the drive as the
+/// recipient of each place.
 #[test]
 fn a_closed_window_ends_no_run() {
     let runs = Runs::new();
@@ -290,6 +277,10 @@ fn a_closed_window_ends_no_run() {
     assert_eq!(runs.ended(), json!({"done": true}));
     assert_eq!(runs.merged(), "the-bolt");
     assert_eq!(runs.launched(), ["the-bolt", "first"]);
+    let window = std::fs::read_to_string(runs.bin("window")).unwrap();
+    assert_eq!(window, "", "flume has the variables of the window");
+    let recipients = std::fs::read_to_string(runs.bin("recipients")).unwrap();
+    assert_eq!(recipients, "local\nlocal\n");
     until("the process ends", || (!is_alive(run)).then_some(()));
 }
 
@@ -307,8 +298,13 @@ fn a_killed_run_loses_nothing() {
     });
     let plan = rollway(runs.home.path(), &["plan"], "");
     let text = String::from_utf8(plan.stdout).unwrap();
-    let line = "Nothing takes the plan's work further: rollway run --follow\n";
-    assert!(text.starts_with(line), "{text}");
+    let line = text.lines().next().unwrap();
+    assert!(
+        line.starts_with("Nothing runs on this drive since "),
+        "{text}"
+    );
+    let rest = "M, and 1 unit waits for it. Start it: rollway run --follow";
+    assert!(line.replace(" UTC", "").ends_with(rest), "{text}");
 
     runs.lands("first");
     let mut again = runs.command(&runs.bin("rollway"));

@@ -120,14 +120,21 @@ input_file: crates/rules/tests/cases/each-part-dropped.json
           {
             "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "answer": "dropped",
-            "changes": 0
+            "changes": 0,
+            "part_hash": "cf1faa9debd279a117308dc32479a8b1bc9d976d5f18112ed995afc15e9e6539"
           },
           {
             "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
             "answer": "dropped",
-            "changes": 0
+            "changes": 0,
+            "part_hash": "e31478361e2f87ed40998ee7d2b1018df6ee92eb44aabd91deb09cd492ccbd78"
           }
-        ]
+        ],
+        "found": {
+          "bolts": [],
+          "units": [],
+          "lines": {}
+        }
       }
     ]
   }

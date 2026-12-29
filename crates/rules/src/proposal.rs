@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::act::Answer;
-use crate::plan::{present, NewUnit};
+use crate::changes::{BoltChange, UnitChange};
+use crate::plan::{present, NewUnit, Plan};
 
 /// A proposal: the repositories that it covers, its bolts and units as it
 /// was made, each change to it in its order, where it stands, each set of
@@ -29,6 +30,23 @@ pub struct Proposal {
     /// Absent and left out where none, as `parts` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<PartAnswer>,
+    /// The number, in the store's order, of its newest parts set, send back
+    /// or drop of a part, whether or not that one still stands, which a yes
+    /// and a drop of a part must have read. 0 and left out where there is
+    /// none, as in a standing written before the rules kept it.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub must_read: u64,
+    /// What it touches of the plan, as the answer that ended it found it, by
+    /// which a reader says what it changed once the plan has gone on. It holds
+    /// no line and no approval. Absent and left out while it waits, and in a
+    /// standing written before the rules kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Plan>,
+}
+
+/// Whether `number` is that of no event.
+fn is_none(number: &u64) -> bool {
+    *number == 0
 }
 
 /// A proposal's parts as of one of its changes: version 5's
@@ -54,13 +72,22 @@ pub struct Part {
 }
 
 /// A part's newest answer: the owner that names the part, what it
-/// answered and the last change that it read.
+/// answered, the change that it was taken at, and the part that it read, by
+/// its hash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartAnswer {
     #[serde(deserialize_with = "present")]
     pub owner: Option<String>,
     pub answer: Answer,
+    /// The last change that a yes or a drop read. A send back that names its
+    /// part by its hash is taken at the proposal's last change.
     pub changes: u64,
+    /// The part as the answer read it, by [`crate::signed::part_hash`]: the
+    /// answer stands only while the part has this hash. Empty in a standing
+    /// written before the rules kept it, and then the answer stands for no
+    /// part.
+    #[serde(default)]
+    pub part_hash: String,
 }
 
 /// One part of a proposal as one of its changes leaves it: its owner, its
@@ -140,12 +167,17 @@ pub struct ProposedUnit {
 /// A proposal as its changes up to one leave it, which a proposal's sheet
 /// draws: the bolts that it makes or names, in the proposal's order, and
 /// the units that it touches, in the order of their ids, each with what
-/// the proposal does to it
-/// (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
+/// the proposal does to it; and what it changes of each bolt and each unit
+/// that it touches, the bolts that it makes or names first and the units in
+/// the same order
+/// (a-bolt-plans-change-is-computed-by-code;
+/// a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposed {
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
+    pub bolt_changes: Vec<BoltChange>,
+    pub unit_changes: Vec<UnitChange>,
 }
 
 /// What a proposal does to a unit.
@@ -257,6 +289,19 @@ impl Proposal {
         self.units.sort_by(|a, b| a.id.cmp(&b.id));
         self.changes.sort_by_key(|change| change.number);
         self.parts.sort_by_key(|set| set.change);
+        if let Some(found) = &mut self.found {
+            found.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
+            found.units.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+    }
+
+    /// Keeps `answer` in place of its owner's part's answer before it, and
+    /// takes away each kept yes for which `goes` holds.
+    pub(crate) fn take_answer(&mut self, answer: PartAnswer, goes: impl Fn(&PartAnswer) -> bool) {
+        self.answers.retain(|kept| {
+            kept.owner != answer.owner && !(kept.answer == Answer::Approved && goes(kept))
+        });
+        self.answers.push(answer);
     }
 
     /// The newest answer of the part of `owner`, if it was answered.

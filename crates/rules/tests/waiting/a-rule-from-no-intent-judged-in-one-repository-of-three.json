@@ -1,0 +1,56 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter", "trial/mailer", "trial/reader"]
+        },
+        "judged": [
+          {
+            "repository": "trial/greeter",
+            "is": "does-not-hold"
+          },
+          {
+            "repository": "trial/mailer",
+            "is": "not-judged"
+          }
+        ]
+      }
+    ],
+    "repositories": ["trial/greeter", "trial/mailer", "trial/reader"],
+    "units": [],
+    "runs": []
+  },
+  "answer": {
+    "goes_on": false,
+    "start": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/reader"
+      }
+    ],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/mailer",
+        "is": "later",
+        "until": "a-member-asks"
+      },
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/reader",
+        "is": "waits"
+      }
+    ]
+  }
+}

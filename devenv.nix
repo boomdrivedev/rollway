@@ -183,6 +183,12 @@ in
   # weir's generator writes crates/rules/src/events/ from its stores/rollway/.
   env.ROLLWAY_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
+  # moon's maker has a new name, titon, and its plugins come from there. proto
+  # asks at the old address for its own, so a fresh computer needs both lines.
+  # Each goes once the pinned release of its tool asks titon by itself.
+  env.MOON_BUILTIN_REGISTRY_NAMESPACE = "titon";
+  env.PROTO_BUILTIN_REGISTRY_NAMESPACE = "titon";
+
   # moon's task archives are shared by every worktree; the rest of .moon/cache
   # records the checkout's absolute paths and stays its own.
   enterShell = ''

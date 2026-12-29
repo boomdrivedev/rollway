@@ -77,6 +77,20 @@ input_file: crates/rollway-command/tests/answers/each-answer-about-a-queued-unit
         {
           "bolt": "b0000000000000000000000000000001",
           "claims": [
+            "members-sign-every-act@0c1d2e3f4a5b"
+          ],
+          "does": "change",
+          "id": "000000000000000000000000000000c1",
+          "kind": "change",
+          "name": "keep-this",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of keep-this."
+        },
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "claims": [
             "members-sign-every-act@0a0a0a0a0a0a"
           ],
           "does": "drop",
@@ -120,6 +134,7 @@ input_file: crates/rollway-command/tests/answers/each-answer-about-a-queued-unit
           "units": [
             "00000000000000000000000000000001",
             "00000000000000000000000000000002",
+            "000000000000000000000000000000c1",
             "000000000000000000000000000000c2",
             "000000000000000000000000000000c3",
             "000000000000000000000000000000c4"

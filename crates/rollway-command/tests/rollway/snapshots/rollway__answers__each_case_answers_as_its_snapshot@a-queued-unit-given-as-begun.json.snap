@@ -1,0 +1,14 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/a-queued-unit-given-as-begun.json
+---
+clashes: [
+  {
+    "clash": "name-unknown",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 gives use-a-key in `begun`, which is no unit of boomdrivedev/rollway whose work has begun"
+  }
+]

@@ -10,35 +10,89 @@
 //! (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A write
 //! to a store with a backend waits, within its own bound, for its events
 //! to reach the cloud before it shuts the store; an event still waiting stays
-//! on the host's copy, and a read never waits for the cloud.
+//! on the host's copy.
+//!
+//! A read and a write of a store with a backend each begin from what the
+//! cloud holds: the opening waits, for up to [`PULL_FOR`], until the host's
+//! copy holds what its object held when the sync connected
+//! (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up). Where
+//! it does not in that time, the store goes on from the host's copy as it was
+//! last read, and [`DriveStore::behind`] says so, with since when. The store
+//! of a command that only reads is [`DriveStore::at_once`], and waits no
+//! longer than the cloud's usual time ([`super::cloud`]). A planning
+//! run acts on what it reads, so its store is [`DriveStore::from_source`],
+//! and is refused there instead, as millpond's tick is.
+//!
+//! While the store holds an act that nothing can judge, as the drive's ledger
+//! does not read or is not known up to it, no write commits and no key signs
+//! ([`Reading::judged`]): the plan is then shown and never acted on
+//! (a-gate-check-fails-what-it-cannot-read).
 //!
 //! Each wait is on tokio's clock, so a command runs the store on a runtime
 //! of its own, and a test on the kit's paused clock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use livestore_schema::Event as _;
+use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
-use rollway_rules::{judge, signed, Act, Approval, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use tokio::sync::OnceCell;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_resident::health::SyncHealth;
-use weir_resident::store::{DriveId, OpenError, OpenStore};
+use weir_resident::check;
+use weir_resident::health::{CaughtUp, SyncHealth};
+use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWERS, WHOLE_ANSWERS};
+use super::cloud::{self, Wait, USUALLY_IN};
 use super::open::{self, Accounts, Build, Folders};
-use super::query;
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use super::{fields, query, spoken, STORE};
 use crate::background::Folder;
-use crate::events::{v1, v2, Event};
+use crate::commands::{moment, now};
+use crate::events::{v1, v2, v3, v5, Event};
+use crate::heads;
+use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
+use crate::not_judged;
+use crate::sign::PublicKey;
+use crate::timber::{HeldHead, OnHost, StoreHead};
 
 /// How long a write to a store with a backend waits for none of its events
 /// to wait on the cloud before it shuts the store.
 pub const PUSH_FOR: Duration = Duration::from_secs(30);
+
+/// How long an opening of a store with a backend waits for the host's copy
+/// to hold what the cloud holds: long enough for a sync token, a connection
+/// and a pull, and short enough for a person whose cloud does not answer.
+pub const PULL_FOR: Duration = Duration::from_secs(10);
+
+/// What a command says while it waits for the cloud's events.
+pub(crate) const ASKS: &str = "Waiting for the cloud to say what the drive's plan holds now.";
+
+/// What a command says while it waits for its own events to reach the cloud.
+const SENDS: &str = "Waiting for the cloud to take what this computer wrote.";
+
+/// The folder of Rollway's state that holds when each store was last read
+/// from its source, as timber's holds its own, beside weir's `stores/` and
+/// not in it.
+const READ: &str = "read";
+
+/// How many times a store is opened for one read or write where its ledger's
+/// heads do not hold to its tree: one finds that, one opens it by the heads
+/// that do, and one is left for events that came between.
+const OPENINGS: usize = 3;
 
 /// How often an opening of a held store, and a write's wait for its push,
 /// look again.
@@ -52,14 +106,42 @@ pub(crate) const MERGES: [&str; 2] = [v1::UnitMerged::NAME, v2::UnitMerged::NAME
 
 /// The names of the unit runs that carry the number of the record of
 /// flume's store that each was read from, by their generated types, each of
-/// which raises the position in the store's tables. A test holds them to
-/// the names that the rules read as an act and whose schema has `seq`
+/// which raises the position in the store's tables once the rules took it as
+/// a run of a unit. A test holds them to the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const RUNS: [&str; 3] = [
+pub(crate) const RUNS: [&str; 4] = [
     v2::UnitStarted::NAME,
     v2::UnitMerged::NAME,
     v2::UnitDropped::NAME,
+    v5::WorkAttemptFinished::NAME,
 ];
+
+/// The names of the ask for a bolt's merge and of its cancel, by their
+/// generated types.
+const MERGE_ASKS: [&str; 2] = [
+    v5::BoltMergeRequested::NAME,
+    v5::BoltMergeCancelRequested::NAME,
+];
+
+/// The names of the events that a write commits as they are, since they are
+/// no acts: [`MERGE_ASKS`], and which repositories a planning run planned.
+const NO_ACTS: [&str; 3] = [
+    v5::BoltMergeRequested::NAME,
+    v5::BoltMergeCancelRequested::NAME,
+    v3::RepositoriesPlanned::NAME,
+];
+
+/// The newest ask for a bolt's merge that the store holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeAsk {
+    /// Its number, from 1.
+    pub number: i64,
+    /// The commit that it asks for, or none where the store holds its cancel
+    /// alone.
+    pub head: Option<String>,
+    /// Whether its cancel was requested.
+    pub is_canceled: bool,
+}
 
 /// What the store holds of the runs of the plan's units beside the
 /// standing.
@@ -69,14 +151,40 @@ pub struct Runs {
     pub started: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
-    /// Why nothing starts each queued unit whose approval does not verify,
+    /// Where each try that merged nothing ran, with its unit's id.
+    pub earlier: Vec<(String, Started)>,
+    /// When each unit that was tried again was last asked for, in RFC 3339,
     /// by its id.
-    pub unverified: BTreeMap<String, String>,
-    /// Why no merge is asked of each bolt whose units an approval that does
-    /// not verify last changed, by its id.
-    pub unverified_bolts: BTreeMap<String, String>,
-    /// The approvals of each bolt whose signatures do not verify, by its id.
-    pub refused_approvals: BTreeMap<String, Vec<Approval>>,
+    pub retried: BTreeMap<String, String>,
+    /// The newest ask for the merge of each bolt, by its id.
+    pub merge_asks: BTreeMap<String, MergeAsk>,
+}
+
+impl Runs {
+    /// What the store holds of the units that `standing` holds started or
+    /// queued, and of no other; why where it holds nothing of one of them.
+    fn of(mut self, standing: &Standing) -> Result<Runs, String> {
+        let units = &standing.plan.units;
+        let is = |id: &str, state| {
+            units
+                .iter()
+                .any(|unit| unit.id == id && unit.state == state)
+        };
+        self.started.retain(|id, _| is(id, UnitState::Started));
+        self.entered.retain(|id, _| is(id, UnitState::Queued));
+        let lacks = units.iter().find(|unit| match unit.state {
+            UnitState::Started => !self.started.contains_key(&unit.id),
+            UnitState::Queued => !self.entered.contains_key(&unit.id),
+            UnitState::CameBack | UnitState::Merged | UnitState::Dropped => false,
+        });
+        match lacks {
+            Some(unit) => Err(format!(
+                "the store's tables do not hold the unit {} as its log leaves it",
+                unit.id
+            )),
+            None => Ok(self),
+        }
+    }
 }
 
 /// Where a bolt merged, as its `v1.BoltClosed` gives it.
@@ -88,6 +196,25 @@ pub struct MergedBolt {
     /// The commit that it merged as.
     pub revision: String,
     pub at: String,
+}
+
+/// Where a unit merged, as its `v1.UnitMerged` or `v2.UnitMerged` gives it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct MergedUnit {
+    pub unit: String,
+    /// The commit that it merged as.
+    pub revision: String,
+}
+
+/// Where the events of a write are once it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// In the store that orders them: the cloud's, or the host's own where
+    /// the store has no backend.
+    Store,
+    /// On the host's copy alone, waiting to reach the cloud, which can still
+    /// put other events before them: a signed act of them may yet not count.
+    Waits,
 }
 
 /// Why a write took no act.
@@ -105,6 +232,193 @@ pub enum WriteError {
     Failed(String),
 }
 
+/// The host's copy as last read: a copy that did not catch up with the cloud
+/// in the time that an opening waited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Behind {
+    /// How long the opening waited, or none where the cloud was out of
+    /// reach.
+    pub within: Option<Duration>,
+    /// When the copy last held what the cloud held, in RFC 3339, or none
+    /// where no opening on this host found that it did.
+    pub since: Option<String>,
+    /// Why it did not catch up, in weir's words.
+    pub why: String,
+}
+
+/// The act of each of `events`, none of one of [`NO_ACTS`], or why another is
+/// no act that the rules judge.
+fn acts_of(events: &[Event]) -> Result<Vec<Option<Act>>, WriteError> {
+    let act = |event: &Event| {
+        if NO_ACTS.contains(&event.name()) {
+            return Ok(None);
+        }
+        let act = Act::from_event(event.name(), event.args());
+        act.map(Some).map_err(|unreadable| {
+            WriteError::Failed(match unreadable {
+                Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
+                Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
+            })
+        })
+    };
+    events.iter().map(act).collect()
+}
+
+/// Judges each of `acts`, those of one write in their order, against what
+/// the acts before it leave of `standing`: the first refusal of the rules,
+/// with the place of its event in the write.
+fn judged(standing: &mut Standing, acts: &[Option<Act>]) -> Result<(), WriteError> {
+    let acts = acts.iter().enumerate();
+    for (event, act) in acts.filter_map(|(event, act)| Some((event, act.as_ref()?))) {
+        judge(standing, act).map_err(|refusal| WriteError::Refused { event, refusal })?;
+    }
+    Ok(())
+}
+
+/// Holds each act of a member of `events`, those of one write in their order,
+/// to `check`, after the events before it are taken into `acts`: each counts,
+/// or none is written.
+fn signed_held(
+    acts: &mut Acts,
+    events: &[Event],
+    check: impl Fn(&mut Acts, &str, &Value) -> Option<Checked>,
+) -> Result<(), WriteError> {
+    for event in events {
+        let args = event.args();
+        let checked = check(acts, event.name(), &args);
+        if let Some(Err(why)) = checked.as_ref().map(|checked| &checked.counts) {
+            return Err(WriteError::Failed(format!(
+                "{} is not written, so run the command again if the store changed meanwhile: {why}",
+                event.name()
+            )));
+        }
+        // The rules judged each act of the write before this check.
+        let _ = acts.judge(event.name(), &args, checked.as_ref());
+    }
+    Ok(())
+}
+
+/// That none of the events of `store` waits to reach the cloud, of which
+/// `waiting` do. The cloud can put other events before one that waits, and
+/// the head that a signed act names is then no head of the store.
+fn has_settled(store: &str, waiting: usize) -> Result<(), WriteError> {
+    if waiting == 0 {
+        return Ok(());
+    }
+    let (events, wait) = match waiting {
+        1 => ("event", "waits"),
+        _ => ("events", "wait"),
+    };
+    Err(WriteError::Failed(format!(
+        "{waiting} {events} of {store} {wait} to reach the cloud, which can still order others before them, so no key signs now: run the command again once the cloud answers"
+    )))
+}
+
+/// That the store took each signed act of `events`, those of one write, as
+/// `acts`, read after their push, hold them.
+fn has_counted(acts: &Acts, events: &[Event]) -> Result<(), WriteError> {
+    for event in events.iter().filter(|event| has_signature(event)) {
+        if let Some(why) = acts.passed_over(event.name(), &event.args()) {
+            return Err(WriteError::Failed(format!(
+                "the store passed over your {}, so it changed nothing, and what stood before it still stands: {why}. This happens where another event reaches the store first. See how things stand with `rollway show`, and then run the command again",
+                event.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `event` carries a signature.
+fn has_signature(event: &Event) -> bool {
+    event.args()["signature"].is_string()
+}
+
+/// The head of the host's copy as one read reads it, by which a command
+/// checks what a key is to sign once the store is shut
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+pub struct Head {
+    /// The store's id.
+    store: String,
+    /// The client id of the copy.
+    client: String,
+    pub standing: Standing,
+    pub acts: Acts,
+    /// How many of the store's events wait to reach the cloud.
+    waiting: usize,
+}
+
+impl Head {
+    /// Checks `events`, whose signed acts `signer` is yet to sign, as a write
+    /// of them at this head does, all but the signature: by the rules, by
+    /// the form of a signed act, and by weir's check of each event at a
+    /// commit, which refuses what the event's schema refuses, a secret and a
+    /// path of the computer.
+    /// None is taken while the store's own events wait to reach the cloud.
+    pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
+        has_settled(&self.store, self.waiting)?;
+        judged(&mut self.standing.clone(), &acts_of(events)?)?;
+        signed_held(&mut self.acts.clone(), events, |acts, name, args| {
+            let is_signed = args["signature"].is_string();
+            is_signed.then(|| acts.follows(name, args, signer))
+        })?;
+        let (spoken, fields) = (spoken(), fields());
+        for (at, event) in events.iter().enumerate() {
+            let (name, args) = (event.name(), event.args());
+            // No event that a key signs names its maker, so none is held to
+            // the principal that the store syncs as.
+            check::check(&spoken, &fields, None, &self.client, None, name, &args).map_err(
+                |why| {
+                    let unfit = CommitError::Unfit {
+                        store: self.store.clone(),
+                        at: at + 1,
+                        event: name.to_owned(),
+                        why,
+                    };
+                    WriteError::Failed(unfit.to_string())
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Tells a person one line at once.
+pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Starts the process that gives timber the store's newest head
+/// ([`crate::heads`]), and waits for nothing of it.
+pub type Gives = Arc<dyn Fn() + Send + Sync>;
+
+/// Gives the moment, by which a write judges how old the ledger's last head is.
+pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
+/// What the store has to give timber for the computer's own ledger.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToGive {
+    /// Nothing: the store holds no event, or none that is due past the
+    /// ledger's last head ([`Reading::to_give`]).
+    Nothing,
+    /// Its newest head, as it goes on from the ledger's last.
+    Head(Box<StoreHead>),
+    /// The ledger's last head is none of this store's, so timber takes no
+    /// other of it; with the store's size.
+    Another(u64),
+}
+
+/// What an act that counts, and not for good yet, waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotYet {
+    /// The next head that timber takes.
+    Owed,
+    /// The store that the ledger knows: its last head is none of this one's.
+    Another,
+}
+
+/// `root` as the ledger holds it.
+fn root_text(root: weir_tree::TreeHash) -> String {
+    STANDARD.encode(root.0)
+}
+
 /// The store of one drive: in Rollway's data folder or its state folder,
 /// whichever holds it, synced through the account whose `host.toml` names
 /// the drive.
@@ -114,6 +428,8 @@ pub struct DriveStore {
     folders: Result<Folders, String>,
     drive: DriveId,
     accounts: Option<Accounts>,
+    /// The drive's ledger, by which a member's act counts.
+    ledger: Source,
     /// The build that each opening names the store's tables by.
     build: Build,
     /// How long an opening tries again while another process holds the
@@ -121,16 +437,53 @@ pub struct DriveStore {
     held_for: Duration,
     /// How long a write waits for its push.
     push_for: Duration,
+    /// How long an opening waits for the copy to catch up with the cloud.
+    pull_for: Duration,
+    /// Where an opening found that the copy did not catch up, which each
+    /// clone of the store shares: a command waits for that once.
+    behind: Arc<Mutex<Option<Behind>>>,
+    /// The acts that nothing could judge at the last read, which each clone of
+    /// the store shares, so that each answer says them.
+    not_judged: Arc<Mutex<Vec<PassedOver>>>,
+    /// Whether an opening whose copy did not catch up is refused.
+    needs_source: bool,
+    /// Whether the command only reads, and so waits no longer than the
+    /// cloud's usual time.
+    is_at_once: bool,
+    /// Whether the cloud was in reach, or why not, which each clone of the
+    /// store shares: a command tries that once.
+    reached: Arc<OnceCell<Result<(), String>>>,
+    /// Tells a person what the command waits for, where there is one to tell.
+    tells: Option<Tells>,
+    /// What was told, which each clone of the store shares: each once.
+    told: Arc<Mutex<BTreeSet<&'static str>>>,
+    /// Starts the process that gives timber the store's head, with the clock
+    /// that says when one is due; none in that process itself, and in a test
+    /// that starts none.
+    gives: Option<(Gives, Clock)>,
 }
+
+/// An opening of a store, on the heap.
+type Opened<'a> = Pin<Box<dyn Future<Output = Result<Holding, String>> + Send + 'a>>;
 
 /// An open store, with the tasks that its opening runs on and their stop.
 struct Holding {
     store: OpenStore,
+    ledger: Arc<dyn Ledger>,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
 
 impl Holding {
+    /// The read of the open store of `drive`.
+    fn reading<'a>(&'a self, drive: &'a DriveId) -> Reading<'a> {
+        Reading {
+            store: &self.store,
+            drive,
+            ledger: &self.ledger,
+        }
+    }
+
     /// Shuts the store and ends its tasks. A lock still held at the end is
     /// released with the folder's own lock all the same, and the act's
     /// answer stands.
@@ -151,12 +504,49 @@ impl Holding {
 pub struct Reading<'a> {
     store: &'a OpenStore,
     drive: &'a DriveId,
+    ledger: &'a Arc<dyn Ledger>,
 }
 
 impl Reading<'_> {
     /// The plan and its proposals that the host's copy holds.
     pub fn standing(&self) -> Result<Standing, String> {
         tables::standing(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// The acts that nothing can judge, in the store's order.
+    pub fn not_judged(&self) -> Result<Vec<PassedOver>, String> {
+        tables::not_judged(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// That the plan can be acted on: each act of the store is judged, or why
+    /// one is not, with what to do. A command that goes on to write or to
+    /// start something asks it first, so that it says this and not what a
+    /// plan that nobody may rely on would have it say.
+    pub fn judged(&self) -> Result<(), String> {
+        not_judged::refusal(&self.not_judged()?).map_or(Ok(()), Err)
+    }
+
+    /// The head that a write is checked at before a key signs it, refused
+    /// where an act cannot be judged.
+    pub fn head(&self) -> Result<Head, String> {
+        self.judged()?;
+        Ok(Head {
+            store: self.store.id().to_owned(),
+            client: self.client().to_owned(),
+            standing: self.standing()?,
+            acts: self.acts()?,
+            waiting: waiting(self.store),
+        })
+    }
+
+    /// What a member is told first of the drive's ledger.
+    pub fn told_of_ledger(&self) -> Told {
+        Told::of(&**self.ledger)
+    }
+
+    /// The drive's ledger, as this read has it.
+    pub fn ledger(&self) -> Arc<dyn Ledger> {
+        self.ledger.clone()
     }
 
     /// Each proposal's own columns, in the order of their ids.
@@ -188,10 +578,28 @@ impl Reading<'_> {
     /// The signed acts of the store's log, each checked, with what the next
     /// act names.
     pub fn acts(&self) -> Result<Acts, String> {
-        let sql = "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
-                   FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal";
-        let rows = self.log(sql)?.into_iter();
-        let log = rows.map(|row| {
+        Ok(Acts::of(
+            self.drive.as_str(),
+            self.ledger.clone(),
+            self.leaves("")?,
+        ))
+    }
+
+    /// What names the store among those that the drive had: the leaf of its
+    /// log's first event, or nothing where it holds none.
+    pub fn first(&self) -> Result<String, String> {
+        let first = self.leaves("LIMIT 1")?.next();
+        Ok(first.map_or_else(String::new, |first| weir_tree::leaf(&first).to_string()))
+    }
+
+    /// The events of the store's log as its tree takes them, in their order,
+    /// up to the `limit` of the query.
+    fn leaves(&self, limit: &str) -> Result<impl Iterator<Item = weir_tree::Event>, String> {
+        let rows = self.log(&format!(
+            "SELECT seqNumGlobal, parentSeqNumGlobal, name, argsJson, clientId, sessionId \
+             FROM eventlog WHERE seqNumClient = 0 ORDER BY seqNumGlobal {limit}"
+        ))?;
+        Ok(rows.into_iter().map(|row| {
             let number = |column: &str| row[column].as_i64().unwrap_or_default().unsigned_abs();
             let text = |column: &str| row[column].as_str().unwrap_or_default();
             weir_tree::Event {
@@ -202,8 +610,155 @@ impl Reading<'_> {
                 client: text("clientId").to_owned(),
                 session: text("sessionId").to_owned(),
             }
-        });
-        Ok(Acts::of(self.drive.as_str(), log))
+        }))
+    }
+
+    /// How many events the store's tree holds.
+    fn size(&self) -> Result<u64, String> {
+        let rows = self.log("SELECT count(*) AS events FROM eventlog WHERE seqNumClient = 0")?;
+        let size = rows.first().and_then(|row| row["events"].as_u64());
+        Ok(size.unwrap_or_default())
+    }
+
+    /// Whether an act of `acts`, the store's, that `is_of` takes by its
+    /// arguments, counts and is not for good yet, and what it then waits for
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    /// Each act that counts up to the last event that a head in the computer's
+    /// own ledger covers does so for good. None where the drive counts by
+    /// another ledger, or by one that does not read.
+    pub fn not_yet(
+        &self,
+        acts: &Acts,
+        is_of: impl Fn(&Value) -> bool,
+    ) -> Result<Option<NotYet>, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(None);
+        };
+        let heads: Vec<HeldHead> = heads.into_iter().map(|own| own.head).collect();
+        let sizes: Vec<u64> = heads.iter().map(|head| head.size).collect();
+        let roots = self.roots(&sizes)?;
+        let is_own = |head: &&HeldHead| {
+            let root = roots.get(&head.size);
+            root.is_some_and(|root| root_text(*root) == head.root)
+        };
+        let until = heads.iter().filter(is_own).map(|head| head.size).max();
+        let past = acts.signed_past(until.unwrap_or_default());
+        if !past.iter().any(is_of) {
+            return Ok(None);
+        }
+        // The ledger was read before the store, which only grows, so its last
+        // head is of the store's own tree or of another store's.
+        Ok(Some(match heads.last() {
+            Some(last) if !is_own(&last) => NotYet::Another,
+            _ => NotYet::Owed,
+        }))
+    }
+
+    /// The same of the store's own acts, which it reads only where the drive
+    /// counts by such a ledger.
+    pub fn acts_not_yet(&self, is_of: impl Fn(&Value) -> bool) -> Result<Option<NotYet>, String> {
+        if self.ledger.own_heads().is_none() {
+            return Ok(None);
+        }
+        self.not_yet(&self.acts()?, is_of)
+    }
+
+    /// Whether a write that this read follows owes timber a head at `now`, as
+    /// [`Reading::to_give`] says, by the ledger's last head and the log past
+    /// it alone.
+    fn owes(&self, now: OffsetDateTime) -> Result<bool, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(false);
+        };
+        let Some(last) = heads.last() else {
+            return Ok(true);
+        };
+        // The ledger was read before the write, so a head of as many events as
+        // the store now holds is another store's, and the process says so.
+        let size = last.head.size;
+        if heads::is_old(&last.at, now) || self.size()? <= size {
+            return Ok(true);
+        }
+        let signed = self.log(&format!(
+            "SELECT seqNumGlobal FROM eventlog WHERE seqNumClient = 0 AND seqNumGlobal > {size} \
+             AND json_type(argsJson, '$.signature') = 'text' LIMIT 1"
+        ))?;
+        Ok(!signed.is_empty())
+    }
+
+    /// What the store has to give timber at `now`, going on from the head
+    /// `last`, else from the last that the ledger holds; none where the drive
+    /// counts by no ledger of the computer's own that reads. A store's first
+    /// head is due at once, and so is one past which the store holds a signed
+    /// act. Events that nobody signed wait until the last head is more than a
+    /// day old, so that the ledger, which is never shortened, grows by what a
+    /// person signs.
+    pub fn to_give(
+        &self,
+        last: Option<&HeldHead>,
+        now: OffsetDateTime,
+    ) -> Result<Option<ToGive>, String> {
+        let Some(heads) = self.ledger.own_heads() else {
+            return Ok(None);
+        };
+        let last = last.or(heads.last().map(|own| &own.head));
+        // One that the ledger lacks was written since the ledger was read.
+        let is_old = heads
+            .iter()
+            .rfind(|own| Some(&own.head) == last)
+            .is_some_and(|own| heads::is_old(&own.at, now));
+        let mut edge = weir_tree::RightEdge::default();
+        // The edge at the last head, once the log reached it.
+        let mut before = None;
+        let mut events = Vec::new();
+        for event in self.leaves("")? {
+            edge.push(weir_tree::leaf(&event));
+            if before.is_some() {
+                events.push(event);
+            } else if last.is_some_and(|last| last.size == edge.size()) {
+                before = Some(edge.clone());
+            }
+        }
+        let size = edge.size();
+        if size == 0 {
+            return Ok(Some(ToGive::Nothing));
+        }
+        let before = match (last, before) {
+            (None, _) => Vec::new(),
+            (Some(last), Some(before)) if root_text(before.root()) == last.root => {
+                let is_signed = |event: &weir_tree::Event| event.args["signature"].is_string();
+                if events.is_empty() || !(is_old || events.iter().any(is_signed)) {
+                    return Ok(Some(ToGive::Nothing));
+                }
+                before.subtrees().to_vec()
+            }
+            (Some(_), _) => return Ok(Some(ToGive::Another(size))),
+        };
+        Ok(Some(ToGive::Head(Box::new(StoreHead {
+            store: STORE.to_owned(),
+            drive: self.drive.as_str().to_owned(),
+            size,
+            root: root_text(edge.root()),
+            before,
+            events,
+        }))))
+    }
+
+    /// The root of the store's tree at each of `sizes` that its log reaches.
+    fn roots(&self, sizes: &[u64]) -> Result<BTreeMap<u64, weir_tree::TreeHash>, String> {
+        let mut roots = BTreeMap::new();
+        let sizes: BTreeSet<u64> = sizes.iter().copied().collect();
+        let Some(largest) = sizes.last() else {
+            return Ok(roots);
+        };
+        let mut edge = weir_tree::RightEdge::default();
+        for event in self.leaves(&format!("LIMIT {largest}"))? {
+            edge.push(weir_tree::leaf(&event));
+            if sizes.contains(&edge.size()) {
+                roots.insert(edge.size(), edge.root());
+            }
+        }
+        Ok(roots)
     }
 
     /// How many events the store's log holds.
@@ -222,14 +777,16 @@ impl Reading<'_> {
     }
 
     /// The number of the newest yes of the store's log, or 0: the last
-    /// answer that approves, of a proposal or of a part, or approval of a
-    /// bolt.
+    /// answer that approves, of a proposal or of a part, approval of a bolt,
+    /// or answer to work that came back, each of which a run goes on from.
     pub fn newest_yes(&self) -> Result<i64, String> {
         let answers = [WHOLE_ANSWERS, PART_ANSWERS].concat().join("', '");
         let rows = self.log(&format!(
-            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name = '{}' \
+            "SELECT max(seqNumGlobal) AS newest FROM eventlog WHERE name IN ('{}', '{}', '{}') \
              OR (name IN ('{answers}') AND json_extract(argsJson, '$.answer') = 'approved')",
-            v2::BoltApproved::NAME
+            v2::BoltApproved::NAME,
+            v5::WorkRetryRequested::NAME,
+            v5::WorkRemoved::NAME
         ))?;
         let newest = rows.first().and_then(|row| row["newest"].as_i64());
         Ok(newest.unwrap_or_default())
@@ -253,49 +810,50 @@ impl Reading<'_> {
             .collect())
     }
 
+    /// Whether the store's log holds `event`: one of its name with its
+    /// arguments.
+    pub fn holds(&self, event: &Event) -> Result<bool, String> {
+        let written = self.store.events(&[event.name()]);
+        let written = written.map_err(|error| error.to_string())?;
+        let args = event.args();
+        Ok(written.iter().any(|written| written.args == args))
+    }
+
     /// The unit of `units` that landed last and the revision at which it
     /// landed: the `unit` and `revision` of the last `v1.UnitMerged` or
     /// `v2.UnitMerged`, the names of `MERGES`, of one of `units` in the
     /// store's order that the rules took, passing over each that they
     /// refused; none where none of them merged.
     pub fn landed(&self, units: &[&str]) -> Result<Option<(String, String)>, String> {
-        let mut found = None;
-        for (_, args) in self.taken(&MERGES)? {
-            let unit = args.get("unit").and_then(Value::as_str);
-            let revision = args.get("revision").and_then(Value::as_str);
-            if let (Some(unit), Some(revision)) = (unit, revision) {
-                if units.contains(&unit) {
-                    found = Some((unit.to_owned(), revision.to_owned()));
-                }
-            }
-        }
-        Ok(found)
+        let merges = self.merged_units()?.into_iter().rev();
+        let mut of = merges.filter(|merge| units.contains(&merge.unit.as_str()));
+        Ok(of.next().map(|merge| (merge.unit, merge.revision)))
+    }
+
+    /// Each unit that merged, the newest last: each event of [`MERGES`] that
+    /// the rules took and that names its unit and its revision.
+    pub fn merged_units(&self) -> Result<Vec<MergedUnit>, String> {
+        let merges = self.taken(&MERGES)?.into_iter();
+        Ok(merges
+            .filter_map(|(_, args)| serde_json::from_value(args).ok())
+            .collect())
     }
 
     /// The position in flume's store of the drive that this store's runs
     /// were read to, as the tables hold it: the greatest `seq` of the unit
-    /// runs that [`RUNS`] names, or 0 where the store holds none
+    /// runs that [`RUNS`] names and the rules took, or 0 where the store holds none
     /// (a-reader-keeps-its-own-position).
     pub fn position(&self) -> Result<i64, String> {
         tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
     /// The place and the branch of each started unit, and when each queued
-    /// unit entered the plan, as the row of each holds them; and why nothing
-    /// starts one whose approval does not verify, by the log's signed acts.
+    /// unit entered the plan, as the row of each holds them.
     pub fn runs(&self) -> Result<Runs, String> {
-        let acts = self.acts()?;
-        let mut runs = Runs::default();
-        for bolt in self.standing()?.plan.bolts {
-            let mut refused = bolt.approvals;
-            refused.retain(|each| !acts.is_approved(&bolt.bolt, &each.artifact, &each.approver));
-            if let Some(why) = acts.unverified_bolt(&bolt.bolt) {
-                runs.unverified_bolts.insert(bolt.bolt.clone(), why);
-            }
-            if !refused.is_empty() {
-                runs.refused_approvals.insert(bolt.bolt, refused);
-            }
-        }
+        let mut runs = Runs {
+            merge_asks: self.merge_asks()?,
+            ..Runs::default()
+        };
         for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
             match unit.state {
                 UnitState::Started => {
@@ -316,15 +874,86 @@ impl Reading<'_> {
                             unit.unit
                         )
                     })?;
-                    if let Some(why) = acts.unverified_unit(&unit.unit) {
-                        runs.unverified.insert(unit.unit.clone(), why);
-                    }
                     runs.entered.insert(unit.unit, at);
                 }
-                UnitState::Merged | UnitState::Dropped => {}
+                UnitState::CameBack | UnitState::Merged | UnitState::Dropped => {}
+            }
+        }
+        for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
+            if let (Some(place), Some(branch)) = (each.place, each.branch) {
+                let ran = Started { place, branch };
+                runs.earlier.push((each.unit.clone(), ran));
+            }
+            if let Some(at) = each.retried {
+                runs.retried.insert(each.unit, at);
             }
         }
         Ok(runs)
+    }
+
+    /// When each unit entered the plan, in RFC 3339, by its id.
+    pub fn entered(&self) -> Result<BTreeMap<String, String>, String> {
+        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
+        let entered = units
+            .into_iter()
+            .map(|unit| Some((unit.unit, unit.entered?)));
+        Ok(entered.flatten().collect())
+    }
+
+    /// The plan that a run acts on, with what the store holds of its units'
+    /// runs: each unit stands as the store's log leaves it by the one check
+    /// of each act, never as its row alone says. It is refused where an act
+    /// cannot be judged.
+    pub fn plan(&self) -> Result<(Standing, Runs), String> {
+        self.judged()?;
+        let standing = self.acts()?.standing().clone();
+        let runs = self.runs()?.of(&standing)?;
+        Ok((standing, runs))
+    }
+
+    /// The newest entry of Boom's store to which a planning run planned every
+    /// due rule of `repository`: the greatest `boom_point` of the store's
+    /// `v3.RepositoriesPlanned` that name it, or none.
+    pub fn planned_to(&self, repository: &str) -> Result<Option<u64>, String> {
+        let written = self.store.events(&[v3::RepositoriesPlanned::NAME]);
+        let written = written.map_err(|error| error.to_string())?;
+        let named = written.iter().filter(|event| {
+            let named = event.args["repositories"].as_array();
+            named.is_some_and(|named| named.iter().any(|one| one == repository))
+        });
+        Ok(named
+            .filter_map(|event| event.args["boom_point"].as_u64())
+            .max())
+    }
+
+    /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
+    /// of an ask that the store does not hold stands for the ask.
+    pub fn merge_asks(&self) -> Result<BTreeMap<String, MergeAsk>, String> {
+        let written = self.store.events(&MERGE_ASKS);
+        let written = written.map_err(|error| error.to_string())?;
+        let mut asks: BTreeMap<String, MergeAsk> = BTreeMap::new();
+        for event in written {
+            let (Some(bolt), Some(number)) = (
+                event.args["bolt"].as_str(),
+                event.args["request_number"].as_i64(),
+            ) else {
+                continue;
+            };
+            let held = asks.get(bolt);
+            if held.is_some_and(|held| held.number > number) {
+                continue;
+            }
+            let held = held.filter(|held| held.number == number);
+            let head = event.args["head"].as_str().map(str::to_owned);
+            let ask = MergeAsk {
+                number,
+                head: head.or_else(|| held?.head.clone()),
+                is_canceled: event.name == v5::BoltMergeCancelRequested::NAME
+                    || held.is_some_and(|held| held.is_canceled),
+            };
+            asks.insert(bolt.to_owned(), ask);
+        }
+        Ok(asks)
     }
 
     /// Each bolt that merged, by its close, the newest last.
@@ -384,9 +1013,19 @@ impl DriveStore {
             folders,
             drive,
             accounts,
+            ledger: Source::none(),
             build,
             held_for: weir_bounded::TRY_FOR,
             push_for: PUSH_FOR,
+            pull_for: PULL_FOR,
+            behind: Arc::default(),
+            not_judged: Arc::default(),
+            needs_source: false,
+            is_at_once: false,
+            reached: Arc::default(),
+            tells: None,
+            told: Arc::default(),
+            gives: None,
         }
     }
 
@@ -396,7 +1035,14 @@ impl DriveStore {
     /// synced through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`,
     /// else `~/.config/flume/accounts`, and opened with the build `build`.
     pub fn of_host(drive: DriveId, build: Build) -> DriveStore {
-        let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        DriveStore::of_vars(drive, build, |name| {
+            std::env::var_os(name).map(PathBuf::from)
+        })
+    }
+
+    /// The store of `drive` on the host whose variables `var` gives, as
+    /// [`DriveStore::of_host`] says.
+    fn of_vars(drive: DriveId, build: Build, var: impl Fn(&str) -> Option<PathBuf>) -> DriveStore {
         let home = var("HOME");
         let (data, state, config) = (
             var("XDG_DATA_HOME"),
@@ -407,13 +1053,47 @@ impl DriveStore {
         let accounts = open::accounts_folder(config.as_deref(), home.as_deref());
         let accounts = accounts.zip(state.as_ref());
         let accounts = accounts.map(|(folder, state)| Accounts::at(&folder, state));
-        DriveStore::new(
+        let timber = Arc::new(OnHost::beside(state.as_deref()));
+        let ledger = Source::of_accounts(accounts.clone(), timber);
+        let store = DriveStore::new(
             open::data_folder(data.as_deref(), home.as_deref()),
             state,
             drive,
             accounts,
             build,
-        )
+        );
+        DriveStore { ledger, ..store }
+    }
+
+    /// The same store, whose members' acts count by `ledger`: a test's own.
+    pub fn by_ledger(self, ledger: Arc<dyn Ledger>) -> DriveStore {
+        DriveStore {
+            ledger: Source::Given(ledger),
+            ..self
+        }
+    }
+
+    /// The same store, which no account names, whose members' acts count by
+    /// the computer's own ledger that `timber` gives: a test's own.
+    #[cfg(test)]
+    pub(crate) fn by_timber(self, timber: Arc<dyn crate::timber::Ask>) -> DriveStore {
+        DriveStore {
+            ledger: Source::host(None, timber),
+            ..self
+        }
+    }
+
+    /// The drive's ledger as it reads now, or one that says why it does not.
+    pub async fn ledger(&self) -> Arc<dyn Ledger> {
+        match &self.folders {
+            Ok(folders) => {
+                let source = &self.ledger;
+                let wait = self.wait().await;
+                let read = source.read(folders, &self.drive, &self.build, self.held_for, wait);
+                self.telling_of(ASKS, Box::pin(read)).await
+            }
+            Err(why) => Arc::new(Unread(why.clone())),
+        }
     }
 
     /// The same store, whose opening tries again for `held_for` while
@@ -425,6 +1105,163 @@ impl DriveStore {
             push_for,
             ..self
         }
+    }
+
+    /// The same store, whose openings wait `pull_for` for the copy to catch
+    /// up with the cloud: another wait for a test.
+    #[cfg(test)]
+    pub(crate) fn pulling(self, pull_for: Duration) -> DriveStore {
+        DriveStore { pull_for, ..self }
+    }
+
+    /// The same store, each read and write of which is refused where the copy
+    /// does not catch up with the cloud, for a command that acts on what it
+    /// reads (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
+    pub fn from_source(self) -> DriveStore {
+        DriveStore {
+            needs_source: true,
+            ..self
+        }
+    }
+
+    /// The same store for a command that only reads: where the cloud is out
+    /// of reach or does not answer in its usual time, each read goes on at
+    /// once from the copy as it was last read.
+    pub fn at_once(self) -> DriveStore {
+        DriveStore {
+            is_at_once: true,
+            ..self
+        }
+    }
+
+    /// The same store, which tells a person by `tells` what a command waits
+    /// for once the wait is longer than the cloud's usual time.
+    pub fn telling(self, tells: Tells) -> DriveStore {
+        DriveStore {
+            tells: Some(tells),
+            ..self
+        }
+    }
+
+    /// The same store, which starts by `gives` the process that gives timber
+    /// its newest head, after each write that finds one due by `clock`.
+    pub fn giving(self, gives: Gives, clock: Clock) -> DriveStore {
+        DriveStore {
+            gives: Some((gives, clock)),
+            ..self
+        }
+    }
+
+    /// The folder of what was given to timber of the drive's store, or why
+    /// Rollway's state folder is unknown.
+    pub fn heads(&self) -> Result<heads::Folder, String> {
+        let folders = self.folders.as_ref().map_err(String::clone)?;
+        Ok(heads::Folder::of(&folders.state, &self.drive))
+    }
+
+    /// What a member is told where what is shown holds an act that is not for
+    /// good yet, which waits as `not_yet` says.
+    pub fn told_not_for_good(&self, not_yet: Option<NotYet>) -> Option<NotForGood> {
+        let (why, is_given_again) = match not_yet? {
+            NotYet::Another => (Some(heads::ANOTHER.to_owned()), false),
+            NotYet::Owed => {
+                let last = self.heads().ok().and_then(|heads| heads.last());
+                // What was kept of another store says nothing of this one.
+                let last = last.filter(|last| last.why != heads::ANOTHER);
+                (last.map(|last| last.why), true)
+            }
+        };
+        Some(NotForGood {
+            why,
+            is_given_again,
+        })
+    }
+
+    /// Shuts `holding` after a write that added events, and then starts the
+    /// process that gives timber the store's head where one is due. It waits
+    /// for nothing of that process, which judges by itself again.
+    async fn shut_written(&self, holding: Holding) {
+        let gives = self.gives.as_ref().filter(|(_, clock)| {
+            // A log that does not read here leaves the process to judge.
+            holding.reading(&self.drive).owes(clock()).unwrap_or(true)
+        });
+        holding.shut().await;
+        if let Some((gives, _)) = gives {
+            gives();
+        }
+    }
+
+    /// Awaits `wait`, an answer of the cloud, and tells `words` once it takes
+    /// longer than the cloud's usual time, and no words twice. It takes
+    /// `wait` on the heap: held in its own future, the wait would count there
+    /// twice, as what it was given and as what it polls.
+    async fn telling_of<T>(
+        &self,
+        words: &'static str,
+        mut wait: Pin<Box<impl Future<Output = T>>>,
+    ) -> T {
+        let Some(tells) = &self.tells else {
+            return wait.await;
+        };
+        if let Ok(done) = tokio::time::timeout(USUALLY_IN, &mut wait).await {
+            return done;
+        }
+        let is_new = {
+            let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+            told.insert(words)
+        };
+        if is_new {
+            tells(words);
+        }
+        wait.await
+    }
+
+    /// How this command waits for an answer of the cloud. One that only reads
+    /// first tries whether the cloud is in reach, once.
+    async fn wait(&self) -> Wait {
+        if !self.is_at_once {
+            return Wait::Whole;
+        }
+        let accounts = self.accounts.as_ref();
+        let Some(attached) = accounts.and_then(|accounts| accounts.ledger_of(&self.drive)) else {
+            return Wait::Usual;
+        };
+        let reached = self
+            .reached
+            .get_or_init(|| cloud::reach(&attached.host_toml));
+        match reached.await {
+            Ok(()) => Wait::Usual,
+            Err(_) => Wait::None,
+        }
+    }
+
+    /// The copy that this store's reads and writes went on from, where it
+    /// did not catch up with the cloud; none where each began from what the
+    /// cloud held, and where the drive has no cloud.
+    pub fn behind(&self) -> Option<Behind> {
+        let behind = self.behind.lock();
+        behind.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The acts that nothing could judge at this store's last read.
+    pub fn not_judged(&self) -> Vec<PassedOver> {
+        let held = self.not_judged.lock();
+        held.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Gives `holding` to `read`, and keeps the acts that nothing can judge.
+    fn read_of<T>(
+        &self,
+        holding: &Holding,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let reading = holding.reading(&self.drive);
+        let acts = reading.not_judged()?;
+        *self
+            .not_judged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = acts;
+        read(&reading)
     }
 
     /// Rollway's state folder, or none where it or the data folder is
@@ -451,15 +1288,92 @@ impl DriveStore {
         self.accounts.as_ref()?.naming(&self.drive)
     }
 
+    /// The address of the drive's page in the cloud that the store syncs
+    /// with, where a member answers too; none where the store has no cloud,
+    /// whose page would not hold its plan.
+    pub fn page(&self) -> Option<String> {
+        let attachment = weir_attach::read_attachment(&self.syncing()?).ok()??;
+        Some(format!(
+            "{}/a/{}/d/{}",
+            attachment.cloud_origin,
+            attachment.account_id,
+            self.drive.as_str()
+        ))
+    }
+
+    /// Whether the store is on this host already, or the cloud holds it, so
+    /// that a read of it makes no store of a drive that has none.
+    pub fn is_there(&self) -> bool {
+        let is_made = self.folders.as_ref().is_ok_and(|folders| {
+            let tools = [&folders.data, &folders.state];
+            tools
+                .iter()
+                .any(|tools| open::folder(tools, &self.drive).exists())
+        });
+        is_made || self.syncing().is_some()
+    }
+
     /// The store's id, `rollway_<drive>`.
     pub fn id(&self) -> String {
         open::store_id(&self.drive)
     }
 
+    /// Opens the store, its members' acts counted by the drive's ledger. The
+    /// ledger's heads are checked against the store's own tree, which only the
+    /// open store gives: where one is not a head of it, the store is opened
+    /// again by the ledger without that head.
+    ///
+    /// The opening is the largest future of a command, and each read and
+    /// write of the store awaits one, so it lies on the heap, and no caller's
+    /// future or stack frame holds it.
+    fn opened(&self) -> Opened<'_> {
+        Box::pin(self.opened_by_its_ledger())
+    }
+
+    async fn opened_by_its_ledger(&self) -> Result<Holding, String> {
+        let read = self.ledger().await;
+        let sizes = read.turns_on();
+        let mut ledger = read.clone();
+        for _ in 0..OPENINGS {
+            let holding = self.opened_by(ledger.clone()).await?;
+            if sizes.is_empty() {
+                return Ok(holding);
+            }
+            let roots = holding.reading(&self.drive).roots(&sizes);
+            let held = roots.map(|roots| read.held_to(&roots).unwrap_or_else(|| read.clone()));
+            match held {
+                Ok(held) if held.named() == ledger.named() => return Ok(holding),
+                Ok(held) => ledger = held,
+                Err(why) => {
+                    holding.shut().await;
+                    return Err(why);
+                }
+            }
+            holding.shut().await;
+        }
+        Err(format!(
+            "{} changed under each of {OPENINGS} checks of its ledger's heads",
+            self.id()
+        ))
+    }
+
+    /// Opens the store as [`DriveStore::opened`] does, for an act that a
+    /// member signs: it waits for the store's own events to reach the cloud,
+    /// where the cloud answers.
+    async fn opened_to_sign(&self) -> Result<Holding, String> {
+        let holding = self.opened().await?;
+        if self.behind().is_none() {
+            self.wait_for_push(&holding.store).await;
+        }
+        Ok(holding)
+    }
+
     /// Opens the store on the current runtime, with its build, trying
-    /// again while another process holds it, for up to `held_for`; why
-    /// where it does not open.
-    async fn opened(&self) -> Result<Holding, String> {
+    /// again while another process holds it, for up to `held_for`, and
+    /// waits for its copy to catch up with the cloud; why where it does not
+    /// open, or where it needs its source and did not catch up. Its members'
+    /// acts count by `ledger`.
+    async fn opened_by(&self, ledger: Arc<dyn Ledger>) -> Result<Holding, String> {
         let folders = self.folders.clone()?;
         let attached = self
             .accounts
@@ -472,6 +1386,7 @@ impl DriveStore {
                 &folders,
                 self.build.clone(),
                 &self.drive,
+                ledger.clone(),
                 attached.clone(),
                 &tasks,
                 stop.child_token(),
@@ -495,7 +1410,22 @@ impl DriveStore {
             }
         };
         match opened {
-            Ok(store) => Ok(Holding { store, tasks, stop }),
+            Ok(store) => {
+                self.catch_up(&store, ledger.is_unanswered()).await;
+                let holding = Holding {
+                    store,
+                    ledger,
+                    tasks,
+                    stop,
+                };
+                match self.behind().filter(|_| self.needs_source) {
+                    Some(behind) => {
+                        holding.shut().await;
+                        Err(behind.why)
+                    }
+                    None => Ok(holding),
+                }
+            }
             Err(why) => {
                 stop.cancel();
                 tasks.close();
@@ -505,72 +1435,133 @@ impl DriveStore {
         }
     }
 
+    /// Waits up to `pull_for` for the host's copy to hold what the cloud
+    /// holds, and keeps when it did; a command that only reads waits as
+    /// [`DriveStore::at_once`] says, and not at all where the cloud `is_silent`,
+    /// having left the ask for the ledger's head unanswered. Where the copy
+    /// does not catch up in time, the store is
+    /// [`DriveStore::behind`], and no later opening of it waits again. A
+    /// store with no backend is its own source and waits for nothing.
+    async fn catch_up(&self, store: &OpenStore, is_silent: bool) {
+        if self.behind().is_some() {
+            return;
+        }
+        let wait = match self.wait().await {
+            Wait::Usual if is_silent => Wait::None,
+            wait => wait,
+        };
+        let since = self.last_read();
+        let within = wait.bound(self.pull_for, since.is_some());
+        match self
+            .telling_of(ASKS, Box::pin(store.caught_up(within)))
+            .await
+        {
+            Ok(CaughtUp::NoBackend) => {}
+            // A moment that is not kept leaves the one before it, so a later
+            // read says less than it could and nothing untrue.
+            Ok(CaughtUp::At(_)) => {
+                let _ = self.keep_read(now());
+            }
+            Err(not) => {
+                let unreached = self
+                    .reached
+                    .get()
+                    .and_then(|reached| reached.as_ref().err());
+                let why = match unreached {
+                    Some(unreached) => format!("{unreached}; {not}"),
+                    None => not.to_string(),
+                };
+                let mut behind = self.behind.lock().unwrap_or_else(PoisonError::into_inner);
+                *behind = Some(Behind {
+                    within: (wait != Wait::None).then_some(within),
+                    since,
+                    why,
+                });
+            }
+        }
+    }
+
+    /// When the copy last held what the cloud held, or none where no opening
+    /// kept it.
+    fn last_read(&self) -> Option<String> {
+        last_read(self.state()?, &self.id())
+    }
+
+    /// Keeps `at` as the moment at which the copy held what the cloud held.
+    fn keep_read(&self, at: OffsetDateTime) -> std::io::Result<()> {
+        self.state()
+            .map_or(Ok(()), |state| keep_read(state, &self.id(), at))
+    }
+
     /// Writes `event` alone: the write of [`DriveStore::write_all`] with one
     /// event.
-    pub async fn write(&self, event: &Event) -> Result<(), WriteError> {
+    pub async fn write(&self, event: &Event) -> Result<Reached, WriteError> {
         self.write_all(std::slice::from_ref(event)).await
     }
 
-    /// Writes `events` together: it opens the store, reads the plan and its
+    /// Writes `events` together: it opens the store, whose copy catches up
+    /// with the cloud first, reads the plan and its
     /// proposals at the head of the host's copy once, and judges each
     /// event's act in order against what the acts before it in the write
-    /// leave. Where the rules refuse one, or a signed act does not verify
+    /// leave. Where the rules refuse one, or a member's act does not count
     /// at the head, it commits nothing and gives the
-    /// first refusal; where they take each, it commits every event in one
+    /// first refusal, and so it does where the store holds an act that nothing
+    /// can judge; where they take each, it commits every event in one
     /// commit, waits once for their push where the store has a backend, and
-    /// shuts the store. A write of no event opens no store.
-    pub async fn write_all(&self, events: &[Event]) -> Result<(), WriteError> {
+    /// shuts the store. The cloud can put another event before a signed act
+    /// at its push, by which the act then does not count: the write fails and
+    /// says so, though the log holds the act. Where the push did not end
+    /// within the wait, the write says that its events wait. The events of `NO_ACTS` are
+    /// committed as they are. A write of no event opens no store.
+    pub async fn write_all(&self, events: &[Event]) -> Result<Reached, WriteError> {
         if events.is_empty() {
-            return Ok(());
+            return Ok(Reached::Store);
         }
-        let mut acts = Vec::with_capacity(events.len());
-        for event in events {
-            acts.push(
-                Act::from_event(event.name(), event.args()).map_err(|unreadable| {
-                    WriteError::Failed(match unreadable {
-                        Unreadable::NoAct(name) => format!("{name} is no act that the rules judge"),
-                        Unreadable::Args(name, why) => format!("{name} does not read: {why}"),
-                    })
-                })?,
-            );
-        }
-        let holding = self.opened().await.map_err(WriteError::Failed)?;
+        let acts = acts_of(events)?;
+        let is_signed = events.iter().any(has_signature);
+        let holding = if is_signed {
+            self.opened_to_sign().await
+        } else {
+            self.opened().await
+        };
+        let holding = holding.map_err(WriteError::Failed)?;
         let store = &holding.store;
+        let mut is_written = false;
         let written = async {
+            let judged_all = holding.reading(&self.drive).judged();
+            judged_all.map_err(WriteError::Failed)?;
+            if is_signed {
+                has_settled(store.id(), waiting(store))?;
+            }
             let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
                 .map_err(WriteError::Failed)?;
-            for (event, act) in acts.iter().enumerate() {
-                judge(&mut standing, act)
-                    .map_err(|refusal| WriteError::Refused { event, refusal })?;
-            }
-            if events.iter().any(|event| signed::is_signed(&event.args())) {
-                let drive = &self.drive;
-                let acts = Reading { store, drive }.acts();
-                let mut acts = acts.map_err(WriteError::Failed)?;
-                for event in events {
-                    let args = event.args();
-                    if signed::is_signed(&args) {
-                        let checked = acts.check(event.name(), &args).verifies;
-                        checked.map_err(|why| {
-                            WriteError::Failed(format!(
-                                "{} is not written, so run the command again if the store changed meanwhile: {why}",
-                                event.name()
-                            ))
-                        })?;
-                    }
-                    acts.judge(event.name(), &args);
-                }
+            judged(&mut standing, &acts)?;
+            if acts.iter().flatten().any(takes_a_member) || is_signed {
+                let mut acts = holding.reading(&self.drive).acts();
+                let acts = acts
+                    .as_mut()
+                    .map_err(|why| WriteError::Failed(why.clone()))?;
+                signed_held(acts, events, Acts::check)?;
             }
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store
                 .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
                 .await
                 .map_err(|error| WriteError::Failed(error.to_string()))?;
-            self.wait_for_push(store).await;
-            Ok(())
+            is_written = true;
+            let reached = self.wait_for_push(store).await;
+            if is_signed {
+                let acts = holding.reading(&self.drive).acts();
+                has_counted(&acts.map_err(WriteError::Failed)?, events)?;
+            }
+            Ok(reached)
         }
         .await;
-        holding.shut().await;
+        if is_written {
+            self.shut_written(holding).await;
+        } else {
+            holding.shut().await;
+        }
         written
     }
 
@@ -595,22 +1586,58 @@ impl DriveStore {
         read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let holding = self.opened().await?;
-        let read = read(&Reading {
-            store: &holding.store,
-            drive: &self.drive,
-        });
+        let read = self.read_of(&holding, read);
+        holding.shut().await;
+        read
+    }
+
+    /// Reads the store as [`DriveStore::reading`] does, for an act that a
+    /// member then signs at the [`Head`] that it reads.
+    pub async fn reading_to_sign<T>(
+        &self,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let holding = self.opened_to_sign().await?;
+        let read = self.read_of(&holding, read);
         holding.shut().await;
         read
     }
 
     /// Waits up to `push_for` for none of the store's events to wait on the
-    /// cloud, where the store has a backend.
-    async fn wait_for_push(&self, store: &OpenStore) {
-        let started = Instant::now();
-        while waiting(store) > 0 && started.elapsed() < self.push_for {
-            tokio::time::sleep(LOOKS_EVERY).await;
-        }
+    /// cloud, where the store has a backend, and says whether one still does.
+    async fn wait_for_push(&self, store: &OpenStore) -> Reached {
+        let pushed = async {
+            let started = Instant::now();
+            while waiting(store) > 0 {
+                if started.elapsed() >= self.push_for {
+                    return Reached::Waits;
+                }
+                tokio::time::sleep(LOOKS_EVERY).await;
+            }
+            Reached::Store
+        };
+        self.telling_of(SENDS, Box::pin(pushed)).await
     }
+}
+
+/// When the copy of the store `id` last held what the cloud held, as the
+/// state folder `state` keeps it, or none where it keeps no moment.
+pub(crate) fn last_read(state: &Path, id: &str) -> Option<String> {
+    let kept = std::fs::read_to_string(state.join(READ).join(id)).ok()?;
+    let at = OffsetDateTime::parse(kept.trim(), &Rfc3339).ok()?;
+    Some(moment(at))
+}
+
+/// Keeps `at` in the state folder `state` as the moment at which the copy of
+/// the store `id` held what the cloud held, written beside its file first and
+/// renamed, so that no reader sees half of it.
+pub(crate) fn keep_read(state: &Path, id: &str, at: OffsetDateTime) -> std::io::Result<()> {
+    let folder = state.join(READ);
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join(id);
+    let beside = file.with_extension("new");
+    std::fs::write(&beside, format!("{}\n", moment(at)))?;
+    std::fs::rename(&beside, &file)
 }
 
 /// How many of the store's events wait on the cloud: none with no backend.
@@ -629,6 +1656,7 @@ mod tests {
 
     use super::*;
     use crate::drive::local;
+    use crate::ledger::given::Given;
     use crate::store::open::tests::{
         accounts, attach, attach_as_written, build, folders, ROLLWAYS, UNLISTED,
     };
@@ -638,6 +1666,10 @@ mod tests {
         SIGNATURE,
     };
     use crate::store::tables::Reason;
+
+    fn given() -> Arc<dyn Ledger> {
+        Arc::new(Given::members())
+    }
 
     /// The `v1.ProposalMade` of the proposal `n` for `repository`, which
     /// makes one bolt with one unit.
@@ -659,6 +1691,7 @@ mod tests {
             None,
             build(),
         )
+        .by_ledger(given())
     }
 
     /// The drive's store, opened apart from a `DriveStore`, as another
@@ -668,6 +1701,7 @@ mod tests {
             &folders(kit),
             build(),
             drive,
+            given(),
             None,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
@@ -706,6 +1740,79 @@ mod tests {
             assert!(kit.data().join("stores/rollway_local").is_dir());
             assert!(!kit.state().join("stores/rollway_local").exists());
             assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
+        });
+    }
+
+    /// Where no variable says which folder holds the computer's accounts,
+    /// nothing says whether one names the drive, so the store of the host does
+    /// not count by the computer's own ledger. The drive keeps the domain of an
+    /// account's ledger here, so a read of the computer's own would be refused
+    /// for that, before it asks the timber of the computer that runs the test.
+    #[test]
+    fn a_host_whose_accounts_folder_is_unknown() {
+        kit::run(Setup::default(), |kit| async move {
+            let ledgers = kit.data().join("rollway/ledgers");
+            std::fs::create_dir_all(&ledgers).unwrap();
+            std::fs::write(ledgers.join("rollway_local"), "sha256:an-accounts\n").unwrap();
+            let store = DriveStore::of_vars(local(), build(), |name| match name {
+                "XDG_DATA_HOME" => Some(kit.data().to_path_buf()),
+                "XDG_STATE_HOME" => Some(kit.state().to_path_buf()),
+                _ => None,
+            });
+            let why = store.ledger().await.unread().unwrap();
+            assert!(why.contains("XDG_CONFIG_HOME"), "{why}");
+        });
+    }
+
+    /// A ledger with one head of the store's first event, whose name says
+    /// whether the head is the store's own.
+    struct Headed {
+        root: weir_tree::TreeHash,
+        is_held: bool,
+    }
+
+    impl Ledger for Headed {
+        fn named(&self) -> String {
+            format!("held {}", self.is_held)
+        }
+
+        fn holder(&self, _: &PublicKey) -> Result<Option<rollway_rules::counted::Holder>, String> {
+            Ok(None)
+        }
+
+        fn turns_on(&self) -> Vec<u64> {
+            vec![1]
+        }
+
+        fn held_to(&self, roots: &BTreeMap<u64, weir_tree::TreeHash>) -> Option<Arc<dyn Ledger>> {
+            Some(Arc::new(Headed {
+                root: self.root,
+                is_held: roots.get(&1) == Some(&self.root),
+            }))
+        }
+    }
+
+    /// A store whose ledger holds a head of its first event: it is read by the
+    /// ledger with the head where the head's root is the store's own, and
+    /// without it where it is another.
+    #[test]
+    fn a_ledgers_head_is_held_to_the_stores_tree() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let own = store.reading(|reading| reading.roots(&[1, 2])).await;
+            let own = own.unwrap();
+            assert_eq!(own.len(), 1);
+            let another = weir_tree::TreeHash([7; 32]);
+            for (root, is_held) in [(own[&1], true), (another, false)] {
+                let ledger = Headed {
+                    root,
+                    is_held: true,
+                };
+                let store = local_store(&kit).by_ledger(Arc::new(ledger));
+                let named = store.reading(|reading| Ok(reading.ledger.named())).await;
+                assert_eq!(named, Ok(format!("held {is_held}")));
+            }
         });
     }
 
@@ -1026,7 +2133,7 @@ mod tests {
             );
             let made = proposal(1, ROLLWAY);
             let started = Instant::now();
-            synced.write(&made).await.unwrap();
+            assert_eq!(synced.write(&made).await.unwrap(), Reached::Waits);
             assert!(started.elapsed() >= PUSH_FOR, "{:?}", started.elapsed());
             assert!(state.join("stores/rollway_d1").is_dir());
             assert!(!data.join("stores/rollway_d1").exists());
@@ -1035,6 +2142,7 @@ mod tests {
                 &folders(&kit),
                 build(),
                 &d1,
+                given(),
                 accounts.attached(&d1),
                 kit.tasks().tracker(),
                 kit.tasks().token().child_token(),
@@ -1070,6 +2178,7 @@ mod tests {
                         &folders,
                         build,
                         &local(),
+                        given(),
                         None,
                         kit.tasks().tracker(),
                         kit.tasks().token().child_token(),
@@ -1112,6 +2221,7 @@ mod tests {
                 &folders(&kit),
                 build(),
                 &d1,
+                given(),
                 accounts.attached(&d1),
                 kit.tasks().tracker(),
                 kit.tasks().token().child_token(),
@@ -1139,17 +2249,35 @@ mod tests {
 
     /// The position is 0 over an empty log and over a log of version 1's
     /// runs, which carry no number, and the greatest number over a log of
-    /// version 2's, whatever their order and though the rules passed over
-    /// the event that carries it.
+    /// version 2's, whatever their order. A run that the rules passed over
+    /// moves nothing, whatever its number, and nor does the end of a bolt's
+    /// launch, which they take.
     #[test]
     fn the_position_is_the_greatest_number_of_a_run() {
         kit::run(Setup::default(), |kit| async move {
             let store = local_store(&kit);
             let position = || store.reading(|reading| reading.position());
             assert_eq!(position().await, Ok(0));
-            let unit = id(0xc1);
-            let commit = |name: &'static str, mut args: Value| {
-                args["unit"] = json!(unit);
+            for (n, repository) in [
+                (1, ROLLWAY),
+                (2, "boomdrivedev/boom"),
+                (3, "boomdrivedev/sluice"),
+            ] {
+                store.write(&proposal(n, repository)).await.unwrap();
+                let yes = json!({
+                    "proposal": id(0xa0 + n),
+                    "answer": "approved",
+                    "changes": 0,
+                    "units": [{"unit": id(0xc0 + n), "claims": [CLAIM]}],
+                    "notes": "",
+                    "signature": SIGNATURE,
+                    "at": AT,
+                });
+                let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+                store.write(&yes).await.unwrap();
+            }
+            let commit = |name: &'static str, unit: u8, mut args: Value| {
+                args["unit"] = json!(id(unit));
                 args["at"] = json!(AT);
                 let event = Event::read(name, args).unwrap();
                 let kit = kit.clone();
@@ -1162,27 +2290,61 @@ mod tests {
             let revision = "a".repeat(40);
             commit(
                 "v1.UnitStarted",
+                0xc1,
                 json!({"place": PLACE, "branch": "bolt/b"}),
             )
             .await;
             commit(
                 "v1.UnitMerged",
+                0xc1,
                 json!({"branch": "bolt/b", "revision": revision}),
             )
             .await;
             assert_eq!(position().await, Ok(0));
             commit(
                 "v2.UnitStarted",
+                0xc2,
                 json!({"place": PLACE, "branch": "bolt/b", "seq": 20}),
             )
             .await;
             assert_eq!(position().await, Ok(20));
             commit(
                 "v2.UnitMerged",
+                0xc2,
                 json!({"branch": "bolt/b", "revision": revision, "seq": 131}),
             )
             .await;
-            commit("v2.UnitDropped", json!({"place": PLACE, "seq": 44})).await;
+            commit(
+                "v2.UnitStarted",
+                0xc3,
+                json!({"place": PLACE, "branch": "bolt/c", "seq": 44}),
+            )
+            .await;
+            assert_eq!(position().await, Ok(131));
+            commit(
+                "v2.UnitMerged",
+                0xcf,
+                json!({"branch": "bolt/b", "revision": revision, "seq": 9_007_199_254_740_991_i64}),
+            )
+            .await;
+            assert_eq!(position().await, Ok(131));
+
+            let end = json!({
+                "work": {"type": "bolt", "id": id(0xb1)},
+                "launch": format!("lch-{}", id(0xd1)),
+                "outcome": "dropped",
+                "branch": null,
+                "revision": null,
+                "words": null,
+                "head": null,
+                "seq": 9_007_199_254_740_991_i64,
+                "at": AT,
+            });
+            let end = Event::read("v5.WorkAttemptFinished", end).unwrap();
+            let (_, before) = store.read().await.unwrap();
+            store.write(&end).await.unwrap();
+            let (_, passed) = store.read().await.unwrap();
+            assert_eq!(passed, before, "the rules take the end");
             assert_eq!(position().await, Ok(131));
         });
     }

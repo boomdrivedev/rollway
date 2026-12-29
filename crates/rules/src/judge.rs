@@ -15,6 +15,7 @@ use crate::plan::{
     OwnerSource, Plan, Policy, Standing, Unit, UnitState,
 };
 use crate::proposing::{self, View};
+use crate::tries;
 use crate::verdict::{Refusal, Rule, Verdict};
 
 /// Judges `act` against `standing`. A taken act leaves `standing` as the
@@ -25,6 +26,16 @@ pub fn judge(standing: &mut Standing, act: &Act) -> Result<(), Refusal> {
     take(&mut next, act, true)?;
     next.normalize();
     *standing = next;
+    Ok(())
+}
+
+/// Judges `act`, the event numbered `number` in the store's order, as
+/// [`judge`] does. The caller that folds a store's events gives each its
+/// number, by which the rules refuse a yes that a parts set, a send back or a
+/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part).
+pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), Refusal> {
+    judge(standing, act)?;
+    parts::numbered(standing, act, number);
     Ok(())
 }
 
@@ -51,8 +62,11 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::ReleaseBolt(on) => hold(&mut standing.plan, &on.bolt, false),
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => start_unit(&mut standing.plan, &on.unit),
-        Act::MergeUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Merged),
-        Act::DropUnit(on) => end_unit(&mut standing.plan, &on.unit, UnitState::Dropped),
+        Act::MergeUnit(on) => tries::merge(standing, &on.unit),
+        Act::DropUnit(on) => drop_unit(&mut standing.plan, &on.unit),
+        Act::FinishTry(end) => tries::finish(standing, end),
+        Act::Retry(retry) => tries::retry(standing, retry),
+        Act::Remove(remove) => tries::remove(standing, remove),
         Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
         Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
@@ -114,8 +128,8 @@ fn set_policy(plan: &mut Plan, set: &SetPolicy) -> Result<(), Refusal> {
 }
 
 /// An approval of one head of an open bolt whose policy is manual or that
-/// no act set, kept on the bolt in the order taken. The rules judge no
-/// signature and no approver: the gate that counts an approval checks both
+/// no act set, kept on the bolt in the order taken. [`crate::counted`] checks
+/// its signature and its approver before it is judged here
 /// (every-approval-is-signed-with-its-approvers-passkey;
 /// rollways-rules-set-a-bolts-policy-and-take-its-approvals-only-while-it-is-open).
 fn approve_head(plan: &mut Plan, approve: &Approve) -> Result<(), Refusal> {
@@ -312,7 +326,7 @@ fn add_unit(plan: &mut Plan, unit: &NewUnit) -> Result<(), Refusal> {
     let Some(bolt) = &unit.bolt else {
         return Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{named} is in no bolt: a unit is added to an open bolt, and a piece with no bolt comes in a proposal"),
+            format!("{named} is in no bolt: a unit is added to an open bolt, and a unit with no bolt comes in a proposal"),
         ));
     };
     let bolt = bolt_open(plan, bolt)?;
@@ -400,9 +414,13 @@ fn hold(plan: &mut Plan, bolt: &str, held: bool) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// An open bolt that is not held closed, once each of its units has merged
-/// or been dropped. It leaves its repository's line
-/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act).
+/// An open bolt that is not held closed, once none of its units runs. It
+/// leaves its repository's line. A close says that the bolt has landed, so a
+/// unit that is still queued or came back stays so in the closed bolt, where
+/// nothing starts it, until a proposal moves the queued one or either is
+/// dropped
+/// (a-bolts-close-waits-on-no-review; a-landing-is-never-a-persons-act;
+/// a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
 fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let open = bolt_open(plan, bolt)?.clone();
     if open.held {
@@ -414,7 +432,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     let mut work: Vec<&Unit> = plan
         .units
         .iter()
-        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.in_work())
+        .filter(|unit| unit.bolt.as_deref() == Some(bolt) && unit.state == UnitState::Started)
         .collect();
     work.sort_by(|a, b| a.id.cmp(&b.id));
     if let Some(unit) = work.first() {
@@ -432,23 +450,41 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     if let Some(closed) = plan.bolt_mut(bolt) {
         closed.state = BoltState::Closed;
         closed.held = false;
+        closed.came_back = false;
     }
     Ok(())
 }
 
 /// A queued unit started, where its bolt is open or it has no bolt, once
-/// each unit that it waits for has merged.
+/// its base holds the work of each unit that it waits for.
 fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     let queued = known_unit(plan, unit)?;
     if queued.state != UnitState::Queued {
         return Err(not_queued(queued));
     }
+    turn_has_come(plan, queued)?;
+    if let Some(started) = plan.unit_mut(unit) {
+        started.state = UnitState::Started;
+    }
+    Ok(())
+}
+
+/// That the bolt of `queued` is open, where it has one, and that its base
+/// holds the work of each unit that it waits for. The rules take no wait on
+/// a merge into another bolt, but a standing that an older build wrote can
+/// hold one, and its unit starts only once that bolt has landed.
+pub(crate) fn turn_has_come(plan: &Plan, queued: &Unit) -> Result<(), Refusal> {
     if let Some(bolt) = &queued.bolt {
         bolt_open(plan, bolt)?;
     }
     for wait in &queued.waits {
         let waited = match plan.unit(wait) {
-            Some(waited) if waited.state == UnitState::Merged => continue,
+            Some(waited) if plan.base_holds(queued, waited) => continue,
+            Some(waited) if waited.state == UnitState::Merged => format!(
+                "{}, which merged into {}, and that bolt has not landed",
+                unit_words(waited),
+                bolt_of(plan, waited)
+            ),
             Some(waited) => format!(
                 "{}, which is {}",
                 unit_words(waited),
@@ -461,27 +497,17 @@ fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
             format!("{} waits for {waited}", unit_words(queued)),
         ));
     }
-    if let Some(started) = plan.unit_mut(unit) {
-        started.state = UnitState::Started;
-    }
     Ok(())
 }
 
-/// A started unit merged, or dropped at its place's drop, as `end` names.
-fn end_unit(plan: &mut Plan, unit: &str, end: UnitState) -> Result<(), Refusal> {
+/// A started unit dropped at its place's drop, as an older store holds it.
+fn drop_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     let started = known_unit(plan, unit)?;
     if started.state != UnitState::Started {
-        return Err(Refusal::new(
-            Rule::UnitNotStarted,
-            format!(
-                "{} is {}, not started",
-                unit_words(started),
-                unit_state_words(started.state)
-            ),
-        ));
+        return Err(tries::not_started(started));
     }
     if let Some(started) = plan.unit_mut(unit) {
-        started.state = end;
+        started.state = UnitState::Dropped;
     }
     Ok(())
 }
@@ -495,14 +521,14 @@ pub(crate) fn bolt_open<'a>(plan: &'a Plan, id: &str) -> Result<&'a Bolt, Refusa
         )),
         Some(bolt) if !bolt.is_open() => Err(Refusal::new(
             Rule::BoltNotOpen,
-            format!("{} is closed", bolt_words(bolt)),
+            format!("{} is {}", bolt_words(bolt), bolt_state_words(bolt.state)),
         )),
         Some(bolt) => Ok(bolt),
     }
 }
 
 /// The unit of the plan whose id is `id`.
-fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refusal> {
+pub(crate) fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refusal> {
     plan.unit(id).ok_or_else(|| {
         Refusal::new(
             Rule::UnitUnknown,
@@ -513,7 +539,7 @@ fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refusal> {
 
 /// That the waits of `unit`, as `plan` would hold it, hold: each names a
 /// unit of `plan`, they make no circle, and each unit waited for is in
-/// the unit's bolt or merged.
+/// the unit's own bolt or its work has landed.
 pub(crate) fn waits_hold(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
     for wait in &unit.waits {
         if plan.unit(wait).is_none() && *wait != unit.id {
@@ -535,14 +561,17 @@ pub(crate) fn waits_hold(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
             ),
         ));
     }
-    for wait in &unit.waits {
-        if let Some(waited) = plan.unit(wait) {
-            if waited.state != UnitState::Merged && !unit.beside(waited) {
-                return Err(across(unit, waited));
-            }
-        }
+    waits_in_reach(plan, unit)
+}
+
+/// That each unit of `plan` that `unit` waits for is in the unit's own bolt
+/// or its work has landed.
+pub(crate) fn waits_in_reach(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    let mut waited = unit.waits.iter().filter_map(|wait| plan.unit(wait));
+    match waited.find(|waited| !plan.may_wait(unit, waited)) {
+        Some(waited) => Err(across(plan, unit, waited)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Whether `unit`, as `plan` would hold it, reaches a circle through the
@@ -577,21 +606,43 @@ pub(crate) fn circles(plan: &Plan, unit: &Unit) -> bool {
     visit(plan, &unit.waits, &mut path, &mut Vec::new())
 }
 
-/// The refusal of a wait of `unit` on `waited`, which is neither in its
-/// bolt nor merged.
-pub(crate) fn across(unit: &Unit, waited: &Unit) -> Refusal {
-    let beside = unit.bolt.as_ref().map_or_else(
-        || "one of its repository's pieces with no bolt".to_owned(),
-        |bolt| format!("in bolt {bolt}"),
+/// The refusal of a wait of `unit` on `waited`, which is not in its bolt
+/// and whose work has not landed, with the ways on.
+fn across(plan: &Plan, unit: &Unit, waited: &Unit) -> Refusal {
+    let (named, on) = (unit_words(unit), unit_words(waited));
+    let one_repository = unit.repository == waited.repository;
+    let bolt = waited.bolt.as_ref().map(|_| bolt_of(plan, waited));
+    let state = waited.bolt.as_ref().and_then(|bolt| plan.bolt(bolt));
+    let state = state.map(|bolt| bolt.state);
+    let of = bolt.map_or_else(
+        || ", a unit with no bolt".to_owned(),
+        |bolt| format!(" of {bolt}"),
     );
+    let is_dropped = waited.state == UnitState::Dropped || state == Some(BoltState::Dropped);
+    let why = if is_dropped {
+        "which was dropped and never lands: take the wait out".to_owned()
+    } else if state == Some(BoltState::Closed) {
+        format!("which landed without it: plan {named} once that unit's work has landed")
+    } else if waited.bolt.is_none() && one_repository {
+        format!("which has not merged: put both into one bolt, or plan {named} once it has merged")
+    } else if waited.bolt.is_none() {
+        format!("which has not merged: plan {named} once it has merged")
+    } else if one_repository {
+        format!("which has not landed: put {named} into that bolt, or plan it once that bolt has landed")
+    } else {
+        format!("which has not landed: plan {named} once that bolt has landed")
+    };
     Refusal::new(
         Rule::WaitAcrossBolts,
-        format!(
-            "{} waits for {}, which is neither {beside} nor merged",
-            unit_words(unit),
-            unit_words(waited)
-        ),
+        format!("{named} waits for {on}{of}, {why}"),
     )
+}
+
+/// The bolt of `unit` in words, by its id alone where `plan` does not hold it.
+fn bolt_of(plan: &Plan, unit: &Unit) -> String {
+    let id = unit.bolt.as_deref().unwrap_or_default();
+    plan.bolt(id)
+        .map_or_else(|| format!("bolt {id}"), bolt_words)
 }
 
 /// The refusal of an act that needs a queued unit on `unit`.
@@ -624,6 +675,15 @@ pub(crate) fn name_taken(named: &str, repository: &str, holder: &str) -> Refusal
     )
 }
 
+/// Where a bolt stands, in words.
+fn bolt_state_words(state: BoltState) -> &'static str {
+    match state {
+        BoltState::Open => "open",
+        BoltState::Closed => "closed",
+        BoltState::Dropped => "dropped",
+    }
+}
+
 /// A bolt by its id and its name.
 pub(crate) fn bolt_words(bolt: &Bolt) -> String {
     format!("bolt {} ({})", bolt.bolt, bolt.name)
@@ -639,6 +699,7 @@ pub(crate) fn unit_state_words(state: UnitState) -> &'static str {
     match state {
         UnitState::Queued => "queued",
         UnitState::Started => "started",
+        UnitState::CameBack => "back with nothing merged",
         UnitState::Merged => "merged",
         UnitState::Dropped => "dropped",
     }

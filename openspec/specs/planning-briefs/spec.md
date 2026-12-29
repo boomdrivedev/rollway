@@ -86,6 +86,29 @@ Where what is due gives one claim more than once in a repository, the brief SHAL
 - **WHEN** two repositories each give one claim at one version, the first with `held` true and the second with `held` false
 - **THEN** the brief holds the claim in each repository, with that repository's own `held`
 
+### Requirement: A brief of every due rule says to which entry of Boom it was read
+
+A due repository MAY give a `boom_point`, the number of the newest entry of Boom's store that its claims were read after. A caller SHALL give it only where the claims are every due rule of the repository and `waiting` gives no accepted rule that binds the repository as later, and none for rules that were chosen. The brief SHALL hold it as given, and SHALL hold no such field where none is given. Where one repository is given more than once, the point that one entry gives SHALL stand.
+
+#### Scenario: Every due rule and an ask of one
+
+- **WHEN** what is due gives one repository twice, once with every due rule and the point 4725, and once with one asked rule and no point
+- **THEN** the brief holds the repository once, with the point 4725
+
+#### Scenario: A rule that is later
+
+- **WHEN** a repository has one due rule, and another accepted rule that binds it is later
+- **THEN** the caller gives the due rule alone and no `boom_point`
+
+### Requirement: A brief gives one point of Boom
+
+A `boom_point` that is no whole number from 0 to 9007199254740991 SHALL be refused with words that name its field. Two points in one brief, or in what is due, SHALL be refused with words that name both, since they mean that the caller read two states of Boom.
+
+#### Scenario: Two points
+
+- **WHEN** two entries of what is due give the points 4725 and 4726
+- **THEN** it is refused with words that name both points and both places
+
 ### Requirement: A claim or an intent that is given two ways is refused
 
 The composition SHALL refuse one claim given anywhere in what is due at two versions, or at one version with two statements or two lists of intents, and one intent given twice among the due intents. The words SHALL name the claim or the intent, and both of its places.
@@ -127,6 +150,272 @@ The crate SHALL build as a WebAssembly module for a JavaScript host. Its `compos
 
 - **WHEN** a JavaScript host gives `compose` what is due with one statement of 16,384 letters
 - **THEN** it throws an `Error` whose words give the bound
+
+### Requirement: One function says which rules wait for a plan
+
+One function SHALL say, from what its caller read, where each accepted rule stands in each repository of the drive that it binds, and what a planning run is started for now. While a run goes on, nothing SHALL be started. The brief's module SHALL give the function as `waiting`, in JSON text, and SHALL take nothing of the signed acts for it.
+
+#### Scenario: A rule of the whole system
+
+- **WHEN** a rule binds the whole system over three repositories, and a unit of one names it
+- **THEN** a run is started for the rule in the other two
+
+#### Scenario: A run that goes on
+
+- **WHEN** a rule waits, and a planning run of another repository goes on
+- **THEN** the function says that a run goes on, and starts nothing
+
+#### Scenario: Both builds
+
+- **WHEN** the machine's build and the module take each case of the function's table
+- **THEN** each gives the answer that the case holds
+
+### Requirement: A unit or a run takes a rule at its version
+
+A rule SHALL be taken where a unit of the plan or of a waiting proposal names its version in the repository, or where a run that wrote a plan or found nothing to build had it there, whoever started the run. A run that failed or was dropped SHALL take nothing, and its rule SHALL be told apart, since only a member starts the next.
+
+#### Scenario: A rule found done by a run that another started
+
+- **WHEN** a planning run that a cloud started, and another that a computer started, each found that a rule needs no work
+- **THEN** neither rule waits, and a newer version of each does
+
+#### Scenario: A run that failed
+
+- **WHEN** the one run that had a rule failed
+- **THEN** the rule is given as failed, and nothing is started for it
+
+### Requirement: A run that wrote a plan takes only a rule that a unit names
+
+A rule that a run had which wrote a plan, and that no unit of the plan or of a proposal names, SHALL be given as `no-work`, and never as planned. A caller SHALL give a run without the rules that it is known to have left for later.
+
+#### Scenario: A rule in no unit of its run's plan
+
+- **WHEN** a run that wrote a plan had a rule, and no unit names the rule
+- **THEN** the rule is given as `no-work`, and where a unit that was dropped names it, as planned
+
+### Requirement: A rule that lost its unit by an approved plan waits again
+
+A caller SHALL give the state `dropped-by-plan` for a unit that an approved proposal dropped from the plan. A rule that such a unit names, and that no unit still in the plan or in a waiting proposal names, SHALL wait again, whatever run or entry of Boom took it before, unless a later run found that it needs no work (`a-member-shapes-a-waiting-proposal-before-answering-it`). A caller SHALL give a run that wrote a plan and found that a rule needs no work once for each.
+
+#### Scenario: The other rule of a cancelled unit
+
+- **WHEN** a run planned a rule on a unit, and an approved proposal cancels the unit for the new version of another rule that it names
+- **THEN** the first rule waits, and a run is started for it
+
+#### Scenario: A later run that found no work
+
+- **WHEN** a run after that found that the rule needs no work
+- **THEN** the rule is given as `no-work`
+
+### Requirement: A rule that no run can plan now is later
+
+A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
+
+#### Scenario: One rule found done and one later
+
+- **WHEN** a run found that one rule of a repository needs no work, and another rule of it is later
+- **THEN** nothing is started for either, and once the second waits a run is started for it alone
+
+### Requirement: A rule is later until an intent of it is in progress
+
+A rule that came from intents of which none is in progress, and that did not hold in the repository before, SHALL be later until `an-intent-is-in-progress` (`an-intents-state-steers-what-planning-plans`). A rule from no intent SHALL never be later for that. A rule with an intent in progress SHALL wait also where it was not judged, and whether or not an elaboration made it.
+
+#### Scenario: No intent in progress
+
+- **WHEN** each intent that a rule came from is done, canceled or only proposed
+- **THEN** the rule is later until an intent is in progress, and nothing is started for it
+
+#### Scenario: An intent in progress again
+
+- **WHEN** an intent of a rule that was later is in progress
+- **THEN** a run is started for the rule, also after another run in between marked another repository
+
+#### Scenario: A rule that held before
+
+- **WHEN** the intents of a rule are all done, and the rule held in one of the two repositories that it binds
+- **THEN** a run is started for it in that one, and it is later in the other
+
+#### Scenario: A rule that a person wrote and signed at a terminal
+
+- **WHEN** a rule names an intent in progress, no elaboration made it, and it was not judged in the repository
+- **THEN** a run is started for it
+
+### Requirement: A caller says whether each rule was judged
+
+A caller SHALL be able to give, for each rule and repository, whether the rule was judged there: `does-not-hold`, `holds` or `not-judged`. It SHALL then give the states of the rule's intents too. A rule judged not to hold SHALL stand as any other, and one judged to hold that nothing took SHALL be given as `no-work`. Where the caller does not say it, the rule SHALL be read as one that does not hold.
+
+#### Scenario: A rule that was judged not to hold
+
+- **WHEN** a rule names no intent and was judged not to hold in the repository
+- **THEN** a run is started for it
+
+#### Scenario: A rule that was judged to hold
+
+- **WHEN** a rule was judged to hold in the repository, and no unit and no run took it
+- **THEN** it is given as `no-work`, and nothing is started for it
+
+#### Scenario: A caller that gives no judgment
+
+- **WHEN** a rule names no intent, and the caller does not say whether it was judged
+- **THEN** a run is started for it
+
+### Requirement: A rule from no intent that was not judged waits for a member's ask
+
+A rule from no intent that was not judged in a repository, and that is not known to have held there before, SHALL be later there until `a-member-asks`, also where it lost its unit by an approved plan. Nothing SHALL be started for it, and a member's ask plans it. Where a unit or a proposal keeps an ask from planning it, `until` SHALL say that first.
+
+#### Scenario: A rule that nobody judged
+
+- **WHEN** a rule names no intent and was not judged in the repository
+- **THEN** it is later until a member asks, and nothing is started for it
+
+#### Scenario: The ask of it
+
+- **WHEN** a member asks for that rule, and the run of the ask goes on
+- **THEN** the rule is given as `planning`, and as `failed` once that run failed
+
+### Requirement: A rule older than the drive's broker waits for a member's ask
+
+A caller SHALL be able to give, for each rule, `older_than_broker`: whether its yes is older than the drive's broker (`a-drives-broker-starts-by-itself-only-work-whose-yes-is-newer-than-the-broker`). Such a rule that nothing took SHALL be later until `a-member-asks`, also where an intent of it is in progress or it held before. Nothing SHALL be started by itself for it, and the run of a member's ask plans it.
+
+#### Scenario: An old rule and a new one of one elaboration
+
+- **WHEN** two rules of an elaboration are accepted, each with an intent in progress, and the yes of one is older than the broker
+- **THEN** a run is started for the newer one alone, and the older one is later until a member asks
+
+#### Scenario: The ask of an old rule
+
+- **WHEN** a member asks for a rule older than the broker, and the run of the ask goes on
+- **THEN** the rule is given as `planning`, and as `failed` once that run failed
+
+#### Scenario: A caller that gives no age
+
+- **WHEN** a caller does not give `older_than_broker`, as the command line, whose run is a member's own ask
+- **THEN** the rule is read as one that is newer than the broker
+
+### Requirement: What else keeps an old rule back is said first
+
+Where an intent, a unit or a proposal keeps a run from planning a rule older than the drive's broker, `until` SHALL say that first. It SHALL say `a-member-asks` before the rest of the rule's elaboration, whose last answer starts nothing for it.
+
+#### Scenario: An old rule whose elaboration waits
+
+- **WHEN** a rule is older than the broker, and another rule of its elaboration waits for its answer
+- **THEN** the rule is later until a member asks
+
+#### Scenario: An old rule whose intent is done
+
+- **WHEN** a rule is older than the broker, its intent is done, and it did not hold before
+- **THEN** the rule is later until an intent of it is in progress
+
+### Requirement: A send back older than the drive's broker starts no run by itself
+
+A caller SHALL be able to give `older_than_broker` for each unit that is `sent-back`: whether the send back of its part is older than the broker. A rule that only such send backs name SHALL be later until `a-member-asks`, whatever the age of its yes. Where a newer send back names the rule too, that one starts its run, and the rule SHALL be later until `a-waiting-proposal-has-ended`.
+
+#### Scenario: An old send back
+
+- **WHEN** a part that names a rule was sent back before the drive got its broker, and no other unit names the rule
+- **THEN** the rule is later until a member asks, and nothing is started for it
+
+#### Scenario: A new send back of an old rule
+
+- **WHEN** a part that names a rule older than the broker is sent back after the drive got its broker
+- **THEN** the rule is later until that proposal has ended, and the run that the send back starts is not kept back
+
+### Requirement: A rule is later until the rest of its elaboration is answered
+
+The rules of one elaboration are planned together. A rule that nothing took SHALL be later while another rule of an elaboration of it is `proposed`, and nothing SHALL be started for it. `until` SHALL then be `{ "the-rest-of-its-elaboration-is-answered": [<rule>] }`, with each such rule by its version, once (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: One of three rules not answered
+
+- **WHEN** two rules of an elaboration are accepted, and the third still waits for its answer
+- **THEN** each of the two is later, `until` names the third, and nothing is started
+
+#### Scenario: The last answer
+
+- **WHEN** a person accepts or rejects that third rule
+- **THEN** one start holds each signed rule of the elaboration that is not older than the drive's broker
+
+#### Scenario: An ask before the last answer
+
+- **WHEN** a member asks for one of the two while the third waits, and the run of the ask goes on
+- **THEN** the rule is given as `planning`
+
+### Requirement: A caller gives the rules of each elaboration
+
+A caller SHALL be able to give each elaboration that a rule came from, with every rule that it proposed and how that version stands: `proposed`, `accepted`, `rejected`, `withdrawn` or `superseded`. A caller that gives none SHALL get no rule as later for its elaboration.
+
+#### Scenario: A caller that gives no elaboration
+
+- **WHEN** a caller gives an accepted rule and no elaboration
+- **THEN** a run is started for the rule
+
+### Requirement: What else keeps a rule back is said before its elaboration
+
+Where an intent, a unit or a proposal keeps a run from planning a rule, `until` SHALL say that and not the rest of its elaboration. A rule whose run failed SHALL be given as failed. A rule that a part sent back names SHALL never wait for its elaboration.
+
+#### Scenario: A part sent back
+
+- **WHEN** a sent-back part names a rule, and another rule of its elaboration waits for its answer
+- **THEN** the rule is later until the proposal has ended, and the run that the send back starts is not kept back
+
+### Requirement: A rule is later until a started unit on another version has ended
+
+A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit has started, or came back and waits for a member's answer. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting where no proposal waits in the repository.
+
+#### Scenario: A started unit on another version
+
+- **WHEN** a unit that has started names an older version of a rule
+- **THEN** the rule is later until that unit has ended, and a run is started for it once the unit is merged or dropped
+
+#### Scenario: A queued unit on another version
+
+- **WHEN** a queued unit names an older version of a rule, and no proposal waits in the repository
+- **THEN** a run is started for the rule
+
+### Requirement: A rule is later until the proposal in its way has ended
+
+Where a proposal waits in the repository, a rule SHALL be later until `a-waiting-proposal-has-ended` where a queued unit of the plan, or a unit that the proposal adds or changes, names another version of it. The proposal waits until it is approved, dropped or sent back whole. A rule that no such unit names SHALL wait. A caller that gives no repository of which a proposal waits SHALL get no rule as later for this.
+
+#### Scenario: A queued unit on another version while a proposal waits
+
+- **WHEN** a queued unit names an older version of a rule, and a proposal waits in its repository
+- **THEN** the rule is later until that proposal has ended, and nothing is started for it
+
+#### Scenario: A new rule while a proposal waits
+
+- **WHEN** no unit names a rule at any version, and a proposal waits in its repository
+- **THEN** a run is started for the rule
+
+### Requirement: A rule that a part sent back names is later
+
+A rule that a unit names which a waiting proposal adds or changes in a part whose send back stands SHALL be later until `a-waiting-proposal-has-ended`, unless another unit names it too, or each such send back is older than the drive's broker. That SHALL keep no run from starting that the send back itself starts.
+
+#### Scenario: A part sent back that changes a unit
+
+- **WHEN** a waiting proposal changes a queued unit to a rule's version, and that part is sent back
+- **THEN** the rule is later until that proposal has ended
+
+### Requirement: What a run leaves and what waits for later are one list
+
+For each state of a unit that names an older version of a due rule, and of the repository's proposal, the find of a planning run SHALL leave the rule exactly where the function gives it as later, and for the same reason. A rule that is later since a sent-back part touches its unit is the exception: the run that the send back starts asks of the unit. The same SHALL hold for each state of the rule's intents. A rule that is later until a member asks is planned by the run of that ask.
+
+#### Scenario: Each state of a unit and of a proposal
+
+- **WHEN** a unit on an older version is queued, started, came back, merged or dropped, with no proposal, one that waits, or one with a part sent back
+- **THEN** the find and the function give one outcome
+
+### Requirement: A repository that a run planned whole takes each rule accepted before
+
+The function SHALL take, for each repository of each `v3.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
+
+#### Scenario: A rule accepted at the entry and one after it
+
+- **WHEN** a repository is planned to the entry 4725, and a rule of it was accepted in the entry 4725 and another in 4726
+- **THEN** the first is planned, and a run is started for the second
+
+#### Scenario: Another repository of a rule
+
+- **WHEN** a rule binds two repositories, and one of them is planned to an entry after its accept
+- **THEN** a run is started for the rule in the other alone
 
 ### Requirement: One script builds each of Rollway's modules for size
 

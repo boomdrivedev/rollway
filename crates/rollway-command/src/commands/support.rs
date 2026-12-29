@@ -4,18 +4,21 @@
 //! ledger that holds the keys that a test gives for their members, and the
 //! kit's scripted child call; and the events that set a test's plan up.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rollway_rules::signed;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
+use weir_resident::kit::cloud::Cloud;
 use weir_resident::kit::{Answer, Kit, Scripted};
 
 use super::{printed, Host, Refused, Vars, WIDTH};
 use crate::drive::local;
 use crate::events::Event;
-use crate::ledger::Ledger;
+use crate::ledger::given::{Given, ADA};
+use crate::ledger::{AsLastRead, Ledger, Unread};
 use crate::sign::soft::{Made, SoftKey};
 use crate::sign::{Key, Keys, PublicKey, SignError, Signer, NAMESPACE};
 use crate::store::drive_store::Reading;
@@ -24,13 +27,25 @@ use crate::store::open::{
     tests::{build, folders},
 };
 use crate::store::DriveStore;
+use crate::timber::script::Script;
 
+pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
     client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
 };
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
+
+/// Words that the store refuses at a commit though the rules take them, each
+/// by what it holds, with a word of the refusal: a secret of a made-up value,
+/// and a path of a computer.
+pub(crate) fn refused_words() -> [(String, &'static str); 2] {
+    [
+        (format!("Use the token ghp_{}", "a1B2".repeat(9)), "secret"),
+        ("Fix /Users/ada/notes.md".to_owned(), "path"),
+    ]
+}
 
 /// The keys of a test that asks for none.
 pub(crate) struct NoKeys;
@@ -50,26 +65,32 @@ pub(crate) fn store(kit: &Kit) -> DriveStore {
         None,
         build(),
     )
+    .by_ledger(Arc::new(Given::members()))
 }
 
-/// A copy of the ledger that holds each key of `members` for its member,
-/// and no other key, as a test gives it.
-pub(crate) fn ledger(members: &[(PublicKey, &str)]) -> Ledger {
-    let members: Vec<(PublicKey, String)> = members
-        .iter()
-        .map(|(key, member)| (key.clone(), (*member).to_owned()))
-        .collect();
-    Box::new(move |key: &PublicKey| {
-        Ok(members
-            .iter()
-            .find(|(held, _)| held.key_data() == key.key_data())
-            .map(|(_, member)| member.clone()))
-    })
+/// Makes the store of `host` count by a ledger that holds each key of
+/// `members` for its member, the key of the plan's approver, and no other.
+pub(crate) fn by_ledger(host: &mut Host, members: &[(PublicKey, &str)]) {
+    let mut members = members.to_vec();
+    members.push((a_key().public_key(), ADA));
+    let ledger = Arc::new(Given::standing(&members));
+    host.store = host.store.clone().by_ledger(ledger);
+}
+
+/// Makes the store of `host` count by a ledger as last read, and gives from
+/// when it is.
+pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
+    let since = "2026-12-01T08:00:00Z";
+    let mut ledger = Given::members();
+    ledger.as_last_read = Some(AsLastRead {
+        since: Some(since.to_owned()),
+    });
+    host.store = host.store.clone().by_ledger(Arc::new(ledger));
+    since
 }
 
 /// The host of a test: standard input `stdin`, the clock at [`NOW`], each
-/// id from a counter from `0xe0`, no key, a copy of the ledger that holds
-/// no key, and a child call with [`empty_flume`]. A test that scripts it
+/// id from a counter from `0xe0`, no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
@@ -87,16 +108,37 @@ pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
             Ok(format!("{n:032x}"))
         }),
         keys: Box::new(NoKeys),
-        ledger: ledger(&[]),
+        timber: Box::new(Script::default()),
         run: Box::new(empty_flume()),
         offset: None,
         begin: Box::new(|_| Ok(())),
+        warn: Box::new(|_| ()),
         width: WIDTH,
     }
 }
 
+/// What `host` warns a person of from now on, each line with its end.
+pub(crate) fn warned(host: &mut Host) -> Rc<RefCell<String>> {
+    let warned = Rc::new(RefCell::new(String::new()));
+    let kept = Rc::clone(&warned);
+    host.warn = Box::new(move |words| {
+        kept.borrow_mut().push_str(words);
+        kept.borrow_mut().push('\n');
+    });
+    warned
+}
+
+/// The last run of the drive of `host` was last at work at `at`.
+pub(crate) fn last_ran(host: &Host, at: &str) {
+    let folder = host.store.run().unwrap();
+    drop(folder.try_take().unwrap());
+    let at = OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339).unwrap();
+    let lock = std::fs::File::open(folder.path().join("lock")).unwrap();
+    lock.set_modified(at.into()).unwrap();
+}
+
 /// Attaches the drive `local` of `host` to a cloud that does not answer.
-pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
+pub(crate) fn with_a_silent_cloud(kit: &Kit, host: &mut Host) {
     let accounts = open::tests::accounts(&kit.state().join("accounts"));
     open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
     host.store = DriveStore::new(
@@ -105,7 +147,44 @@ pub(crate) fn with_the_cloud(kit: &Kit, host: &mut Host) {
         local(),
         Some(accounts),
         build(),
+    )
+    .by_ledger(Arc::new(Given::members()));
+}
+
+/// Attaches the drive `local` of `host` to a stand-in for the cloud that
+/// answers, as [`synced`] does, and gives the stand-in.
+pub(crate) async fn with_the_cloud(kit: &Kit, host: &mut Host) -> Cloud {
+    let (store, cloud) = synced(kit).await;
+    host.store = store;
+    cloud
+}
+
+/// The drive `local`'s store, attached to a stand-in for the cloud that
+/// answers, and the stand-in, whose client is
+/// [`TOKEN`](weir_resident::kit::cloud::TOKEN). The two meet on a socket, so
+/// the test's clock runs from here on.
+pub(crate) async fn synced(kit: &Kit) -> (DriveStore, Cloud) {
+    tokio::time::resume();
+    let cloud = Cloud::serve().await;
+    let folder = kit.state().join("accounts");
+    open::tests::attach_at(
+        &cloud.origin,
+        &folder,
+        "a",
+        &[("local", open::tests::ROLLWAYS)],
     );
+    let given = kit.state().join("given");
+    std::fs::create_dir_all(&given).unwrap();
+    let accounts = open::tests::accounts(&folder).given(cloud.attached(&given, "a").tokens);
+    let store = DriveStore::new(
+        Some(kit.data().to_path_buf()),
+        Some(kit.state().to_path_buf()),
+        local(),
+        Some(accounts),
+        build(),
+    )
+    .by_ledger(Arc::new(Given::members()));
+    (store, cloud)
 }
 
 /// A child call whose flume holds no launch, and nothing else scripted.
@@ -161,7 +240,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
     })
 }
 
-/// A piece of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
+/// A unit of `ROLLWAY` with no bolt, of the kind `chore`, that a proposal
 /// adds.
 pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     json!({
@@ -221,6 +300,7 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
         &folders(kit),
         build(),
         &local(),
+        Arc::new(Given::members()),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -253,6 +333,7 @@ pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
         &folders(kit),
         build(),
         &local(),
+        Arc::new(Given::members()),
         None,
         kit.tasks().tracker(),
         kit.tasks().token().child_token(),
@@ -282,11 +363,6 @@ pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], uni
     write(host, "v5.ProposalAnswered", yes).await;
 }
 
-/// A security key of a member, made in software.
-pub(crate) fn a_key() -> SoftKey {
-    SoftKey::new(Made::Ed25519Sk, 1)
-}
-
 /// The arguments of the `v5.ProposalAnswered` that approves the whole
 /// proposal `proposal` as the host's store holds it, signed by `key`.
 pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value {
@@ -304,6 +380,54 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     let maker = acts.maker(Some(&key.public_key()));
     let yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
     signed_by(key, yes)
+}
+
+/// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
+/// part of [`ADA`], who approves that part with her key; then the unit starts
+/// and merges, and the bolt closes.
+pub(crate) async fn built(host: &Host) {
+    let (proposal, bolt, only) = (id(0xa1), id(0xb1), id(0xc1));
+    let units = [unit(&only, Some(&bolt), "first", &[])];
+    made(host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
+    let part = json!({"owner": ADA, "intents": [], "bolts": [bolt], "units": [only]});
+    let parts = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
+    write(host, "v5.ProposalPartsSet", parts).await;
+
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let own = json!({
+        "proposal": proposal, "owner": ADA, "answer": "approved", "changes": 0,
+        "units": standing.part_yes_units(&proposal, Some(ADA), 0).unwrap(),
+        "notes": "", "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
+    write(host, "v5.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
+
+    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
+    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
+    write(host, "v2.UnitStarted", started).await;
+    let merged = json!({
+        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
+    });
+    write(host, "v2.UnitMerged", merged).await;
+    let closed = json!({"bolt": bolt, "branch": "main", "revision": revision, "at": AT});
+    write(host, "v1.BoltClosed", closed).await;
+}
+
+/// Why the ledger of [`of_built`] does not read.
+pub(crate) const NOT_READ: &str = "its head was refused";
+
+/// The three ledgers that a store of [`built`] is read by: one that holds the
+/// key of its yes, one that does not read, and one that reads and holds
+/// another key alone.
+pub(crate) fn of_built() -> [Arc<dyn Ledger>; 3] {
+    let another = SoftKey::new(Made::Ed25519Sk, 1).public_key();
+    [
+        Arc::new(Given::members()),
+        Arc::new(Unread(NOT_READ.to_owned())),
+        Arc::new(Given::standing(&[(another, ADA)])),
+    ]
 }
 
 /// The event's arguments `args`, signed by `key`.

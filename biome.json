@@ -15,11 +15,13 @@
       "crates/rules/tests/cases/**",
       "crates/rules/tests/due/**",
       "crates/rules/tests/readings/**",
+      "crates/rules/tests/waiting/**",
       "crates/rules/tests/signed/**",
       "crates/rules/tests/wasm/**",
       "crates/rollway-command/tests/answers/**",
       "crates/rollway-command/tests/drafts/**",
       "crates/rollway-command/tests/settings/**",
+      "plugins/boomdrive/tests/examples/**",
       "plugins/claude-code/**"
     ]
   },

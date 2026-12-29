@@ -4,31 +4,34 @@
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! a-stores-gate-records-use-the-gates-words).
 //!
+//! On a drive with no cloud, `manual` takes back an ask for the bolt's merge
+//! that stands, and says whether that came in time.
+//!
 //! The command reads the store and shuts it, names the bolt, and judges the
 //! policy against the standing. Its `by` is the place of `--place`, else the
-//! member whom the host's copy of the account's ledger holds the key of
-//! Rollway's settings for. No key signs it, since `manual` only adds a
+//! member whom the drive's ledger holds the key for that timber names on this
+//! computer. No key signs it, since `manual` only adds a
 //! wait, so it takes no `--key`: a key that an option names on an act that
 //! no key signs would be a person's word for who they are
 //! (who-signed-is-read-from-the-key;
-//! rollway-keeps-the-members-key-in-its-own-settings).
+//! rollway-signs-with-the-key-that-timber-names).
 
 use livestore_schema::Event as _;
 use rollway_rules::act::SetPolicy;
 use rollway_rules::{judge, Act, Policy};
 use serde_json::json;
 
-use super::{bolt_named, moment, Answer, Host, Outcome, Refused};
+use super::bolts::{self, TakenBack};
+use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
 use crate::events::{v2, Event};
 use crate::ledger;
-use crate::settings;
 use crate::store::drive_store::WriteError;
 
 /// Sets the promotion policy of the bolt that `given` names, of
 /// `repository` where one is given, to `policy`, set by the place `place`,
 /// else by the member whom the host's copy of the ledger holds the key of
-/// Rollway's settings for.
+/// for that timber names.
 pub async fn policy(
     host: &mut Host,
     given: &str,
@@ -45,7 +48,7 @@ pub async fn policy(
     }
     let standing = host
         .store
-        .reading(|reading| reading.standing())
+        .reading(|reading| reading.judged().and_then(|()| reading.standing()))
         .await
         .map_err(Refused::Words)?;
     let bolt = bolt_named(&standing, given, repository)?;
@@ -57,7 +60,7 @@ pub async fn policy(
 
     let by = match place {
         Some(place) => place.to_owned(),
-        None => member(host)?,
+        None => member(host).await?,
     };
     let word = match policy {
         Policy::Auto => "auto",
@@ -78,7 +81,7 @@ pub async fn policy(
             WriteError::Refused { refusal, .. } => Refused::Rules(refusal),
             WriteError::Failed(words) => Refused::Words(words),
         })?;
-    Ok(Answer {
+    let mut answer = Answer {
         text: format!(
             "bolt {} of {}: policy {word}, set by {by}\n",
             bolt.name, bolt.repository
@@ -91,31 +94,26 @@ pub async fn policy(
             "by": by,
             "at": args["at"],
         }),
-    })
+    };
+    if policy == Policy::Manual && host.store.syncing().is_none() {
+        let taken = bolts::take_ask_back(host, &bolt).await;
+        // The policy stands whatever flume answers.
+        let taken = taken.unwrap_or_else(|why| Some(TakenBack::Cannot(why)));
+        if let Some(taken) = taken {
+            answer.text.push_str(&format!("{}\n", taken.words()));
+            answer.json["merge"] = taken.json();
+        }
+    }
+    Ok(answer)
 }
 
 /// The member who sets a policy with no place: the member whom the host's
-/// copy of the ledger holds the key of Rollway's settings for. The key
-/// signs nothing. Refused naming `--place`, the settings' `key` and the
-/// settings file where the settings name no key.
-fn member(host: &Host) -> Result<String, Refused> {
-    let key = settings::key(&host.vars)
-        .map_err(Refused::Words)?
-        .ok_or_else(|| {
-            let file = settings::path(&host.vars).map_or_else(
-                || "$XDG_CONFIG_HOME/rollway/config.toml".to_owned(),
-                |file| file.display().to_string(),
-            );
-            Refused::Words(format!(
-                "no one sets the policy: give --place <place id>, or name key.path in Rollway's settings {file}, whose key the host's copy of its account's ledger holds for you"
-            ))
-        })?;
-    let signer = host
-        .keys
-        .signer(&key)
-        .map_err(|error| Refused::Words(error.to_string()))?;
+/// copy of the ledger holds the key for that timber names. The key signs
+/// nothing. Refused naming `--place` where timber names no key.
+async fn member(host: &Host) -> Result<String, Refused> {
+    let signer = signing::named(host, "no one sets the policy", "give --place <place id>")?;
     ledger::member(
-        &host.ledger,
+        &*host.store.ledger().await,
         signer.public_key(),
         "give --place to set the policy as a place",
     )
@@ -124,17 +122,16 @@ fn member(host: &Host) -> Result<String, Refused> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use rollway_rules::Rule;
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::follow::world::{under_test, withdrawn};
     use crate::commands::support::{self, id, made_bolt, unit, PLACE, ROLLWAY};
-    use crate::commands::Vars;
     use crate::sign::soft::{Made, SoftKeys};
     use crate::sign::{fingerprint, PublicKey};
+    use crate::timber::script::Script;
 
     const SLUICE: &str = "boomdrivedev/sluice";
 
@@ -169,38 +166,44 @@ mod tests {
         .await;
     }
 
-    /// A host whose settings, under `XDG_CONFIG_HOME`, name a security key
-    /// made in software, with the keys and the key's public half.
-    fn host_with_settings(kit: &Kit) -> (Host, SoftKeys, PublicKey) {
+    /// A host where timber names a security key made in software, with the keys
+    /// and the key's public half.
+    fn host_with_a_key(kit: &Kit) -> (Host, SoftKeys, PublicKey) {
         let mut host = support::host(kit, "");
         let path = kit.state().join("id_ed25519_sk");
         let keys = SoftKeys::default();
         let key = keys.make(&path, Made::Ed25519Sk);
         host.keys = Box::new(keys.clone());
-        let config = kit.state().join("config");
-        std::fs::create_dir_all(config.join("rollway")).unwrap();
-        std::fs::write(
-            config.join("rollway").join("config.toml"),
-            format!("key = {{ path = {:?} }}\n", path.display().to_string()),
-        )
-        .unwrap();
-        host.vars = Vars {
-            home: Some(PathBuf::from("/h")),
-            xdg_config_home: Some(config),
-        };
+        let timber = Script::default();
+        timber.names(&path, &key);
+        host.timber = Box::new(timber);
         (host, keys, key)
     }
 
-    /// A host that names no key in any settings, whose ledger fails the
-    /// test where it is read.
+    /// A host where timber names no key.
     fn host_with_no_key(kit: &Kit) -> Host {
-        let mut host = support::host(kit, "");
-        host.vars = Vars {
-            home: Some(PathBuf::from("/h")),
-            xdg_config_home: None,
-        };
-        host.ledger = Box::new(|_| panic!("the ledger was read"));
-        host
+        support::host(kit, "")
+    }
+
+    /// A bolt whose merge is asked for and that a member sets manual has the
+    /// ask taken back by its number, and the merge waits for an approval.
+    #[test]
+    fn a_manual_policy_takes_the_ask_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            world.0.lock().unwrap().withdrawn = vec![withdrawn()];
+            let set = policy(&mut host, "the-bolt", Policy::Manual, Some(PLACE), None);
+            let answer = set.await.unwrap();
+            assert_eq!(answer.json["merge"]["taken_back"], true, "{}", answer.text);
+            assert!(answer.text.contains("taken back in time"));
+            let made = crate::commands::run::run(&mut host, None).await.unwrap();
+            assert!(
+                made.text.contains("rollway approve --bolt"),
+                "{}",
+                made.text
+            );
+            assert_eq!(world.calls("merge").len(), 2, "one ask and one cancel");
+        });
     }
 
     /// The arguments of each `v2.BoltPolicySet` of the store's log.
@@ -230,7 +233,7 @@ mod tests {
         words
     }
 
-    /// Rollway's settings name a key that the host's copy of the ledger
+    /// timber names a key that the host's copy of the ledger
     /// holds for `member-7f3a`, and the open bolt `the-bolt`, with no
     /// policy, is set manual: the store holds one `v2.BoltPolicySet` of
     /// the bolt, `manual`, by `member-7f3a`, the plan holds the bolt
@@ -238,8 +241,8 @@ mod tests {
     #[test]
     fn a_member_sets_a_bolt_manual() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, keys, key) = host_with_settings(&kit);
-            host.ledger = support::ledger(&[(key, "member-7f3a")]);
+            let (mut host, keys, key) = host_with_a_key(&kit);
+            support::by_ledger(&mut host, &[(key, "member-7f3a")]);
             let bolt = the_bolt(&host).await;
             let answer = policy(&mut host, "the-bolt", Policy::Manual, None, None)
                 .await
@@ -264,9 +267,8 @@ mod tests {
         });
     }
 
-    /// `--place` of a place, with no key in Rollway's settings: the store
-    /// holds one `v2.BoltPolicySet` of the bolt by the place, and the ledger
-    /// was not read.
+    /// `--place` of a place, with no key that timber names: the store
+    /// holds one `v2.BoltPolicySet` of the bolt by the place.
     #[test]
     fn an_agent_sets_a_bolts_policy_with_its_place() {
         kit::run(Setup::default(), |kit| async move {
@@ -307,9 +309,8 @@ mod tests {
         });
     }
 
-    /// No `--place`, and Rollway's settings name no key: refused naming
-    /// `--place`, the settings' `key` and the settings file, and nothing is
-    /// written.
+    /// No `--place`, and timber names no key: refused naming `--place` and the
+    /// command that names one to timber, and nothing is written.
     #[test]
     fn no_place_and_no_key() {
         kit::run(Setup::default(), |kit| async move {
@@ -321,7 +322,7 @@ mod tests {
                     .await
                     .unwrap_err(),
             );
-            for named in ["--place", "key.path", "/h/.config/rollway/config.toml"] {
+            for named in ["--place", "timber init --key <file>"] {
                 assert!(words.contains(named), "{named}: {words}");
             }
             assert_eq!(support::logged(&kit).await, before);
@@ -361,12 +362,13 @@ mod tests {
     }
 
     /// No `--place`, and the host's copy of the ledger holds the key of
-    /// Rollway's settings for no member: refused naming the key's
+    /// that timber names for no member: refused naming the key's
     /// fingerprint, and nothing is written.
     #[test]
     fn a_policy_set_with_a_key_the_ledger_holds_for_no_member() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, keys, key) = host_with_settings(&kit);
+            let (mut host, keys, key) = host_with_a_key(&kit);
+            support::by_ledger(&mut host, &[]);
             the_bolt(&host).await;
             let before = support::logged(&kit).await;
             let words = words(

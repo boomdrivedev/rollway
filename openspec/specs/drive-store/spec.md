@@ -1,13 +1,13 @@
 # drive-store Specification
 
 ## Purpose
-Rollway's store for a drive: where the command line keeps each drive's proposals, bolts and pieces as events, when the store syncs, the events it speaks, how each act is judged before it is committed, and how its tables hold the plan in the store's order.
+Rollway's store for a drive: where the command line keeps each drive's proposals, bolts and units as events, when the store syncs, the events it speaks, how each act is judged before it is committed, and how its tables hold the plan in the store's order.
 
 ## Requirements
 
 ### Requirement: Each drive's plan is Rollway's store for the drive
 
-Rollway SHALL keep each drive's proposals, bolts and pieces, with no bolt or in one, with their order and their waits, as events of the store `rollway_<drive>`, in `stores/rollway_<drive>/` of Rollway's data folder, `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or of its state folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`. Rollway SHALL keep none of them on a branch, in a file of its own, in a database of its own, or in Boom.
+Rollway SHALL keep each drive's proposals, bolts and units, with no bolt or in one, with their order and their waits, as events of the store `rollway_<drive>`, in `stores/rollway_<drive>/` of Rollway's data folder, `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or of its state folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`. Rollway SHALL keep none of them on a branch, in a file of its own, in a database of its own, or in Boom.
 
 #### Scenario: The local drive's store
 
@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned` and version 5's runs of the plan's work and merges of its bolts, which Rollway does not write, read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+- **THEN** `v3.RepositoriesPlanned` and version 5's starts of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+
+### Requirement: The store holds each ask for a bolt's merge by its number
+
+Rollway SHALL write `v5.BoltMergeRequested` before it asks flume for a bolt's merge, and `v5.BoltMergeCancelRequested` before it takes that ask back, each with the bolt, its launch and the ask's number. A bolt's asks SHALL be numbered from 1. An ask that is made again for the same head, with no cancel between, SHALL keep its number and write nothing. The two events SHALL change nothing of the plan. A cancel of an ask that the store does not hold SHALL name the number 1.
+
+#### Scenario: An ask, its cancel and the next ask
+
+- **WHEN** the merge of a bolt is asked for, the ask is taken back, and the merge is asked for again
+- **THEN** the store gains `v5.BoltMergeRequested` numbered 1, `v5.BoltMergeCancelRequested` numbered 1 and `v5.BoltMergeRequested` numbered 2, and the plan is as before
 
 ### Requirement: Rollway writes the newer of two events and reads both
 
@@ -85,11 +94,11 @@ Rollway SHALL write `v5.ProposalChanged`, `v5.ProposalAnswered`, `v5.ProposalPar
 - **WHEN** the rules read a store's older events, and the same acts as the newer events
 - **THEN** the two standings are equal
 
-### Requirement: The store speaks versions 1, 2, 4 and 5, and a bolt's hold and release name their maker
+### Requirement: The store speaks versions 1 to 5, and a bolt's hold and release name their maker
 
-Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event of another version, naming the store and the event, and SHALL hold nothing of that commit.
+Rollway SHALL open each store speaking versions 1, 2, 3, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event that none of them has, naming the store and the event, and SHALL hold nothing of that commit.
 
-#### Scenario: A commit of another version
+#### Scenario: A commit of an event that no version has
 
 - **WHEN** the store `rollway_local` is given `v1.BoltHeld` and `v3.BoltHeld` in one commit
 - **THEN** the commit is refused naming `rollway_local` and `v3.BoltHeld`, as a name that the cloud does not speak, and the store holds neither event
@@ -97,7 +106,7 @@ Rollway SHALL open each store speaking versions 1, 2, 4 and 5, each of which `ma
 #### Scenario: The makers of the store's events
 
 - **WHEN** the makers that Rollway gives at the opening of its store are read
-- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker, `v2.BoltPolicySet`, `v2.BoltApproved`, `v4.BoltOwned` and each event of version 5 among them
+- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker, `v2.BoltPolicySet`, `v2.BoltApproved`, `v3.RepositoriesPlanned`, `v4.BoltOwned` and each event of version 5 among them
 
 #### Scenario: A policy and an approval in one commit
 
@@ -138,14 +147,351 @@ Rollway SHALL judge each act of a write by its rules, in the write's order. It S
 - **WHEN** a write gives a proposal that makes a bolt, then that bolt's owner set, to an empty store
 - **THEN** the store holds the `v1.ProposalMade` and then the `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the bolt's owner
 
-### Requirement: A signed act is written only where it verifies at the head
+### Requirement: A member's act is written only where it counts at the head
 
-Before a write commits a signed act of the form `rollway-act/1`, Rollway SHALL check it at the head of the host's copy: its signature, its drive, its proposal's and its part's hashes, the head that it read and its signer's last act. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
+Before a write commits an answer, a unit added, an approval of a bolt or another act that carries a signature, Rollway SHALL check at the head of the host's copy that it counts: its signature, by a key that the drive's ledger holds for a member, and what an act of the form `rollway-act/1` names, as the rules hold it. Where one does not hold, nothing SHALL be written, and the command SHALL say which.
 
 #### Scenario: An act that names another head
 
 - **WHEN** an act names a head that the store's log did not have at that number
-- **THEN** it does not verify, though its signature does
+- **THEN** it does not count, though its signature verifies
+
+### Requirement: No key signs while the store's events wait to reach the cloud
+
+Of a store that syncs, a command that has a member sign SHALL wait for the store's own events to reach the cloud, where the cloud answers. While one still waits, no key SHALL be asked to sign, no signed act SHALL be written, and the refusal SHALL say how many events wait. The cloud can order other events before one that waits, and the head that the act names is then no head of the store.
+
+#### Scenario: A yes while the cloud does not answer
+
+- **WHEN** a proposal that this host made waits to reach a cloud that does not answer, and a member approves it
+- **THEN** the command is refused saying that 1 event waits, no key is asked for a touch, and the store holds the events that it held before
+
+### Requirement: The store counts each member's act by the drive's ledger
+
+Each opening of a store SHALL read the drive's ledger first. A drive that an account names SHALL have the account's ledger, which Rollway reads through weir-ledger from a copy in its own state folder, up to the newest head that the cloud signed, or up to the last head that it took where the cloud gives none.
+
+#### Scenario: A cloud that gives no head
+
+- **WHEN** the host's copy of an account's ledger took a head that holds a member's key, and the cloud then gives no head
+- **THEN** the key is the member's still, and a key that the ledger does not hold is no member's
+
+### Requirement: A drive that no account names counts by its computer's own ledger
+
+A drive that no account names SHALL have its own computer's ledger, which `timber init` makes and timber alone opens. At each read of the ledger, Rollway SHALL ask timber for its entries, judge them through weir's reader, from the first, and keep none. No setting of Rollway's SHALL stand in for the ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). A drive that an account names SHALL count by the account's ledger, with nothing asked of timber.
+
+#### Scenario: A yes by the owner's plain key
+
+- **WHEN** a member approves a proposal of the drive `local`, which no account names, with the plain SSH key by which this computer's own ledger begins
+- **THEN** the yes counts, and the proposal is approved
+
+#### Scenario: A computer with no ledger
+
+- **WHEN** timber answers that this computer has no ledger, Rollway never took one there, and a member approves a proposal of the drive `local`
+- **THEN** the command is refused before a touch, saying that no account names the drive and naming `timber init --key <file>`
+
+### Requirement: A drive that an account may name does not count by the computer's own ledger
+
+Where no account that reads names the drive, and an account's `host.toml` does not read, or the folder of the accounts is unknown or does not read, nothing says whose the drive is: its ledger SHALL not read, and the refusal SHALL say why.
+
+#### Scenario: An account's file that does not read
+
+- **WHEN** the one `host.toml` of this computer does not read, and a member approves a proposal of a drive with the plain SSH key by which this computer's own ledger begins
+- **THEN** the command is refused before a touch, naming the file
+
+### Requirement: timber answers on its socket, else by its command
+
+Rollway SHALL ask timber on the socket of its serving process, `timber/drive-store.sock` in the folder of the tools' state. Where no answer comes there within 5 seconds, or the process speaks an older protocol, it SHALL ask timber's command, `timber ledger entries --json` for the ledger. An answer that does not come SHALL be told with why, and never as a ledger that is not there.
+
+#### Scenario: No timber, or one that is too old
+
+- **WHEN** no process answers on timber's socket, and timber is not on the computer's PATH, or does not know the command
+- **THEN** the ledger does not read, the refusal says to install timber or to update it, and it does not say that there is no ledger
+
+#### Scenario: A process of an older protocol
+
+- **WHEN** timber's serving process speaks a protocol older than 12
+- **THEN** Rollway asks timber's command, and takes its answer
+
+### Requirement: timber's words control no terminal
+
+Rollway SHALL give timber's words as one line, with each character that controls a terminal or turns the text's direction as its escape.
+
+#### Scenario: Words that control a terminal
+
+- **WHEN** timber answers `unreadable`, and its words hold an escape character
+- **THEN** the refusal shows it as `\u{1b}`, and no terminal obeys it
+
+### Requirement: Only the owner's keys sign a person's act by a computer's own ledger
+
+A computer's own ledger holds one person, its owner. By it, an act of a person SHALL count only by a key that stood for the owner at the act's place, a plain SSH key among them. A machine's key SHALL sign no person's act, and the refusal SHALL name the machine. By an account's ledger no plain SSH key SHALL count.
+
+#### Scenario: A machine's key on a yes
+
+- **WHEN** a yes is signed by a key that this computer's own ledger holds for the machine `deploy`
+- **THEN** it does not count, and the refusal names `deploy`
+
+#### Scenario: A plain key by an account's ledger
+
+- **WHEN** a yes on a drive that an account names is signed by a plain SSH key
+- **THEN** it does not count, saying that the key signs without showing its person present
+
+### Requirement: A computer's own ledger goes on from the one last taken
+
+Rollway SHALL keep in `ledgers/own/` of its data folder, for each drive that counts by the computer's own ledger, the digest of the ledger's first entry, and in `last.json` there the digest, the size and the root of the ledger as it last took it. It SHALL give them to weir's reader at each read, and SHALL keep `last.json` before the drive's digest. Where another process kept more of the ledger during a read, Rollway SHALL ask timber again and judge the answer by what is kept then.
+
+#### Scenario: A ledger that grew
+
+- **WHEN** Rollway took 2 entries of the ledger, and timber then gives those 2 and a third
+- **THEN** the ledger reads, and Rollway keeps the size and the root of the 3
+
+#### Scenario: Two reads at once
+
+- **WHEN** timber gives Rollway 2 entries of the ledger, and before Rollway keeps them another process takes a third, which revokes a key
+- **THEN** Rollway asks timber again, and the key is revoked in what it reads
+
+### Requirement: A computer's own ledger that does not go on is refused
+
+Rollway SHALL refuse a computer's own ledger that begins with another entry than the one it keeps, that has fewer entries, or whose first entries do not give the root that it keeps. Each refusal SHALL say which it is, and change nothing that is kept. Where any of it is kept, timber's answer that there is no ledger SHALL be told as a ledger that is lost, and never as one to make.
+
+#### Scenario: Another ledger in its place
+
+- **WHEN** Rollway took this computer's own ledger, and timber then gives one with another first entry
+- **THEN** the ledger does not read, saying that another ledger stands in its place
+
+#### Scenario: A ledger whose end was cut
+
+- **WHEN** Rollway took 3 entries of the ledger, and timber then gives its first 2
+- **THEN** the ledger does not read, saying that its end was cut, that it has 2 entries and that Rollway took 3
+
+#### Scenario: A ledger with a changed entry
+
+- **WHEN** Rollway took 3 entries of the ledger, and timber then gives 3 of which the second is another
+- **THEN** the ledger does not read, saying that an entry was changed
+
+#### Scenario: A ledger that is lost
+
+- **WHEN** Rollway took this computer's own ledger, and timber then answers that there is none
+- **THEN** the ledger does not read, saying that it is lost, and the refusal does not name `timber init`
+
+### Requirement: A computer's own ledger is refused where how far it was taken is gone
+
+Where a drive's digest is kept in `ledgers/own/` and `last.json` is not, nothing shows that the ledger is whole. The ledger SHALL not read for any drive of the computer, and nothing SHALL be kept anew. The refusal SHALL name the file, and the folder that the person removes to have the ledger taken as it is.
+
+#### Scenario: The file is removed
+
+- **WHEN** Rollway took this computer's own ledger, `last.json` is then removed, and timber gives the ledger without its last entry
+- **THEN** no drive counts by it, and the refusal says that `last.json` is gone
+
+### Requirement: A drive that lost its account does not count by the computer's own ledger
+
+Where Rollway keeps the domain of an account's ledger for a drive that no account names now, the ledger SHALL not read. The refusal SHALL say that the drive's ledger was an account's, and name the file that keeps its domain.
+
+#### Scenario: An account that is gone from the computer
+
+- **WHEN** a drive's acts counted by an account's ledger, the account's files are then gone, and this computer has a ledger of its own
+- **THEN** no act of the drive is judged by the computer's own ledger, and the refusal names the file
+
+### Requirement: A ledger whose head is refused is not read
+
+Where the cloud gives a head of the ledger that the copy's events do not give, or whose signature or origin does not verify, the ledger SHALL not read, and the refusal SHALL say why. The last head that the copy took SHALL not stand in for it.
+
+#### Scenario: A head that another key signed
+
+- **WHEN** the copy of an account's ledger took a head, and the cloud then gives one that is signed by another key than the one it serves
+- **THEN** the ledger does not read, and no act of a member can be judged
+
+### Requirement: A drive keeps the domain of its ledger
+
+Rollway SHALL keep the domain of the ledger of each drive that an account names, the digest of the ledger's first entry, in `ledgers/` of its data folder at the first read of the ledger. A ledger of another domain SHALL not be read for that drive, and the refusal SHALL name both domains and the file that keeps the drive's. Where the domain cannot be kept or read back, the ledger SHALL not read.
+
+#### Scenario: An account of the same name with another ledger
+
+- **WHEN** a drive's ledger was read once, and the drive's account then gives a ledger with another first entry
+- **THEN** the ledger does not read, naming the file that keeps the drive's domain
+
+### Requirement: A kept domain that is empty is told as empty
+
+A file that keeps a drive's domain and holds nothing SHALL be told as empty, and never as another ledger.
+
+#### Scenario: A file with nothing in it
+
+- **WHEN** a drive's acts counted by this computer's own ledger, and the file that keeps the drive's domain is then empty
+- **THEN** the ledger does not read, and the refusal says that the file is empty and not that another ledger stands in its place
+
+### Requirement: Only a head of the store's own tree proves an act
+
+Of a store that syncs, Rollway SHALL take from the ledger only the heads that the store's own object in the cloud wrote. Of any other store it SHALL take only the heads that its own host wrote, and from a computer's own ledger those that a machine's key of that ledger signed. A head SHALL make an act count only where its root is the root of the store's own tree at its size.
+
+#### Scenario: A head that a host wrote for a synced store
+
+- **WHEN** an account's ledger holds a head of a synced store's first 2 events from the store's object, and a head of 40 events that names a host
+- **THEN** Rollway takes the first alone
+
+#### Scenario: A head with another root
+
+- **WHEN** a ledger that revoked a key holds two heads of the store before that, and the second's root is not that of the store's tree at its size
+- **THEN** the key counts for the acts that the first head holds, and for none after them
+
+#### Scenario: A head past the host's copy
+
+- **WHEN** a ledger that revoked a key holds a head of the store before that, of more events than the host's copy holds
+- **THEN** an act by the key past the heads that the copy proves cannot be judged, and is not taken as one past the revocation
+
+### Requirement: Rollway gives timber the head of a store that counts by the computer's own ledger
+
+After a write that added events to the store of a drive that counts by the computer's own ledger, Rollway SHALL give timber the store's newest head where one is due, which timber checks, signs and writes into that ledger (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@2a570aa54b42`). After a write that added none it SHALL give none, and where several wait it SHALL give the newest alone. A drive that an account names SHALL give none to timber.
+
+#### Scenario: Three processes at once
+
+- **WHEN** three processes are to give the head of one store at one moment
+- **THEN** one gives it, one waits and finds it given, and one ends
+
+### Requirement: A signed act and a store's first head are due at once
+
+A head SHALL be due where the ledger holds none of the store, and where the store holds a signed act past the ledger's last one, whichever write added that act. So the next write of any sort makes good a head of a signed act that was not taken.
+
+#### Scenario: A signed act soon after a head
+
+- **WHEN** the ledger holds a head from a moment ago, and a member approves a proposal
+- **THEN** Rollway gives a head that covers the yes at once
+
+#### Scenario: The first write of a store that stood for a year
+
+- **WHEN** a store stood for a year on a computer with no ledger, the person makes the ledger, and a command then writes an event that nobody signs
+- **THEN** Rollway gives one head, which covers every event of the store
+
+#### Scenario: A yes, its head and a revocation
+
+- **WHEN** a member approves a proposal of the drive `local`, timber takes the store's head, and the owner then revokes the key that signed
+- **THEN** the yes counts still
+
+#### Scenario: A yes with no head before the revocation
+
+- **WHEN** a member approves a proposal of the drive `local`, and the owner revokes the key that signed before timber takes a head of the store
+- **THEN** the yes does not count, nor once timber takes one
+
+### Requirement: Events that nobody signed give one head a day at most
+
+A write after which the store holds no signed act past the ledger's last head SHALL give a head only where that one is more than a day old, by the time that the ledger holds of it, or is from after now, as when the clock was set back. Rollway SHALL judge the day at a write alone, by no timer and no serving process, so a store that nobody writes to gives none. Such events since the last head can change with no trace in the ledger.
+
+#### Scenario: A day of writes that nobody signs
+
+- **WHEN** a store with a new head takes a write every four hours that nobody signs, and one more a second after the day ended
+- **THEN** the last write alone gives a head
+
+#### Scenario: The clock is set back by a day
+
+- **WHEN** the clock is set back by a day after a head, and two writes follow that nobody signs
+- **THEN** the first gives a head, and the second does not
+
+### Requirement: No command waits for a head
+
+A process of its own, `rollway give-head`, SHALL give the head, started by the command that wrote, which waits for nothing of it. No write SHALL fail for a head. That process SHALL judge again whether a head is due, once no other gives one. A read SHALL start none.
+
+#### Scenario: A process that ended before it gave the head
+
+- **WHEN** the process that a yes started ends before timber takes the head, and a command then writes an event that nobody signs
+- **THEN** that write starts another, which gives the newest head, and the yes counts for good
+
+### Requirement: A head goes on from the ledger's last
+
+A head SHALL carry the store, the drive, the size and the root, and no signature. Where the ledger holds a head of the store, it SHALL carry the edge of the tree there and each event since. The first head SHALL carry neither, and covers each event before it. Rollway SHALL read the last head from the ledger, and SHALL give none where that one is not of the store's own tree.
+
+#### Scenario: The first head of a store that stood before
+
+- **WHEN** a store holds 1000 events and the ledger holds no head of it, and one more event is written two days after timber took the first head
+- **THEN** the first head is at size 1000 with no event, and the next at size 1001 with one
+
+### Requirement: Each answer of timber to a head has its own end
+
+Rollway SHALL give a head as `store_head` on timber's socket where the process speaks protocol 13 or later, and else to `timber ledger head --json`. A head that is taken SHALL end what was kept of the last one, and so SHALL a computer with no ledger, with nothing told. One that is refused with another last head than it went on from SHALL be given again from that one.
+
+#### Scenario: Another process gave a head meanwhile
+
+- **WHEN** Rollway gives a first head, and timber refuses it and names a head of the store's first 2 events
+- **THEN** Rollway gives the head again with the edge there and each event since
+
+### Requirement: A head that timber did not take is told once
+
+Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where a head in the ledger covers each signed act by then, where nobody signed what no head covers, or where the drive counts by an account's ledger.
+
+#### Scenario: An answer that went astray
+
+- **WHEN** timber writes a head into the ledger, its answer does not reach Rollway, and the person then runs a command in a terminal
+- **THEN** the command says nothing of the head
+
+#### Scenario: A refusal at each of two writes
+
+- **WHEN** timber refuses the heads of two signed acts with the same words, and the person runs a command after each in a terminal
+- **THEN** the first says why, and the second does not
+
+#### Scenario: A timber that knows no such command
+
+- **WHEN** timber's process speaks protocol 12, and its command does not know `ledger head`
+- **THEN** a member's yes stands, and the next command in a terminal says to update timber
+
+### Requirement: An act that is not for good yet says so
+
+Where an act that a member signed counts by the computer's own ledger and no head in the ledger covers it, `rollway show` of its proposal or of a unit that it is about, and `rollway status`, SHALL say in their first lines that it counts and is not for good yet (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation@efe950d61624`), and their JSON SHALL hold `not_for_good` with `why`, the reason that timber gave last, or null. The lines SHALL hold that reason too.
+
+#### Scenario: A yes before its head
+
+- **WHEN** a member approves a proposal of the drive `local`, and runs `rollway show` for it before timber took the head, and again after
+- **THEN** the first says that it is not for good yet, and the second does not
+
+#### Scenario: Events that nobody signed
+
+- **WHEN** no head covers an event that nobody signed, and one covers each signed act
+- **THEN** `rollway status` says nothing of it, and its JSON holds no `not_for_good`
+
+### Requirement: An act in another store than the ledger's says what it waits for
+
+Where the ledger's last head is not of the store's own tree, the lines on an act that is not for good yet SHALL say so and what puts it right, and SHALL NOT say that Rollway gives the head again.
+
+#### Scenario: A yes in a store put back from an earlier backup
+
+- **WHEN** the ledger holds a head of 12 events of the store, the store is put back from a backup of 10, and a member then approves a proposal
+- **THEN** `rollway status` says that the ledger holds a head of another store, and that a later backup puts it right
+
+### Requirement: A key counts for no act from before it was registered
+
+An act that a head of the ledger says the store held before a key was registered SHALL not count by that key, whether or not the head is the store's own tree's.
+
+#### Scenario: A key that is registered after a head
+
+- **WHEN** the ledger holds a head of the store's first 3 events and then registers a key, and the third event is an act by that key
+- **THEN** the act does not count by the key
+
+### Requirement: A store opens whatever its ledger gives
+
+Where the drive's ledger does not read, the store SHALL open, and no act of a member SHALL be judged by it. Once the ledger reads, or registers or revokes a key, the next opening SHALL make the tables again from the store's log.
+
+#### Scenario: A host with no copy of the ledger
+
+- **WHEN** a store of the drive `local` whose log holds a member's signed yes is opened on a computer that has no ledger of its own
+- **THEN** the store opens, the proposal is shown approved, and `not_judged` holds the yes under `act-not-judged`, saying that no account names the drive and naming `timber init --key <file>`
+
+### Requirement: An act that cannot be judged is neither a yes nor none
+
+An act SHALL be one that cannot be judged where the ledger does not read or is not known up to it, and all of it that needs no ledger holds. The tables SHALL hold such an act as its member gave it, where the rules take it, and `not_judged` SHALL hold it under `act-not-judged` with the ledger's own reason. An act that is wrong by itself, or by a ledger that was read, SHALL count for nothing and be passed over.
+
+#### Scenario: A plan built after a yes, by three ledgers
+
+- **WHEN** a store holds a proposal, a member's signed yes to its part, its unit started and merged and its bolt closed, and is read by a ledger that holds the yes's key, by one that does not read, and by one that reads and holds another key alone
+- **THEN** the first gives the proposal approved and the unit merged, the second gives the same with the yes in `not_judged`, and the third gives the proposal waiting and the yes passed over under `act-not-counted`
+
+### Requirement: Nothing is written while the store holds an act that cannot be judged
+
+While the store holds an act that cannot be judged, no command SHALL write an event, ask a key to sign or start a unit. The refusal SHALL name the act, give the ledger's own reason, and say what to do.
+
+#### Scenario: A proposal while a yes cannot be judged
+
+- **WHEN** a store holds a yes that cannot be judged, and an agent proposes
+- **THEN** the command is refused with the ledger's reason, and the store holds no new event
+
+#### Scenario: The ledger reads again
+
+- **WHEN** the ledger of that store then reads and holds the yes's key, and the agent proposes again
+- **THEN** the store takes the proposal
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 
@@ -174,7 +520,7 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 #### Scenario: A proposal's parts and answers read back
 
 - **WHEN** a proposal is made with two parts, member A's and member B's, A's part is sent back with notes and then approved, and B's part is approved
-- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with its notes, signature and time, and the standing's reader gives each part's newest answer
+- **THEN** the tables give the proposal approved, its parts set with each part's owner, intents, bolts and units, and each part's answers in the store's order, each with whether the rules keep it, its notes, signature and time, and the standing's reader gives each part's newest answer
 
 #### Scenario: A bolt left with no owner read back
 
@@ -186,6 +532,24 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 - **WHEN** any sequence of acts is committed to a store in turn, each whether the rules take it or not
 - **THEN** after each event, the plan, the proposals with their parts and answers, and the owners that the tables give equal those that the rules give, judging the same acts in the same order and passing over each act that they refuse
 
+### Requirement: The tables hold what an answered proposal found
+
+The store's tables SHALL hold, for each proposal that an answer ended, what the proposal touches of the plan as that answer found it, and nothing of it while the proposal waits.
+
+#### Scenario: A yes read back
+
+- **WHEN** a proposal that changes a queued unit's words is approved
+- **THEN** the tables give the unit with its new words, and the proposal with the unit's words before
+
+### Requirement: The tables hold each try that merged nothing
+
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
+
+#### Scenario: A try read back
+
+- **WHEN** a started unit's launch ends dropped, and the unit is tried again with words
+- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its place and the retry's words and time
+
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
 Where Rollway's rules refuse an event's act against what the events before it in the store's order left, the store SHALL pass the event over. The tables of the plan and its proposals SHALL stay as they were, and `passed_over` SHALL hold the event's number in the store's order, its name, the rule and its words, the client id of the copy that committed it, the proposal, bolt and unit that it names, and the place, the member and the signature that it gives.
@@ -195,10 +559,34 @@ Where Rollway's rules refuse an event's act against what the events before it in
 - **WHEN** the store's order holds two `v1.ProposalMade` for `boomdrivedev/rollway`, each made at the same head on its own host
 - **THEN** the tables hold the first proposal, waiting, and no row of the second, and `passed_over` holds the second event under `repository-waits`, with the client id of the second host's copy, the second proposal's id and its place
 
+#### Scenario: A yes that does not count
+
+- **WHEN** the store's order holds a yes whose notes changed after its signature, and then the member's own yes
+- **THEN** `passed_over` holds the first under `act-not-counted`, and the tables hold the proposal approved by the second
+
 #### Scenario: What an event passed over names
 
 - **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
-- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, with its proposal, its signature and no place, each with the client id of the copy that committed it
+- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
+
+#### Scenario: A wait on a merge into another open bolt, from an older build
+
+- **WHEN** the store's order holds a `v1.UnitAdded` or a `v1.ProposalMade`, and its yes, whose unit waits for a unit that merged into another bolt, which is then still open, and after them the start and the merge of that unit and an act on another bolt
+- **THEN** the store opens, `passed_over` holds the unit's event under `wait-across-bolts` and each later event that needs it, the tables hold no row of that unit, and the act on the other bolt is taken
+
+### Requirement: The store's tree grows with every event
+
+The store's tree, by whose heads a signed act says how far its member read, SHALL grow with every event of the store's log, one that is no act and one that Rollway reads nowhere among them. An event whose name Rollway's build does not know SHALL stop no opening and no later event. The build's heads SHALL then end at the event before it, and an act that the build makes SHALL name that head as how far its member read.
+
+#### Scenario: An event that Rollway reads nowhere
+
+- **WHEN** the store's order holds a `v5.WorkAttemptStarted` and then a `v1.ProposalMade`
+- **THEN** the tables hold the proposal, waiting, and a yes that reads up to the last of them counts
+
+#### Scenario: An event of a later version
+
+- **WHEN** the store's order holds a proposal and then an event of a version that the build does not know, and a member approves the proposal
+- **THEN** the yes names the head at the event before the unknown one, and it counts
 
 ### Requirement: A command holds the store only while it reads or writes it
 
@@ -216,12 +604,85 @@ Rollway SHALL open a drive's store only to read it or to write one act, and SHAL
 
 ### Requirement: A write waits for its events to reach the cloud
 
-Where the store has a backend, a write SHALL wait for its events to reach the cloud, up to 30 seconds, before it shuts the store. An event not pushed by then SHALL stay on the host's copy, and the write SHALL answer as it would have.
+Where the store has a backend, a write SHALL wait for its events to reach the cloud, up to 30 seconds, before it shuts the store. An event not pushed by then SHALL stay on the host's copy, and the write SHALL say that its events wait. The answer of a command that wrote no signed act SHALL be as it would have been.
 
 #### Scenario: A write while the cloud does not answer
 
 - **WHEN** an act is written to a drive that an account's `host.toml` names with `rollway` among its stores, and the cloud does not answer
 - **THEN** the write takes the act once the wait of 30 seconds ends, and the host's copy holds its event, waiting to be pushed
+
+### Requirement: A command begins from what the cloud holds
+
+Where the store has a backend, each read and each write of a command SHALL first wait, up to 10 seconds, until the host's copy holds every event that the store's object held when the sync connected. A planning run's commands SHALL do the same. A command that only reads SHALL wait less, as the requirements of such a command say. A store with no backend SHALL wait for no pull (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A unit that the cloud started
+
+- **WHEN** the host's copy holds a queued unit, the cloud's broker then writes its `v2.UnitStarted`, and `rollway plan` or `rollway show` of the unit runs
+- **THEN** its first answer gives the unit as started
+
+#### Scenario: A planning run's look
+
+- **WHEN** the host's copy holds a queued unit that names a claim of the brief at another version, the cloud's broker then writes its `v2.UnitStarted`, and `rollway planning walk` runs
+- **THEN** the walk gives the unit as in flight
+
+#### Scenario: A read of a drive with no cloud
+
+- **WHEN** `rollway plan` runs on a drive that no account's `host.toml` attaches
+- **THEN** it answers with no wait for a pull
+
+### Requirement: A command that only reads answers at once without the cloud
+
+`rollway plan`, `rollway show`, `rollway proposals` and `rollway status` only read. On a drive with the cloud, each SHALL first try one connection to the cloud, for up to 1,000 milliseconds. Where there is none, it SHALL answer from the copy as last read with no other wait. The sync SHALL ask the cloud for the newest events while the command reads.
+
+#### Scenario: A read with no network
+
+- **WHEN** no connection to the cloud can be made, and `rollway plan` runs on a drive whose copy caught up before
+- **THEN** it answers from the host's copy with no wait for a pull, and its first line says that the cloud can't be reached and how old the copy is
+
+### Requirement: A command that only reads waits the cloud's usual time
+
+Where a command that only reads has a connection to the cloud, it SHALL wait up to 2,000 milliseconds for the ledger's head, and up to 2,000 milliseconds for the copy to catch up. Where the first gets no answer, it SHALL NOT wait for the second. Where the host never read the one that it waits for, that wait SHALL be up to 10 seconds.
+
+#### Scenario: A read that the cloud answers in its usual time
+
+- **WHEN** the cloud answers the pull of `rollway plan` within 2,000 milliseconds
+- **THEN** the answer holds what the cloud held, and says nothing of a last reading
+
+### Requirement: A command that waits for the cloud says so
+
+Where a wait for the cloud's events, for its ledger's head or for a push lasts longer than 2,000 milliseconds, a command SHALL say on standard error what it waits for, each such thing once. With `--json`, and in a planning run, it SHALL say nothing of it.
+
+#### Scenario: A command that writes says that it waits
+
+- **WHEN** the cloud does not answer, and `rollway propose` runs
+- **THEN** it says after 2,000 milliseconds that it waits for the cloud, and waits on to the end of its bound
+
+### Requirement: A copy that has not caught up answers as last read
+
+Where the host's copy does not catch up in that time, a command other than a planning run's SHALL go on from the copy as it is, SHALL NOT fail for it, and SHALL wait for no other pull. Its answer's first line, or the end of its refusal's words, SHALL say that it is as last read, with when the copy last held all that the cloud held and how long ago that is, or that it never did on this host. The answer's JSON SHALL have `as_last_read`: that moment or null as `since`, and why as `why`.
+
+#### Scenario: A read while the cloud does not answer
+
+- **WHEN** the cloud takes the connection and answers no pull, and `rollway plan` runs on a drive whose copy caught up before
+- **THEN** it answers from the host's copy once the wait ends, its first line gives the moment at which the copy last caught up, and its JSON gives that moment as `as_last_read.since`
+
+### Requirement: A planning run plans only from a copy that caught up
+
+Where the host's copy does not catch up in that time, each command of `rollway planning` SHALL be refused with why, and SHALL commit and write nothing from that copy, since the run acts on what it reads (`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
+
+#### Scenario: A planning run while the cloud does not answer
+
+- **WHEN** the cloud answers no pull, and `rollway planning walk` runs
+- **THEN** it exits 1 saying that the copy of the store has not caught up with its object, and commits nothing
+
+### Requirement: The moment at which a copy caught up is kept
+
+Rollway SHALL keep the moment at which a drive's copy last caught up with the cloud in `read/rollway_<drive>` of its state folder. An answer from a copy that caught up SHALL have no `as_last_read`.
+
+#### Scenario: A read that the cloud answers
+
+- **WHEN** the cloud answers the pull of `rollway plan`
+- **THEN** `read/rollway_<drive>` of the state folder holds the moment, and the answer's JSON has no `as_last_read`
 
 ### Requirement: A drive's store opens in the folder that holds it
 
@@ -265,16 +726,35 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a whole answer, and which as a part's answer
 - **THEN** the one are `v1.ProposalAnswered` and `v5.ProposalAnswered`, and the other `v5.PartAnswered` and `v5.ProposalPartAnswered`, the events that a proposal's sheet selects
 
+### Requirement: The tables keep each wait of a unit as its event names it
+
+The store's tables SHALL hold each wait of a unit, of the plan and of a proposal, by its place in the unit's list, so a unit that names one unit twice among its waits SHALL have the same hash read from the tables as read from the log.
+
+#### Scenario: A wait named twice
+
+- **WHEN** a proposal's unit names one unit twice among its waits, and a member approves the proposal, sends it back or drops it
+- **THEN** the answer counts, and the tables and the log give the unit both waits
+
 ### Requirement: The tables hold the position and when each unit entered the plan
 
-The store's tables SHALL hold the greatest `seq` of the unit runs in the store, those that the rules passed over among them, and 0 where no run carries one. They SHALL hold when each unit entered the plan: the time of the `v1.UnitAdded` that added it, or of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where none of them carries one. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
 
 #### Scenario: The greatest number of a run
 
-- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order, some of which the rules pass over
+- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order
 - **THEN** the position is 0 after the runs of version 1, 20 after the next run, and 131 at the end
+
+#### Scenario: A run that the rules passed over
+
+- **WHEN** the store holds a merge of a unit that the plan does not hold, with `seq` 9007199254740991
+- **THEN** the rules pass it over, and the position stays as it was
+
+#### Scenario: The end of a bolt's launch
+
+- **WHEN** the store takes the end of the launch of a bolt that the plan holds, with `seq` 9007199254740991
+- **THEN** the position stays as it was
 
 #### Scenario: When each unit entered
 
-- **WHEN** a proposal is approved and answered again later, a member adds a unit, and another proposal is approved in two parts
-- **THEN** the first proposal's unit entered at the first answer, the added unit at its adding, and the units of both parts at the last part's answer
+- **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
+- **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer
