@@ -222,7 +222,7 @@ fn drawn(
     if let Some(now) = now {
         let heading = match now.change {
             What::Held => "on hold",
-            What::Waits => "waits for you",
+            What::Waits => now.needs(),
             _ => "its place",
         };
         let mut lines = under(&now.answer().text, "  ");

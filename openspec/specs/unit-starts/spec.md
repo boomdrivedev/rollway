@@ -68,7 +68,7 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 #### Scenario: A start beside a unit from before
 
 - **WHEN** nothing runs the plan, which holds one approved unit that never started, and a person starts a unit with no bolt
-- **THEN** the words told are `Your yes also starts 1 unit that you approved before:` with its title, then the line of the unit, then `Goes to main by itself once its checks pass.`
+- **THEN** the words told are `This also starts 1 unit that you approved before:` with its title, then the line of the unit, then `Goes to main by itself once its checks pass.`
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 

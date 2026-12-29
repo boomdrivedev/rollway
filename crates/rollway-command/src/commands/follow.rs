@@ -396,6 +396,14 @@ impl Change {
         }
     }
 
+    /// What one that waits needs, as exactly as its command says it.
+    pub(super) fn needs(&self) -> &'static str {
+        match &self.command {
+            Some(command) if command.contains(YOUR_ANSWER) => "needs an answer",
+            _ => "needs you",
+        }
+    }
+
     /// The commands that answer it, as the end of its line.
     fn answered_by(&self) -> String {
         match (&self.command, &self.drop_command) {
@@ -1146,6 +1154,9 @@ fn holds(unit: &Followed, waiting: &Waiting, held: Held) -> Change {
     }
 }
 
+/// The place of a person's own words in a command that answers a question.
+const YOUR_ANSWER: &str = "<your answer>";
+
 /// The command that makes the move that `waiting` names.
 fn moves(unit: &Followed, waiting: &Waiting) -> String {
     let stage = waiting.stage.as_deref().unwrap_or_default();
@@ -1153,11 +1164,11 @@ fn moves(unit: &Followed, waiting: &Waiting) -> String {
         ("retry", _) if stage.is_empty() => unit.flume("retry", "--submission"),
         ("retry", "answer") => unit.flume(
             "retry",
-            &format!("--stage {stage} --words \"<your answer>\""),
+            &format!("--stage {stage} --words \"{YOUR_ANSWER}\""),
         ),
         ("retry", _) => unit.flume("retry", &format!("--stage {stage}")),
         ("done", _) => unit.flume("done", ""),
-        ("decide", _) => unit.flume("answer", &format!("{stage} \"<your answer>\"")),
+        ("decide", _) => unit.flume("answer", &format!("{stage} \"{YOUR_ANSWER}\"")),
         // A dialog is answered in the agent's own terminal, which the
         // status names.
         _ => unit.flume("status", ""),
@@ -1224,7 +1235,7 @@ pub async fn follow_for(
         }
         if own.as_ref().is_some_and(|yes| folder.is_reading(yes)) {
             return Ok(Answer {
-                text: "another run has read the yes, and does its work\n".to_owned(),
+                text: "another run has read the approval, and does its work\n".to_owned(),
                 json: json!({"done": false, "next": [next_command(host, FOLLOW)]}),
             });
         }
@@ -1929,7 +1940,7 @@ fn done(next: Option<String>) -> Answer {
             json: json!({"done": true}),
         },
         Some(next) => Answer {
-            text: format!("{done}, and a proposal waits for your answer: {next}\n"),
+            text: format!("{done}, and a proposal needs approval: {next}\n"),
             json: json!({"done": true, "next": [next]}),
         },
     }

@@ -128,7 +128,7 @@ fn wrote(standing: &Standing, notes: &[&Note], left_out: usize) -> String {
             .proposal(&note.proposal)
             .is_some_and(|plan| plan.state == ProposalState::SentBack);
         let when = match note.answer {
-            Answer::Approved => "with their yes",
+            Answer::Approved => "as they approved it",
             Answer::SentBack | Answer::Dropped if is_earlier => "as they sent back an earlier plan",
             Answer::SentBack | Answer::Dropped => "as they sent this plan back",
         };

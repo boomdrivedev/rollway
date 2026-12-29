@@ -47,7 +47,7 @@ fn why(acts: &[PassedOver]) -> &str {
 pub fn refusal(acts: &[PassedOver]) -> Option<String> {
     let (named, why) = (!acts.is_empty()).then(|| (named(acts), why(acts)))?;
     Some(format!(
-        "{named} cannot be judged, so it is neither a yes nor none, and nothing is written and nothing starts: {why}. {TO_DO}; `rollway plan` shows the plan meanwhile"
+        "{named} cannot be judged, so it neither counts nor is passed over, and nothing is written and nothing starts: {why}. {TO_DO}; `rollway plan` shows the plan meanwhile"
     ))
 }
 

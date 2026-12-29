@@ -550,7 +550,7 @@ pub fn judge_checked(
         )),
         Some(Err(why @ Uncounted::NotJudged { .. })) => Err(Refusal::new(
             Rule::ActNotJudged,
-            format!("the act cannot be judged, so it is neither a yes nor none: {why}"),
+            format!("the act cannot be judged, so it neither counts nor is passed over: {why}"),
         )),
         Some(Ok(())) | None => judge_at(standing, act, number),
     }

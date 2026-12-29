@@ -214,7 +214,7 @@ impl Written {
             tokio::time::sleep(PROVES_EVERY).await;
         }
         self.answer.text = std::mem::take(&mut self.unread);
-        starts_nothing(&mut self.answer.json, "no run has read the yes yet");
+        starts_nothing(&mut self.answer.json, "no run has read the approval yet");
         // A run at work can still be seen, and reads the yes at a later look.
         self.run = self.run.filter(|_| folder.is_held());
         Ok(self)
@@ -757,7 +757,7 @@ mod tests {
             assert!(start.elapsed() >= BEGINS_WITHIN);
             assert_eq!(answer.text, unread("Start"));
             assert_eq!(answer.json["starts"], 0);
-            assert_eq!(answer.json["not_begun"], "no run has read the yes yet");
+            assert_eq!(answer.json["not_begun"], "no run has read the approval yet");
 
             // A read of another store is none of this yes, whatever its number.
             let mut run = Run::of(&host, 9).await;

@@ -85,7 +85,7 @@ impl Answering {
     /// What a member calls the answer.
     fn named(self) -> &'static str {
         match self {
-            Answering::Approve => "yes",
+            Answering::Approve => "approval",
             Answering::SendBack => "send back",
             Answering::Drop => "drop",
         }
@@ -486,8 +486,8 @@ pub async fn answer(
                 }
             }
         };
-        line = format!("Yes, signed at {time}. {words}\n");
-        unread = format!("Yes, signed at {time}. {}\n", watch::UNREAD);
+        line = format!("Approved, signed at {time}. {words}\n");
+        unread = format!("Approved, signed at {time}. {}\n", watch::UNREAD);
         text.push_str(&line);
     } else {
         text.push_str(&format!(
@@ -727,7 +727,7 @@ mod tests {
             );
             assert_eq!(
                 answer.text,
-                "Yes, signed at 3:51 PM. 2 units start now.\nSee it: rollway run --follow\n"
+                "Approved, signed at 3:51 PM. 2 units start now.\nSee it: rollway run --follow\n"
             );
             assert_eq!(answer.json["starts"], 2);
             assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
@@ -808,7 +808,7 @@ mod tests {
                 let see = format!("{does} it: rollway run --follow\n");
                 assert_eq!(
                     answer.text,
-                    format!("Yes, signed at 3:51 PM. {words}\n{see}")
+                    format!("Approved, signed at 3:51 PM. {words}\n{see}")
                 );
                 assert_eq!(begun, [2]);
                 assert_eq!(answer.json["starts"], if fails { 0 } else { count });
@@ -830,7 +830,7 @@ mod tests {
     #[test]
     fn a_yes_names_the_earlier_units_that_it_starts() {
         for (own, runs, asked, words) in [
-            (3, "nothing", "Your yes also starts 2 units that you approved before: Mend the gate, sweep up.\nBuild these 3 units?\n", "5 units start now, 2 of them from before."),
+            (3, "nothing", "This also starts 2 units that you approved before: Mend the gate, sweep up.\nBuild these 3 units?\n", "5 units start now, 2 of them from before."),
             (1, "run", "Build this unit?\n", "1 unit starts now."),
             (1, "cloud", "Build this unit?\n", "The cloud starts 1 unit."),
         ] {
@@ -859,7 +859,7 @@ mod tests {
                 let answer = answer.unwrap();
                 let told = keys.told();
                 assert!(told.starts_with(asked), "{told}");
-                let line = format!("Yes, signed at 9:00 AM UTC. {words}\n");
+                let line = format!("Approved, signed at 9:00 AM UTC. {words}\n");
                 assert!(answer.text.starts_with(&line), "{}", answer.text);
                 let earlier = answer.json["from_before"].as_array().unwrap().len();
                 assert_eq!(earlier, if runs == "nothing" { 2 } else { 0 });
@@ -886,7 +886,7 @@ mod tests {
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(
                 answer.unwrap().text,
-                "Yes, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"
+                "Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"
             );
             assert_eq!(begun.take(), [5]);
         });
@@ -970,7 +970,7 @@ mod tests {
             let answer = written.returned();
             assert_eq!(
                 answer.text,
-                "Yes, signed at 9:00 AM UTC. The cloud starts 1 unit.\n"
+                "Approved, signed at 9:00 AM UTC. The cloud starts 1 unit.\n"
             );
             assert_eq!(answer.json["starts"], 1);
             assert_eq!(answer.json["next"], Value::Null);

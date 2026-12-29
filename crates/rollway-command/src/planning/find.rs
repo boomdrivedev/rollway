@@ -359,7 +359,7 @@ pub fn held(due: &[Due], packets: &Questions) -> Vec<Held> {
                 ("has started", Until::AStartedUnitHasEnded)
             } else {
                 (
-                    "is in a repository whose proposal waits for a yes",
+                    "is in a repository whose proposal needs approval",
                     Until::AWaitingProposalHasEnded,
                 )
             };

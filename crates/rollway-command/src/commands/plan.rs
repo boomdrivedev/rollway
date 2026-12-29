@@ -1315,7 +1315,7 @@ mod tests {
             assert_eq!(shown.json["unit"]["hold"], units[0]["hold"]);
 
             let shown = show(&mut host, Some("sweep"), false).await.unwrap();
-            let lines = "\nwaits for you\n  waits     sweep  at code  Which color?: flume retry";
+            let lines = "\nneeds an answer\n  waits     sweep  at code  Which color?: flume retry";
             assert!(shown.text.contains(lines), "{}", shown.text);
             assert_eq!(shown.json["unit"]["hold"], Value::Null);
         });

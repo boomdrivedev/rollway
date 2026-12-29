@@ -1,6 +1,6 @@
 ---
 name: using-rollway
-description: Read a drive's plan and its proposals with Rollway, propose bolts and units from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that wait on a member, when it proposes bolts or units, when a member asks for work in a repository, or when it sets a bolt's policy.
+description: Read a drive's plan and its proposals with Rollway, propose bolts and units from a draft that names each by its name, set a bolt's promotion policy with your place, and ask for the work that a member asks for, and know which acts are a member's. Use before any `rollway` command, when a session reads a drive's plan or the proposals that need approval, when it proposes bolts or units, when a member asks for work in a repository, or when it sets a bolt's policy.
 ---
 
 # Using Rollway
@@ -32,7 +32,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | To read | Run |
 |---|---|
 | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and its units with no bolt | `rollway plan` |
-| The proposals that wait on a member, each with its parts, each with its owner and its state | `rollway proposals` |
+| The proposals that need approval, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal: what it asks of a member, the intents that it is for, and its units | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
@@ -151,7 +151,7 @@ rollway propose --place <place id> draft.json
 hexadecimal digits. Rollway answers the new proposal's id and its
 sheet.
 
-A repository is in at most one proposal that waits on a member. Rollway
+A repository is in at most one proposal that needs approval. Rollway
 refuses a draft that names a repository of a waiting proposal, under
 the rule `repository-waits`. A planning run joins new work for that
 repository to the waiting proposal, marked as added, and the member's
@@ -307,7 +307,7 @@ Claims: `rollways-rules-judge-each-act-against-the-plan-as-it-stands`,
 `every-tool-prints-an-error-in-one-json-form`.
 
 A line that begins `Not judged:` means that Rollway cannot read whose key
-signed an act, so it knows neither a yes nor none. The plan is shown as
+signed an act, so the act neither counts nor is passed over. The plan is shown as
 the member gave it, and each write is refused with why and what to do.
 Do that, or tell the person. Never propose the work again.
 
@@ -316,7 +316,7 @@ Do that, or tell the person. Never propose the work again.
 `rollway approve`, `rollway send-back` and `rollway drop` answer one
 part of a waiting proposal. A proposal has one part for each owner of
 the intents that its work comes from, and the plan changes once every
-part has a yes. Each command takes the proposal by its id or a prefix
+part is approved. Each command takes the proposal by its id or a prefix
 of it, or with none the one that waits, `--part <member>` for the part of that owner, or `--part none`
 for the part of no owner, where the proposal has several parts,
 `--notes` for the answer's notes, and `--key` for the member's key
@@ -350,7 +350,7 @@ An agent never runs `rollway approve`, `rollway send-back` or
 `rollway drop`. When a proposal waits, tell the
 member its id, its parts' owners, and that `rollway show <id>` gives
 its sheet. When a
-manual bolt waits for an approval, tell the member the bolt's name and
+manual bolt needs approval, tell the member the bolt's name and
 its head, and that `rollway plan` gives the head that is approved.
 
 Claims:
@@ -384,23 +384,23 @@ with no bolt from its repository's default branch.
 places. Without it, flume finds one, and else the launch names
 `rollway`.
 
-A member's yes starts the work. The `rollway approve` that approves a
+A member's approval starts the work. The `rollway approve` that approves a
 proposal, `rollway approve --bolt` and a person's `rollway start` start the
 drive's run in the background, which makes passes until nothing of the plan is left to run and
 each bolt is on its repository's branch. Two commands take an ask to main:
 `rollway ask` and `rollway approve`. So you need no `rollway run --follow`
-in the background after a yes. A run at work takes up a later yes by itself.
+in the background after an approval. A run at work takes up a later one by itself.
 
 In a terminal the approval stays open as a window: it prints each change of
 a unit on a line until the run ends. Ctrl-C ends the window alone, and the
 work goes on. With `--json`, or with no terminal, the approval returns once
-a run has read the yes, or after 30 seconds: `starts` counts the units that
-start now, `from_before` names those of them that an earlier yes approved,
-`not_begun` says why nothing started or that no run has read the yes yet,
+a run has read the approval, or after 30 seconds: `starts` counts the units that
+start now, `from_before` names those of them that were approved earlier,
+`not_begun` says why nothing started or that no run has read the approval yet,
 and `next` names the command that shows the work or starts it.
 
 `rollway run --follow` shows the run again, with `--json` as one object on a
-line. It says what waits for a person with the command that answers it.
+line. It says what needs a person with the command that answers it.
 While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.

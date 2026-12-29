@@ -167,7 +167,7 @@ The sheet's JSON SHALL give as `bolt_changes` and `unit_changes` what the rules'
 
 ### Requirement: A sheet says what goes to main by itself
 
-A sheet SHALL say of a bolt whose policy is `manual` that it waits for the person's send. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
+A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of each other bolt that is not held, and of each unit with no bolt that the proposal does not drop, it SHALL say that it goes to main by itself once its checks pass.
 
 #### Scenario: A new bolt and a unit with no bolt
 
@@ -177,7 +177,7 @@ A sheet SHALL say of a bolt whose policy is `manual` that it waits for the perso
 #### Scenario: A manual bolt
 
 - **WHEN** a proposal is shown that adds a unit to an open bolt whose policy is `manual`
-- **THEN** the sheet says under the bolt that it waits for the person's send, and not that it goes to main by itself
+- **THEN** the sheet says under the bolt that it needs approval, and not that it goes to main by itself
 
 ### Requirement: A sheet shows what changed in a unit's words
 
