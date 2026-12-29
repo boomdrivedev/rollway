@@ -84,6 +84,11 @@ weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "a0c35e905
 # its member had read (each-stores-log-is-proved-by-a-hash-tree). It needs
 # no other crate of weir.
 weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "a0c35e905f68204ee019336e1aa685d06b20773c" }
+# How the command line prints for a person: the family's marks, weights and
+# width, its plain form for a script and the live line. rollway-command alone
+# takes it, so an edit of what is printed runs no check of the rules or of the
+# brief.
+weir-terminal = { git = "https://github.com/boomdrivedev/weir", rev = "a0c35e905f68204ee019336e1aa685d06b20773c" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that
@@ -122,9 +127,8 @@ base64 = "0.22"
 # The moment of a launch and of a unit's entry, read from RFC 3339; the
 # command line adds the writing of one, and the host's clock.
 time = { version = "0.3", features = ["parsing"] }
-# The session of its own that a run in the background takes, and the width
-# of the terminal that shows a proposal's sheet.
-rustix = { version = "1", features = ["process", "termios"] }
+# The session of its own that a run in the background takes.
+rustix = { version = "1", features = ["process"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 

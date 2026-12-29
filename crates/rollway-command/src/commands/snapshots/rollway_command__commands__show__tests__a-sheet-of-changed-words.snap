@@ -3,78 +3,76 @@ source: crates/rollway-command/src/commands/show.rs
 expression: sheets
 ---
 == full: false
-Change your plan like this?
-why: it was asked for, the move of the drive from crew
+ Change your plan like this?
+ because you asked
 
-boomdrivedev/rollway
-  ~ late            chore, 1 point   changed
-      One. Two. Four.
-      The change is further on in its words.
-      changed: its words are new
-      Goes to main by itself once its checks pass.
-  ~ A title         chore, 1 point   changed
-      was: One
-           and more. Two.
-      now: One
-           and less! 2.5 is two.
-      changed: its words are new
-      Goes to main by itself once its checks pass.
-  ~ The new title   chore, 1 point   changed
-      was: The old title
-      now: The new title
-      changed: its words are new
-      Goes to main by itself once its checks pass.
+ rollway
+ 1  late                                                                                changed
+    One. Two. Four.
+    Its words are new too. "rollway show --full" shows both.
+    Goes to main by itself when it has passed its checks.
 
-The agents get more words than are shown here. To read them all:
-  rollway show 000000000000000000000000000000a2 --full
+ 2  A title                                                                             changed
+    One
+    and less! 2.5 is two...
+    Its words are new too. "rollway show --full" shows both.
+    Goes to main by itself when it has passed its checks.
 
-000000000000000000000000000000a2
+ 3  The new title                                                                       changed
+    One.
+    Its words are new too. "rollway show --full" shows both.
+    Goes to main by itself when it has passed its checks.
 
-approve it with your key: rollway approve
+ waits for you  Approve it with your key: rollway approve
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop
 
 == full: true
-Change your plan like this?
-made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
-why: it was asked for, the move of the drive from crew
+ Change your plan like this?
+ made by place 0af7651916cd43dd8448eb211c80319c, after 7 events
+ why: it was asked for, the move of the drive from crew
 
-boomdrivedev/rollway
-  ~ late            chore, 1 point   changed
-      unit: late, 000000000000000000000000000000c1
-      was: late
+ rollway
+ 1  late                                                                                changed
+    unit: late, 000000000000000000000000000000c1, chore, 1 point
+    was: late
 
-           One. Two. Three.
-      now: late
+    One. Two. Three.
+    now: late
 
-           One. Two. Four.
-      changed: its words are new
-      Goes to main by itself once its checks pass.
-  ~ A title         chore, 1 point   changed
-      unit: second, 000000000000000000000000000000c2
-      was: A title
+    One. Two. Four.
+    changed: its words are new
+    Goes to main by itself when it has passed its checks.
 
-           One
-           and more. Two.
+ 2  A title                                                                             changed
+    unit: second, 000000000000000000000000000000c2, chore, 1 point
+    was: A title
 
-           Three.
-      now: A title
+    One
+    and more. Two.
 
-           One
-           and less! 2.5 is two.
+    Three.
+    now: A title
 
-           Three.
-      changed: its words are new
-      Goes to main by itself once its checks pass.
-  ~ The new title   chore, 1 point   changed
-      unit: titled, 000000000000000000000000000000c3
-      was: The old title
+    One
+    and less! 2.5 is two.
 
-           One.
-      now: The new title
+    Three.
+    changed: its words are new
+    Goes to main by itself when it has passed its checks.
 
-           One.
-      changed: its words are new
-      Goes to main by itself once its checks pass.
+ 3  The new title                                                                       changed
+    unit: titled, 000000000000000000000000000000c3, chore, 1 point
+    was: The old title
 
-000000000000000000000000000000a2
+    One.
+    now: The new title
 
-approve it with your key: rollway approve
+    One.
+    changed: its words are new
+    Goes to main by itself when it has passed its checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Not like this: rollway send-back, or rollway drop
+
+ 000000000000000000000000000000a2

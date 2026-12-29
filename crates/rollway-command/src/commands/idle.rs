@@ -1,8 +1,9 @@
 //! What each command that reads the drive says first where approved work is
 //! left and nothing runs it, as after a restart of the computer or the
 //! death of the drive's run ([`crate::background`]): since when nothing
-//! runs, how much waits for a run, and the command that starts one. The
-//! plan and the list of the proposals give the same as JSON.
+//! runs, how much waits for a run, and the command that starts one. The plan
+//! gives it as the first of what waits for the person, and the plan and the
+//! list of the proposals give the same as JSON.
 //!
 //! A run that dies says nothing, so the moment is the last at which its
 //! lock was seen in use.
@@ -10,8 +11,10 @@
 use rollway_rules::{turns, Bolt, Policy, Standing, UnitState};
 use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
+use weir_terminal::{Weight, Words};
 
 use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
+use crate::pages;
 
 /// Whether a run is at work on the drive, and the approved work that waits
 /// for one.
@@ -72,9 +75,9 @@ impl Idle {
         !self.at_work && self.with_turn + self.started + self.merges > 0
     }
 
-    /// That nothing runs and what waits for a run, or none where a run is
-    /// at work or no approved work is left.
-    fn words(&self, host: &Host) -> Option<String> {
+    /// That nothing runs and what waits for a run, with no full stop, or none
+    /// where a run is at work or no approved work is left.
+    pub(super) fn words(&self, host: &Host) -> Option<String> {
         if !self.is_left() {
             return None;
         }
@@ -96,7 +99,7 @@ impl Idle {
             "wait"
         };
         Some(format!(
-            "Nothing runs on this drive{}, and {} {wait} for it.",
+            "Nothing runs on this drive{}, and {} {wait} for it",
             since.unwrap_or_default(),
             left.join(" and ")
         ))
@@ -107,14 +110,16 @@ impl Idle {
     pub(super) fn tell(&self, host: &Host) {
         if let Some(words) = self.words(host) {
             let next = next_command(host, FOLLOW);
-            (host.warn)(&format!("{words} Start it: {next}"));
+            let start = pages::command(&format!("{words}. Start it: "), &next);
+            (host.warn)(&pages::one(start.label_weight(Weight::Bold)));
         }
     }
 
     /// The same, of a command that now runs the work itself.
     pub(super) fn tell_that_it_goes_on(&self, host: &Host) {
         if let Some(words) = self.words(host) {
-            (host.warn)(&format!("{words} This goes on with it."));
+            let words = format!("{words}. This goes on with it.");
+            (host.warn)(&pages::one(Words::new(Weight::Bold, words)));
         }
     }
 
@@ -147,9 +152,45 @@ fn when(at: OffsetDateTime, now: OffsetDateTime, offset: Option<UtcOffset>) -> S
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use time::format_description::well_known::Rfc3339;
+    use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::support::{self, id, no_bolt};
+
+    /// The line begins with `Nothing` in each look: bold with its command
+    /// where the look has color, and with no code where it has none.
+    #[test]
+    fn the_line_that_nothing_runs_has_no_color() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "sweep")];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let told = Rc::new(RefCell::new(Vec::new()));
+            let kept = Rc::clone(&told);
+            host.warn = Box::new(move |page| kept.borrow_mut().push(page.clone()));
+            let idle = Idle::read(&host).await.unwrap().unwrap();
+            idle.tell(&host);
+            idle.tell_that_it_goes_on(&host);
+            let told = told.take();
+            let words = "Nothing runs on this drive, and 2 units wait for it.";
+            let start = "rollway run --follow";
+            assert_eq!(
+                support::tagged(&told[..1], 96),
+                format!(" <bold>{words} Start it: </><cyan>{start}</>\n")
+            );
+            assert_eq!(
+                support::tagged(&told[1..], 96),
+                format!(" <bold>{words} This goes on with it.</>\n")
+            );
+            let plain = support::plain(&told);
+            assert!(plain.starts_with(" Nothing runs"), "{plain}");
+            assert!(!plain.contains('\u{1b}'), "{plain:?}");
+        });
+    }
 
     #[test]
     fn a_time_of_today_and_of_another_day() {

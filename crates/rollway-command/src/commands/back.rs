@@ -20,6 +20,7 @@ use rollway_rules::act::{Work, WorkType};
 use rollway_rules::signed::made;
 use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit};
 use serde_json::{json, Value};
+use weir_terminal::{Weight, Words};
 
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
@@ -32,6 +33,7 @@ use super::{
 use crate::draft::is_id;
 use crate::events::{v1, Event};
 use crate::ledger;
+use crate::pages;
 use crate::sign::{self, PublicKey};
 use crate::store::drive_store::Reached;
 
@@ -181,10 +183,7 @@ pub async fn retry(
     let event = Event::write(v1::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
-    let answer = Answer {
-        text: format!("{name} is tried again.\n"),
-        json: args,
-    };
+    let answer = Answer::new(pages::plain(&format!("{name} is tried again.")), args);
     Ok(goes_on(host, answer).await)
 }
 
@@ -274,9 +273,18 @@ pub async fn drop(
             bolt.name
         )
     });
-    let words = format!("This drops {named}; {with}.{last} Your key signs it now.\n");
+    let words = format!("This drops {named}; {with}.{last} Your key signs it now.");
+    let told = [pages::plain(&words)];
     let removal = (v1::WorkRemoved::NAME, args);
-    let event = signing::signed(signer.as_ref(), &head, &[], removal, &words, "the drop")?;
+    let event = signing::signed(
+        host,
+        signer.as_ref(),
+        &head,
+        &[],
+        removal,
+        &told,
+        "the drop",
+    )?;
     let whole = bolt.as_ref().filter(|_| work.kind == WorkType::Bolt);
     let (reached, taken) = match whole {
         Some(bolt) => bolt_removed(host, bolt, &event, signer.public_key()).await?,
@@ -292,9 +300,12 @@ pub async fn drop(
         let next = next_command(host, STATUS);
         return Ok(Written::alone(waits_for_cloud(&act, next, args)));
     }
-    let mut text = format!("Dropped, signed at {time}: {named}; {with}.{last}\n");
+    let mut page = pages::plain(&format!(
+        "Dropped, signed at {time}: {named}; {with}.{last}"
+    ));
     if let Some(taken) = taken {
-        text.push_str(&format!("Of its merge: {}.\n", taken.words()));
+        let merge = format!("Of its merge: {}.", taken.words());
+        page.push(Words::new(Weight::Plain, merge));
         args["merge"] = taken.json();
     }
     let is_over = |bolt: &&Bolt| {
@@ -304,11 +315,14 @@ pub async fn drop(
     if let Some(bolt) = bolt.as_ref().filter(is_over) {
         // Its place is flume's, and holds what no plan asks for any more.
         if let Some(command) = bolts::dropped(host, bolt) {
-            text.push_str(&format!("Its place still stands; give it up: {command}\n"));
+            page.push(pages::command(
+                "Its place still stands; give it up: ",
+                &command,
+            ));
             args["give_up"] = json!(command);
         }
     }
-    Ok(goes_on(host, Answer { text, json: args }).await)
+    Ok(goes_on(host, Answer::new(page, args)).await)
 }
 
 /// Writes `event`, the drop of `bolt` that `key` signed, once the ask for the
@@ -450,7 +464,7 @@ mod tests {
     };
     use crate::commands::run;
     use crate::commands::status::status;
-    use crate::commands::support::{self, approved, id, logged, made_bolt, unit, PLACE};
+    use crate::commands::support::{self, approved, flat, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
     use crate::ledger::given::member_of;
     use crate::sign::soft::{Made, SoftKeys};
@@ -488,9 +502,9 @@ mod tests {
         let (mut screen, told) = screen(pending());
         let outcome: Outcome = follow(host, None, &mut screen).await;
         let told = told.lock().unwrap();
-        let said = told.iter().map(|each| each.text.clone()).collect();
+        let said = support::records(&told);
         let outcome = match outcome {
-            Ok(answer) => Ok(answer.text),
+            Ok(answer) => Ok(answer.text()),
             Err(Refused::Words(words)) => Err(words),
             Err(refused) => panic!("{refused:?}"),
         };
@@ -508,7 +522,11 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, key) = three_units(&kit).await;
             let (said, outcome) = followed(&mut host).await;
-            assert!(said.ends_with(&format!("came back {BACK}\n")), "{said}");
+            let said = flat(&said);
+            assert!(
+                said.ends_with(&flat(&format!("came back {BACK}"))),
+                "{said}"
+            );
             let words = outcome.unwrap_err();
             let left = BACK.replacen("  ", ": ", 1);
             let left = format!("only a person can take the plan further, and this is left:\n  {left}\n  third: it waits for second\n");
@@ -516,23 +534,23 @@ mod tests {
             assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
 
             let shown = status(&mut host).await.unwrap();
-            let expected = format!("came back {BACK}\nqueued    third  waits for second\n");
-            assert_eq!(shown.text, expected);
+            let expected = format!("came back {BACK} queued third waits for second");
+            assert_eq!(shown.text(), flat(&expected));
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 
             let dropped = drop(&mut host, Named::Unit("second"), None, Some(&key)).await;
             let answer = dropped.unwrap().returned();
             assert!(
                 answer
-                    .text
+                    .text()
                     .contains("these wait for it and go with it: third"),
                 "{}",
-                answer.text
+                answer.text()
             );
             let steps = [queued("3", json!("under_test")), Step::Lands(B)];
             world.goes("bolt--the-bolt", &steps);
             let (said, outcome) = followed(&mut host).await;
-            assert!(said.contains("landed    bolt/the-bolt"), "{said}");
+            assert!(said.contains("landed The goal of the-bolt"), "{said}");
             assert!(outcome.unwrap().starts_with("done: "));
             assert_eq!(world.calls("retry").len(), 1);
             let (standing, passed) = host.store.read().await.unwrap();
@@ -668,12 +686,12 @@ mod tests {
             support::write(&host, "v1.WorkAttemptFinished", refused_bolt()).await;
             let shown = status(&mut host).await.unwrap();
             for part in [
-                "came back bolt/the-bolt  its launch was refused: The policy names no checks.; try it again: rollway retry --bolt the-bolt --repository ",
+                "came back bolt/the-bolt its launch was refused: The policy names no checks.; try it again: rollway retry --bolt the-bolt --repository ",
                 "or drop it: rollway drop --bolt the-bolt --repository ",
-                "queued    first  waits for bolt/the-bolt\n",
-                "queued    second  waits for bolt/the-bolt, first\n",
+                "queued first waits for bolt/the-bolt queued",
+                "queued second waits for bolt/the-bolt, first",
             ] {
-                assert!(shown.text.contains(part), "{part}: {}", shown.text);
+                assert!(shown.text().contains(part), "{part}: {}", shown.text());
             }
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 
@@ -752,9 +770,9 @@ mod tests {
                 }
                 let answer = dropped(&kit, &mut host).await.unwrap();
                 assert!(
-                    answer.text.contains("taken back in time"),
+                    answer.text().contains("taken back in time"),
                     "{}",
-                    answer.text
+                    answer.text()
                 );
                 assert_eq!(answer.json["merge"]["taken_back"], true);
                 assert_eq!(state(&host).await, BoltState::Dropped);
@@ -943,7 +961,8 @@ mod tests {
             };
             let signer = crate::sign::Keys::signer(&keys, &settings).unwrap();
             let removal = (v1::WorkRemoved::NAME, args);
-            let event = signing::signed(signer.as_ref(), &head, &[], removal, "", "the drop");
+            let event =
+                signing::signed(&host, signer.as_ref(), &head, &[], removal, &[], "the drop");
             let event = event.unwrap();
 
             joined(&host).await;
@@ -990,7 +1009,11 @@ mod tests {
             let (mut host, world) = under_test(&kit, false).await;
             assert_eq!(world.calls("retry").len(), 1);
             let answer = dropped(&kit, &mut host).await.unwrap();
-            assert!(answer.text.contains("it can still land"), "{}", answer.text);
+            assert!(
+                answer.text().contains("it can still land"),
+                "{}",
+                answer.text()
+            );
             assert_eq!(answer.json["merge"]["taken_back"], false);
             assert_eq!(world.calls("merge").len(), 0);
             assert_eq!(state(&host).await, BoltState::Dropped);
@@ -1007,7 +1030,7 @@ mod tests {
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
             let answer = dropped.unwrap().returned();
             for part in ["second, third", "flume drop bolt--the-bolt"] {
-                assert!(answer.text.contains(part), "{part}: {}", answer.text);
+                assert!(answer.text().contains(part), "{part}: {}", answer.text());
             }
             let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
             assert_eq!(answer.json["launch"], launch);

@@ -1,8 +1,9 @@
-//! `rollway plan`: each repository's line of open bolts, each with its
-//! owner and its units, the units with no bolt, and the bolts that merged last, as the
-//! host's copy holds them, then each act on no proposal that the store passed over. A
-//! unit takes its bolt's owner, and Rollway records no owner of a
-//! unit with no bolt
+//! `rollway plan`: the drive's plan at a glance for a person ([`glance`]),
+//! and whole for a program as JSON: each repository's line of open bolts,
+//! each with its owner and its units, the units with no bolt, and the bolts
+//! that merged last, as the host's copy holds them, then each act on no
+//! proposal that the store passed over. A unit takes its bolt's owner, and
+//! Rollway records no owner of a unit with no bolt
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! an-item-has-one-owner-or-none). Each bolt has its promotion policy,
 //! `auto`, `manual` or its branch's, and the artifact of its newest
@@ -14,116 +15,174 @@
 //!
 //! On a drive with no cloud, flume says where the merge of a bolt whose units
 //! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person, or who holds the
-//! unit back, which asks nothing of anyone. Where approved
-//! work is left there and nothing runs it, the plan says so first
-//! ([`super::idle`]).
+//! the agent of each started unit waits for from a person. A place that a role
+//! holds back asks nothing, and the plan says who holds it, until when and why
+//! (each-wait-names-whom-or-what-it-waits-on). flume's record of a
+//! unit's launch gives the priority that the unit was launched with. Where
+//! approved work is left there and nothing runs it, that is the first of what
+//! waits for the person ([`super::idle`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rollway_rules::records::Fact;
 use rollway_rules::{
     Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
-use super::bolts;
-use super::follow::{Change, Followed, What};
+use self::glance::{Given, Glance};
+use super::bolts::{self, Stands, Unanswered};
+use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
 use super::run::{Clones, LANDED};
-use super::{Answer, Host, Outcome, Refused};
+use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::passed;
 use crate::store::drive_store::MergedBolt;
 use crate::store::tables::{ApprovalColumns, PassedOver};
 
-/// How many of the bolts of a repository that merged the plan shows, the
+pub(super) mod glance;
+
+/// How many of the bolts of a repository that merged the plan's JSON gives, the
 /// newest.
 const MERGED: usize = 5;
 
-/// The plan of the host's store: each repository with an open bolt, a
-/// unit with no bolt in work or a merged bolt, in the order in which the
-/// approved proposals name them, then by name; its open bolts in
-/// the order of its line, each with its policy, its approved artifact and its units; and its
-/// queued and started units with no bolt; then each act on no proposal that the store
-/// passed over, in the store's order.
-///
-/// It says first where approved work is left and nothing runs it, on a drive
-/// with no cloud.
-pub async fn plan(host: &mut Host) -> Outcome {
-    let (standing, approvals, merged, merge_asks, over, client) = host
+/// The plan of the host's store. For a person it is one page: how much is
+/// done, what waits for them, and each repository's units ([`glance`]), or
+/// the done units alone where `is_done`. Its JSON gives each repository with
+/// an open bolt, a unit with no bolt in work or a merged bolt, in the order in
+/// which the approved proposals name them, then by name; its open bolts in the
+/// order of its line, each with its policy, its approved artifact and its
+/// units; its queued and started units with no bolt; and then each act on no
+/// proposal that the store passed over, in the store's order.
+pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
+    let (standing, approvals, (merged, landed), merge_asks, over, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
-                reading.merged()?,
+                (reading.merged()?, reading.merged_units()?),
                 reading.merge_asks()?,
                 reading.passed_over()?,
+                reading.starts()?,
                 reading.client().to_owned(),
             ))
         })
         .await
         .map_err(Refused::Words)?;
     let idle = Idle::of(host, &standing);
-    if let Some(idle) = &idle {
-        idle.tell(host);
-    }
-    let said = match idle {
+    let mut unanswered = Unanswered::default();
+    let has_no_cloud = idle.is_some();
+    let stands = match idle {
         Some(_) => {
             let mut clones = Clones::default();
-            let mut said = bolts::merges(host, &standing, &merge_asks, &mut clones);
-            said.extend(asks(&*host.run, &standing, &mut clones));
-            said
+            let mut stands =
+                bolts::merges(host, &standing, &merge_asks, &mut clones, &mut unanswered);
+            let units = units_stand(&*host.run, &standing, &mut clones, &mut unanswered);
+            stands.extend(units);
+            stands
         }
         None => BTreeMap::new(),
     };
-    let mut answer = drawn(&standing, &approvals, &merged, &said, &over, &client);
-    answer.json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
-    Ok(answer)
+    let glance = Glance::of(&Given {
+        standing: &standing,
+        merged: &merged,
+        landed: &landed,
+        stands: &stands,
+        over: &over,
+        is_slow: unanswered.is_any(),
+        idle: idle.as_ref().and_then(|idle| idle.words(host)),
+        on_drive: &|command| next_command(host, command),
+    });
+    let page = if is_done {
+        glance.done_page()
+    } else {
+        glance.page(&host.look)
+    };
+    let mut json = as_json(&standing, &approvals, &merged, &stands, &over, &client);
+    if unanswered.is_any() {
+        json["slow"] = json!(SLOW_WORK);
+    }
+    let drive = has_no_cloud.then(|| host.store.drive().as_str());
+    prioritized(&mut json, &*host.run, drive, &starts);
+    json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
+    Ok(Answer::new(page, json))
 }
 
-/// What the agent of each started unit of `standing` waits for from a
-/// person, or the hold on it, or why flume does not say it, by the unit's id. A run's places
-/// belong to the drive, so no window is told of it. Once a read gets no
-/// answer in time, no other is made.
-fn asks(run: &dyn Run, standing: &Standing, clones: &mut Clones) -> BTreeMap<String, Vec<Change>> {
-    let units = standing.plan.units.iter();
-    let mut asks = BTreeMap::new();
-    for unit in units.filter(|unit| unit.state == UnitState::Started) {
-        let Some(asked) = asked(run, unit, clones) else {
+/// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
+/// one that it was launched with, by its start in `starts`, or null where it
+/// has none. flume's store is read from the first of those launches on alone,
+/// since a read of the whole is dear. Where it does not read, each unit that
+/// was launched says why as `priority_unread`. `drive` is none on a drive
+/// with the cloud, whose launches this host's flume need not hold.
+fn prioritized(
+    plan: &mut Value,
+    run: &dyn Run,
+    drive: Option<&str>,
+    starts: &BTreeMap<String, (String, i64)>,
+) {
+    let mut units: Vec<&mut Value> = Vec::new();
+    for repository in plan["repositories"].as_array_mut().into_iter().flatten() {
+        let Some(repository) = repository.as_object_mut() else {
             continue;
         };
-        let is_slow = asked.words.as_deref().is_some_and(flume::is_slow);
-        asks.insert(unit.id.clone(), vec![asked]);
-        if is_slow {
-            break;
+        for (key, held) in repository {
+            let held = held.as_array_mut().into_iter().flatten();
+            match key.as_str() {
+                "bolts" | "merged" => units.extend(
+                    held.filter_map(|bolt| bolt.get_mut("units")?.as_array_mut())
+                        .flatten(),
+                ),
+                "no_bolt" => units.extend(held),
+                _ => {}
+            }
         }
     }
-    asks
+    let start = |unit: &Value| starts.get(unit["id"].as_str()?);
+    let first = units.iter().filter_map(|unit| start(unit)).map(|of| of.1);
+    let read = drive.zip(first.min()).map(|(drive, first)| {
+        let records = flume::launches(run, drive, first - 1)?.records.into_iter();
+        let launches = records.filter_map(|record| match record.fact {
+            Fact::Launch(launch) => Some((record.place, launch.priority)),
+            _ => None,
+        });
+        Ok::<BTreeMap<String, Option<i64>>, String>(launches.collect())
+    });
+    for unit in units {
+        let place = start(unit).map(|(place, _)| place);
+        unit["priority"] = Value::Null;
+        match (&read, place) {
+            (Some(Ok(launches)), Some(place)) => {
+                unit["priority"] = json!(launches.get(place).copied().flatten());
+            }
+            (Some(Err(why)), Some(_)) => unit["priority_unread"] = json!(why),
+            _ => {}
+        }
+    }
 }
 
-/// What the place of the started unit `unit` waits for, as [`bolts::asked`]
-/// gives it.
-pub(super) fn asked(run: &dyn Run, unit: &Unit, clones: &mut Clones) -> Option<Change> {
-    match clones.folder(run, &unit.repository) {
-        Ok(folder) => bolts::asked(
-            run,
-            &Followed {
-                repository: unit.repository.clone(),
-                name: unit.name.clone(),
-                place: flume::place_name(&unit.kind, &unit.name),
-                id: None,
-                folder,
-                given: None,
-                drop_command: None,
-            },
-        ),
-        Err(why) => {
-            let change = Change::of(&unit.repository, &unit.name, What::NotRecorded);
-            Some(change.with_words(why))
+/// Where each started unit of `standing` stands, by its id. A run's places
+/// belong to the drive, so no window is told of it. Once a place's one line
+/// gets no answer in time, which `unanswered` says, no other is asked for.
+fn units_stand(
+    run: &dyn Run,
+    standing: &Standing,
+    clones: &mut Clones,
+    unanswered: &mut Unanswered,
+) -> BTreeMap<String, Stands> {
+    let units = standing.plan.units.iter();
+    let mut all = BTreeMap::new();
+    for unit in units.filter(|unit| unit.state == UnitState::Started) {
+        if unanswered.line {
+            break;
+        }
+        if let Some(stands) = bolts::unit_stands(run, unit, clones, unanswered) {
+            all.insert(unit.id.clone(), stands);
         }
     }
+    all
 }
 
 /// `said` of a unit as the two fields of its JSON: what its agent `asks`,
@@ -150,7 +209,7 @@ pub(crate) fn owner_json(standing: &Standing, bolt: &str) -> Value {
 /// words, as the line under the bolt gives it.
 pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> String {
     let Some(owner) = standing.owner(bolt) else {
-        return "owner: not recorded".to_owned();
+        return "owner: Rollway recorded none".to_owned();
     };
     let intent = owner.intent.as_deref().unwrap_or("its intent");
     let serves = |part: &Part| !part.intents.is_empty() && part.bolts.iter().any(|id| id == bolt);
@@ -176,18 +235,18 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
     }
 }
 
-/// The answer that draws the plan of `standing`, with each bolt's owner
-/// and its approvals of `approvals`, each bolt that merged by `merged`, what
-/// flume says of an open bolt's merge and of a unit by `said`, and the acts of `over` on
-/// no proposal, as read by the copy whose client id is `client`.
-pub fn drawn(
+/// The plan of `standing` as JSON, with each bolt's owner and its approvals
+/// of `approvals`, each bolt that merged by `merged`, what flume says of an
+/// open bolt's merge and of a unit by `stands`, and the acts of `over` on no
+/// proposal, as read by the copy whose client id is `client`.
+fn as_json(
     standing: &Standing,
     approvals: &[ApprovalColumns],
     merged: &[MergedBolt],
-    said: &BTreeMap<String, Vec<Change>>,
+    stands: &BTreeMap<String, Stands>,
     over: &[PassedOver],
     client: &str,
-) -> Answer {
+) -> Value {
     let plan = &standing.plan;
     let mut repositories: BTreeSet<&str> = plan
         .lines
@@ -224,44 +283,17 @@ pub fn drawn(
             ordered.push(repository);
         }
     }
-    let changes_of = |id: &str| said.get(id).map(Vec::as_slice).unwrap_or_default();
-    let said_of = |id: &str| -> Vec<Answer> { changes_of(id).iter().map(Change::answer).collect() };
-    let mut text = String::new();
+    let changes_of = |id: &str| stands.get(id).map_or(&[][..], |stands| &stands.said);
+    let said_of = |id: &str| -> Vec<Value> {
+        let said = changes_of(id).iter();
+        said.map(|change| json!(change)).collect()
+    };
     let mut listed = Vec::new();
     for repository in ordered {
-        text.push_str(&format!("{repository}\n"));
         let mut bolts = Vec::new();
         for bolt in line(plan, repository) {
             let units = units_of(plan, &bolt.bolt);
-            let policy = policy_words(bolt);
             let approved = approved(approvals, &bolt.bolt);
-            let approved_words = approved
-                .as_ref()
-                .map_or_else(String::new, |(artifact, of)| {
-                    let approvers: Vec<&str> =
-                        of.iter().map(|each| each.approver.as_str()).collect();
-                    format!(
-                        "   approved at {} by {}",
-                        &artifact[..artifact.len().min(7)],
-                        approvers.join(", ")
-                    )
-                });
-            text.push_str(&format!(
-                "  bolt {}   open   {policy}{approved_words}\n",
-                bolt.name
-            ));
-            text.push_str(&format!("    goal: {}\n", bolt.goal));
-            text.push_str(&format!(
-                "    {}\n",
-                owner_words(standing, &bolt.bolt, &bolt.repository)
-            ));
-            let rows: Vec<Vec<String>> = units.iter().map(|unit| unit_row(plan, unit)).collect();
-            text.push_str(&columns(&rows, "    "));
-            let asked = units.iter().flat_map(|unit| said_of(&unit.id));
-            let merge = said_of(&bolt.bolt);
-            for change in asked.chain(merge.clone()) {
-                text.push_str(&under(&change.text, "    "));
-            }
             let owner = owner_json(standing, &bolt.bolt);
             bolts.push(json!({
                 "bolt": bolt.bolt,
@@ -276,7 +308,7 @@ pub fn drawn(
                         .collect::<Vec<_>>(),
                 })),
                 "owner": owner,
-                "merge": merge.into_iter().map(|change| change.json).collect::<Vec<_>>(),
+                "merge": said_of(&bolt.bolt),
                 "units": units
                     .iter()
                     .map(|unit| unit_json(plan, unit, &owner, changes_of(&unit.id)))
@@ -284,27 +316,7 @@ pub fn drawn(
             }));
         }
         let no_bolt = with_no_bolt(plan, Some(repository));
-        if !no_bolt.is_empty() {
-            text.push_str("  no bolt\n");
-            let rows: Vec<Vec<String>> = no_bolt.iter().map(|unit| unit_row(plan, unit)).collect();
-            text.push_str(&columns(&rows, "    "));
-            for change in no_bolt.iter().flat_map(|unit| said_of(&unit.id)) {
-                text.push_str(&under(&change.text, "    "));
-            }
-        }
         let merged = merged_of(repository);
-        for (bolt, merge, left) in &merged {
-            let short = merge.revision.get(..7).unwrap_or(&merge.revision);
-            text.push_str(&format!(
-                "  bolt {}   merged   {short} on {}\n",
-                bolt.name, merge.branch
-            ));
-            let rows: Vec<Vec<String>> = left.iter().map(|unit| unit_row(plan, unit)).collect();
-            text.push_str(&columns(&rows, "    "));
-            for unit in left {
-                text.push_str(&format!("    {}: {LANDED}\n", unit.name));
-            }
-        }
         listed.push(json!({
             "repository": repository,
             "bolts": bolts,
@@ -334,24 +346,17 @@ pub fn drawn(
                 .collect::<Vec<_>>(),
         }));
     }
-    if listed.is_empty() {
-        text.push_str("the plan holds no open bolt and no unit in work\n");
-    }
     let section = passed::section(
         over.iter().filter(|act| !passed::on_a_proposal(act)),
         Some(plan),
         client,
     );
-    text.push_str(&section.text);
-    Answer {
-        text,
-        json: json!({ "repositories": listed, "passed_over": section.json }),
-    }
+    json!({ "repositories": listed, "passed_over": section.json })
 }
 
 /// A bolt's promotion policy, in words: `auto`, `manual`, or its branch's
 /// where no act set one.
-fn policy_words(bolt: &Bolt) -> &'static str {
+pub(super) fn policy_words(bolt: &Bolt) -> &'static str {
     match bolt.policy {
         Some(Policy::Auto) => "auto",
         Some(Policy::Manual) => "manual",
@@ -362,7 +367,7 @@ fn policy_words(bolt: &Bolt) -> &'static str {
 /// The artifact of the newest approval of `bolt`, with each approval of
 /// that artifact in the store's order; none where no approval names the
 /// bolt.
-fn approved<'a>(
+pub(super) fn approved<'a>(
     approvals: &'a [ApprovalColumns],
     bolt: &str,
 ) -> Option<(String, Vec<&'a ApprovalColumns>)> {
@@ -423,21 +428,6 @@ pub(crate) fn state_words(state: UnitState) -> &'static str {
     }
 }
 
-/// A unit's points, in words.
-pub(crate) fn points_words(points: u32) -> String {
-    if points == 1 {
-        "1 pt".to_owned()
-    } else {
-        format!("{points} pts")
-    }
-}
-
-/// The name of the unit whose id is `id`, as `plan` holds it, else its id.
-pub(crate) fn name_in(plan: &Plan, id: &str) -> String {
-    plan.unit(id)
-        .map_or_else(|| id.to_owned(), |unit| unit.name.clone())
-}
-
 /// The waits of a unit, in words: `waits for` and their names; none where
 /// it waits for none.
 pub(crate) fn waits_words(names: &[String]) -> String {
@@ -448,17 +438,10 @@ pub(crate) fn waits_words(names: &[String]) -> String {
     }
 }
 
-/// The row of a unit of `plan`: its name, its kind, its points, its state
-/// and the units that it waits for.
-pub(crate) fn unit_row(plan: &Plan, unit: &Unit) -> Vec<String> {
-    let waits: Vec<String> = unit.waits.iter().map(|id| name_in(plan, id)).collect();
-    vec![
-        unit.name.clone(),
-        unit.kind.clone(),
-        points_words(unit.points),
-        state_words(unit.state).to_owned(),
-        waits_words(&waits),
-    ]
+/// The name of the unit whose id is `id`, as `plan` holds it, else its id.
+pub(crate) fn name_in(plan: &Plan, id: &str) -> String {
+    plan.unit(id)
+        .map_or_else(|| id.to_owned(), |unit| unit.name.clone())
 }
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
@@ -484,46 +467,6 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
         "hold": hold,
         "owner": owner,
     })
-}
-
-/// Each line of `text` under `indent`.
-pub(super) fn under(text: &str, indent: &str) -> String {
-    let lines = text.lines().map(|line| format!("{indent}{line}\n"));
-    lines.collect()
-}
-
-/// `rows` as lines under `indent`, each column but a row's last padded to
-/// the widest of its column, three spaces apart, and the empty cells at a
-/// row's end left out.
-pub(crate) fn columns(rows: &[Vec<String>], indent: &str) -> String {
-    let count = rows.iter().map(Vec::len).max().unwrap_or_default();
-    let widths: Vec<usize> = (0..count)
-        .map(|at| {
-            rows.iter()
-                .filter_map(|row| row.get(at))
-                .map(|cell| cell.chars().count())
-                .max()
-                .unwrap_or_default()
-        })
-        .collect();
-    let mut text = String::new();
-    for row in rows {
-        let last = row.iter().rposition(|cell| !cell.is_empty()).unwrap_or(0);
-        let mut line = indent.to_owned();
-        for (at, cell) in row.iter().enumerate().take(last + 1) {
-            if at > 0 {
-                line.push_str("   ");
-            }
-            if at == last {
-                line.push_str(cell);
-            } else {
-                line.push_str(&format!("{cell:<width$}", width = widths[at]));
-            }
-        }
-        text.push_str(line.trim_end());
-        text.push('\n');
-    }
-    text
 }
 
 #[cfg(test)]
@@ -565,9 +508,10 @@ mod tests {
     /// The repository's line holds the open bolts A and B in that order,
     /// though B's id comes first, A owned by a member as the drive's
     /// member for the repository, and a unit of it with no bolt is queued:
-    /// the plan gives A with its owner, then B with no owner
-    /// recorded, each under its branch's policy and with its units, and the
-    /// unit under the repository's units with no bolt.
+    /// the JSON gives A with its owner, then B with no owner recorded, each
+    /// with its units, and the unit under the repository's units with no
+    /// bolt; and the text gives each unit by its title, those that have their
+    /// turn first.
     #[test]
     fn two_open_bolts_and_a_unit_with_no_bolt() {
         kit::run(Setup::default(), |kit| async move {
@@ -597,24 +541,13 @@ mod tests {
             let owned = bolt_owned(&a, "bolt-a", Some(ADA), "drive", None);
             support::write(&host, "v1.BoltOwnerSet", owned).await;
 
-            let answer = plan(&mut host).await.unwrap();
+            let answer = plan(&mut host, false).await.unwrap();
             assert_eq!(
-                answer.text,
-                format!(
-                    "{ROLLWAY}\n\
-                     \x20 bolt bolt-a   open   the branch's policy\n\
-                     \x20   goal: The goal of bolt-a.\n\
-                     \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
-                     \x20   first    change   3 pts   queued\n\
-                     \x20   second   change   3 pts   queued   waits for first\n\
-                     \x20 bolt bolt-b   open   the branch's policy\n\
-                     \x20   goal: The goal of bolt-b.\n\
-                     \x20   owner: not recorded\n\
-                     \x20   third   change   3 pts   queued\n\
-                     \x20 no bolt\n\
-                     \x20   tidy-up   {kind}   1 pt   queued\n",
-                    kind = "chore"
-                )
+                answer.text(),
+                "Your plan 4 to come waits for you 1 waits on you \
+                 Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                 rollway next first next next tidy up next next second after first \
+                 next third held One unit: rollway show <name>"
             );
             let repository = &answer.json["repositories"][0];
             assert_eq!(repository["bolts"][0]["name"], "bolt-a");
@@ -645,10 +578,10 @@ mod tests {
                 &[unit(&first, Some(&bolt), "first", &[])],
             )
             .await;
-            let printed = printed(&plan(&mut host).await, true);
+            let printed = printed(&plan(&mut host, false).await, true);
             assert_eq!(printed.exit, 0);
             assert_eq!(printed.stderr, "");
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({"repositories": [{
@@ -673,6 +606,7 @@ mod tests {
                             "asks": [],
                             "hold": null,
                             "owner": null,
+                            "priority": null,
                         }],
                     }],
                     "merged": [],
@@ -684,10 +618,10 @@ mod tests {
 
     /// The open bolt `the-bolt` set manual by a member here, then by the member
     /// `m2` on another host's copy, as a sync leaves it: the text gives,
-    /// after the repositories, the second policy's number, its event, the
-    /// bolt by its name, `m2`, the other copy's client id, `bolt-manual` and
-    /// its words; and the JSON's `passed_over` gives the same, marked as no
-    /// act of this host.
+    /// after the repositories, the bolt by its goal with the rule's words and
+    /// no id; and the JSON's `passed_over` gives the second policy's number,
+    /// its event, `m2`, the other copy's client id, `bolt-manual` and its
+    /// words, marked as no act of this host.
     #[test]
     fn a_policy_passed_over_that_another_host_took() {
         kit::run(Setup::default(), |kit| async move {
@@ -704,26 +638,17 @@ mod tests {
             support::write(&host, "v1.BoltPolicySet", policy("m1")).await;
             support::commit_on(&kit, OTHER, "v1.BoltPolicySet", policy("m2")).await;
 
-            let answer = plan(&mut host).await.unwrap();
+            let answer = plan(&mut host, false).await.unwrap();
             let words =
                 format!("bolt {bolt} (the-bolt) is manual, and a manual bolt keeps its policy");
-            assert_eq!(
-                answer.text,
-                format!(
-                    "{ROLLWAY}\n\
-                     \x20 bolt the-bolt   open   manual\n\
-                     \x20   goal: The goal of the-bolt.\n\
-                     \x20   owner: not recorded\n\
-                     \x20   first   change   3 pts   queued\n\
-                     \n\
-                     passed over\n\
-                     \x20 4   v1.BoltPolicySet   bolt the-bolt   by member m2   on host {OTHER}\n\
-                     \x20     bolt-manual: {words}\n"
-                )
-            );
-            let printed = printed(&plan(&mut host).await, true);
+            let over = "Passed over The goal of the-bolt: bolt the-bolt is manual, \
+                        and a manual bolt keeps its policy \
+                        Who took each, and where: rollway --json plan";
+            assert!(answer.text().contains(over), "{}", answer.text());
+            assert!(!answer.text().contains(&bolt), "{}", answer.text());
+            let printed = printed(&plan(&mut host, false).await, true);
             assert_eq!(printed.exit, 0);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             assert_eq!(
                 value["passed_over"],
                 json!([{
@@ -746,7 +671,7 @@ mod tests {
 
     /// The store passed over a policy of an open bolt and a proposal made for
     /// a repository that a waiting proposal covers: the plan gives the policy
-    /// among its acts passed over, naming the bolt by its name, and nothing
+    /// among its acts passed over, naming the bolt by its goal, and nothing
     /// of the proposal.
     #[test]
     fn a_policy_and_a_proposal_passed_over() {
@@ -768,20 +693,19 @@ mod tests {
             support::write(&host, "v1.BoltPolicySet", policy("m1")).await;
             support::commit_on(&kit, OTHER, "v1.BoltPolicySet", policy("m2")).await;
 
-            let answer = plan(&mut host).await.unwrap();
+            let answer = plan(&mut host, false).await.unwrap();
             let over = answer.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
             assert_eq!(over[0]["event"], "v1.BoltPolicySet");
             assert_eq!(over[0]["number"], 6);
-            assert!(
-                answer.text.ends_with(&format!(
-                    "\npassed over\n  6   v1.BoltPolicySet   bolt the-bolt   by member m2   on host {OTHER}\n      bolt-manual: bolt {bolt} (the-bolt) is manual, and a manual bolt keeps its policy\n"
-                )),
-                "{}",
-                answer.text
-            );
-            assert!(!answer.text.contains("v1.ProposalMade"), "{}", answer.text);
-            assert!(!answer.text.contains(&id(0xa3)), "{}", answer.text);
+            let end = "Passed over The goal of the-bolt: bolt the-bolt is manual, \
+                       and a manual bolt keeps its policy \
+                       Who took each, and where: rollway --json plan \
+                       One unit: rollway show <name>";
+            assert!(answer.text().ends_with(end), "{}", answer.text());
+            for no in ["v1.ProposalMade", "another", &id(0xa3)] {
+                assert!(!answer.text().contains(no), "{no}: {}", answer.text());
+            }
         });
     }
 
@@ -800,20 +724,17 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let answer = plan(&mut host).await.unwrap();
-            assert!(!answer.text.contains("passed over"), "{}", answer.text);
-            assert!(answer.text.ends_with("queued\n"), "{}", answer.text);
-            let printed = printed(&plan(&mut host).await, true);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let answer = plan(&mut host, false).await.unwrap();
+            assert!(!answer.text().contains("Passed over"), "{}", answer.text());
+            let printed = printed(&plan(&mut host, false).await, true);
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             assert_eq!(value["passed_over"], json!([]));
         });
     }
 
     /// The open bolt A is manual and approved at one head by `member-7f3a`,
     /// then at the same head by `member-91c2`, and the open bolt B has no
-    /// policy: the text gives A manual, approved at the head's short id by
-    /// both, and B under its branch's policy; the JSON gives A's `policy`
-    /// `manual` and `approved` with the full artifact and both approvers,
+    /// policy: the JSON gives A's `policy` `manual` and `approved` with the full artifact and both approvers,
     /// and B's `policy` and `approved` null.
     #[test]
     fn a_manual_bolt_approved_at_its_head() {
@@ -853,21 +774,8 @@ mod tests {
                 .await;
             }
 
-            let answer = plan(&mut host).await.unwrap();
-            let lines: Vec<&str> = answer
-                .text
-                .lines()
-                .filter(|line| line.starts_with("  bolt "))
-                .collect();
-            assert_eq!(
-                lines,
-                [
-                    "  bolt bolt-a   open   manual   approved at 4e1f0a2 by member-7f3a, member-91c2",
-                    "  bolt bolt-b   open   the branch's policy",
-                ]
-            );
-            let printed = printed(&plan(&mut host).await, true);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let printed = printed(&plan(&mut host, false).await, true);
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             let bolts = &value["repositories"][0]["bolts"];
             assert_eq!(bolts[0]["policy"], "manual");
             assert_eq!(
@@ -906,9 +814,9 @@ mod tests {
             let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
             support::write(&host, "v1.BoltOwnerSet", owned).await;
 
-            let printed = printed(&plan(&mut host).await, true);
+            let printed = printed(&plan(&mut host, false).await, true);
             assert_eq!(printed.exit, 0, "{printed:?}");
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             let owner = json!({"member": ADA, "from": "intent", "intent": INTENT});
             let drawn = &value["repositories"][0]["bolts"][0];
             assert_eq!(drawn["owner"], owner);
@@ -920,10 +828,10 @@ mod tests {
         });
     }
 
-    /// `rollway plan`, where one open bolt has no owner, from the drive,
-    /// and the standing holds no owner of another: the first gives no
-    /// owner, as the drive's choice for its repository, and the second that
-    /// Rollway recorded no owner for it.
+    /// One open bolt has no owner, from the drive, and the standing holds no
+    /// owner of another: `rollway show` of a unit of the first gives no owner,
+    /// as the drive's choice for its repository, and of the second that
+    /// Rollway recorded none; and the plan's text gives neither.
     #[test]
     fn a_bolt_with_no_owner_and_a_bolt_with_none_recorded() {
         kit::run(Setup::default(), |kit| async move {
@@ -942,21 +850,18 @@ mod tests {
             let owned = bolt_owned(&a, "bolt-a", None, "drive", None);
             support::write(&host, "v1.BoltOwnerSet", owned).await;
 
-            let answer = plan(&mut host).await.unwrap();
-            assert_eq!(
-                answer.text,
-                format!(
-                    "{ROLLWAY}\n\
-                     \x20 bolt bolt-a   open   the branch's policy\n\
-                     \x20   goal: The goal of bolt-a.\n\
-                     \x20   owner: none, as the drive's choice for {ROLLWAY}\n\
-                     \x20   first   change   3 pts   queued\n\
-                     \x20 bolt bolt-b   open   the branch's policy\n\
-                     \x20   goal: The goal of bolt-b.\n\
-                     \x20   owner: not recorded\n\
-                     \x20   second   change   3 pts   queued\n"
-                )
-            );
+            let answer = plan(&mut host, false).await.unwrap();
+            for (unit, owner) in [
+                (
+                    "first",
+                    format!("owner: none, as the drive's choice for {ROLLWAY}"),
+                ),
+                ("second", "owner: Rollway recorded none".to_owned()),
+            ] {
+                let shown = show(&mut host, Some(unit), false).await.unwrap();
+                assert!(shown.text().contains(&owner), "{}", shown.text());
+            }
+            assert!(!answer.text().contains("owner"), "{}", answer.text());
             let bolts = &answer.json["repositories"][0]["bolts"];
             assert_eq!(
                 bolts[0]["owner"],
@@ -966,7 +871,7 @@ mod tests {
         });
     }
 
-    /// `rollway plan`, then `rollway --json plan`, where an open bolt's
+    /// `rollway show` of a unit, then `rollway --json plan`, where its bolt's
     /// owner, a member from `intent`, left the account, so that a
     /// `v1.BoltOwnerRemoved` left it with no owner: the text gives the bolt no
     /// owner, as its owner left the account, and the JSON gives its owner's
@@ -996,17 +901,12 @@ mod tests {
             });
             support::write(&host, "v1.BoltOwnerRemoved", unowned).await;
 
-            let answer = plan(&mut host).await.unwrap();
-            assert!(
-                answer
-                    .text
-                    .contains("    owner: none, as its owner left the account\n"),
-                "{}",
-                answer.text
-            );
-            let printed = printed(&plan(&mut host).await, true);
+            let shown = show(&mut host, Some("first"), false).await.unwrap();
+            let owner = "owner: none, as its owner left the account";
+            assert!(shown.text().contains(owner), "{}", shown.text());
+            let printed = printed(&plan(&mut host, false).await, true);
             assert_eq!(printed.exit, 0, "{printed:?}");
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             let owner = json!({"member": null, "from": "left", "intent": null});
             let drawn = &value["repositories"][0]["bolts"][0];
             assert_eq!(drawn["owner"], owner);
@@ -1018,21 +918,26 @@ mod tests {
     fn an_empty_plan() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            let answer = plan(&mut host).await.unwrap();
-            assert_eq!(
-                answer.text,
-                "the plan holds no open bolt and no unit in work\n"
-            );
+            let answer = plan(&mut host, false).await.unwrap();
+            assert_eq!(answer.text(), "Your plan Nothing is left to do.");
             let plan = json!({"repositories": [], "passed_over": [], "run": idle([0, 0, 0])});
             assert_eq!(answer.json, plan);
         });
     }
 
-    /// What the plan of `host` tells a person first, and its `run`.
+    /// That nothing runs, where the plan of `host` gives it as the first of
+    /// what waits for the person, and the plan's `run`. The plan warns of
+    /// nothing beside its page.
     async fn first(host: &mut Host) -> (String, Value) {
         let warned = support::warned(host);
-        let answer = plan(host).await.unwrap();
-        (warned.take(), answer.json["run"].clone())
+        let answer = plan(host, false).await.unwrap();
+        assert_eq!(warned.take(), "");
+        let text = answer.text();
+        let first = text.split_once(" on you ").map_or("", |(_, first)| first);
+        let said = first.split_once(" rollway run --follow");
+        let said = said.filter(|_| first.starts_with("Nothing runs"));
+        let said = said.map_or("", |(said, _)| said).to_owned();
+        (said, answer.json["run"].clone())
     }
 
     /// The `run` of a plan that nothing runs, of `left`: how many units have
@@ -1052,7 +957,7 @@ mod tests {
 
     /// That nothing ever ran, and that `waits` for it.
     fn nothing(waits: &str) -> String {
-        format!("Nothing runs on this drive, and {waits} for it. Start it: rollway run --follow\n")
+        format!("Nothing runs on this drive, and {waits} for it")
     }
 
     /// Units that have their turn, with no run at work, with one, and on a
@@ -1158,6 +1063,58 @@ mod tests {
             support::commit(&kit, "v1.ProposalAnswered", yes).await;
             let none = (String::new(), idle([0, 0, 0]));
             assert_eq!(first(&mut host).await, none);
+            assert_eq!(
+                plan(&mut host, false).await.unwrap().text(),
+                "Your plan 2 to come waits for you 1 waits on you \
+                 A yes does not verify rollway show tidy \
+                 rollway failed tidy its yes does not verify next first held \
+                 One unit: rollway show <name>"
+            );
+        });
+    }
+
+    /// Each unit gives the priority that it was launched with: one with a
+    /// number, one with none, and one that no launch started. flume is read
+    /// from the first of the launches on. Where flume does not answer, the
+    /// launched unit says why.
+    #[test]
+    fn the_priority_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let bolt = id(0xb1);
+            let (first, second) = (id(0xc1), id(0xc2));
+            let units = [
+                unit(&first, Some(&bolt), "first", &[]),
+                unit(&second, Some(&bolt), "second", &[&first]),
+            ];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            host.priority = Some(5);
+            crate::commands::run::run(&mut host, None).await.unwrap();
+            host.priority = None;
+            let tidy = [no_bolt(&id(0xc3), "tidy")];
+            support::approved(&host, id(0xa2), &[], &tidy).await;
+            crate::commands::run::run(&mut host, None).await.unwrap();
+
+            let answer = plan(&mut host, false).await.unwrap();
+            let repository = &answer.json["repositories"][0];
+            let units = &repository["bolts"][0]["units"];
+            assert_eq!(units[0]["priority"], 5, "{units}");
+            assert_eq!(units[1]["priority"], Value::Null);
+            assert_eq!(repository["no_bolt"][0]["name"], "tidy");
+            assert_eq!(repository["no_bolt"][0]["priority"], Value::Null);
+            // The bolt's place is flume's first launch, and `first` its second.
+            let read = world.calls("launches").pop().unwrap();
+            assert_eq!(read[read.len() - 2..], ["--after", "1"]);
+
+            let reads = world.calls("launches").len();
+            world.0.lock().unwrap().slow = Some(reads + 1);
+            let answer = plan(&mut host, false).await.unwrap();
+            let units = &answer.json["repositories"][0]["bolts"][0]["units"];
+            assert_eq!(units[0]["priority"], Value::Null);
+            assert_eq!(units[0]["priority_unread"], "the store is held");
+            assert_eq!(units[1].get("priority_unread"), None);
         });
     }
 
@@ -1179,22 +1136,34 @@ mod tests {
                 "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
             });
             support::write(&host, "v1.UnitMerged", merged).await;
-            flume::submit(&world, "/clones/rollway".as_ref(), "bolt--the-bolt").unwrap();
+            crate::flume::submit(&world, "/clones/rollway".as_ref(), "bolt--the-bolt").unwrap();
             let fixes = json!([{"name": "the-bolt-1", "place": FIX, "ended": "live"}]);
             world.goes("bolt--the-bolt", &[Step::Is(json!({"fixes": fixes}))]);
             let asks = json!({"waiting_on": {
                 "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
             }});
             world.goes(FIX, &[Step::Is(asks)]);
-            let answer = plan(&mut host).await.unwrap();
-            let line = format!("at code  Which color?: flume retry {FIX} --stage code");
-            assert!(answer.text.contains(&line), "{}", answer.text);
+            let answer = plan(&mut host, false).await.unwrap();
+            let line = "An agent asks a question rollway show first";
+            assert!(answer.text().contains(line), "{}", answer.text());
+            let line = "waits for you The goal of the-bolt asks you";
+            assert!(answer.text().contains(line), "{}", answer.text());
+            let merge = &answer.json["repositories"][0]["bolts"][0]["merge"];
+            let merge = merge.as_array().unwrap().iter();
+            let asked = merge.filter_map(|each| each["command"].as_str());
+            let line = format!("flume retry {FIX} --stage code");
+            let asked: Vec<&str> = asked.collect();
+            assert!(
+                asked.iter().any(|each| each.starts_with(&line)),
+                "{asked:?}"
+            );
         });
     }
 
     /// The question of a started unit's agent, in a bolt and in none, with
-    /// the command that answers it; and of the first unit that flume does
-    /// not answer for in time, that alone, with no read of another.
+    /// the command that answers it. Where flume is slow the plan says that
+    /// once, and nothing reads as lost; and once a place's one line is slow,
+    /// flume is asked for no other.
     #[test]
     fn a_unit_whose_agent_asks() {
         kit::run(Setup::default(), |kit| async move {
@@ -1218,26 +1187,133 @@ mod tests {
             }}));
             world.goes("change--first", std::slice::from_ref(&asks));
             world.goes("chore--tidy", &[asks]);
-            let answer = plan(&mut host).await.unwrap();
-            for (kind, name) in [("change", "first"), ("chore", "tidy")] {
-                let line =
-                    format!("at code  Which color?: flume retry {kind}--{name} --stage code");
-                assert!(answer.text.contains(&line), "{}", answer.text);
-            }
+            let answer = plan(&mut host, false).await.unwrap();
+            let asked = "An agent asks a question rollway show first \
+                         An agent asks a question rollway show tidy";
+            assert!(answer.text().contains(asked), "{}", answer.text());
             let repository = &answer.json["repositories"][0];
             for unit in [
                 &repository["bolts"][0]["units"][0],
                 &repository["no_bolt"][0],
             ] {
                 assert_eq!(unit["asks"][0]["words"], "Which color?");
+                let command = unit["asks"][0]["command"].as_str().unwrap();
+                assert!(command.starts_with("flume retry "), "{command}");
             }
+
+            // One whose words alone are late is said to wait, and the next one
+            // is asked for.
+            world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+            world.0.lock().unwrap().line_takes = None;
+            let answer = plan(&mut host, false).await.unwrap();
+            let text = answer.text();
+            assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
+            for name in ["first", "tidy"] {
+                let line = format!("An agent asks a question rollway show {name}");
+                assert!(text.contains(&line), "{text}");
+            }
+            let repository = &answer.json["repositories"][0];
+            for (unit, place) in [
+                (&repository["bolts"][0]["units"][0], "change--first"),
+                (&repository["no_bolt"][0], "chore--tidy"),
+            ] {
+                let asks = &unit["asks"][0];
+                let words = asks["words"].as_str().unwrap();
+                assert!(words.ends_with("whose words flume gives here"), "{words}");
+                let command = asks["command"].as_str().unwrap();
+                let status = format!("flume status {place}");
+                assert!(command.starts_with(&status), "{command}");
+            }
+            world.0.lock().unwrap().takes = None;
 
             world.goes("change--first", &[Step::Slow]);
             let before = world.calls("status").len();
-            let answer = plan(&mut host).await.unwrap();
+            let answer = plan(&mut host, false).await.unwrap();
             assert_eq!(world.calls("status").len(), before + 1);
             let unit = &answer.json["repositories"][0]["bolts"][0]["units"][0];
-            assert_eq!(unit["asks"][0]["change"], "not_recorded");
+            assert_eq!(unit["asks"], json!([]));
+            assert_eq!(answer.json["slow"], SLOW_WORK);
+            let text = answer.text();
+            assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
+            let goes_on = "at work first at work at work tidy at work";
+            assert!(text.contains(goes_on), "{text}");
+            for lost in ["not recorded", "not read", "does not say"] {
+                assert!(!text.contains(lost), "{lost}: {text}");
+            }
+        });
+    }
+
+    /// `--done` changes nothing of the JSON, where a unit is done and one is
+    /// left, and gives another page.
+    #[test]
+    fn done_changes_no_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [
+                unit(&first, Some(&bolt), "first", &[]),
+                unit(&id(0xc2), Some(&bolt), "second", &[&first]),
+            ];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let merged = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+            let plan_of = plan(&mut host, false).await.unwrap();
+            let done = plan(&mut host, true).await.unwrap();
+            assert_eq!(plan_of.json, done.json);
+            assert_eq!(
+                done.text(),
+                "Your plan 1 done, 1 to come rollway 1 done done first in its bolt"
+            );
+            assert_ne!(plan_of.text(), done.text());
+        });
+    }
+
+    /// A unit whose agent works at the stage `propose`: the text gives its
+    /// title and that it is at work, and neither the stage, an id, its claim,
+    /// its place nor its branch.
+    #[test]
+    fn the_plan_names_no_id_and_no_stage() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let mut greets = unit(&first, Some(&bolt), "greeting", &[]);
+            greets["words"] = json!("A greeting says your name\n\nIt reads the name.");
+            let made = [made_bolt(&bolt, "the-bolt")];
+            support::approved(&host, id(0xa1), &made, &[greets]).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let works = Step::Is(json!({
+                "current": "propose",
+                "stages": [{"name": "propose", "state": "begun", "starts": 1}],
+                "agent": {"program": "claude", "started": "yes"},
+            }));
+            world.goes("change--greeting", &[works]);
+            let text = plan(&mut host, false).await.unwrap().text();
+            assert!(
+                text.contains("at work A greeting says your name at work"),
+                "{text}"
+            );
+            for no in [
+                "propose",
+                &first,
+                &bolt,
+                support::CLAIM,
+                support::PLACE,
+                "bolt/",
+                "greeting ",
+            ] {
+                assert!(!text.replace("A greeting", "").contains(no), "{no}: {text}");
+            }
         });
     }
 
@@ -1273,14 +1349,15 @@ mod tests {
             world.goes("chore--tidy", &[Step::Is(held)]);
             world.goes("chore--sweep", &[Step::Is(json!({"waiting_on": asks}))]);
 
-            let line = "held      tidy  at code  by example/planner, since 9:41 PM UTC on \
-                        26 December, until its question is answered: Not before Monday.\n";
-            let before = "          before the hold: Which color?\n";
-            let answer = plan(&mut host).await.unwrap();
-            let lines = format!("    {line}    {before}");
-            assert!(answer.text.contains(&lines), "{}", answer.text);
-            assert!(!answer.text.contains("flume retry chore--tidy"));
-            assert!(answer.text.contains("flume retry chore--sweep"));
+            let answer = plan(&mut host, false).await.unwrap();
+            let text = answer.text();
+            let hold = "on hold, by planner, since 9:41 PM on 26 December, \
+                        until its question is answered";
+            let line = format!("next tidy {hold} Not before Monday.");
+            assert!(text.contains(&line), "{text}");
+            let waits = "waits for you 1 waits on you An agent asks a question rollway show sweep";
+            assert!(text.contains(waits), "{text}");
+            assert!(!text.contains("rollway show tidy"), "{text}");
             let units = &answer.json["repositories"][0]["no_bolt"];
             assert_eq!(units[0]["asks"], json!([]));
             assert_eq!(units[0]["hold"]["change"], "held");
@@ -1294,16 +1371,17 @@ mod tests {
 
             let shown = show(&mut host, Some("tidy"), false).await.unwrap();
             let lines = format!(
-                "\non hold\n  {line}  {before}  let it go, which starts the work: \
-                 flume retry chore--tidy --stage code"
+                "next It is {hold} Not before Monday. before the hold: Which color? \
+                 let it go, which starts the work: flume retry chore--tidy --stage code"
             );
-            assert!(shown.text.contains(&lines), "{}", shown.text);
+            let text = shown.text();
+            assert!(text.contains(&lines), "{text}");
             assert_eq!(shown.json["unit"]["asks"], json!([]));
             assert_eq!(shown.json["unit"]["hold"], units[0]["hold"]);
 
             let shown = show(&mut host, Some("sweep"), false).await.unwrap();
-            let lines = "\nneeds an answer\n  waits     sweep  at code  Which color?: flume retry";
-            assert!(shown.text.contains(lines), "{}", shown.text);
+            let lines = "waits for you Its agent asks Which color? Answer it: flume retry";
+            assert!(shown.text().contains(lines), "{}", shown.text());
             assert_eq!(shown.json["unit"]["hold"], Value::Null);
         });
     }

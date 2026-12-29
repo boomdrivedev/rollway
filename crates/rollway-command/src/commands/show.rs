@@ -1,8 +1,8 @@
 //! `rollway show`: the sheet of one proposal, named by its id or a prefix
-//! of it, or the one that waits, with each of its parts and its newest answer, of one answered
-//! whole its answer, each answer's signature checked as the store's log
-//! holds it, and the acts on it that the store passed over; or of a
-//! proposal that the store never took, its acts passed over
+//! of it, or the one that waits, with each of its parts and its newest
+//! answer, of one answered whole its answer, each answer's signature checked
+//! as the store's log holds it, and the acts on it that the store passed over;
+//! or of a proposal that the store never took, its acts passed over
 //! (a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources;
 //! a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key;
 //! a-proposal-takes-a-yes-for-each-owners-part;
@@ -24,9 +24,9 @@ use crate::store::tables::PassedOver;
 
 /// The sheet of the proposal that `given` names, among the proposals of the
 /// standing and those that the store never took, or with none given, of the
-/// one that waits, with every word where `full`. It gives the command that
-/// approves one that waits. Where `given` names no proposal and names a
-/// unit of the plan, it gives what that unit is part of.
+/// one that waits, with every word where `full`. The sheet of one that waits
+/// ends with the command of each answer. Where `given` names no proposal and
+/// names a unit of the plan, it gives what that unit is part of.
 pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
     let read = host
         .store
@@ -62,7 +62,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
     };
     if standing.proposal(&id).is_none() {
         let sheet = sheet::never_taken(&id, &over, &standing.plan, &client);
-        return Ok(sheet::with_ledger(sheet, &told, host.width));
+        return Ok(sheet::with_ledger(sheet, &told));
     }
     let statements = Statements::of(host, &standing, &id, &*ledger);
     let mut sheet = sheet::drawn(
@@ -73,7 +73,7 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         &acts.answers(&id),
         &over,
         &client,
-        &Look::of(host, &id, full),
+        &Look::of(host, &standing, &id, full, None),
     )
     .ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
@@ -85,13 +85,9 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
             (Some(_), None) => "rollway approve".to_owned(),
             _ => format!("rollway approve {id}"),
         };
-        let yes = next_command(host, &yes);
-        sheet
-            .text
-            .push_str(&format!("\napprove it with your key: {yes}\n"));
-        sheet.json["next"] = json!([yes]);
+        sheet.json["next"] = json!([next_command(host, &yes)]);
     }
-    Ok(sheet::with_ledger(sheet, &told, host.width))
+    Ok(sheet::with_ledger(sheet, &told))
 }
 
 /// The ids of the proposals that an act of `over` names and `standing`
@@ -116,17 +112,22 @@ fn on_proposal(over: Vec<PassedOver>, id: &str) -> Vec<PassedOver> {
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::Answer as Given;
     use serde_json::{json, Value};
     use weir_resident::kit::{self, Scripted, Setup};
 
     use super::*;
     use crate::commands::answer::{answer, Answering};
-    use crate::commands::printed;
-    use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, PLACE, ROLLWAY};
+    use crate::commands::support::{
+        self, flat, id, made_bolt, no_bolt, plain, tagged, unit, AT, OTHER, PLACE, ROLLWAY,
+    };
+    use crate::commands::{made_up, printed};
+    use crate::pages;
     use crate::sign::{
         self,
         soft::{Made, SoftKey, SoftKeys},
     };
+    use crate::store::tables::ProposalColumns;
 
     const FLUME: &str = "boomdrivedev/flume";
     /// A member, by their id.
@@ -139,9 +140,10 @@ mod tests {
     const OTHER_INTENT: &str = "a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d";
 
     /// A proposal that makes a bolt with two units in `ROLLWAY`, the second
-    /// waiting for the first, and adds a unit with no bolt in `FLUME`: the sheet gives a
-    /// section for each repository, the bolt by its goal and both units under
-    /// it, the waiting unit naming the other, and that unit under its
+    /// waiting for the first, and adds a unit with no bolt in `FLUME`: the
+    /// sheet asks its question with the points and why, and gives a section for
+    /// each repository by its short name, the bolt by its goal and both units
+    /// under it, the waiting unit naming the other, and that unit under its
     /// repository. The full sheet adds the names, ids, versions, statements
     /// and the place, and the JSON is one for both, with its one part, of no
     /// owner, waiting with no answer.
@@ -172,10 +174,13 @@ mod tests {
             );
             host.run = Box::new(boom.clone());
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
-            insta::assert_snapshot!("the-full-sheet-of-a-proposal", sheet.text);
+            insta::assert_snapshot!("the-full-sheet-of-a-proposal", plain(&sheet.pages));
             assert_eq!(boom.calls().len(), 1, "a claim is asked for once");
             let short = show(&mut host, Some(&made), false).await.unwrap();
-            insta::assert_snapshot!("the-sheet-of-a-proposal", short.text);
+            insta::assert_snapshot!("the-sheet-of-a-proposal", plain(&short.pages));
+            let text = short.text();
+            let first = "Build these 3 units? 7 points, because you asked flume 1 move to";
+            assert!(text.starts_with(first), "{text}");
             assert_eq!(short.json, sheet.json);
             assert_eq!(sheet.json["next"], json!(["rollway approve"]));
             let sections = &sheet.json["sections"];
@@ -208,12 +213,12 @@ mod tests {
             let unread = crate::ledger::Unread("its head was refused".to_owned());
             host.store = host.store.clone().by_ledger(std::sync::Arc::new(unread));
             let sheet = show(&mut host, None, false).await.unwrap();
-            let line = "! No answer counts on this drive now, as its ledger does not read: its head was refused.\n";
-            assert_eq!(sheet.text, format!("{line}{}", read.text));
+            let line = "No answer counts on this drive now, as its ledger does not read: its head was refused.";
             assert_eq!(
-                format!("! {}\n", sheet.json["unread_ledger"].as_str().unwrap()),
-                line
+                sheet.text(),
+                format!("waits for you {line} {}", read.text())
             );
+            assert_eq!(sheet.json["unread_ledger"].as_str().unwrap(), line);
         });
     }
 
@@ -229,9 +234,12 @@ mod tests {
 
             let since = support::ledger_as_last_read(&mut host);
             let sheet = show(&mut host, None, false).await.unwrap();
-            let first = sheet.text.lines().next().unwrap();
-            assert!(first.starts_with("! ") && first.contains(since), "{first}");
-            assert!(sheet.text.ends_with(&read.text), "{}", sheet.text);
+            let text = sheet.text();
+            let first = text.strip_suffix(&read.text()).unwrap();
+            assert!(
+                first.starts_with("waits for you ") && first.contains(since),
+                "{first}"
+            );
             assert_eq!(sheet.json["ledger_as_last_read"]["since"], since);
         });
     }
@@ -239,7 +247,7 @@ mod tests {
     /// A unit whose words are longer than two lines: the sheet gives two,
     /// the second ending with `...`, and at its end the command that prints
     /// every word, which the full sheet does. Each line breaks between words
-    /// at 100 columns, or at the 60 of a narrow terminal.
+    /// at the 96 columns of the look, or at the 60 of a narrow terminal.
     #[test]
     fn a_sheet_of_words_longer_than_a_line() {
         kit::run(Setup::default(), |kit| async move {
@@ -254,9 +262,11 @@ mod tests {
             let units = [no_bolt(&first, long), no_bolt(&second, other), waiting];
             support::made(&host, &id(0xa1), &[], &units).await;
             let mut sheets = String::new();
-            for (width, full) in [(100, false), (100, true), (60, false)] {
-                host.width = width;
-                let text = show(&mut host, None, full).await.unwrap().text;
+            for (width, full) in [(96, false), (96, true), (60, false)] {
+                host.look = weir_terminal::Look::plain(width);
+                let sheet = show(&mut host, None, full).await.unwrap();
+                let pages = sheet.pages.iter();
+                let text: String = pages.map(|page| page.render(&host.look)).collect();
                 assert!(text.lines().all(|line| line.len() <= width), "{text}");
                 sheets.push_str(&format!("== {width} columns, full: {full}\n{text}\n"));
             }
@@ -266,8 +276,9 @@ mod tests {
 
     /// A proposal that changes, moves and drops a queued unit of an open bolt
     /// whose policy is `auto`, for two reasons: the sheet says each of these
-    /// beside the unit, why the plan is asked for, that the bolt is open
-    /// already and that each bolt goes to main by itself. A unit's title is the
+    /// beside the unit, the points that one has now and had among them, why the
+    /// plan is asked for, which bolt is new and which is open, and that each
+    /// goes to main by itself. A unit's title is the
     /// first line of its words where an empty line follows it, there and
     /// where another unit comes after it; the unit whose first line is too
     /// long, or has no empty line under it, has its name.
@@ -297,6 +308,7 @@ mod tests {
             .await;
             let [mut change, mut moved, mut dropped] = units;
             change["does"] = json!("change");
+            change["points"] = json!(5);
             change["words"] = json!("A greeting says your name\n\nIt reads the name.\nIt says it.");
             moved["does"] = json!("move");
             moved["bolt"] = json!(new);
@@ -316,15 +328,15 @@ mod tests {
             ]);
             support::write(&host, "v1.ProposalMade", proposal).await;
             let sheet = show(&mut host, None, false).await.unwrap();
-            insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", sheet.text);
+            insta::assert_snapshot!("the-sheet-of-what-the-plan-holds", plain(&sheet.pages));
         });
     }
 
     /// A proposal that changes the words of three units with no bolt: one
     /// past its first two sentences, one in its second sentence, and one in
-    /// its title alone. The sheet gives what changed, as it was and as it is
-    /// now, and the full sheet the whole of both. The proposal that made the
-    /// units compares nothing.
+    /// its title alone. The sheet gives two lines of the words as they are now
+    /// and says that they are new, and the full sheet gives the whole of both.
+    /// The proposal that made the units compares nothing.
     #[test]
     fn a_sheet_of_changed_words() {
         kit::run(Setup::default(), |kit| async move {
@@ -359,11 +371,15 @@ mod tests {
                 let sheet = show(&mut host, None, full).await.unwrap();
                 let was = &sheet.json["sections"][0]["no_bolt"][0]["was"];
                 assert_eq!(was, &json!({"name": "late", "words": "One. Two. Three."}));
-                sheets.push_str(&format!("== full: {full}\n{}\n", sheet.text));
+                sheets.push_str(&format!("== full: {full}\n{}\n", plain(&sheet.pages)));
             }
             insta::assert_snapshot!("a-sheet-of-changed-words", sheets);
             let first = show(&mut host, Some(&id(0xa1)), false).await.unwrap();
-            assert!(!first.text.contains("was:"), "{}", first.text);
+            let text = first.text();
+            assert!(
+                !text.contains("was:") && !text.contains("are new"),
+                "{text}"
+            );
         });
     }
 
@@ -411,7 +427,8 @@ mod tests {
             assert_eq!(guide["stays"][0]["name"], "stays");
             let why = json!({"claim": old, "by": new});
             assert_eq!(before.json["unit_changes"][1]["why"], why);
-            assert!(before.text.contains("was: "), "{}", before.text);
+            let new = "Its words are new too.";
+            assert!(before.text().contains(new), "{}", before.text());
 
             let yes = support::yes_of(&host, &id(0xa2), &support::a_key()).await;
             support::write(&host, "v1.ProposalAnswered", yes).await;
@@ -420,13 +437,16 @@ mod tests {
             for changes in ["bolt_changes", "unit_changes"] {
                 assert_eq!(after.json[changes], before.json[changes]);
             }
-            assert!(after.text.contains("was: "), "{}", after.text);
+            assert!(after.text().contains(new), "{}", after.text());
+            let whole = show(&mut host, Some(&id(0xa2)), true).await.unwrap();
+            assert!(whole.text().contains("was: "), "{}", whole.text());
         });
     }
 
     /// A unit that lacks two things, with words of more than two lines, and a
     /// change of what another lacks alone: each missing thing stands whole
-    /// above its unit, however long, and no line of it counts among the two.
+    /// under its unit's title, however long, and no line of it counts among the
+    /// two. So does the intent that the units serve, whole.
     /// The full sheet gives what was missing before too.
     #[test]
     fn a_sheet_that_cuts_no_missing_thing() {
@@ -448,27 +468,63 @@ mod tests {
             support::made(&host, &id(0xa2), &[], &[changed, added]).await;
 
             let short = show(&mut host, None, false).await.unwrap();
-            let lines: Vec<&str> = short.text.lines().map(str::trim).collect();
-            assert!(lines.join(" ").contains(long.trim()), "{}", short.text);
+            assert!(short.text().contains(long.trim()), "{}", short.text());
             for says in [
-                "  ! missing: Who pays.\n  + added ",
-                "      One.\n      Two...\n",
-                "      The price.\n      changed: less is missing\n",
-                " --full\n",
+                "2  added   chore, 1 point\n   waits for you  missing: Which of the many",
+                "   waits for you  missing: Who pays.\n   One.\n   Two...\n",
+                "1  held   changed\n   The price.\n   changed: less is missing\n",
+                "Every word that the agents get: rollway show --full\n",
             ] {
-                assert!(short.text.contains(says), "{says}: {}", short.text);
+                assert!(
+                    short.text().contains(&flat(says)),
+                    "{says}: {}",
+                    short.text()
+                );
             }
             for says in ["Three.", "was:", "further on"] {
-                assert!(!short.text.contains(says), "{says}: {}", short.text);
+                assert!(
+                    !short.text().contains(&flat(says)),
+                    "{says}: {}",
+                    short.text()
+                );
             }
-            let full = show(&mut host, None, true).await.unwrap().text;
+            let full = show(&mut host, None, true).await.unwrap().text();
             for says in [
-                "      was: Missing: Which tax.\n",
-                "      now: held\n",
+                "was: Missing: Which tax. held The price.",
+                "now: held The price.",
                 "Three.",
             ] {
                 assert!(full.contains(says), "{says}: {full}");
             }
+        });
+    }
+
+    /// An intent of many lines, which each unit serves, stands whole under the
+    /// question.
+    #[test]
+    fn a_sheet_that_cuts_no_intent() {
+        const WHOLE: &str = "Each reader knows whom a page greets. ";
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let boom = Scripted::default();
+            let words = WHOLE.repeat(12);
+            let said = json!({
+                "statement": "Rollway keeps the plan.",
+                "intents": [{
+                    "intent": "each-page-greets", "version": "3c1d9e0a7b52",
+                    "subject": words.trim(),
+                }],
+            });
+            boom.script(
+                "boom",
+                &["show", support::CLAIM, "--json"],
+                kit::Answer::code(0).stdout(said.to_string()),
+            );
+            host.run = Box::new(boom);
+            let units = [unit(&id(0xc1), None, "first", &[])];
+            support::made(&host, &id(0xa1), &[], &units).await;
+            let text = show(&mut host, None, false).await.unwrap().text();
+            assert!(text.contains(&format!("for: {}", words.trim())), "{text}");
         });
     }
 
@@ -486,9 +542,9 @@ mod tests {
             let second = [unit(&id(0xc2), Some(&bolt), "second", &[])];
             support::made(&host, &id(0xa2), &[], &second).await;
             for full in [false, true] {
-                let text = show(&mut host, None, full).await.unwrap().text;
-                assert!(text.contains("\n    Needs approval.\n"), "{text}");
-                assert!(!text.contains(sheet::BY_ITSELF), "{text}");
+                let text = show(&mut host, None, full).await.unwrap().text();
+                assert!(text.contains(" The bolt needs approval. "), "{text}");
+                assert!(!text.contains("goes to main by itself"), "{text}");
             }
         });
     }
@@ -507,17 +563,14 @@ mod tests {
             for full in [false, true] {
                 let sheet = show(&mut host, None, full).await.unwrap();
                 let words = "      Drop the store.[2KTidy up.1A\n      \tThen test.\n";
-                assert!(sheet.text.contains(words), "{:?}", sheet.text);
+                assert!(sheet.text().contains(&flat(words)), "{:?}", sheet.text());
             }
             // So does each text that a command prints, an error's too.
             let words = "Drop.\u{1b}[2K\rTidy.\n".to_owned();
-            let answer = crate::commands::Answer {
-                text: words.clone(),
-                json: json!({}),
-            };
-            assert_eq!(printed(&Ok(answer), false).stdout, "Drop.[2KTidy.\n");
+            let answer = crate::commands::Answer::new(pages::plain(&words), json!({}));
+            assert_eq!(printed(&Ok(answer), false).stdout(), " Drop. Tidy.\n");
             let error = printed(&Err(Refused::Words(words)), false).stderr;
-            assert!(error.contains("Drop.[2KTidy.\n"), "{error:?}");
+            assert!(error.contains("Drop. Tidy.\n"), "{error:?}");
         });
     }
 
@@ -564,19 +617,22 @@ mod tests {
 
             let sheet = show(&mut host, Some(&waiting), true).await.unwrap();
             let rollway = format!(
-                "{ROLLWAY}\n\
-                 \x20 The goal of bolt-b.\n\
-                 \x20   bolt: bolt-b, new, {b}\n\
-                 \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   > the moved unit   change, 3 points   moved\n\
-                 \x20       unit: the-moved-unit, {moved}\n\
-                 \x20       The words of the-moved-unit.\n\
-                 \x20       from: bolt a\n\
-                 \x20       rule: {}\n",
+                "rollway\n\
+                 The goal of bolt-b\n\
+                 new bolt bolt-b, {b}\n\
+                 1  the moved unit   moved here from The goal of bolt-a\n\
+                 \x20  unit: the-moved-unit, {moved}, change, 3 points\n\
+                 \x20  The words of the-moved-unit.\n\
+                 \x20  rule: {}\n\
+                 The bolt goes to main by itself when its unit has passed its checks.\n",
                 support::CLAIM
             );
-            assert!(sheet.text.contains(&rollway), "{}", sheet.text);
-            assert!(sheet.text.contains("changes:\n  1   {"), "{}", sheet.text);
+            assert!(sheet.text().contains(&flat(&rollway)), "{}", sheet.text());
+            assert!(
+                sheet.text().contains(&flat("changes:\n  1   {")),
+                "{}",
+                sheet.text()
+            );
             let unit = &sheet.json["sections"][0]["bolts"][0]["units"][0];
             assert_eq!(unit["does"], "move");
             assert_eq!(unit["moved_from"], json!({"bolt": a, "name": "bolt-a"}));
@@ -625,27 +681,27 @@ mod tests {
 
             let sheet = show(&mut host, Some(&waiting), true).await.unwrap();
             let rollway = format!(
-                "{ROLLWAY}\n\
-                 \x20 The goal of the-new-bolt.\n\
-                 \x20   bolt: the-new-bolt, new, {made_id}\n\
-                 \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
-                 \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   + second   change, 3 points\n\
-                 \x20       unit: second, {}\n\
-                 \x20       The words of second.\n\
-                 \x20       rule: {claim}\n\
-                 \x20 The goal of the-open-bolt.\n\
-                 \x20   bolt: the-open-bolt, open, {open}\n\
-                 \x20   Goes to main by itself once its checks pass.\n\
-                 \x20   + third    change, 3 points\n\
-                 \x20       unit: third, {}\n\
-                 \x20       The words of third.\n\
-                 \x20       rule: {claim}\n",
+                "rollway\n\
+                 The goal of the-new-bolt\n\
+                 new bolt the-new-bolt, {made_id}\n\
+                 owner: {ADA}, the drive's member for {ROLLWAY}\n\
+                 1  second   change, 3 points\n\
+                 \x20  unit: second, {}\n\
+                 \x20  The words of second.\n\
+                 \x20  rule: {claim}\n\
+                 The bolt goes to main by itself when its unit has passed its checks.\n\
+                 The goal of the-open-bolt\n\
+                 open bolt the-open-bolt, {open}\n\
+                 2  third   change, 3 points\n\
+                 \x20  unit: third, {}\n\
+                 \x20  The words of third.\n\
+                 \x20  rule: {claim}\n\
+                 The bolt goes to main by itself when each of its units has passed its checks.\n",
                 id(0xc2),
                 id(0xc3),
                 claim = support::CLAIM
             );
-            assert!(sheet.text.contains(&rollway), "{}", sheet.text);
+            assert!(sheet.text().contains(&flat(&rollway)), "{}", sheet.text());
             let bolts = &sheet.json["sections"][0]["bolts"];
             assert_eq!(bolts[0]["bolt"], json!(made_id));
             assert_eq!(
@@ -655,6 +711,251 @@ mod tests {
             assert_eq!(bolts[1]["bolt"], json!(open));
             assert_eq!(bolts[1]["new"], false);
             assert_eq!(bolts[1]["owner"], Value::Null);
+        });
+    }
+
+    /// Two repositories whose names differ by their owner alone: each stands by
+    /// its owner and its name.
+    #[test]
+    fn a_sheet_of_two_repositories_with_one_name() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let of = |n: u8, name: &str, repository: &str| {
+                let mut unit = no_bolt(&id(n), name);
+                unit["repository"] = json!(repository);
+                unit
+            };
+            let units = [
+                of(0xc1, "first", "example/kit"),
+                of(0xc2, "second", "sample/kit"),
+                of(0xc3, "third", "sample/crate"),
+            ];
+            support::made(&host, &id(0xa1), &[], &units).await;
+            let text = show(&mut host, None, false).await.unwrap().text();
+            for says in [
+                " example/kit 1 first",
+                " crate 2 third",
+                " sample/kit 3 second",
+            ] {
+                assert!(text.contains(says), "{says}: {text}");
+            }
+            assert!(!text.contains("sample/crate"), "{text}");
+        });
+    }
+
+    /// What a unit comes after: another of the sheet by its number, and one
+    /// that the plan alone holds by its title.
+    #[test]
+    fn a_unit_names_what_it_waits_for_by_number() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let gate = id(0xd1);
+            let mut held = no_bolt(&gate, "gate");
+            held["words"] = json!("Mend the gate\n\nIt hangs.");
+            support::approved(&host, id(0xa1), &[], &[held]).await;
+            let (first, second) = (id(0xc1), id(0xc2));
+            let waits_for = |n: u8, name: &str, waits: &[&String]| {
+                let mut unit = no_bolt(&id(n), name);
+                unit["waits"] = json!(waits);
+                unit
+            };
+            let units = [
+                no_bolt(&first, "first"),
+                waits_for(0xc2, "second", &[&gate, &first]),
+                waits_for(0xc3, "third", &[&gate, &second, &first]),
+                waits_for(0xc4, "fourth", &[&gate]),
+            ];
+            support::made(&host, &id(0xa2), &[], &units).await;
+            for full in [false, true] {
+                let text = show(&mut host, None, full).await.unwrap().text();
+                for says in [
+                    "The words of second. after 1 and Mend the gate ",
+                    "The words of third. after 1, 2 and Mend the gate ",
+                    "The words of fourth. after Mend the gate ",
+                ] {
+                    assert!(text.contains(says), "{says}: {text}");
+                }
+            }
+        });
+    }
+
+    /// What the line of a bolt or of a unit with no bolt says of main: by how
+    /// many units a new bolt has, of an open one with no number, of a manual
+    /// one that it waits, and none of a held one.
+    #[test]
+    fn what_goes_to_main_by_itself() {
+        const EACH: &str =
+            "The bolt goes to main by itself when each of its units has passed its checks.";
+        for (count, open, says) in [
+            (
+                1,
+                "",
+                "The bolt goes to main by itself when its unit has passed its checks.",
+            ),
+            (
+                2,
+                "",
+                "The bolt goes to main by itself when both have passed their checks.",
+            ),
+            (
+                6,
+                "",
+                "The bolt goes to main by itself when all six have passed their checks.",
+            ),
+            (
+                11,
+                "",
+                "The bolt goes to main by itself when all 11 have passed their checks.",
+            ),
+            (2, "open", EACH),
+            (2, "manual", "The bolt needs approval."),
+            (
+                1,
+                "none",
+                "Goes to main by itself when it has passed its checks.",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let bolt = id(0xb1);
+                if matches!(open, "open" | "manual") {
+                    let first = [unit(&id(0xd1), Some(&bolt), "first", &[])];
+                    support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first)
+                        .await;
+                }
+                if open == "manual" {
+                    let policy = json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": AT});
+                    support::write(&host, "v1.BoltPolicySet", policy).await;
+                }
+                let of = (open != "none").then_some(bolt.as_str());
+                let units: Vec<Value> = (0..count)
+                    .map(|n| unit(&id(0xc1 + n), of, &format!("unit-{n}"), &[]))
+                    .collect();
+                let made: Vec<Value> = (open.is_empty())
+                    .then(|| made_bolt(&bolt, "the-bolt"))
+                    .into_iter()
+                    .collect();
+                support::made(&host, &id(0xa2), &made, &units).await;
+                let text = show(&mut host, None, false).await.unwrap().text();
+                assert!(text.contains(says), "{says}: {text}");
+                let is_said = text.contains("oes to main") || text.contains("needs approval");
+                assert_eq!(is_said, !says.is_empty(), "{open}: {text}");
+            });
+        }
+    }
+
+    /// The end of a sheet: the yes and the other answers where it is only
+    /// shown, the touch of the key where it is answered, nothing of an answered
+    /// one, and a start of the id in each command where two wait.
+    #[test]
+    fn the_end_of_a_sheet() {
+        const TOUCH: &str = "Ctrl-C leaves, and nothing changes. \
+                             Every word that the agents get: rollway show --full";
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (made, bolt) = (id(0xa1), id(0xb1));
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let look = |standing: &Standing, answering| {
+                let look = Look::of(&host, standing, &made, false, answering);
+                let columns = ProposalColumns::default();
+                let said = Statements::default();
+                sheet::drawn(standing, &made, &columns, &said, &[], &[], "", &look)
+                    .unwrap()
+                    .text()
+            };
+            let (standing, _) = host.store.read().await.unwrap();
+            for (answering, end) in [
+                (
+                    None,
+                    "waits for you Approve it with your key: rollway approve \
+                     Every word that the agents get: rollway show --full \
+                     Not like this: rollway send-back, or rollway drop"
+                        .to_owned(),
+                ),
+                (
+                    Some(Given::Approved),
+                    format!(
+                        "waits for you Touch your key to approve. {TOUCH} \
+                         Not like this: rollway send-back, or rollway drop"
+                    ),
+                ),
+                (
+                    Some(Given::SentBack),
+                    format!(
+                        "waits for you Touch your key to send it back. {TOUCH} \
+                         Not like this: rollway approve, or rollway drop"
+                    ),
+                ),
+                (
+                    Some(Given::Dropped),
+                    format!(
+                        "waits for you Touch your key to drop it. {TOUCH} \
+                         Not like this: rollway approve, or rollway send-back"
+                    ),
+                ),
+            ] {
+                let text = look(&standing, answering.map(|given| (given, None)));
+                assert!(text.ends_with(&end), "{end}: {text}");
+                assert!(!text.contains(&made), "{text}");
+            }
+
+            // Another that waits makes each command name its own.
+            let other = id(0xd2);
+            let mut second = support::proposal_made(&other, &[], &[no_bolt(&id(0xc9), "tidy")]);
+            second["repositories"] = json!([FLUME]);
+            second["units"][0]["repository"] = json!(FLUME);
+            support::write(&host, "v1.ProposalMade", second).await;
+            let text = show(&mut host, Some(&other), false).await.unwrap().text();
+            let start = &other[..31];
+            let end = format!(
+                "waits for you Approve it with your key: rollway approve {start} \
+                 Not like this: rollway send-back {start}, or rollway drop {start}"
+            );
+            assert!(text.ends_with(&end), "{text}");
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units = [unit(&id(0xc1), None, "first", &[])];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let text = show(&mut host, Some(&id(0xa1)), false)
+                .await
+                .unwrap()
+                .text();
+            assert!(
+                text.starts_with("Approved: 1 unit in 1 repository."),
+                "{text}"
+            );
+            for no in ["waits for you", "Not like this", "Touch your key"] {
+                assert!(!text.contains(no), "{no}: {text}");
+            }
+        });
+    }
+
+    /// The sheet of the made-up plan, in color and in plain text, in a narrow
+    /// terminal and in one wider than a page grows. It names no id, no version
+    /// and no owner of a repository.
+    #[test]
+    fn the_sheet_at_a_glance() {
+        use weir_terminal::Look;
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            made_up::proposed(&host).await;
+            for width in [80, 120] {
+                host.look = Look::color(width);
+                let pages = show(&mut host, None, false).await.unwrap().pages;
+                let color = tagged(&pages, width);
+                host.look = Look::plain(width);
+                let pages = show(&mut host, None, false).await.unwrap().pages;
+                let plain: String = pages.iter().map(|page| page.render(&host.look)).collect();
+                for (look, sheet) in [("in-color", color), ("plain", plain)] {
+                    for no in ["00000000", "@", made_up::VERSION, "example/"] {
+                        assert!(!sheet.contains(no), "{no}: {sheet}");
+                    }
+                    let name = format!("the-sheet-at-a-glance-{look}-at-{width}");
+                    insta::assert_snapshot!(name, sheet);
+                }
+            }
         });
     }
 
@@ -693,22 +994,22 @@ mod tests {
             let fingerprint = sign::fingerprint(&key);
             assert!(
                 sheet
-                    .text
-                    .starts_with("Approved: 1 unit in 1 repository.\n"),
+                    .text()
+                    .starts_with(&flat("Approved: 1 unit in 1 repository.\n")),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of no owner   approved\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, stands\n\
                      \x20   notes: Yes.\n\
                      \x20   signed by {fingerprint}: the signature verifies\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["answer"], Value::Null);
             assert_eq!(
@@ -762,7 +1063,7 @@ mod tests {
             assert_eq!(over[0]["key"], json!(fingerprint));
             assert_eq!(over[0]["rule"], "act-not-counted");
             let words = over[0]["words"].as_str().unwrap();
-            assert!(sheet.text.contains(words), "{}", sheet.text);
+            assert!(sheet.text().contains(&flat(words)), "{}", sheet.text());
         });
     }
 
@@ -815,19 +1116,20 @@ mod tests {
             let words = over[0]["words"].as_str().unwrap();
             assert!(words.contains(&made), "{words}");
             assert!(
-                sheet.text.ends_with(&format!(
+                sheet.text().ends_with(&flat(&format!(
                     "changes:\n  1   {{\"act\":\"points\",\"unit\":\"{first}\",\"points\":5}}\n\
                      \n\
                      passed over\n\
                      \x20 3   v1.ProposalChanged   proposal {made}   by place {PLACE}   on host {OTHER}\n\
                      \x20     change-out-of-order: {words}\n\
                      \n\
-                     {made}\n\
+                     waits for you  Approve it with your key: rollway approve\n\
+                     \x20 Not like this: rollway send-back, or rollway drop\n\
                      \n\
-                     approve it with your key: rollway approve\n"
-                )),
+                     {made}\n"
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["changes"].as_array().unwrap().len(), 1);
             assert_eq!(over[0]["number"], 3);
@@ -863,7 +1165,7 @@ mod tests {
 
             let printed = printed(&show(&mut host, Some(&made), true).await, true);
             assert_eq!(printed.exit, 0);
-            let value: Value = serde_json::from_str(&printed.stdout).unwrap();
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             let over = value["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
             let fingerprint = sign::fingerprint(&member.public_key());
@@ -874,11 +1176,11 @@ mod tests {
             assert_eq!(over[0]["member"], Value::Null);
             assert_eq!(over[0]["this_host"], true);
             assert_eq!(over[0]["rule"], "act-not-counted");
-            let text = show(&mut host, Some(&made), true).await.unwrap().text;
+            let text = show(&mut host, Some(&made), true).await.unwrap().text();
             assert!(
-                text.contains(&format!(
+                text.contains(&flat(&format!(
                     "  3   v1.ProposalChanged   proposal {made}   by key {fingerprint}   on this host\n"
-                )),
+                ))),
                 "{text}"
             );
         });
@@ -908,7 +1210,7 @@ mod tests {
             assert_eq!(text.exit, 0);
             assert_eq!(text.stderr, "");
             assert_eq!(
-                text.stdout,
+                text.stdout(),
                 format!(
                     "proposal {second}   passed over, never taken\n\
                      \n\
@@ -919,7 +1221,7 @@ mod tests {
             );
             let as_json = printed(&outcome, true);
             assert_eq!(as_json.exit, 0);
-            let value: Value = serde_json::from_str(&as_json.stdout).unwrap();
+            let value: Value = serde_json::from_str(&as_json.stdout()).unwrap();
             assert_eq!(
                 value,
                 json!({
@@ -1006,13 +1308,13 @@ mod tests {
             });
             support::commit(&kit, "v1.ProposalAnswered", dropped).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
-            assert!(!sheet.text.contains("parts:"), "{}", sheet.text);
+            assert!(!sheet.text().contains(&flat("parts:")), "{}", sheet.text());
             assert!(
                 sheet
-                    .text
-                    .contains("\n\nanswer: dropped, reading its changes up to 0\n"),
+                    .text()
+                    .contains(&flat("\n\nanswer: dropped, reading its changes up to 0\n")),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["answer"]["answer"], "dropped");
             assert_eq!(sheet.json.get("parts"), None);
@@ -1072,43 +1374,43 @@ mod tests {
             support::write(&host, "v1.ProposalPartAnswered", ada_yes(&made, 0)).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "parts:\n\
                      \x20 the part of {ADA}   approved\n\
                      \x20   intents: {INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, stands\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of {SAM}   waiting\n\
                      \x20   intents: {OTHER_INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: second\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             let short = show(&mut host, Some(&made), false).await.unwrap();
             assert!(
-                short.text.contains(&format!(
+                short.text().contains(&flat(&format!(
                     "parts:\n\
                      \x20 the part of {ADA}   approved\n\
                      \x20   units: first\n"
-                )),
+                ))),
                 "{}",
-                short.text
+                short.text()
             );
             assert!(
-                short.text.contains(&format!(
+                short.text().contains(&flat(&format!(
                     "  the part of {SAM}   waiting\n    units: second\n"
-                )),
+                ))),
                 "{}",
-                short.text
+                short.text()
             );
             let parts = &sheet.json["parts"];
             assert_eq!(parts[0]["owner"], ADA);
@@ -1173,8 +1475,8 @@ mod tests {
             host.run = Box::new(with_log(accepts(&[(INTENT, 1)])));
             for full in [false, true] {
                 let sheet = show(&mut host, Some(&made), full).await.unwrap();
-                let line = format!("\nwanted by: {member}\n");
-                assert!(sheet.text.contains(&line), "{}", sheet.text);
+                let line = format!("wanted by: {member}");
+                assert!(sheet.text().contains(&line), "{}", sheet.text());
                 assert_eq!(sheet.json["owner"], json!(member));
                 assert_eq!(sheet.json["parts"][0]["owner"], Value::Null);
                 assert_eq!(sheet.json["parts"][0]["wanted_by"], json!(member));
@@ -1184,7 +1486,7 @@ mod tests {
             for (log, is_read) in [(accepts(&[(INTENT, 77)]), true), (refused, false)] {
                 host.run = Box::new(with_log(log));
                 let sheet = show(&mut host, Some(&made), true).await.unwrap();
-                assert!(!sheet.text.contains("wanted by"), "{}", sheet.text);
+                assert!(!sheet.text().contains("wanted by"), "{}", sheet.text());
                 assert_eq!(sheet.json["owner"], Value::Null);
                 assert_eq!(sheet.json["unowned"].is_null(), is_read);
             }
@@ -1209,8 +1511,8 @@ mod tests {
             assert_eq!(sheet.json["owner"], Value::Null);
             for (part, seed) in [(0, 1), (1, 2)] {
                 let member = crate::ledger::given::member_of(seed);
-                let line = format!("\n    wanted by: {member}\n");
-                assert!(sheet.text.contains(&line), "{}", sheet.text);
+                let line = format!("wanted by: {member}");
+                assert!(sheet.text().contains(&line), "{}", sheet.text());
                 assert_eq!(sheet.json["parts"][part]["wanted_by"], json!(member));
             }
         });
@@ -1251,11 +1553,11 @@ mod tests {
             assert_eq!(over[0]["rule"], "answer-units-differ");
             assert_eq!(over[0]["client"], OTHER);
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "\npassed over\n  3   v1.ProposalPartAnswered   proposal {made}   by a signature that names no key   on host {OTHER}\n      answer-units-differ: "
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
         });
     }
@@ -1292,15 +1594,15 @@ mod tests {
             support::write(&host, "v1.ProposalChanged", points).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert!(
-                sheet.text.contains(&format!(
+                sheet.text().contains(&flat(&format!(
                     "  the part of {ADA}   waiting\n\
                      \x20   intents: {INTENT}\n\
                      \x20   bolts: the-bolt\n\
                      \x20   units: first\n\
                      \x20   answer: approved, reading its changes up to 0, no longer stands\n"
-                )),
+                ))),
                 "{}",
-                sheet.text
+                sheet.text()
             );
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"]["stands"], false);

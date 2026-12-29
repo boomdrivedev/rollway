@@ -12,6 +12,7 @@
 use livestore_schema::Event as _;
 use rollway_rules::Plan;
 use serde_json::{json, Value};
+use weir_terminal::{Heading, Page, Weight, Words};
 
 use crate::events::v1;
 use crate::sign;
@@ -34,11 +35,11 @@ pub fn on_a_proposal(act: &PassedOver) -> bool {
     ON_PROPOSALS.contains(&act.event.as_str())
 }
 
-/// A section of the acts passed over that a read gives: its text, which
-/// is empty where it holds no act, and its JSON's list, always given.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A section of the acts passed over that a read gives: its page, which is
+/// empty where it holds no act, and its JSON's list, always given.
+#[derive(Clone, Debug)]
 pub struct Section {
-    pub text: String,
+    pub page: Page,
     pub json: Value,
 }
 
@@ -51,40 +52,61 @@ pub fn section<'a>(
     plan: Option<&Plan>,
     client: &str,
 ) -> Section {
-    let mut text = String::new();
+    drawn(acts, plan, client, true)
+}
+
+/// [`section`] with no number of the log in its page.
+pub fn unnumbered<'a>(
+    acts: impl IntoIterator<Item = &'a PassedOver>,
+    plan: Option<&Plan>,
+    client: &str,
+) -> Section {
+    drawn(acts, plan, client, false)
+}
+
+fn drawn<'a>(
+    acts: impl IntoIterator<Item = &'a PassedOver>,
+    plan: Option<&Plan>,
+    client: &str,
+    is_numbered: bool,
+) -> Section {
+    let mut page = Page::new();
     let mut listed = Vec::new();
     for act in acts {
-        text.push_str(&lines(act, plan, client));
+        if listed.is_empty() {
+            page.blank();
+            page.push(Heading::new("passed over"));
+        }
+        let number = if is_numbered {
+            format!("{}   ", act.number)
+        } else {
+            String::new()
+        };
+        let [what, why] = lines(act, plan, client);
+        page.push(Words::new(Weight::Plain, format!("{number}{what}")).inset(2));
+        page.push(Words::new(Weight::Plain, why).inset(6));
         listed.push(act_json(act, client));
     }
-    if !listed.is_empty() {
-        text.insert_str(0, "\npassed over\n");
-    }
     Section {
-        text,
+        page,
         json: Value::Array(listed),
     }
 }
 
 /// The two lines of `act`, read by the copy whose client id is `client`:
-/// its number, then what [`unnumbered`] gives.
-pub fn lines(act: &PassedOver, plan: Option<&Plan>, client: &str) -> String {
-    format!("  {}   {}", act.number, unnumbered(act, plan, client))
-}
-
-/// `act` with no number of the log, read by the copy whose client id is
-/// `client`: its event, what it is on, who took it and its host, then on a
-/// second line its rule and its words.
-pub fn unnumbered(act: &PassedOver, plan: Option<&Plan>, client: &str) -> String {
-    format!(
-        "{}   {}   {}   {}\n      {}: {}\n",
-        act.event,
-        on(act, plan),
-        by(act),
-        host(act, client),
-        act.rule,
-        act.words
-    )
+/// its event, what it is on, who took it and its host, then its rule and its
+/// words.
+pub fn lines(act: &PassedOver, plan: Option<&Plan>, client: &str) -> [String; 2] {
+    [
+        format!(
+            "{}   {}   {}   {}",
+            act.event,
+            on(act, plan),
+            by(act),
+            host(act, client)
+        ),
+        format!("{}: {}", act.rule, act.words),
+    ]
 }
 
 /// `act` as JSON, read by the copy whose client id is `client`: each bolt
@@ -185,6 +207,7 @@ mod tests {
     use rollway_rules::{Bolt, BoltState, Policy};
 
     use super::*;
+    use crate::commands::support::{flat, plain};
     use crate::sign::soft::{Made, SoftKey};
     use crate::store::tables::tests::{id, OTHER, PLACE, SIGNATURE};
 
@@ -207,6 +230,11 @@ mod tests {
             }],
             ..Plan::default()
         }
+    }
+
+    /// The two lines of `act`, read by [`THIS`], with a bar between them.
+    fn both(act: &PassedOver, plan: Option<&Plan>) -> String {
+        lines(act, plan, THIS).join("|")
     }
 
     /// The second policy of the bolt `0b…b1`, by the member `m2`, taken on
@@ -234,10 +262,9 @@ mod tests {
     fn an_act_by_a_member_on_another_host() {
         let act = a_policy();
         assert_eq!(
-            lines(&act, Some(&plan()), THIS),
+            both(&act, Some(&plan())),
             format!(
-                "  4   v1.BoltPolicySet   bolt a-drive-plans-in-rollway   by member m2   on host {OTHER}\n\
-                 \x20     bolt-manual: bolt {} (a-drive-plans-in-rollway) is manual, and a manual bolt keeps its policy\n",
+                "v1.BoltPolicySet   bolt a-drive-plans-in-rollway   by member m2   on host {OTHER}|bolt-manual: bolt {} (a-drive-plans-in-rollway) is manual, and a manual bolt keeps its policy",
                 id(0xb1)
             )
         );
@@ -275,10 +302,9 @@ mod tests {
             ..PassedOver::default()
         };
         assert_eq!(
-            lines(&act, None, THIS),
+            both(&act, None),
             format!(
-                "  2   v1.ProposalMade   proposal {}   by place {PLACE}   on this host\n\
-                 \x20     repository-waits: it waits\n",
+                "v1.ProposalMade   proposal {}   by place {PLACE}   on this host|repository-waits: it waits",
                 id(0xa2)
             )
         );
@@ -307,10 +333,9 @@ mod tests {
             ..PassedOver::default()
         };
         assert_eq!(
-            lines(&act, None, THIS),
+            both(&act, None),
             format!(
-                "  6   v1.ProposalChanged   proposal {}   by key {fingerprint}   on this host\n\
-                 \x20     change-out-of-order: change 1 is not one past its last change, 1\n",
+                "v1.ProposalChanged   proposal {}   by key {fingerprint}   on this host|change-out-of-order: change 1 is not one past its last change, 1",
                 id(0xa1)
             )
         );
@@ -335,12 +360,12 @@ mod tests {
             ..PassedOver::default()
         };
         assert!(
-            lines(&act, None, THIS).contains(&format!(
-                "proposal {}   by a signature that names no key   on this host\n",
+            both(&act, None).contains(&format!(
+                "proposal {}   by a signature that names no key   on this host|",
                 id(0xa1)
             )),
             "{}",
-            lines(&act, None, THIS)
+            both(&act, None)
         );
         assert_eq!(act_json(&act, THIS)["key"], Value::Null);
     }
@@ -358,18 +383,17 @@ mod tests {
             ..PassedOver::default()
         };
         assert_eq!(
-            lines(&act, Some(&plan()), THIS),
+            both(&act, Some(&plan())),
             format!(
-                "  9   v1.UnitMerged   unit {}   by no one named   on host {OTHER}\n\
-                 \x20     unit-not-started: it is queued\n",
+                "v1.UnitMerged   unit {}   by no one named   on host {OTHER}|unit-not-started: it is queued",
                 id(0xc1)
             )
         );
         let nothing = PassedOver { unit: None, ..act };
         assert!(
-            lines(&nothing, None, THIS).contains("v1.UnitMerged   nothing named   by no one named"),
+            both(&nothing, None).contains("v1.UnitMerged   nothing named   by no one named"),
             "{}",
-            lines(&nothing, None, THIS)
+            both(&nothing, None)
         );
     }
 
@@ -381,16 +405,16 @@ mod tests {
             ..a_policy()
         };
         assert!(
-            lines(&act, Some(&plan()), THIS)
+            both(&act, Some(&plan()))
                 .contains(&format!("v1.BoltPolicySet   bolt {}   by", id(0xb9))),
             "{}",
-            lines(&act, Some(&plan()), THIS)
+            both(&act, Some(&plan()))
         );
     }
 
     /// A section of two acts gives, after a blank line, `passed over` and
-    /// each act in order, and its JSON's list; a section of none gives no
-    /// text and an empty list.
+    /// each act in order, and its JSON's list; a section of none gives an
+    /// empty page and an empty list.
     #[test]
     fn a_section() {
         let first = a_policy();
@@ -400,25 +424,21 @@ mod tests {
             ..a_policy()
         };
         let drawn = section([&first, &second], Some(&plan()), THIS);
+        let words = |act: &PassedOver| both(act, Some(&plan())).replace('|', " ");
         assert_eq!(
-            drawn.text,
-            format!(
-                "\npassed over\n{}{}",
-                lines(&first, Some(&plan()), THIS),
-                lines(&second, Some(&plan()), THIS)
-            )
+            flat(&plain(&[drawn.page])),
+            flat(&format!(
+                "passed over 4 {} 7 {}",
+                words(&first),
+                words(&second)
+            ))
         );
         assert_eq!(
             drawn.json,
             json!([act_json(&first, THIS), act_json(&second, THIS)])
         );
-        assert_eq!(
-            section([], None, THIS),
-            Section {
-                text: String::new(),
-                json: json!([]),
-            }
-        );
+        let none = section([], None, THIS);
+        assert_eq!((plain(&[none.page]), none.json), (String::new(), json!([])));
         assert!(on_a_proposal(&PassedOver {
             event: "v1.ProposalAnswered".into(),
             ..PassedOver::default()

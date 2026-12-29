@@ -828,6 +828,19 @@ impl Reading<'_> {
         Ok(newest.unwrap_or_default())
     }
 
+    /// The place of each unit's last start that was read from flume's store,
+    /// and the number of its launch there, by the unit's id.
+    pub fn starts(&self) -> Result<BTreeMap<String, (String, i64)>, String> {
+        let written = self.store.events(&[v1::UnitStarted::NAME]);
+        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let starts = written.filter_map(|event| {
+            let of = |field: &str| Some(event.args.get(field)?.as_str()?.to_owned());
+            let number = event.args.get("seq")?.as_i64()?;
+            Some((of("unit")?, (of("place")?, number)))
+        });
+        Ok(starts.collect())
+    }
+
     /// The arguments of the last event of the store's log named `name`
     /// whose field `field` is the text `value`, as the log holds them; none
     /// where no event is.

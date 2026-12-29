@@ -1,16 +1,17 @@
 //! Rollway's command line, which the program `rollway` runs on each host
 //! (rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone). It
 //! parses the command line and runs one command, on a runtime of its own,
-//! with what it reads from this host. A command that waits prints to this
-//! process's standard output, whose last line, in a terminal that shows text,
-//! says what goes on now.
+//! with what it reads from this host. Each text that a person reads is a page
+//! of the family's look, printed through the one [`weir_terminal::Screen`] of
+//! this process, and the last line of a command that waits is that screen's
+//! live line. JSON goes to the standard output past it, since a page would
+//! break it.
 //!
 //! In a terminal an approval goes on with the lines of the run that it
 //! started. That run is this same program, `run --follow` with the hidden
 //! `--for-yes`, in a session of its own ([`crate::background`]).
 
 use std::cell::RefCell;
-use std::ffi::OsStr;
 use std::future::Future;
 use std::io::{IsTerminal as _, Read as _, Write};
 use std::path::{Path, PathBuf};
@@ -23,11 +24,12 @@ use crate::background;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Named;
-use crate::commands::follow::{Followed, Last, Screen};
+use crate::commands::follow::{Followed, Head, Last, Screen};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
+use crate::commands::record::Scroll;
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
-use crate::commands::{self, printed_on, Answer, Host, Outcome, Refused, Vars};
+use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refused, Stdout, Vars};
 use crate::drive::{self, ROLLWAY_DRIVE};
 use crate::ledger::Ledger;
 use crate::programs::Programs;
@@ -40,6 +42,7 @@ use clap::{
 use rollway_rules::Policy;
 use time::UtcOffset;
 use weir_resident::store::DriveId;
+use weir_terminal::{Look, Page, Weight, Words};
 
 use crate::version::{self, Build};
 
@@ -90,6 +93,10 @@ enum Command {
         /// a role's address, else the one that flume finds, else rollway
         #[arg(long)]
         recipient: Option<String>,
+        /// How early flume gives the planning run an agent, the higher
+        /// number first, else as flume orders a launch that names none
+        #[arg(long, allow_negative_numbers = true)]
+        priority: Option<i64>,
         /// Answer once the planning run is launched, as --json does
         #[arg(long)]
         no_wait: bool,
@@ -122,22 +129,33 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// The sheet of one proposal, or what one unit is part of
+    /// The sheet of one proposal, with how to approve it, send it back or
+    /// drop it; or one unit whole: what it is part of, and what waits on you
+    /// there with the command that answers it, or who holds it back and why
     Show {
         /// The proposal, by its id or a prefix of it, or the unit, by its
-        /// id, its name or a prefix of its id, else the proposal that waits
+        /// id, its name, a prefix of its id, its title or the start of its
+        /// title, else the proposal that waits
         #[arg(value_name = "PROPOSAL OR UNIT")]
         named: Option<String>,
-        /// Every word of a proposal, with each version, id, owner, part and
-        /// change. A unit's answer always gives them
+        /// Every word of a proposal, as it was and as it is now where it
+        /// changes, with each version, id, owner, part and change. A unit's
+        /// answer always gives them
         #[arg(long)]
         full: bool,
     },
-    /// Each repository's line of open bolts, with their units, and its
-    /// units with no bolt
-    Plan,
+    /// Your plan at a glance: how much is done, what waits on you with the
+    /// command that answers it, and each repository's units by title. A
+    /// program reads --json, which gives every bolt and unit whole
+    Plan {
+        /// The units that are done, and where each landed. It changes
+        /// nothing with --json
+        #[arg(long)]
+        done: bool,
+    },
     /// Approve one part of a waiting proposal, or with --bolt one head of a
-    /// bolt, signed by your key
+    /// bolt, signed by your key. It prints the sheet first, and Ctrl-C before
+    /// the touch of the key changes nothing
     Approve(Approving),
     /// Send one part of a waiting proposal back, signed by your key
     SendBack(Answering),
@@ -179,9 +197,14 @@ enum Command {
         /// role's address, else the one that flume finds, else rollway
         #[arg(long)]
         recipient: Option<String>,
+        /// How early flume gives each place an agent, the higher number
+        /// first, else as flume orders a launch that names none
+        #[arg(long, allow_negative_numbers = true)]
+        priority: Option<i64>,
         /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a unit,
-        /// with --json as one object on a line
+        /// branch and ask for its landing, and say each change of a unit
+        /// under its title, or who holds it back and why. A program reads
+        /// --json, which gives each change as one object on a line
         #[arg(long)]
         follow: bool,
         /// The number of the yes that this run was started for, in the
@@ -377,26 +400,33 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
     if is_background {
         background::leaves_the_terminal();
     }
+    let terminal = terminal();
     let outcome = run(
         build,
         ledger,
         offset,
+        &terminal,
         cli.drive.as_deref(),
         cli.json,
         cli.command,
     );
-    let mut printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    let printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
     if is_background {
         // A run's last words are in the drive's file, and a head that was not
         // taken is in the drive's folder of them.
         return ExitCode::from(printed.exit);
     }
-    if lines {
-        // Each value that a follow prints is one line, its last too.
-        let value: Option<serde_json::Value> = serde_json::from_str(&printed.stdout).ok();
-        printed.stdout = value.map_or(printed.stdout, |value| format!("{value}\n"));
+    match printed.stdout {
+        Stdout::Pages(pages) => show(&terminal, &pages),
+        Stdout::Json(mut text) => {
+            if lines {
+                // Each value that a follow prints is one line, its last too.
+                let value: Option<serde_json::Value> = serde_json::from_str(&text).ok();
+                text = value.map_or(text, |value| format!("{value}\n"));
+            }
+            let _ = std::io::stdout().write_all(text.as_bytes());
+        }
     }
-    let _ = std::io::stdout().write_all(printed.stdout.as_bytes());
     let _ = std::io::stderr().write_all(printed.stderr.as_bytes());
     ExitCode::from(printed.exit)
 }
@@ -416,6 +446,7 @@ fn run(
     build: Build,
     ledger: Option<Arc<dyn Ledger>>,
     offset: Option<UtcOffset>,
+    terminal: &Terminal,
     drive: Option<&str>,
     json: bool,
     command: Command,
@@ -433,6 +464,7 @@ fn run(
             folder,
             kinds,
             recipient,
+            priority,
             no_wait,
         } => {
             let asked = Asked {
@@ -441,17 +473,19 @@ fn run(
                 folder,
                 kinds,
                 recipient,
+                priority,
             };
             let runtime = runtime()?;
             let (mut answer, planning) = ask(drive.clone(), &asked)?;
-            let mut host = host(build, ledger, offset, drive, json);
+            let mut host = host(build, ledger, offset, terminal, drive, json);
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
                     return commands::as_read(&host.store, Ok(answer));
                 }
-                say(&mut std::io::stdout(), &answer, false);
-                let outcome = commands::ask::wait(&mut host, &mut screen(false), &planning).await;
+                show(terminal, &answer.pages);
+                let mut screen = screen(terminal, offset, false);
+                let outcome = commands::ask::wait(&mut host, &mut screen, &planning).await;
                 commands::as_read(&host.store, outcome)
             });
         }
@@ -459,8 +493,8 @@ fn run(
         command => command,
     };
     let runtime = runtime()?;
-    let mut host = host(build, ledger, offset, drive, json);
-    let outcome = runtime.block_on(dispatch(&mut host, json, command));
+    let mut host = host(build, ledger, offset, terminal, drive, json);
+    let outcome = runtime.block_on(dispatch(&mut host, terminal, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
     runtime.shutdown_background();
@@ -474,10 +508,7 @@ fn give_head(build: Build, drive: DriveId) -> Outcome {
     let timber = OnHost::beside(store.state());
     let given = runtime()?.block_on(crate::heads::give(&store, &timber, commands::now));
     given.map_err(Refused::Words)?;
-    Ok(Answer {
-        text: String::new(),
-        json: serde_json::Value::Null,
-    })
+    Ok(Answer::new(Page::new(), serde_json::Value::Null))
 }
 
 /// `store`, whose head this same program gives timber in a process of its own.
@@ -498,35 +529,85 @@ fn giving(store: DriveStore) -> DriveStore {
 /// what they signed. A program that reads the answer finds it in the JSON.
 async fn tell_not_taken(host: &Host) {
     if let Some(words) = crate::heads::untold(&host.store).await {
-        (host.warn)(&words);
+        let words = Words::new(Weight::Bold, crate::sheet::shown(&words));
+        (host.warn)(&crate::pages::one(words));
     }
 }
 
-/// Prints `answer` to `out` at once, as text or as one line of JSON.
-fn say(out: &mut impl Write, answer: &Answer, json: bool) {
-    let _ = if json {
-        writeln!(out, "{}", answer.json)
-    } else {
-        out.write_all(crate::sheet::shown(&answer.text).as_bytes())
-    };
-    let _ = out.flush();
+/// The one screen of this process, which prints each page and holds the live
+/// line, as each part of a command reaches it.
+type Terminal = Rc<RefCell<weir_terminal::Screen>>;
+
+/// This process's screen, by its variables `NO_COLOR` and `TERM`.
+fn terminal() -> Terminal {
+    let var = |name: &str| std::env::var_os(name);
+    let screen = weir_terminal::Screen::new(var("NO_COLOR"), var("TERM"));
+    Rc::new(RefCell::new(screen))
 }
 
-/// This process's terminal, whose Ctrl-C stops a command's waiting, and
-/// whose last line says what goes on now where it shows text. A program that the command runs is in a process group of its own, so the
-/// Ctrl-C ends none.
-fn screen(json: bool) -> Screen {
-    let out = std::io::stdout();
-    let term = std::env::var_os("TERM");
-    let has_last = has_last_line(json, out.is_terminal(), term.as_deref());
-    screen_over(out, json, has_last, ctrl_c())
+/// Prints `pages` on `terminal`. A closed pipe is no fault of the command.
+fn show(terminal: &Terminal, pages: &[Page]) {
+    for page in pages {
+        let _ = terminal.borrow_mut().print(page);
+    }
+}
+
+/// Whether `look` has color: a page in it is not the plain one.
+fn has_color(look: &Look) -> bool {
+    let mut page = Page::new();
+    page.push(Words::new(Weight::Bold, "words"));
+    page.render(look) != page.render(&plain_look())
+}
+
+/// Where a command says its records as it goes, on `terminal` or with `json`
+/// each as a line of JSON, and whose Ctrl-C stops the command's waiting. It has
+/// the look's live line where it prints pages in color and the standard error,
+/// on which that line stands, is a terminal too. A program that the command
+/// runs is in a process group of its own, so the Ctrl-C ends none.
+///
+/// In a terminal with color each record is drawn under its unit's title, with
+/// the time of day at `offset`; elsewhere it is one part, which begins with its
+/// first word and which the look wraps at its width.
+fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen {
+    let is_colored = !json && has_color(&terminal.borrow().look());
+    let has_last = is_colored && std::io::stderr().is_terminal();
+    let (says, draws) = (Rc::clone(terminal), Rc::clone(terminal));
+    let heads = Rc::clone(terminal);
+    let head = is_colored
+        .then(|| -> Head { Box::new(move |page| show(&heads, std::slice::from_ref(page))) });
+    let mut scroll = is_colored.then(|| Scroll::at(offset));
+    let last = has_last.then(|| -> Last {
+        Box::new(move |line| {
+            let mut terminal = draws.borrow_mut();
+            match line {
+                Some(line) => terminal.live(&line.line(), line.time),
+                None => terminal.end_live(),
+            }
+        })
+    });
+    Screen {
+        say: Box::new(move |answer| {
+            if json {
+                let mut out = std::io::stdout();
+                let _ = writeln!(out, "{}", answer.json).and_then(|()| out.flush());
+            } else if let (Some(scroll), Some(record)) = (&mut scroll, &answer.record) {
+                show(&says, &[scroll.page(record)]);
+            } else {
+                show(&says, &answer.pages);
+            }
+        }),
+        head,
+        last,
+        lines: None,
+        stop: ctrl_c(),
+    }
 }
 
 /// The screen on which an approval goes on with its work, or none where it
 /// returns: it goes on where it prints text to a terminal.
-fn window(json: bool) -> Option<Screen> {
+fn window(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Option<Screen> {
     let is_window = !json && std::io::stdout().is_terminal();
-    is_window.then(|| screen(false))
+    is_window.then(|| screen(terminal, offset, false))
 }
 
 /// Ends once the process gets a Ctrl-C.
@@ -540,44 +621,15 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
     })
 }
 
-/// Whether a command draws a last line: where it prints text to a terminal
-/// that obeys more than plain text.
-fn has_last_line(json: bool, is_terminal: bool, term: Option<&OsStr>) -> bool {
-    !json && is_terminal && term != Some(OsStr::new("dumb"))
-}
-
-/// The screen that writes to `out`, with a last line where `has_last` holds.
-fn screen_over(
-    out: impl Write + 'static,
-    json: bool,
-    has_last: bool,
-    stop: Pin<Box<dyn Future<Output = ()>>>,
-) -> Screen {
-    let out = Rc::new(RefCell::new(out));
-    let last = has_last.then(|| last_line(Rc::clone(&out)));
+/// The screen of a run in the background, which nobody sees.
+fn unseen() -> Screen {
     Screen {
-        say: Box::new(move |answer| say(&mut *out.borrow_mut(), answer, json)),
-        last,
+        say: Box::new(|_| ()),
+        head: None,
+        last: None,
         lines: None,
-        stop,
+        stop: ctrl_c(),
     }
-}
-
-/// Draws a line on `out` in the place of the one that it drew last, with the
-/// terminal's wrap off, so that a line longer than the terminal is cut and
-/// stays one line; or takes that one away.
-fn last_line(out: Rc<RefCell<impl Write + 'static>>) -> Last {
-    let mut is_drawn = false;
-    Box::new(move |line| {
-        let mut out = out.borrow_mut();
-        let _ = match line {
-            Some(line) => write!(out, "\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h"),
-            None if is_drawn => write!(out, "\r\u{1b}[2K"),
-            None => return,
-        };
-        let _ = out.flush();
-        is_drawn = line.is_some();
-    })
 }
 
 /// A runtime for one command.
@@ -588,35 +640,14 @@ fn runtime() -> Result<tokio::runtime::Runtime, Refused> {
         .map_err(|error| Refused::Words(format!("no runtime for the command: {error}")))
 }
 
-/// Prints `words` to standard output as one line, in yellow in a terminal
-/// that shows colors.
-fn warn(words: &str) {
-    let mut out = std::io::stdout();
-    let var = |name: &str| std::env::var_os(name);
-    let has_color = has_last_line(false, out.is_terminal(), var("TERM").as_deref())
-        && var("NO_COLOR").is_none_or(|value| value.is_empty());
-    let _ = out.write_all(warning(words, has_color).as_bytes());
-    let _ = out.flush();
-}
-
 /// Prints `words`, what a command waits for, to standard error at once, in the
-/// place of the last line where a terminal shows one.
+/// place of the live line where a terminal shows one.
 fn tell_wait(words: &str) {
     let mut out = std::io::stderr();
-    let term = std::env::var_os("TERM");
-    let has_last = has_last_line(false, out.is_terminal(), term.as_deref());
-    let clears = if has_last { "\r\u{1b}[2K" } else { "" };
+    let is_dumb = std::env::var_os("TERM").is_none_or(|term| term.is_empty() || term == "dumb");
+    let has_live = out.is_terminal() && !is_dumb;
+    let clears = if has_live { "\r\u{1b}[2K" } else { "" };
     let _ = writeln!(out, "{clears}{words}");
-}
-
-/// The line of `words`, in yellow where `has_color` holds.
-fn warning(words: &str, has_color: bool) -> String {
-    let words = crate::sheet::shown(words);
-    if has_color {
-        format!("\u{1b}[33m{words}\u{1b}[0m\n")
-    } else {
-        format!("{words}\n")
-    }
 }
 
 /// What a command reads of this host, with the store of `drive`, by `ledger`
@@ -626,9 +657,18 @@ fn host(
     build: Build,
     ledger: Option<Arc<dyn Ledger>>,
     offset: Option<UtcOffset>,
+    terminal: &Terminal,
     drive: DriveId,
     json: bool,
 ) -> Host {
+    let warns = Rc::clone(terminal);
+    // A file that takes the standard error holds no code.
+    let look = terminal.borrow().look();
+    let tells = if std::io::stderr().is_terminal() {
+        look
+    } else {
+        plain_look()
+    };
     let program = std::env::current_exe();
     let store = DriveStore::of_host(drive.clone(), build.of_store());
     let store = match ledger {
@@ -662,12 +702,14 @@ fn host(
             let program = program.as_ref().map_err(unknown)?;
             background::begin(program, &drive, folder.as_ref()?, yes)
         }),
-        warn: Box::new(move |words| {
+        priority: None,
+        warn: Box::new(move |page| {
             if !json {
-                warn(words);
+                show(&warns, std::slice::from_ref(page));
             }
         }),
-        width: commands::width(),
+        look,
+        tells,
     }
 }
 
@@ -722,14 +764,14 @@ fn variable(name: &str) -> Option<String> {
 /// Runs `command` with `host`, and says where it read the host's copy of the
 /// plan as last read, which a command that only reads does at once where the
 /// cloud does not answer.
-async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
+async fn dispatch(host: &mut Host, terminal: &Terminal, json: bool, command: Command) -> Outcome {
     if only_reads(&command) {
         host.store = host.store.clone().at_once();
     }
     if !json && std::io::stdout().is_terminal() {
         tell_not_taken(host).await;
     }
-    let outcome = dispatched(host, json, command).await;
+    let outcome = dispatched(host, terminal, json, command).await;
     commands::as_read(&host.store, outcome)
 }
 
@@ -738,12 +780,12 @@ async fn dispatch(host: &mut Host, json: bool, command: Command) -> Outcome {
 fn only_reads(command: &Command) -> bool {
     matches!(
         command,
-        Command::Proposals { .. } | Command::Show { .. } | Command::Plan | Command::Status
+        Command::Proposals { .. } | Command::Show { .. } | Command::Plan { .. } | Command::Status
     )
 }
 
 /// Runs `command` with `host`.
-async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
+async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: Command) -> Outcome {
     match command {
         Command::Propose { place, draft } => {
             commands::propose::propose(host, place.as_deref(), draft.as_deref()).await
@@ -764,11 +806,14 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
                 bolt,
                 key,
             };
-            commands::start::start(host, &session, &starting, &mut screen(json)).await
+            {
+                let mut screen = screen(terminal, host.offset, json);
+                commands::start::start(host, &session, &starting, &mut screen).await
+            }
         }
         Command::Proposals { all } => commands::proposals::proposals(host, all).await,
         Command::Show { named, full } => commands::show::show(host, named.as_deref(), full).await,
-        Command::Plan => commands::plan::plan(host).await,
+        Command::Plan { done } => commands::plan::plan(host, done).await,
         Command::Approve(Approving {
             bolt: Some(bolt),
             artifact,
@@ -784,7 +829,9 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
                 key.as_deref(),
             );
             let approved = approved.await?;
-            approved.goes_on(host, window(json).as_mut()).await
+            approved
+                .goes_on(host, window(terminal, host.offset, json).as_mut())
+                .await
         }
         Command::Approve(Approving {
             proposal,
@@ -802,7 +849,9 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
                 key,
             };
             let approved = answer(host, Given::Approve, answering).await?;
-            approved.goes_on(host, window(json).as_mut()).await
+            approved
+                .goes_on(host, window(terminal, host.offset, json).as_mut())
+                .await
         }
         Command::SendBack(answering) => answer(host, Given::SendBack, answering)
             .await
@@ -859,22 +908,32 @@ async fn dispatched(host: &mut Host, json: bool, command: Command) -> Outcome {
         Command::Ask { .. } => Err(Refused::Words("an ask opens no store".to_owned())),
         Command::Run {
             recipient,
+            priority,
             follow: false,
             ..
-        } => commands::run::run(host, recipient.as_deref()).await,
-        Command::Run {
-            recipient,
-            follow: true,
-            for_yes: Some(yes),
         } => {
-            let mut quiet = screen_over(std::io::sink(), false, false, ctrl_c());
-            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut quiet).await
+            host.priority = priority;
+            commands::run::run(host, recipient.as_deref()).await
         }
         Command::Run {
             recipient,
+            priority,
+            follow: true,
+            for_yes: Some(yes),
+        } => {
+            host.priority = priority;
+            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await
+        }
+        Command::Run {
+            recipient,
+            priority,
             follow: true,
             for_yes: None,
-        } => commands::follow::follow(host, recipient.as_deref(), &mut screen(json)).await,
+        } => {
+            host.priority = priority;
+            let mut screen = screen(terminal, host.offset, json);
+            commands::follow::follow(host, recipient.as_deref(), &mut screen).await
+        }
         Command::GiveHead => Err(Refused::Words(
             "a head is given by a process of its own".to_owned(),
         )),
@@ -907,6 +966,7 @@ mod tests {
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::support::flat;
     use crate::commands::support::{self, id, no_bolt, AT, PLACE};
     use crate::store::cloud::REACHED_IN;
     use crate::store::drive_store::{ASKS, PULL_FOR};
@@ -921,11 +981,11 @@ mod tests {
     /// `rollway show <unit>`, or `rollway plan` where none is given, on the
     /// store of `host`, as the program runs it.
     async fn looked(host: &mut Host, unit: Option<&str>) -> Answer {
-        let command = unit.map_or(Command::Plan, |unit| Command::Show {
+        let command = unit.map_or(Command::Plan { done: false }, |unit| Command::Show {
             named: Some(unit.to_owned()),
             full: false,
         });
-        dispatch(host, false, command).await.unwrap()
+        dispatch(host, &terminal(), false, command).await.unwrap()
     }
 
     /// The host's copy holds two queued units, and the cloud's broker starts
@@ -942,16 +1002,17 @@ mod tests {
             let units = [no_bolt(&first, "tidy"), no_bolt(&second, "sweep")];
             support::approved(&host, id(0xa1), &[], &units).await;
             let before = looked(&mut host, None).await;
-            assert!(!before.text.contains("started"), "{}", before.text);
+            assert!(!before.text().contains("1 at work"), "{}", before.text());
 
             cloud.write("v1.UnitStarted", started(&first, 1));
             let plan = looked(&mut host, None).await;
-            assert_eq!(plan.text.matches("started").count(), 1, "{}", plan.text);
+            let first = "Your plan 1 at work, 1 to come";
+            assert!(plan.text().starts_with(first), "{}", plan.text());
             assert_eq!(plan.json.get("as_last_read"), None);
 
             cloud.write("v1.UnitStarted", started(&second, 2));
             let shown = looked(&mut host, Some(&second)).await;
-            assert!(shown.text.contains("started"), "{}", shown.text);
+            assert!(shown.text().contains(&flat("started")), "{}", shown.text());
             assert_eq!(shown.json.get("as_last_read"), None);
         });
     }
@@ -985,10 +1046,10 @@ mod tests {
                  within 1 seconds. It last held all that the cloud holds at {}, ",
                 since.trim()
             );
-            let first = plan.text.lines().next().unwrap_or_default();
-            assert!(first.starts_with(&line), "{first}");
-            assert!(first.ends_with("s ago."), "{first}");
-            assert!(plan.text.contains("tidy"), "{}", plan.text);
+            let text = plan.text();
+            assert!(text.starts_with(&line), "{text}");
+            assert!(text.contains("s ago. Your plan"), "{text}");
+            assert!(text.contains("tidy"), "{text}");
             let read = &plan.json["as_last_read"];
             assert_eq!(read["since"], since.trim());
             let why = read["why"].as_str().unwrap();
@@ -997,7 +1058,7 @@ mod tests {
             let begun = Instant::now();
             let named = Some("nothing-of-it".to_owned());
             let command = Command::Show { named, full: false };
-            match dispatch(&mut host, false, command).await {
+            match dispatch(&mut host, &terminal(), false, command).await {
                 Err(Refused::NotFound { words, .. }) => {
                     assert!(words.contains(&line), "{words}");
                 }
@@ -1014,9 +1075,9 @@ mod tests {
             let mut host = support::host(&kit, "");
             support::with_a_silent_cloud(&kit, &mut host);
             let plan = looked(&mut host, None).await;
-            let line = plan.text.lines().next().unwrap_or_default();
+            let line = plan.text();
             assert!(line.contains("the cloud can't be reached now"), "{line}");
-            assert!(line.ends_with("never read all that the cloud holds."));
+            assert!(line.contains("never read all that the cloud holds. Your plan"));
             assert_eq!(plan.json["as_last_read"]["since"], Value::Null);
         });
     }
@@ -1038,11 +1099,11 @@ mod tests {
             let begun = Instant::now();
             let plan = looked(&mut host, None).await;
             assert!(begun.elapsed() < REACHED_IN, "{:?}", begun.elapsed());
-            let first = plan.text.lines().next().unwrap_or_default();
+            let text = plan.text();
             let line = "As last read: the cloud can't be reached now. It last held all";
-            assert!(first.starts_with(line), "{first}");
-            assert!(first.ends_with("s ago."), "{first}");
-            assert!(plan.text.contains("tidy"), "{}", plan.text);
+            assert!(text.starts_with(line), "{text}");
+            assert!(text.contains("s ago. Your plan"), "{text}");
+            assert!(text.contains("tidy"), "{text}");
             let why = plan.json["as_last_read"]["why"].as_str().unwrap();
             assert!(why.starts_with("no connection to 127.0.0.1:9"), "{why}");
         });
@@ -1130,6 +1191,9 @@ mod tests {
             &["show", "0a1b", "--full"],
             &["approve", "--full"],
             &["run", "--follow", "--recipient", "a/role"],
+            &["run", "--priority", "5"],
+            &["run", "--follow", "--priority", "-3"],
+            &["ask", "acme/atlas", "a-rule", "--priority", "5"],
             &["send-back", "0a1b", "--part", "mbr-ada", "--notes", "No."],
             &["drop", "0a1b", "--part", "none"],
             &[
@@ -1174,6 +1238,7 @@ mod tests {
             &["retry"],
             &["retry", "first", "--bolt", "the-bolt"],
             &["drop", "--repository", "boomdrivedev/rollway"],
+            &["run", "--priority", "early"],
             &["approve", "--artifact", commit],
             &["approve", "0a1b", "--artifact", commit],
             &["approve", "--repository", "boomdrivedev/rollway"],
@@ -1209,70 +1274,38 @@ mod tests {
         );
     }
 
-    /// A warning in yellow and in plain text, each with nothing of its own
-    /// words that a terminal obeys.
+    /// A plan whose bolt's goal is far longer than a line, printed with
+    /// `--json`: one value that holds the goal whole, past every page.
     #[test]
-    fn a_warning_in_yellow() {
-        let words = "Nothing\u{1b}[2K runs";
-        assert_eq!(warning(words, true), "\u{1b}[33mNothing[2K runs\u{1b}[0m\n");
-        assert_eq!(warning(words, false), "Nothing[2K runs\n");
+    fn a_long_value_is_one_json_value() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let bolt = id(0xb1);
+            let goal = "a goal of many words ".repeat(15).trim().to_owned();
+            assert!(goal.len() > 300);
+            let mut made = support::made_bolt(&bolt, "the-bolt");
+            made["goal"] = json!(goal);
+            let units = [support::unit(&id(0xc1), Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made], &units).await;
+            let plan = Command::Plan { done: false };
+            let outcome = dispatch(&mut host, &terminal(), true, plan).await;
+            let Stdout::Json(text) = printed_on(&outcome, true, None).stdout else {
+                panic!("the plan is no JSON");
+            };
+            let value: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(value["repositories"][0]["bolts"][0]["goal"], json!(goal));
+        });
     }
 
-    /// The bytes of the last line in a terminal: a line, the next in its
-    /// place, a record that takes its place, and a line that is gone once
-    /// the screen is. `--json`, a pipe and a dumb terminal have none.
+    /// An error's words, with a code of the terminal among them: a page to
+    /// standard error that holds no code, and nothing to standard output.
     #[test]
-    fn the_last_line_of_a_terminal() {
-        #[derive(Clone, Default)]
-        struct Kept(Rc<RefCell<Vec<u8>>>);
-        impl Write for Kept {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.borrow_mut().write(bytes)
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        impl Kept {
-            fn taken(&self) -> String {
-                String::from_utf8(self.0.take()).unwrap()
-            }
-        }
-        let record = Answer {
-            text: "landed    tidy\n".into(),
-            json: serde_json::json!({"unit": "tidy"}),
-        };
-        let kept = Kept::default();
-        let stop = || Box::pin(std::future::pending());
-        let mut screen = screen_over(kept.clone(), false, true, stop());
-        let draw = |screen: &mut Screen, line: &str| {
-            screen.last.as_mut().unwrap()(Some(line));
-        };
-        draw(&mut screen, "at work for 1s");
-        let drawn = |line: &str| format!("\r\u{1b}[2K\u{1b}[?7l{line}\u{1b}[?7h");
-        assert_eq!(kept.taken(), drawn("at work for 1s"));
-        draw(&mut screen, "at work for 2s");
-        assert_eq!(kept.taken(), drawn("at work for 2s"));
-        screen.says(&record);
-        assert_eq!(kept.taken(), "\r\u{1b}[2Klanded    tidy\n");
-        screen.says(&record);
-        assert_eq!(kept.taken(), "landed    tidy\n");
-        draw(&mut screen, "at work");
-        kept.taken();
-        drop(screen);
-        assert_eq!(kept.taken(), "\r\u{1b}[2K");
-
-        let mut plain = screen_over(kept.clone(), true, false, stop());
-        assert!(plain.last.is_none());
-        plain.says(&record);
-        drop(plain);
-        assert_eq!(kept.taken(), "{\"unit\":\"tidy\"}\n");
-
-        let xterm = Some(OsStr::new("xterm-256color"));
-        assert!(has_last_line(false, true, xterm) && has_last_line(false, true, None));
-        assert!(!has_last_line(true, true, xterm), "--json");
-        assert!(!has_last_line(false, false, xterm), "no terminal");
-        assert!(!has_last_line(false, true, Some(OsStr::new("dumb"))));
+    fn an_error_holds_no_code() {
+        let words = "no bolt \u{1b}[31mthe-bolt\u{1b}[0m";
+        let printed = printed_on(&Err(Refused::Words(words.to_owned())), false, None);
+        assert_eq!(printed.stderr, " rollway: refused: no bolt the-bolt\n");
+        assert_eq!(printed.stdout(), "");
+        assert_eq!(printed.exit, 1);
     }
 
     /// `ask` takes a repository, then one claim or more, a folder, and a

@@ -695,10 +695,10 @@ mod tests {
                 let said = status::status(&mut host(&kit, &timber)).await.unwrap();
                 let why = json!({"why": ANOTHER});
                 assert_eq!(said.json.get("not_for_good"), Some(&why), "{size}");
-                let text = said.text.replace("\n  ", " ");
+                let text = said.text();
                 let says = |words: &str| text.contains(words);
-                assert!(says("not for good yet"), "{}", said.text);
-                assert!(!says("gives it to timber"), "{}", said.text);
+                assert!(says("not for good yet"), "{}", said.text());
+                assert!(!says("gives it to timber"), "{}", said.text());
             }
         });
     }
@@ -895,7 +895,7 @@ mod tests {
                 async move {
                     let named = id(named);
                     let shown = show::show(&mut host, Some(&named), false).await.unwrap();
-                    let words = shown.text.replace('\n', " ");
+                    let words = shown.text();
                     assert_eq!(words.contains("is not for good yet"), is_owed, "{words}");
                     let why = is_owed.then(|| json!({"why": "it is busy"}));
                     assert_eq!(shown.json.get("not_for_good"), why.as_ref());
@@ -907,14 +907,14 @@ mod tests {
             looked(0xc2, true).await;
             let says = |text: &str| text.contains("not for good yet");
             let owed = status::status(&mut host(&kit, &timber)).await.unwrap();
-            assert!(says(&owed.text), "{}", owed.text);
-            let words = owed.text.replace("\n  ", " ");
+            assert!(says(&owed.text()), "{}", owed.text());
+            let words = owed.text();
             assert!(words.contains("did not take it: it is busy."), "{words}");
 
             gives(&kit, &timber).await;
             looked(0xa2, false).await;
             let given = status::status(&mut host(&kit, &timber)).await.unwrap();
-            assert!(!says(&given.text), "{}", given.text);
+            assert!(!says(&given.text()), "{}", given.text());
         });
     }
 }

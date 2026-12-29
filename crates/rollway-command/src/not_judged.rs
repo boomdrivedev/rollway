@@ -166,9 +166,9 @@ mod tests {
             let [_, unread, _] = support::of_built();
             host.store = readable.clone().by_ledger(unread);
 
-            let outcome = plan::plan(&mut host).await;
+            let outcome = plan::plan(&mut host, false).await;
             let shown = as_read(&host.store, outcome).unwrap();
-            let first = shown.text.lines().next().unwrap();
+            let first = shown.text();
             assert!(first.starts_with("Not judged: the answer to"), "{first}");
             assert!(first.contains(support::NOT_READ), "{first}");
             assert_eq!(shown.json["not_judged"]["why"], support::NOT_READ);
@@ -214,10 +214,10 @@ mod tests {
 
             host.store = readable;
             host.store.write(&made).await.unwrap();
-            let outcome = plan::plan(&mut host).await;
+            let outcome = plan::plan(&mut host, false).await;
             let shown = as_read(&host.store, outcome).unwrap();
             assert_eq!(shown.json["not_judged"], Value::Null);
-            assert!(!shown.text.contains("Not judged"), "{}", shown.text);
+            assert!(!shown.text().contains("Not judged"), "{}", shown.text());
         });
     }
 }

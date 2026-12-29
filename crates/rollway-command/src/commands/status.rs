@@ -13,6 +13,7 @@ use super::idle::Idle;
 use super::plan::{name_in, waits_words};
 use super::{back, bolts, Answer, Host, Outcome, Refused};
 use crate::ledger::Told;
+use crate::pages;
 use crate::sheet;
 
 /// What waits, runs and is still to start of the plan of the host's store.
@@ -35,14 +36,14 @@ pub async fn status(host: &mut Host) -> Outcome {
     if idle.is_some() {
         waiting.extend(bolts::waiting(host, &standing, &runs));
     }
-    let mut text = String::new();
+    let mut pages = Vec::new();
     let mut waits = Vec::new();
     for answer in waiting.iter().map(|change| change.answer()) {
-        text.push_str(&answer.text);
+        pages.extend(answer.pages);
         waits.push(answer.json);
     }
     if waits.is_empty() {
-        text.push_str("nothing came back\n");
+        pages.push(pages::plain("nothing came back"));
     }
     let run = idle.map_or(Value::Null, |idle| idle.json(host));
     let mut json = json!({"waiting": waits, "run": run});
@@ -67,7 +68,7 @@ pub async fn status(host: &mut Host) -> Outcome {
                 waits.insert(0, branch(&bolt.name));
             }
             let line = format!("{word:<9} {}  {}", unit.name, waits_words(&waits));
-            text.push_str(&format!("{}\n", line.trim_end()));
+            pages.push(pages::plain(line.trim_end()));
             json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits})
         });
         json[key] = Value::Array(listed.collect());
@@ -76,5 +77,10 @@ pub async fn status(host: &mut Host) -> Outcome {
         not_for_good: host.store.told_not_for_good(not_yet),
         ..Told::default()
     };
-    Ok(sheet::with_ledger(Answer { text, json }, &told, host.width))
+    let answer = Answer {
+        pages,
+        json,
+        record: None,
+    };
+    Ok(sheet::with_ledger(answer, &told))
 }

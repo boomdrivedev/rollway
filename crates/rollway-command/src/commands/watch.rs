@@ -1,7 +1,8 @@
 //! A window that watches the drive's run, wherever that run was started: it
 //! prints what the run writes to the drive's file ([`crate::background`]),
 //! as the run itself would, opens no store and asks flume nothing. Its end
-//! ends the watching and nothing else.
+//! ends the watching and nothing else. A record's text is drawn from its JSON
+//! and from its field `shown`, which no window prints.
 //!
 //! It is `rollway run --follow` beside a run, and what `rollway approve`
 //! goes on with in a terminal, and `rollway start` after its yes.
@@ -12,10 +13,14 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::time::Instant;
+use weir_terminal::Page;
 
-use super::follow::{last_line, outcome_of, slow_words, Change, Doing, Screen, What};
+use super::follow::{not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW};
+use super::record::Now;
+use super::run::AT_WORK;
 use super::{last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
+use crate::pages;
 use crate::store::drive_store::Reading;
 
 /// How often a window reads the file.
@@ -30,11 +35,7 @@ const PROVES_EVERY: Duration = Duration::from_millis(100);
 /// What an approval with no window says where no run read its yes in time.
 pub(super) const UNREAD: &str = "No run has read it yet, so it has started nothing.";
 
-/// How much of what an agent calls its own task a window's last line gives,
-/// so that a terminal cuts nothing after it.
-const DESCRIBED: usize = 30;
-
-/// What the last line of a window ends with.
+/// The note of the last line of a window.
 const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
 
 /// Where in the file a window begins.
@@ -62,14 +63,18 @@ pub(super) async fn beside(
     folder: &Folder,
     screen: &mut Screen,
 ) -> Result<Beside, Refused> {
+    let begun = Instant::now();
     loop {
         if folder.is_amid_a_run() {
+            if let Some(priority) = host.priority {
+                say(screen, &host.clock, &[not_given(priority, AT_WORK)]);
+            }
             return watch(host, Since::LastYes, screen)
                 .await
                 .map(Beside::Watched);
         }
         if screen
-            .stopped_within(LOOKS_EVERY, &|| Some(GOES_ON.to_owned()))
+            .stopped_within(LOOKS_EVERY, &|| Some(waiting(begun.elapsed())))
             .await
         {
             return Ok(Beside::Watched(stopped(host)));
@@ -126,9 +131,9 @@ pub struct Written {
     /// The command that shows the work, where the plan has a run on this
     /// host.
     pub see: Option<String>,
-    /// The text in the place of the answer's, where the run that was started
+    /// The pages in the place of the answer's, where the run that was started
     /// has not read the yes yet.
-    pub unread: String,
+    pub unread: Vec<Page>,
 }
 
 impl Written {
@@ -138,7 +143,7 @@ impl Written {
             answer,
             run: None,
             see: None,
-            unread: String::new(),
+            unread: Vec::new(),
         }
     }
 
@@ -151,13 +156,15 @@ impl Written {
         let run = match begun(host).await {
             Ok(yes) => Some(yes),
             Err(why) => {
-                answer.text.push_str(&format!("Nothing started: {why}.\n"));
+                answer.then(pages::plain(&format!("Nothing started: {why}.")));
                 starts_nothing(&mut answer.json, &why);
                 None
             }
         };
+        let mut unread = answer.pages.clone();
+        unread.push(pages::plain(UNREAD));
         Written {
-            unread: format!("{}{UNREAD}\n", answer.text),
+            unread,
             answer,
             run,
             see: Some(see),
@@ -170,7 +177,7 @@ impl Written {
         if let Some(see) = self.see {
             let is_begun = self.run.is_some() || answer.json["not_begun"].is_null();
             let does = if is_begun { "See" } else { "Start" };
-            answer.text.push_str(&format!("{does} it: {see}\n"));
+            answer.then(pages::one(pages::command(&format!("{does} it: "), &see)));
         }
         answer
     }
@@ -190,10 +197,11 @@ impl Written {
         let outcome = self.watched(host, screen).await;
         let json = last_value(&outcome, host.store.drive().as_str());
         let words = json["error"]["message"].as_str();
-        let words = words.map(|words| format!("{words}\n"));
+        let words = vec![pages::plain(words.unwrap_or_default())];
         Ok(Answer {
-            text: outcome.map_or_else(|_| words.unwrap_or_default(), |answer| answer.text),
+            pages: outcome.map_or(words, |answer| answer.pages),
             json,
+            record: None,
         })
     }
 
@@ -213,7 +221,7 @@ impl Written {
             }
             tokio::time::sleep(PROVES_EVERY).await;
         }
-        self.answer.text = std::mem::take(&mut self.unread);
+        self.answer.pages = std::mem::take(&mut self.unread);
         starts_nothing(&mut self.answer.json, "no run has read the approval yet");
         // A run at work can still be seen, and reads the yes at a later look.
         self.run = self.run.filter(|_| folder.is_held());
@@ -261,9 +269,11 @@ struct Window {
     before: Vec<Line>,
     /// The last line that it took.
     last: Option<Line>,
-    doing: Vec<Doing>,
+    now: Now,
     /// When a slow flume is asked again, where nothing came since.
     asks_again: Option<OffsetDateTime>,
+    /// When the window opened.
+    opened: Instant,
 }
 
 impl Window {
@@ -273,8 +283,9 @@ impl Window {
             has_begun: false,
             before: Vec::new(),
             last: None,
-            doing: Vec::new(),
+            now: Now::default(),
             asks_again: None,
+            opened: Instant::now(),
         }
     }
 
@@ -314,37 +325,71 @@ impl Window {
         match line {
             // The run looks at Rollway's store beside a slow flume too.
             Line::Read(_) => return,
-            Line::Doing(doing) => self.doing.clone_from(doing),
+            Line::Opens(works) => screen.opens(works),
+            Line::Now(now) => self.now.clone_from(now),
             Line::Record(change, value) if change.change == What::Slow => {
                 if screen.last.is_some() {
                     self.asks_again = again(change);
                     return;
                 }
-                says(screen, change.answer().text, value);
+                says(screen, change, value);
             }
-            Line::Record(change, value) => says(screen, change.answer().text, value),
+            Line::Record(change, value) => says(screen, change, value),
             // Another run goes on after it, or it is the window's outcome.
-            Line::Last(_) => self.doing.clear(),
-            Line::Unknown(value) => says(screen, String::new(), value),
+            Line::Last(_) => self.now = Now::default(),
+            Line::Unknown(value) => screen.says(&Answer {
+                pages: Vec::new(),
+                json: with_no_shown(value),
+                record: None,
+            }),
         }
         self.asks_again = None;
     }
 
     /// The last line of the terminal at the moment `now`.
-    fn line(&self, now: OffsetDateTime) -> String {
+    fn line(&self, now: OffsetDateTime) -> Live {
         let left = self.asks_again.map(|again| again - now);
         let left = left.and_then(|left| Duration::try_from(left).ok());
-        let slow = left.filter(|left| !left.is_zero()).map(slow_words);
-        match slow.or_else(|| last_line(self.doing.iter(), now, Some(DESCRIBED))) {
-            Some(line) => format!("{line}. {GOES_ON}"),
-            None => GOES_ON.to_owned(),
-        }
+        let slow = left.filter(|left| !left.is_zero());
+        let slow = slow.map(|left| slow_line(left, SLOW.saturating_sub(left)));
+        let watched = self.opened.elapsed();
+        let line = slow.or_else(|| self.now.line(now, watched));
+        line.map_or_else(
+            || waiting(watched),
+            |line| Live {
+                note: Some(GOES_ON),
+                ..line
+            },
+        )
     }
 }
 
-fn says(screen: &mut Screen, text: String, value: &serde_json::Value) {
-    let json = value.clone();
-    screen.says(&Answer { text, json });
+/// The last line of a window that has `watched` for so long, while no agent
+/// works.
+fn waiting(watched: Duration) -> Live {
+    Live {
+        before: "no agent works now, watched for".to_owned(),
+        time: watched,
+        after: String::new(),
+        note: Some(GOES_ON),
+    }
+}
+
+/// Says `change` on `screen`, with its JSON as the line `value` has it.
+fn says(screen: &mut Screen, change: &Change, value: &Value) {
+    screen.says(&Answer {
+        json: with_no_shown(value),
+        ..change.answer()
+    });
+}
+
+/// `value`, a line of the file, as `--json` prints it.
+fn with_no_shown(value: &Value) -> Value {
+    let mut value = value.clone();
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("shown");
+    }
+    value
 }
 
 /// When the slow flume of `change` is asked again.
@@ -363,10 +408,11 @@ fn dead(host: &Host) -> Refused {
 /// The answer to a person who stopped watching.
 fn stopped(host: &Host) -> Answer {
     let next = next_command(host, FOLLOW);
-    Answer {
-        text: format!("stopped watching: the work goes on. See it again: {next}\n"),
-        json: json!({"done": false, "next": [next]}),
-    }
+    let words = "stopped watching: the work goes on. See it again: ";
+    Answer::new(
+        pages::one(pages::command(words, &next)),
+        json!({"done": false, "next": [next]}),
+    )
 }
 
 #[cfg(test)]
@@ -379,10 +425,12 @@ mod tests {
     use super::*;
     use crate::background::{Lines, Read};
     use crate::commands::follow::follow;
+    use crate::commands::follow::slow_words;
     use crate::commands::follow::world::{
         begins_anew, screen, support_now, terminal, ticks, works, Step, World,
     };
-    use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
+    use crate::commands::record::{Doing, Now};
+    use crate::commands::support::{self, approved, flat, id, made_bolt, no_bolt, records, unit};
     use crate::commands::{moment, printed};
     use crate::flume::OwnTask;
 
@@ -456,7 +504,7 @@ mod tests {
 
     fn text(told: &Told) -> String {
         let told = told.lock().unwrap();
-        told.iter().map(|each| each.text.clone()).collect()
+        records(&told)
     }
 
     /// What a window since `since` says, and its outcome.
@@ -498,7 +546,7 @@ mod tests {
             assert_eq!(run.0.len(), 4, "{run:?}");
             assert_eq!(one, run);
             assert_eq!(two, run);
-            assert_eq!(run.1.unwrap().text, DONE);
+            assert_eq!(run.1.unwrap().text(), flat(DONE));
             assert_eq!(world.launched(), ["chore--tidy"]);
             for others in [ones, twos] {
                 assert!(others.0.lock().unwrap().calls.is_empty());
@@ -529,7 +577,7 @@ mod tests {
             let printed = printed(&one.1, false);
             assert_eq!(printed.exit, 1);
             let yes = format!("rollway approve --bolt the-bolt --artifact {A}");
-            assert!(printed.stderr.contains(&yes), "{}", printed.stderr);
+            assert!(flat(&printed.stderr).contains(&yes), "{}", printed.stderr);
         });
     }
 
@@ -546,7 +594,7 @@ mod tests {
             run.ends();
             let (said, outcome) = watched(&host, Since::LastYes).await;
             assert_eq!(said, "started   second\n");
-            assert_eq!(outcome.unwrap().text, DONE);
+            assert_eq!(outcome.unwrap().text(), flat(DONE));
             for yes in [8, 9] {
                 let (said, _) = watched(&host, Since::Yes(numbered(yes))).await;
                 assert_eq!(said, "landed    first\nstarted   second\n");
@@ -570,7 +618,7 @@ mod tests {
             run.ends();
             let (said, outcome) = watched(&host, Since::LastYes).await;
             assert_eq!(said, "started   first\nlanded    first\n");
-            assert_eq!(outcome.unwrap().text, DONE);
+            assert_eq!(outcome.unwrap().text(), flat(DONE));
         });
     }
 
@@ -593,7 +641,7 @@ mod tests {
                 };
                 let ((said, outcome), ()) = tokio::join!(watched(&host, Since::LastYes), runs);
                 assert_eq!(said, "landed    first\nlanded    second\n", "{next}");
-                assert_eq!(outcome.unwrap().text, DONE);
+                assert_eq!(outcome.unwrap().text(), flat(DONE));
             });
         }
     }
@@ -620,12 +668,42 @@ mod tests {
         });
     }
 
+    /// The run's file holds what a record's text gives beside its JSON: a
+    /// window prints the text by it, and leaves it out with `--json`.
+    #[test]
+    fn a_window_prints_no_shown_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            let landed = Change {
+                branch: Some("bolt/the-bolt".into()),
+                commit: Some(A.into()),
+                ..Change::of("acme/atlas", "greeting", What::Landed).titled("Greet a friend")
+            };
+            run.lines.write(&landed.line());
+            let written =
+                std::fs::read_to_string(host.store.run().unwrap().path().join("lines.jsonl"));
+            assert!(written
+                .unwrap()
+                .contains("\"shown\":{\"title\":\"Greet a friend\""));
+            run.ends();
+            let (mut screen, told) = screen(pending());
+            watch(&host, Since::LastYes, &mut screen).await.unwrap();
+            assert_eq!(
+                text(&told),
+                "landed    Greet a friend  on the bolt, aaaaaaa\n"
+            );
+            assert_eq!(told.lock().unwrap()[0].json, landed.answer().json);
+            assert!(landed.answer().json.get("shown").is_none());
+        });
+    }
+
     fn is_dead(outcome: Outcome) {
         let printed = printed(&outcome, false);
         assert_eq!(printed.exit, 1);
         assert_eq!(
-            printed.stderr,
-            "rollway: refused: the run ended before its work was done; go on with: rollway run --follow\n"
+            flat(&printed.stderr),
+            "rollway: refused: the run ended before its work was done; go on with: rollway run --follow"
         );
     }
 
@@ -652,16 +730,16 @@ mod tests {
                 let printed = printed(&gone, false);
                 assert_eq!(printed.exit, 0);
                 let said = text(&told);
-                let start = "Yes.\nstarted   tidy  from main\ncode      tidy  a Claude begins";
+                let start = "Yes.\nstarted   tidy  from main\ncode      tidy  a Claude writes";
                 assert!(said.starts_with(start), "{said}");
-                assert_eq!(said.contains("landed    tidy  aaaaaaa on main\n"), lands);
+                assert_eq!(said.contains("landed    tidy  on main, aaaaaaa\n"), lands);
                 if lands {
-                    assert_eq!(printed.stdout, DONE);
+                    assert_eq!(flat(&printed.stdout()), flat(DONE));
                 } else {
                     let Err(Refused::Words(words)) = run else {
                         panic!("{run:?}");
                     };
-                    assert_eq!(printed.stdout, format!("{words}\n"));
+                    assert_eq!(flat(&printed.stdout()), flat(&words));
                 }
             });
         }
@@ -693,12 +771,12 @@ mod tests {
             };
             let (mut window, told) = screen(pending());
             let (gone, run) = tokio::join!(written.goes_on(&host, Some(&mut window)), run);
-            assert_eq!(printed(&gone, false).stdout, DONE);
+            assert_eq!(flat(&printed(&gone, false).stdout()), flat(DONE));
             run.unwrap();
             let said = text(&told);
             assert!(said.starts_with("Yes.\nstarted   tidy"), "{said}");
             assert!(
-                said.ends_with("landed    tidy  aaaaaaa on main\n"),
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
             );
             let (later, _) = watched(&host, Since::LastYes).await;
@@ -709,13 +787,10 @@ mod tests {
     /// An approval as its command wrote it, with its run started.
     async fn written(host: &Host) -> Written {
         Written {
-            answer: Answer {
-                text: "Yes.\n".into(),
-                json: json!({"starts": 1}),
-            },
+            answer: Answer::new(pages::plain("Yes."), json!({"starts": 1})),
             run: Some(begun(host).await.unwrap()),
             see: Some(FOLLOW.into()),
-            unread: "Yes, unread.\n".into(),
+            unread: vec![pages::plain("Yes, unread.")],
         }
     }
 
@@ -736,7 +811,7 @@ mod tests {
                 }
                 let window = has_window.then_some(&mut window);
                 let answer = written.goes_on(&host, window).await.unwrap();
-                assert_eq!(answer.text, "Yes.\nSee it: rollway run --follow\n");
+                assert_eq!(answer.text(), flat("Yes.\nSee it: rollway run --follow\n"));
                 assert_eq!(answer.json, json!({"starts": 1}));
             }
             assert_eq!(text(&told), "");
@@ -755,14 +830,14 @@ mod tests {
             let start = Instant::now();
             let answer = written(&host).await.goes_on(&host, None).await.unwrap();
             assert!(start.elapsed() >= BEGINS_WITHIN);
-            assert_eq!(answer.text, unread("Start"));
+            assert_eq!(answer.text(), flat(&unread("Start")));
             assert_eq!(answer.json["starts"], 0);
             assert_eq!(answer.json["not_begun"], "no run has read the approval yet");
 
             // A read of another store is none of this yes, whatever its number.
             let mut run = Run::of(&host, 9).await;
             let answer = written(&host).await.goes_on(&host, None).await.unwrap();
-            assert_eq!(answer.text, unread("See"));
+            assert_eq!(answer.text(), flat(&unread("See")));
 
             let start = Instant::now();
             let written = written(&host).await;
@@ -775,7 +850,7 @@ mod tests {
             let answer = answer.unwrap();
             assert!(start.elapsed() >= Duration::from_secs(5));
             assert!(start.elapsed() < BEGINS_WITHIN);
-            assert_eq!(answer.text, "Yes.\nSee it: rollway run --follow\n");
+            assert_eq!(answer.text(), flat("Yes.\nSee it: rollway run --follow\n"));
             assert_eq!(answer.json, json!({"starts": 1}));
         });
     }
@@ -826,16 +901,16 @@ mod tests {
             };
             let start = Instant::now();
             let ((_, outcome), ()) = tokio::join!(watched(&host, Since::Yes(numbered(9))), ends);
-            assert_eq!(outcome.unwrap().text, DONE);
+            assert_eq!(outcome.unwrap().text(), flat(DONE));
             assert!(start.elapsed() >= Duration::from_secs(6));
         });
     }
 
-    /// The last line of a window: an agent at work, one that waits for its
-    /// own task, none at work and a slow flume; and none where the screen has
-    /// none.
+    /// The live line of a window: an agent at work beside what asks and what
+    /// is on hold, one that waits for its own task, none at work and a slow
+    /// flume, each with the note on Ctrl-C.
     #[test]
-    fn the_last_line_of_a_window_says_what_goes_on() {
+    fn the_live_line_of_a_window() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _) = host(&kit);
             ticks(&mut host);
@@ -855,22 +930,39 @@ mod tests {
                 ..Change::of("", "flume", What::Slow).with_words(slow_words(BEGINS_WITHIN))
             };
             let slow = slow.answer().json;
-            for (does, is_slow, expected) in [
-                (vec![doing(None)], false, "code      greeting  at work for 2m 10s. "),
+            let one = |waits| Now {
+                doing: vec![doing(waits)],
+                ..Now::default()
+            };
+            let waiting = Now {
+                asks_you: 1,
+                on_hold: 1,
+                ..one(None)
+            };
+            let idle = Now {
+                asks_you: 1,
+                asks_an_agent: 1,
+                idle_since: Some(began),
+                ..Now::default()
+            };
+            for (now, is_slow, expected) in [
+                (one(None), false, "1 at work for 130s"),
+                (waiting, false, "1 at work for 130s, 1 asks you, 1 on hold"),
+                (idle, false, "nothing at work for 130s, 1 asks you, 1 asks an agent"),
                 (
-                    vec![doing(Some(own))],
+                    one(Some(own)),
                     false,
-                    "code      greeting  waits for what it started 2m 10s ago: run the whole suite of the en…. ",
+                    "1 waits for what it started 130s ago: run the whole suite of the end-to-end tests",
                 ),
-                (Vec::new(), false, ""),
+                (Now::default(), false, "no agent works now, watched for 0s"),
                 (
-                    vec![doing(None)],
+                    one(None),
                     true,
-                    "Flume is slow to answer; asked again in 30 s. ",
+                    "Flume is slow to answer; asked again in 30 s, slow for 0s",
                 ),
             ] {
                 let mut run = Run::of(&host, 9).await;
-                run.lines.doing(&does);
+                run.lines.now(&now);
                 if is_slow {
                     run.lines.write(&slow);
                 }
@@ -880,7 +972,7 @@ mod tests {
                 let (mut screen, shown) = terminal(std::future::ready(()));
                 watch(&host, Since::LastYes, &mut screen).await.unwrap();
                 let first = shown.lock().unwrap().iter().flatten().next().cloned();
-                assert_eq!(first, Some(format!("{expected}{GOES_ON}")), "{now}");
+                assert_eq!(first, Some(format!("{expected} | {GOES_ON}")), "{now}");
             }
         });
     }
@@ -914,11 +1006,16 @@ mod tests {
                 tokio::join!(watch, ends).0.unwrap();
                 let shown = shown.lock().unwrap().clone();
                 for left in [29, 2, 1] {
-                    let line =
-                        format!("Flume is slow to answer; asked again in {left} s. {GOES_ON}");
-                    assert!(shown.contains(&Some(line.clone())), "{line}: {shown:?}");
+                    let line = format!("Flume is slow to answer; asked again in {left} s, slow ");
+                    let mut lines = shown.iter().flatten();
+                    assert!(
+                        lines.any(|each| each.starts_with(&line)),
+                        "{line}: {shown:?}"
+                    );
                 }
-                assert!(shown.contains(&Some(GOES_ON.to_owned())), "{shown:?}");
+                let mut lines = shown.iter().flatten();
+                let none = "no agent works now, watched for ";
+                assert!(lines.any(|each| each.starts_with(none)), "{shown:?}");
                 let own = Some("Flume is slow to answer; asked again in 30 s\n".to_owned());
                 assert!(!shown.contains(&own), "{shown:?}");
             });
@@ -936,8 +1033,8 @@ mod tests {
             let printed = printed(&follow(&mut host, None, &mut screen).await, false);
             assert_eq!(printed.exit, 0);
             assert_eq!(
-                printed.stdout,
-                "stopped watching: the work goes on. See it again: rollway run --follow\n"
+                flat(&printed.stdout()),
+                "stopped watching: the work goes on. See it again: rollway run --follow"
             );
             assert!(host.store.run().unwrap().is_held());
         });
