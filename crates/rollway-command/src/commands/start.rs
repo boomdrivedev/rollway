@@ -318,6 +318,8 @@ mod tests {
     const WORDS: &str = "Fix the typo in the README";
     /// The name of the first unit of [`WORDS`].
     const TYPO: &str = "fix-the-typo-in-the-readme-000000e0";
+    /// Its title, by which a run's records name it.
+    const TITLE: &str = "fix the typo in the readme 000000e0";
     const EVENTS: [&str; 2] = ["v1.ProposalMade", "v1.ProposalPartAnswered"];
     /// The events of a unit that is proposed alone.
     const PROPOSED: [&str; 2] = ["v1.ProposalMade", "v1.ProposalPartsSet"];
@@ -723,9 +725,9 @@ mod tests {
                 text(&said),
                 format!(
                     "signed {TYPO} flume/chore in {ROLLWAY}, with no bolt\n\
-                     started   {TYPO}  from main\n\
-                     code      {TYPO}  a Claude writes, with your words\n\
-                     landed    {TYPO}  on main, aaaaaaa\n"
+                     started   {TITLE}  from main\n\
+                     code      {TITLE}  a Claude writes, with your words\n\
+                     landed    {TITLE}  on main, aaaaaaa\n"
                 )
             );
             assert_eq!(

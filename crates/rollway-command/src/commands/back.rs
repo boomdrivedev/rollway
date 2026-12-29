@@ -655,7 +655,7 @@ mod tests {
             let steps = [queued("3", json!("under_test")), Step::Lands(B)];
             world.goes("bolt--the-bolt", &steps);
             let (said, outcome) = followed(&mut host).await;
-            assert!(said.contains("landed The goal of the-bolt"), "{said}");
+            assert!(said.contains("landed    The goal of the-bolt"), "{said}");
             assert!(outcome.unwrap().starts_with("done: "));
             assert_eq!(world.calls("retry").len(), 1);
             let (standing, passed) = host.store.read().await.unwrap();
