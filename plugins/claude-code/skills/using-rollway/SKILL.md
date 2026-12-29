@@ -403,7 +403,8 @@ a unit under the unit's title until the run ends. Ctrl-C ends the window alone, 
 work goes on. With `--json`, or with no terminal, the approval returns once
 a run has read the approval, or after 30 seconds: `starts` counts the units that
 start now, `from_before` names those of them that were approved earlier,
-`not_begun` says why nothing started or that no run has read the approval yet,
+`not_begun` says why nothing started, or that no run has said yet that it read
+the approval,
 and `next` names the command that shows the work or starts it.
 
 `rollway run --follow` shows the run again. Read it with `--json`, which

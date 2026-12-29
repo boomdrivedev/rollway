@@ -32,8 +32,10 @@ const BEGINS_WITHIN: Duration = Duration::from_secs(30);
 /// How often a command with no window looks whether a run read its yes.
 const PROVES_EVERY: Duration = Duration::from_millis(100);
 
-/// What an approval with no window says where no run read its yes in time.
-pub(super) const UNREAD: &str = "No run has read it yet, so it has started nothing.";
+/// What an approval with no window says where no run said in time that it read
+/// its yes. A pass that is under way can have read it, and started its work,
+/// before the run says so.
+pub(super) const UNREAD: &str = "No run has said yet that it read it.";
 
 /// The note of the last line of a window.
 const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
@@ -222,7 +224,10 @@ impl Written {
             tokio::time::sleep(PROVES_EVERY).await;
         }
         self.answer.pages = std::mem::take(&mut self.unread);
-        starts_nothing(&mut self.answer.json, "no run has read the approval yet");
+        starts_nothing(
+            &mut self.answer.json,
+            "no run has said yet that it read the approval",
+        );
         // A run at work can still be seen, and reads the yes at a later look.
         self.run = self.run.filter(|_| folder.is_held());
         Ok(self)
@@ -832,7 +837,10 @@ mod tests {
             assert!(start.elapsed() >= BEGINS_WITHIN);
             assert_eq!(answer.text(), flat(&unread("Start")));
             assert_eq!(answer.json["starts"], 0);
-            assert_eq!(answer.json["not_begun"], "no run has read the approval yet");
+            assert_eq!(
+                answer.json["not_begun"],
+                "no run has said yet that it read the approval"
+            );
 
             // A read of another store is none of this yes, whatever its number.
             let mut run = Run::of(&host, 9).await;

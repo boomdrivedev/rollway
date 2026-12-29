@@ -92,12 +92,12 @@ Where `rollway approve` prints text to a terminal and has started a run, it SHAL
 
 ### Requirement: An approval with no window says where no run has read it
 
-Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has read it yet, count no unit as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
+Where no run has read the yes within 30 seconds, an approval with `--json`, or with no terminal, SHALL say that none has said yet that it read it, never that nothing started, count no unit as started, give that in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work, and else after `Start it:`.
 
 #### Scenario: A run that has not read the yes
 
 - **WHEN** a member approves a proposal of one unit with no terminal, and no run reads the yes within 30 seconds, once with no run at work and once beside one
-- **THEN** each answer says that no run has read it yet, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
+- **THEN** each answer says that no run has said yet that it read it, with `starts` 0, and the first ends with `Start it: rollway run --follow` and the second with `See it: rollway run --follow`
 
 ### Requirement: The end of a window ends the watching alone
 
@@ -126,6 +126,15 @@ A window that watches SHALL end nothing but itself, on Ctrl-C or in any other wa
 
 - **WHEN** a run is killed after a unit's start, the run is started again with no new yes, and a window then watches
 - **THEN** it prints the unit's start and what the second run said since
+
+### Requirement: A run that ends looks for a new yes until its last value
+
+A run with nothing left to run that still waits for the end of a planning run's place SHALL look for a new yes at least every 10 seconds, and once more before its last value.
+
+#### Scenario: A yes while the run waits for a place's end
+
+- **WHEN** nothing of the plan is left to run, flume takes minutes to end the place of an answered planning run, and a yes is written meanwhile
+- **THEN** the run at work reads the yes within 10 seconds and starts its unit
 
 ### Requirement: No yes is lost to a run that ends
 

@@ -1385,6 +1385,42 @@ impl StoreRead {
             }
         }
     }
+
+    /// Waits while `is_ending` holds, and looks at the store at each
+    /// [`SOON`] of it and once at its end, so that no yes waits for what a
+    /// run without work still ends.
+    async fn rests(
+        &mut self,
+        host: &Host,
+        screen: &mut Screen,
+        told: &mut BTreeMap<String, Told>,
+        is_ending: &dyn Fn() -> bool,
+    ) -> Rest {
+        loop {
+            // Before the look, so that one follows the end.
+            let is_over = !is_ending();
+            if self.has_moved(host, screen, told).await {
+                return Rest::Moved;
+            }
+            if is_over {
+                return Rest::Over;
+            }
+            if screen.stopped_within(SOON, &|| None).await {
+                return Rest::Stopped;
+            }
+        }
+    }
+}
+
+/// How a follow with nothing left to run came to its end.
+#[derive(Debug, PartialEq, Eq)]
+enum Rest {
+    /// Something else wrote to the store, as a new yes does, so there can be
+    /// more to run.
+    Moved,
+    /// The person stopped it.
+    Stopped,
+    Over,
 }
 
 /// Makes passes over the host's drive until nothing of the plan is left to
@@ -1409,7 +1445,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut idle_since = None;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
-    loop {
+    'passes: loop {
         let made = match pass(host, recipient, &mut clones, &mut bolts).await {
             Ok(made) => made,
             Err(Unmade::Unread(why)) if flume::is_slow(&why) => {
@@ -1471,12 +1507,12 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             let units = running(&made, &bolts, &mut clones, &*host.run);
             if units.is_empty() {
                 // The place of an answered planning run ends with the follow.
-                while bolts.endings.as_ref().is_some_and(Endings::is_under_way) {
-                    if screen.stopped_within(SOON, &|| None).await {
-                        return Ok(stopped(host));
-                    }
+                let is_ending = || bolts.endings.as_ref().is_some_and(Endings::is_under_way);
+                match store.rests(host, screen, &mut told, &is_ending).await {
+                    Rest::Moved => continue 'passes,
+                    Rest::Stopped => return Ok(stopped(host)),
+                    Rest::Over => return over(host, &made, &bolts),
                 }
-                return over(host, &made, &bolts);
             }
             // What was read of a place that ended is over.
             reads.keep(|name| {
@@ -5233,6 +5269,41 @@ mod tests {
                 assert_eq!(reads.len(), 2, "{reads:?}");
             });
         }
+    }
+
+    /// A follow with nothing left to run, which waits for the end of a
+    /// planning run's place: a yes that comes meanwhile is found within
+    /// seconds, one that came just before the end too, and with none it ends.
+    #[test]
+    fn a_yes_while_a_follow_ends() {
+        kit::run(Setup::default(), |kit| async move {
+            let (follows, _) = host(&kit);
+            let (gives, _) = host(&kit);
+            approved(&follows, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let (mut screen, _) = screen(pending());
+            let mut told = BTreeMap::new();
+            let mut store = StoreRead::of(&follows, &mut screen).await.unwrap();
+            let start = Instant::now();
+            let ends = Duration::from_secs(300);
+            let is_ending = || start.elapsed() < ends;
+            let yes = async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                later(&gives).await;
+            };
+            let rests = store.rests(&follows, &mut screen, &mut told, &is_ending);
+            let (rest, ()) = tokio::join!(rests, yes);
+            assert_eq!(rest, Rest::Moved);
+            assert!(start.elapsed() <= Duration::from_secs(10));
+
+            let rest = store.rests(&follows, &mut screen, &mut told, &is_ending);
+            assert_eq!(rest.await, Rest::Over);
+            assert!(start.elapsed() >= ends);
+
+            let units = [no_bolt(&id(0xc3), "last")];
+            approved(&gives, id(0xa3), &[], &units).await;
+            let rest = store.rests(&follows, &mut screen, &mut told, &|| false);
+            assert_eq!(rest.await, Rest::Moved);
+        });
     }
 
     /// Rollway's store held by another at one look is said once, and the
