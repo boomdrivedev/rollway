@@ -124,7 +124,7 @@ mod tests {
         says(
             &["launches", "--json", "--drive", "local", "--after", "0"],
             json!({"launches": {"last": 1, "launches": [{"number": 1, "place": PLACE, "launch": {
-                "name": "ask-1", "kind": "rollway/plan@7", "repository": ROLLWAY,
+                "name": "ask-1", "kind": "rollway/plan@8", "repository": ROLLWAY,
                 "base": "main", "launched_at": support::AT,
             }}]}}),
         );
