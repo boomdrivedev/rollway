@@ -15,7 +15,9 @@
 //!
 //! It also starts the place of each bolt, asks for its merge once its units
 //! have ended, and closes it in the plan once it has merged, by what
-//! [`rollway_rules::due`] says ([`super::bolts`]).
+//! [`rollway_rules::due`] says ([`super::bolts`]). Last it hands to flume each
+//! amendment of the work in flight that the rules let through
+//! ([`super::amendments`]).
 //!
 //! Rollway names the branch that a unit starts from, and no field of
 //! flume's names the bolt (flume-never-names-a-bolt).
@@ -41,6 +43,7 @@ use rollway_rules::{
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
+use super::amendments::{self, Judged};
 use super::back;
 use super::bolts::{
     approval_awaited, cancel_of, change_of, followed_unit, next_ask, taken_back, Bolts,
@@ -397,6 +400,15 @@ pub(super) async fn pass(
             Err(why) => Err(why),
         },
     };
+    // Last, so that a slow read of Boom holds back no launch, and so that a
+    // unit that this pass started gets its amendments in it.
+    match amendments::looked(host, clones, bolts).await {
+        Ok(look) => pass.amendments = look.handed_over(&*host.run),
+        Err(why) => {
+            let change = Change::of("", "the amendments", What::NotRead).with_words(why);
+            pass.of_bolt("amendments", change);
+        }
+    }
     let left = left.unwrap_or_else(|why| {
         let unit = "the planning runs' places";
         let change = Change::of("", unit, What::NotEnded).with_words(why);
@@ -639,7 +651,7 @@ impl Unrecorded {
 }
 
 impl Named {
-    fn of(unit: &Unit) -> Named {
+    pub(super) fn of(unit: &Unit) -> Named {
         Named {
             unit: unit.id.clone(),
             repository: unit.repository.clone(),
@@ -648,7 +660,7 @@ impl Named {
     }
 
     /// The unit as JSON, with `more` beside its own fields.
-    fn json(&self, more: Value) -> Value {
+    pub(super) fn json(&self, more: Value) -> Value {
         let mut value = json!({
             "unit": self.unit,
             "repository": self.repository,
@@ -1139,6 +1151,8 @@ pub(super) struct Pass {
     /// What changed of each bolt, by its id, with how many units had moved
     /// before it.
     pub(super) bolts: Vec<(usize, String, Change)>,
+    /// Each amendment that no place had taken, with what became of it.
+    pub(super) amendments: Vec<Judged>,
     /// How many events it wrote to Rollway's store.
     pub(super) events: u64,
 }
@@ -1284,6 +1298,16 @@ impl Pass {
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
+        for each in &self.amendments {
+            let Named {
+                repository, name, ..
+            } = &each.unit;
+            let of = format!("{repository} {name}");
+            let (word, told) = (each.word(), each.told());
+            text.push_str(&format!("{word} {}: {told}\n", of.trim_start()));
+        }
+        let listed = self.amendments.iter().map(Judged::json);
+        json["amendments"] = Value::Array(listed.collect());
         let slow = |change: &Change| {
             let words = change.words.as_deref();
             change.change == What::NotRead && words.is_some_and(flume::is_slow)
@@ -2339,6 +2363,7 @@ mod pass {
                     "started": [{"unit": second, "repository": ROLLWAY, "name": "second", "number": 40}],
                     "not_started": [],
                     "unrecorded": [],
+                    "amendments": [],
                     "bolts": [],
                 })
             );
@@ -2348,7 +2373,7 @@ mod pass {
 
 /// A pass that is refused, or that fails partway.
 #[cfg(test)]
-mod fails {
+pub(super) mod fails {
     use std::io;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -2522,7 +2547,7 @@ mod fails {
 
     /// How many units the drive `local`'s plan in `folders` holds, read with
     /// no wait for a store that another opening holds.
-    fn units_now(folders: &Folders) -> usize {
+    pub(in crate::commands) fn units_now(folders: &Folders) -> usize {
         let store = DriveStore::new(
             Some(folders.data.clone()),
             Some(folders.state.clone()),

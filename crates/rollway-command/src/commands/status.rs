@@ -2,15 +2,19 @@
 //! came back with how its launch ended, and each bolt whose place was dropped or whose
 //! merge failed, with the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
-//! what is still to start. Rollway's store holds each end of a unit, and
+//! what is still to start; then each amendment that no place took
+//! ([`super::amendments`]). Rollway's store holds each end of a unit, and
 //! flume says where a bolt's place stands, on a drive with no cloud.
 
 use rollway_rules::records::branch;
 use rollway_rules::UnitState;
 use serde_json::{json, Value};
 
+use super::amendments::{self, Judged};
+use super::bolts::Bolts;
 use super::idle::Idle;
 use super::plan::{name_in, waits_words};
+use super::run::Clones;
 use super::{back, bolts, Answer, Host, Outcome, Refused};
 use crate::ledger::Told;
 use crate::pages;
@@ -77,6 +81,19 @@ pub async fn status(host: &mut Host) -> Outcome {
             json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits})
         });
         json[key] = Value::Array(listed.collect());
+    }
+    // The broker answers each amendment of a drive with the cloud, and Rollway
+    // does not say what it did.
+    json["amendments"] = Value::Null;
+    if host.store.syncing().is_none() {
+        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+        let look = amendments::looked(host, &mut clones, &mut bolts).await;
+        let given = look.map_err(Refused::Words)?.given();
+        for each in &given {
+            let line = format!("{:<9} {}  {}", each.word(), each.unit.name, each.told());
+            pages.push(pages::plain(&line));
+        }
+        json["amendments"] = Value::Array(given.iter().map(Judged::json).collect());
     }
     let told = Told {
         not_for_good: host.store.told_not_for_good(not_yet),

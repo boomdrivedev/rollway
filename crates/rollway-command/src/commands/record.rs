@@ -171,6 +171,10 @@ impl Change {
             What::NotEnded => "not ended",
             What::NotGiven => "not given",
             What::Slow => "slow",
+            What::Amended => "amended",
+            What::AmendmentWaits => "amendment waits",
+            What::AmendmentRefused => "amendment refused",
+            What::AmendmentNotKept => "amendment not kept",
         }
     }
 
@@ -414,6 +418,8 @@ impl Change {
                 };
                 (State::Done, landed.trim_end().to_owned())
             }
+            (What::Amended, None) => (State::Done, behind(self.word(), &self.told())),
+            (What::AmendmentWaits, None) => (State::Next, behind(self.word(), &self.told())),
             (_, None) => (State::Failed, behind(self.word(), &self.told())),
         };
         page.push(Line::state(time, state, words));
