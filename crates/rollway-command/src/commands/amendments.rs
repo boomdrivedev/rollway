@@ -1034,11 +1034,12 @@ mod tests {
             amends(&kit, 1, 1, &given).await;
             let first = run(&mut host, None).await.unwrap();
             assert_eq!(answers(&first.json), [(1, "handed_over", None)]);
-            assert_eq!(programs.state().amended, [given.clone()]);
+            let once = std::slice::from_ref(&given);
+            assert_eq!(programs.state().amended, once);
 
             let second = run(&mut host, None).await.unwrap();
             assert_eq!(second.json["amendments"], json!([]));
-            assert_eq!(programs.state().amended, [given]);
+            assert_eq!(programs.state().amended, once);
         });
     }
 

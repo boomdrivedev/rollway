@@ -1541,7 +1541,7 @@ mod tests {
         let answered = |code, stdout: String| {
             let run = Reading(Answer::code(code).stdout(stdout), Mutex::default());
             let answer = amend(&run, Path::new("/places/first"), &amendment);
-            assert_eq!(*run.1.lock().unwrap(), [given.clone()]);
+            assert_eq!(*run.1.lock().unwrap(), std::slice::from_ref(&given));
             answer
         };
         for queued in [false, true] {

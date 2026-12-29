@@ -205,7 +205,7 @@ fn fault(which: usize, (given, ledger): (&mut Value, &mut Value), n: usize, betw
             given["versions"][at]["base"] = Value::Null;
         }
         12 => without(&mut given["accepts"], is_accept),
-        13 | 14 | 15 => {
+        13..=15 => {
             let accepts = given["accepts"].as_array_mut().unwrap();
             let accept_at = accepts.iter().position(is_accept).unwrap();
             match which {
