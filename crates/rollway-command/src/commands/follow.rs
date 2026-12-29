@@ -2376,7 +2376,13 @@ pub(super) mod world {
                     let place = branch.replacen("refs/heads/", "", 1).replacen('/', "--", 1);
                     let mut heads = self.heads.iter();
                     let head = heads.find(|(of, _)| of.rsplit('/').next() == Some(&*place));
-                    head.map_or_else(String::new, |(_, head)| format!("{head}\n"))
+                    match head {
+                        Some((_, head)) => format!("{head}\n"),
+                        // The branch that a launch's record names, with nothing
+                        // written on it since it was cut.
+                        None if place.starts_with("branch--") => "base\n".to_owned(),
+                        None => String::new(),
+                    }
                 }
                 ["for-each-ref", ..] => "base\n".to_owned(),
                 ["log", .., "--"] => {
