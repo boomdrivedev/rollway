@@ -1,0 +1,40 @@
+{
+  "about": [
+    "One table of what a yes starts, for whoever makes the digest that `starts` holds: the page, the drive, its broker and Rollway (every-answer-to-a-decision-is-a-signed-claim@3a06b4d8f493). Copy it byte for byte.",
+    "`starts`: `started` is the object that is hashed, with no other key. `text` is its RFC 8785 canonical JSON, and `digest` the hex SHA-256 of that text in UTF-8.",
+    "`intents` stands in the order of the elaboration's own event, also where it holds one. Nobody sorts it, and another order is another digest."
+  ],
+  "starts": [
+    {
+      "case": "one intent, and a card with no question",
+      "started": {
+        "intents": ["checkout-in-under-a-minute@7c41d0e2a9b3"],
+        "kind": "boomdrive/research@4",
+        "repository": "acme/shop",
+        "subject": "A faster checkout"
+      },
+      "text": "{\"intents\":[\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"boomdrive/research@4\",\"repository\":\"acme/shop\",\"subject\":\"A faster checkout\"}",
+      "digest": "9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6"
+    },
+    {
+      "case": "two intents, and a card with a question",
+      "started": {
+        "answers": {
+          "who": {
+            "options": ["second-person"]
+          }
+        },
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "boomdrive/ruling@7",
+        "questions": "3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877",
+        "repository": "acme/shop",
+        "subject": "Who checks a refund"
+      },
+      "text": "{\"answers\":{\"who\":{\"options\":[\"second-person\"]}},\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\",\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"boomdrive/ruling@7\",\"questions\":\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\",\"repository\":\"acme/shop\",\"subject\":\"Who checks a refund\"}",
+      "digest": "378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957"
+    }
+  ]
+}

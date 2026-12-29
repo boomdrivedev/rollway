@@ -221,6 +221,20 @@ test("the module makes the published yes, gives the bytes that its member signs,
   expect(error.message).toContain('signed for the drive "local"');
 });
 
+test("the module gives what each yes starts, and the intents whose accept it waits for", () => {
+  const table = JSON.parse(readFileSync(join(tests, "starts", "cases.json"), "utf8"));
+  const startsOf = (started, accepts) =>
+    JSON.parse(rules.starts(JSON.stringify(started), JSON.stringify(accepts)));
+  for (const { started, text, digest } of table.starts) {
+    expect(startsOf(started, [])).toEqual({ text, digest, waits_for: started.intents });
+  }
+  const { started, digest } = table.starts[1];
+  const [first, second] = started.intents;
+  const accepted = { intent: first, starts: digest };
+  expect(startsOf(started, [accepted]).waits_for).toEqual([second]);
+  expect(startsOf(started, [accepted, { intent: second, starts: digest }]).waits_for).toEqual([]);
+});
+
 test("the module reads a changed proposal, with its unit under its new name", () => {
   const standing = standingOf("a-changed-proposal.json");
   const [proposal] = standing.proposals;

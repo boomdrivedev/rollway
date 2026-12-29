@@ -42,6 +42,7 @@ pub mod proposal;
 mod proposing;
 pub mod records;
 pub mod signed;
+pub mod starts;
 pub mod tries;
 mod turns;
 pub mod verdict;
@@ -58,7 +59,7 @@ pub use changes::{
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
     check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
-    part_standings_json, proposed_json, unit_brief_json,
+    part_standings_json, proposed_json, starts_json, unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};

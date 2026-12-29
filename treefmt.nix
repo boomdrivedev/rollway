@@ -111,6 +111,7 @@ in
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/waiting/*.json"
       "crates/rules/tests/signed/*.json"
+      "crates/rules/tests/starts/*.json"
       "crates/rules/tests/wasm/*.mjs"
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"

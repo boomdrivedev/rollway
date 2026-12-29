@@ -57,6 +57,15 @@ The module SHALL give `made_act`, which makes an act's arguments and the text th
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
 
+### Requirement: The module gives what a yes starts
+
+The module SHALL give `starts`, which takes an elaboration as its card shows it and the accepts of intents that count. It SHALL give the text that is hashed, its digest, and each intent of the elaboration that no accept holds with that digest. A text with one of `questions` and `answers` and not the other, or with no intent, SHALL be refused.
+
+#### Scenario: The table of examples in a JavaScript host
+
+- **WHEN** a JavaScript host gives `starts` each example of `crates/rules/tests/starts/cases.json` with no accept
+- **THEN** it gives the example's text and digest, byte for byte, and each of the elaboration's intents as waited for
+
 ### Requirement: The module judges a store's event with its signature
 
 The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`, and one that the ledger does not let anybody judge under `act-not-judged`, which says neither that it counts nor that it does not. Neither SHALL change the standing.

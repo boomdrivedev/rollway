@@ -56,6 +56,34 @@ The rules SHALL take an answer only on a next elaboration that waits, which it t
 - **WHEN** a member sends a next elaboration back, and a new one of the same intent is then proposed
 - **THEN** the rules take both, and the new one waits
 
+### Requirement: What a yes starts is hashed as one object
+
+What `starts` of a yes holds SHALL be the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object of the elaboration that starts. The object SHALL hold `subject`, `intents`, `kind` and `repository`, and `questions` and `answers` where the card had questions, and no other key. `intents` SHALL be a list, also of one intent, each `<name>@<version>`, in the order of the elaboration's own event.
+
+#### Scenario: One intent and no question
+
+- **WHEN** the digest is made of the subject `A faster checkout`, the intent `checkout-in-under-a-minute@7c41d0e2a9b3`, the kind `boomdrive/research@4` and the repository `acme/shop`
+- **THEN** it is `9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6`
+
+#### Scenario: Another order of the intents
+
+- **WHEN** the digest is made of an elaboration of two intents, and again with the two in the other order
+- **THEN** the two digests differ
+
+### Requirement: A start waits until each of its intents is accepted with its digest
+
+Where one yes accepts several intents, each accept SHALL carry the same `starts`. The rules SHALL give, for an elaboration and the accepts that count, each of its intents that no accept holds, at that version, with the elaboration's digest. The elaboration starts only once there is none.
+
+#### Scenario: The second intent's accept is missing
+
+- **WHEN** an elaboration covers `refunds-reach-the-buyer@51f7d3e8a2c6` and `checkout-in-under-a-minute@7c41d0e2a9b3`, and the first alone is accepted with its digest
+- **THEN** the start waits for `checkout-in-under-a-minute@7c41d0e2a9b3`
+
+#### Scenario: An accept that carries no digest or another one
+
+- **WHEN** the second intent is accepted with no `starts`, with another digest, or at another version
+- **THEN** the start still waits for it
+
 ### Requirement: The next elaborations keep their shape after each taken act
 
 After each act that the rules take, each intent SHALL have at most one next elaboration waiting, and no next elaboration SHALL leave the state that an answer gave it.
