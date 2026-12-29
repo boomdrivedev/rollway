@@ -5,7 +5,7 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
 ---
 [
   {
-    "name": "v5.ProposalChanged",
+    "name": "v1.ProposalChanged",
     "args": {
       "act": "ProposalChanged",
       "at": "2026-12-11T09:00:00Z",
@@ -28,7 +28,7 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
     }
   },
   {
-    "name": "v5.ProposalChanged",
+    "name": "v1.ProposalChanged",
     "args": {
       "act": "ProposalChanged",
       "at": "2026-12-11T09:00:00Z",
@@ -63,7 +63,7 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
     }
   },
   {
-    "name": "v5.ProposalPartsSet",
+    "name": "v1.ProposalPartsSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "change": 2,

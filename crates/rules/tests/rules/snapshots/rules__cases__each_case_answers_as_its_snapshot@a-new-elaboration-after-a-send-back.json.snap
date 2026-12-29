@@ -12,8 +12,7 @@ input_file: crates/rules/tests/cases/a-new-elaboration-after-a-send-back.json
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [],

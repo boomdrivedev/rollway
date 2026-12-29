@@ -48,7 +48,7 @@ input_file: crates/rollway-command/tests/answers/an-intent-with-no-owner.json
     }
   },
   {
-    "name": "v5.BoltOwnerSet",
+    "name": "v1.BoltOwnerSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "bolt": "00000000000000000000000000000001",
@@ -60,7 +60,7 @@ input_file: crates/rollway-command/tests/answers/an-intent-with-no-owner.json
     }
   },
   {
-    "name": "v5.ProposalPartsSet",
+    "name": "v1.ProposalPartsSet",
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "change": 0,
