@@ -4791,7 +4791,7 @@ mod tests {
             "apply",
             "waits",
             "started",
-            "waits",
+            "held",
         ];
         for (page, word) in plain.iter().zip(words) {
             for (width, most) in [(80, 80), (120, 96)] {

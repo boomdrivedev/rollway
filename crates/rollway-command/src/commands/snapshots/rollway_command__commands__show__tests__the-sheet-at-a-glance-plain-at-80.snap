@@ -9,14 +9,14 @@ expression: sheet
  The window shows what is fresh
  new bolt a-shop-window
 
- 1  List what came out today                                   change, 3 points
-    The window gives each loaf of the day, with the hour at which it came out
-    of the oven. One that is sold out goes from the list, and nobody wipes...
-
- 2  Bake the sourdough first
+ 1  Bake the sourdough first
     moved here from The bread is out by noon
     It takes the longest, so it goes in before the others.
     rule: bread-names-its-flour
+
+ 2  List what came out today                                   change, 3 points
+    The window gives each loaf of the day, with the hour at which it came out
+    of the oven. One that is sold out goes from the list, and nobody wipes...
 
  3  Say when the next loaf is due                              change, 2 points
     The window gives the hour of the next loaf under each one that is sold out.
@@ -37,6 +37,7 @@ expression: sheet
     Nobody asks for them on a weekday.
 
  The bolt goes to main by itself when each of its units has passed its checks.
+ 1 unit moves to a shop window
 
  orchard
  6  Count the crates at the gate                                 chore, 1 point

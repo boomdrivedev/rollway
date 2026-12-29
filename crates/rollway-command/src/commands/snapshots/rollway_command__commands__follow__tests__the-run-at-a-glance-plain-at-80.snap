@@ -19,5 +19,5 @@ expression: run
  the tin?": flume retry change--rye --stage apply --words "<your answer>" \
             --repository /clones/bakery
  started   Count the crates at the gate  from main
- waits     Count the crates at the gate  on hold, by planner, until it is
+ held      Count the crates at the gate  by example/planner, until it is
  started: The orchard gets no new crates before Monday. Then it goes on.

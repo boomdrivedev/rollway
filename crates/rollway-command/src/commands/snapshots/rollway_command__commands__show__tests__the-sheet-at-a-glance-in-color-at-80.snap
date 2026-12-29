@@ -9,14 +9,14 @@ expression: sheet
  The window shows what is fresh
  <dim>new bolt a-shop-window</>
 
- <cyan>1</>  <bold>List what came out today</>                                   <dim>change, 3 points</>
-    The window gives each loaf of the day, with the hour at which it came out
-    of the oven. One that is sold out goes from the list, and nobody wipes...
-
- <cyan>2</>  <bold>Bake the sourdough first</>
+ <cyan>1</>  <bold>Bake the sourdough first</>
     <dim>moved here from The bread is out by noon</>
     It takes the longest, so it goes in before the others.
     rule: bread-names-its-flour
+
+ <cyan>2</>  <bold>List what came out today</>                                   <dim>change, 3 points</>
+    The window gives each loaf of the day, with the hour at which it came out
+    of the oven. One that is sold out goes from the list, and nobody wipes...
 
  <cyan>3</>  <bold>Say when the next loaf is due</>                              <dim>change, 2 points</>
     The window gives the hour of the next loaf under each one that is sold out.
@@ -37,6 +37,7 @@ expression: sheet
     Nobody asks for them on a weekday.
 
  The bolt goes to main by itself when each of its units has passed its checks.
+ 1 unit moves to a shop window
 
  <bold>orchard</>
  <cyan>6</>  <bold>Count the crates at the gate</>                                 <dim>chore, 1 point</>
