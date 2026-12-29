@@ -546,9 +546,9 @@ mod tests {
             assert_eq!(
                 answer.text(),
                 "Your plan 4 to come waits for you 1 waits on you \
-                 Nothing runs on this drive, and 2 units wait for it rollway run --follow \
-                 rollway next first next next tidy up next next second after first \
-                 next third held One unit: rollway show <name>"
+                 Nothing runs on this drive, and 3 units wait for it rollway run --follow \
+                 rollway next first next next third next next tidy up next \
+                 next second after first One unit: rollway show <name>"
             );
             let repository = &answer.json["repositories"][0];
             assert_eq!(repository["bolts"][0]["name"], "bolt-a");
@@ -1052,7 +1052,7 @@ mod tests {
     }
 
     /// A unit whose approval does not count: a run would not start it, so the
-    /// plan gives no line.
+    /// plan gives no line, and still asks for the answer.
     #[test]
     fn nothing_runs_the_plan_that_a_run_would_not_start() {
         kit::run(Setup::default(), |kit| async move {
@@ -1066,10 +1066,7 @@ mod tests {
             assert_eq!(first(&mut host).await, none);
             assert_eq!(
                 plan(&mut host, false).await.unwrap().text(),
-                "Your plan 2 to come waits for you 1 waits on you \
-                 A yes does not verify rollway show tidy \
-                 rollway failed tidy its yes does not verify next first held \
-                 One unit: rollway show <name>"
+                "Your plan waits for you 1 waits on you Build this unit? rollway approve"
             );
         });
     }
