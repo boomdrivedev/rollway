@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::kinds::Runs;
 use super::open::{BoltStands, OpenPlan, OpenUnit, UnitStands};
 use super::paths::shares;
-use super::walk::{self, record_name, Ask, DueElaboration, Question, Questions, Unplanned};
+use super::walk::{self, record_name, Ask, DueElaboration, Questions, Unplanned};
 use crate::boom::Whole;
 use crate::store::tables::PartAnswerColumns;
 
@@ -243,17 +243,13 @@ pub fn same_rule(one: &str, other: &str) -> bool {
 
 /// The packets of the changed rules: the walk's questions of what becomes
 /// of a queued unit, those of one bolt together, numbered from 1, and no
-/// other. Each gives the lines that differ between the version that the
-/// unit was planned on and the due one, as `read` holds them, and why the
-/// change crosses a context's edge, where it does. Beside them stands each
-/// sent-back part whose units they ask of, whole and once.
+/// other. Beside them stands each sent-back part whose units they ask of,
+/// whole and once. [`compare`] then gives them what Boom says of their rules.
 pub fn packets(
     brief: &Brief,
     standing: &Standing,
     point: u64,
     answers: &[PartAnswerColumns],
-    due: &[Due],
-    read: &Read,
 ) -> Questions {
     let mut walked = walk::walk(brief, standing, point, answers);
     let questions = &mut walked.questions;
@@ -266,17 +262,8 @@ pub fn packets(
         let bolt = question.unit.as_ref().and_then(|unit| unit.bolt.clone());
         (order(&question.repository), bolt)
     });
-    let text = |cited: &str| {
-        read.get(cited).map_or_else(String::new, |whole| {
-            let body = whole.body.as_deref().unwrap_or_default();
-            format!("{}\n\n{}", whole.statement.trim(), body.trim())
-        })
-    };
     for (at, question) in questions.iter_mut().enumerate() {
         question.question = u32::try_from(at + 1).unwrap_or(u32::MAX);
-        let names = question.names.as_deref().unwrap_or_default();
-        question.differs = differing(&text(names), &text(&question.claim));
-        question.crosses = crosses(question, due, read);
     }
     let mut asked: Vec<&str> = Vec::new();
     for question in questions.iter_mut() {
@@ -293,6 +280,30 @@ pub fn packets(
         .map(|part| part.whole)
         .collect();
     walked
+}
+
+/// Gives each rule of each question of `packets` the lines that differ between
+/// the version that the unit was planned on and the brief's, as `read` holds
+/// them, and each question why a change of it crosses a context's edge, where
+/// one does.
+pub fn compare(packets: &mut Questions, due: &[Due], read: &Read) {
+    let text = |cited: &str| {
+        read.get(cited).map_or_else(String::new, |whole| {
+            let body = whole.body.as_deref().unwrap_or_default();
+            format!("{}\n\n{}", whole.statement.trim(), body.trim())
+        })
+    };
+    for question in &mut packets.questions {
+        for rule in &mut question.rules {
+            rule.differs = differing(&text(&rule.names), &text(&rule.claim));
+        }
+        let of = &question.repository;
+        let rules = question.rules.iter();
+        let whys: Vec<String> = rules
+            .filter_map(|rule| crosses(of, &rule.claim, due, read))
+            .collect();
+        question.crosses = (!whys.is_empty()).then(|| whys.join("; "));
+    }
 }
 
 /// Each due repository whose rules a model plans, in the order of `due`: one
@@ -322,22 +333,21 @@ pub fn narrow(packets: &mut Questions, kinds: &[Runs]) {
     }
 }
 
-/// Why the change that `question` asks of crosses a context's edge, or
-/// none: its rule binds two contexts or more, or it changed under units of
+/// Why the change of `rule` under a unit of `repository` crosses a context's
+/// edge, or none: it binds two contexts or more, or it changed under units of
 /// another repository too.
-fn crosses(question: &Question, due: &[Due], read: &Read) -> Option<String> {
-    let whole = read.get(&question.claim);
+fn crosses(repository: &str, rule: &str, due: &[Due], read: &Read) -> Option<String> {
+    let name = record_name(rule);
+    let whole = read.get(rule);
     let contexts = whole.map_or_else(Vec::new, |whole| whole.context_names());
     if contexts.len() > 1 {
-        return Some(format!("it binds the contexts {}", contexts.join(", ")));
+        return Some(format!("{name} binds the contexts {}", contexts.join(", ")));
     }
     let mut due = due.iter();
     let other = due.find(|one| {
-        one.is == Is::Changed
-            && one.repository != question.repository
-            && same_rule(&one.rule, &question.claim)
+        one.is == Is::Changed && one.repository != repository && same_rule(&one.rule, rule)
     })?;
-    Some(format!("units of {} name it too", other.repository))
+    Some(format!("units of {} name {name} too", other.repository))
 }
 
 /// Each unit on another version of a rule of `due` that no question of
@@ -397,7 +407,7 @@ pub fn planned_whole(
         questions.any(|question| {
             question.ask == Ask::Place
                 && question.repository == held.repository
-                && question.claim == held.rule
+                && question.claim.as_ref() == Some(&held.rule)
         })
     };
     let is_left = |repository: &str| {
@@ -537,13 +547,21 @@ pub fn begun(plan: &OpenPlan) -> impl Iterator<Item = &str> {
 }
 
 /// Each version of a claim that a session is given or that a mark reads:
-/// the due rules, each version of one that a unit names, whole or the run
-/// stops; and each other rule of an open unit, which only marks.
-pub fn cited(due: &[Due], plans: &[OpenPlan]) -> (BTreeSet<String>, BTreeSet<String>) {
+/// the due rules, each version of one that a unit names, and both versions of
+/// each rule that a question of `packets` gives, whole or the run stops; and
+/// each other rule of an open unit, which only marks.
+pub fn cited(
+    due: &[Due],
+    plans: &[OpenPlan],
+    packets: &Questions,
+) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     for one in due {
         needed.insert(one.rule.clone());
         needed.extend(one.on.iter().map(|on| on.names.clone()));
+    }
+    for rule in packets.questions.iter().flat_map(|one| &one.rules) {
+        needed.extend([rule.names.clone(), rule.claim.clone()]);
     }
     let of_units = plans
         .iter()

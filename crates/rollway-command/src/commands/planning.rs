@@ -778,20 +778,22 @@ fn refused(planning: &Planning, refusals: Vec<String>) -> Refused {
 }
 
 /// What Boom gives of the drive's constitution and context map, and of each
-/// due rule of `found` with its narratives. A due rule that Boom does not
-/// give whole stops the run, which names it.
+/// due rule of `found` with its narratives, and of each rule that a question
+/// of `packets` gives. One of these rules that Boom does not give whole stops
+/// the run, which names it.
 fn from_boom(
     run: &dyn Run,
     brief: &Brief,
     due: &[find::Due],
     plans: &[OpenPlan],
+    packets: &Questions,
 ) -> Result<Drive, String> {
     let of = brief.drive.as_str();
     let mut drive = Drive::default();
-    let (needed, of_units) = find::cited(due, plans);
+    let (needed, of_units) = find::cited(due, plans, packets);
     for cited in needed {
         let whole = boom::whole(run, &cited, of).map_err(|why| {
-            format!("the run stops, since Boom does not give the due rule {cited} whole: {why}")
+            format!("the run stops, since Boom does not give the rule {cited} whole: {why}")
         })?;
         drive.read.insert(cited, whole);
     }
@@ -937,20 +939,14 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let held = Held::read(&store).await?;
     let plans = held.plans(&brief);
     let (due, unplanned) = find::due(&brief, &plans);
+    let mut packets = find::packets(&brief, &held.standing, held.point, &held.answers);
     let drive = if due.is_empty() {
         Drive::default()
     } else {
-        from_boom(&*planning.run, &brief, &due, &plans).map_err(Refused::Words)?
+        from_boom(&*planning.run, &brief, &due, &plans, &packets).map_err(Refused::Words)?
     };
+    find::compare(&mut packets, &due, &drive.read);
     let (changed, unread) = changed(planning, &plans);
-    let mut packets = find::packets(
-        &brief,
-        &held.standing,
-        held.point,
-        &held.answers,
-        &due,
-        &drive.read,
-    );
     let kinds = able(planning, &brief, &find::planned_in(&due, &packets))?;
     find::narrow(&mut packets, &kinds);
     let next = Next::of(&due, &packets);
@@ -1369,7 +1365,7 @@ mod tests {
             .unwrap();
             assert_eq!(questions.drive, "local");
             assert_eq!(questions.questions.len(), 1);
-            assert_eq!(questions.questions[0].claim, SIGNS);
+            assert_eq!(questions.questions[0].claim.as_deref(), Some(SIGNS));
             assert_eq!(questions.elaborations.len(), 1);
             assert_eq!(git(&folder, &["status", "--porcelain"]), "");
         });
