@@ -118,14 +118,14 @@
       "act": "ProposalAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "5296d07a1ac729bbc5d1578e0fcfb969277b75d9874cae8ef244f6a72bd59dbf",
+      "proposal_hash": "adb80c8d1c6eb2d423e10deb9ff82c08fb0fb3b38f66c420e47ccdf0dc9b7829",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"
       },
       "signers_last_act": null,
       "answer": "dropped",
-      "changes": 1,
+      "changes": 2,
       "units": [],
       "notes": "",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
