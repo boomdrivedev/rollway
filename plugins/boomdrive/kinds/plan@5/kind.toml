@@ -18,6 +18,11 @@
 # both. Each agent sets Claude Code's autoCompactWindow to 600000, the
 # window of a stage that judges. The run lands nothing: its branch holds its
 # files alone.
+#
+# Version 5 is for a Rollway that reads `begun` in plan.json, and in an answer
+# `move`, `begun` and the `why` of a cancel, and that writes `sent_back` and
+# `bolts` into questions.json. The Rollway that runs version 3 refuses those
+# fields, so it runs version 4, which asks a person in the same way.
 
 [kinds.plan]
 title = "A planning run"

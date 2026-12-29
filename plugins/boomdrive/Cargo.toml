@@ -9,7 +9,9 @@ publish = false
 doctest = false
 
 # The test reads the package as flume reads it, through weir's kinds crate,
-# and reads its statechart's states as written.
+# reads its statechart's states as written, and reads the examples of what
+# an agent writes.
 [dev-dependencies]
+serde_json.workspace = true
 toml.workspace = true
 weir-kinds.workspace = true

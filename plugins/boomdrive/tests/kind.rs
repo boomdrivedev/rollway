@@ -3,8 +3,11 @@
 //! each end of each stage takes the run, and what each agent stage sets;
 //! and the package of `rollway/bolt`, a bolt's base place. No
 //! test reads a prompt for its words (no-task-reads-markdown): each is
-//! found by its path alone.
+//! found by its path, and held to its bytes where a drive has taken it. What
+//! a prompt shows as an example is a file of `tests/examples/`, which the
+//! prompt's writers keep equal to it.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use toml::Value;
@@ -296,12 +299,151 @@ fn the_agents_of_the_versions_that_reason() {
     }
 }
 
-/// Version 5 runs as version 4 does, state for state: its session stops
-/// short for an answer inside `plan`, which moves no state and counts
+/// Versions 4 and 5 run as version 3 does, state for state: their session
+/// stops short for an answer inside `plan`, which moves no state and counts
 /// against no bound.
 #[test]
-fn version_5_asks_with_no_change_of_the_chart() {
-    assert_eq!(states(5), states(4));
+fn the_versions_that_ask_change_no_state_of_the_chart() {
+    for version in [4, 5] {
+        assert_eq!(states(version), states(3), "version {version}");
+    }
+}
+
+/// Each version that a drive has taken is as the drive took it, byte for
+/// byte, by the content hash that a lock records.
+#[test]
+fn a_version_that_a_drive_has_taken_never_changes() {
+    for (version, hash) in [
+        (
+            1,
+            "sha256:d7a074db4ee64603b998de12282e2283ed7444b20a547f421ab5071fe5bb211e",
+        ),
+        (
+            2,
+            "sha256:020c144ed064a9ffd036f4fa998232f60b665cc831ad35c47425cb77e354f348",
+        ),
+        (
+            3,
+            "sha256:8beb6bd87502d6315a1a399d65fb8d45abb40bd61bb04aa59c8fe0f7f8b7ed0c",
+        ),
+    ] {
+        let held: Identity = format!("rollway/plan@{version}").parse().unwrap();
+        let read = read_package_dir(&package(version), &held).unwrap();
+        assert_eq!(read.hash, hash.parse().unwrap(), "version {version}");
+    }
+}
+
+/// Every field of the file `plan.json` that the Rollway which runs version 3
+/// reads. It refuses a file with any other.
+const PLAN_FIELDS: [&str; 46] = [
+    "work",
+    "work.units",
+    "work.units[].repository",
+    "work.units[].unit",
+    "work.units[].outcome",
+    "work.units[].kind",
+    "work.units[].points",
+    "work.units[].rules",
+    "work.units[].paths",
+    "work.units[].waits",
+    "work.made",
+    "work.made[].repository",
+    "work.made[].rule",
+    "work.made[].by",
+    "work.made[].why",
+    "work.none",
+    "work.none[].repository",
+    "work.none[].rule",
+    "work.none[].why",
+    "work.missing",
+    "work.missing[].repository",
+    "work.missing[].units",
+    "work.missing[].rule",
+    "work.missing[].missing",
+    "plan",
+    "plan.new_bolts",
+    "plan.new_bolts[].repository",
+    "plan.new_bolts[].bolt",
+    "plan.new_bolts[].goal",
+    "plan.new_bolts[].why",
+    "plan.places",
+    "plan.places[].repository",
+    "plan.places[].unit",
+    "plan.places[].bolt",
+    "plan.places[].why",
+    "plan.bolts",
+    "plan.bolts[].repository",
+    "plan.bolts[].bolt",
+    "plan.bolts[].answer",
+    "plan.bolts[].paths",
+    "plan.bolts[].why",
+    "plan.beside",
+    "plan.beside[].repository",
+    "plan.beside[].bolts",
+    "plan.beside[].paths",
+    "plan.beside[].why",
+];
+
+/// Every field of the file `answers.json` that the same Rollway reads.
+const ANSWER_FIELDS: [&str; 10] = [
+    "answers",
+    "answers[].question",
+    "answers[].answer",
+    "answers[].words",
+    "answers[].units",
+    "answers[].units[].unit",
+    "answers[].units[].kind",
+    "answers[].units[].words",
+    "answers[].units[].points",
+    "answers[].units[].waits",
+];
+
+/// Each field of `value` by its path, `[]` for the items of a list.
+fn fields(value: &serde_json::Value, at: &str, found: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(held) => {
+            for (name, inner) in held {
+                let path = match at {
+                    "" => name.clone(),
+                    _ => format!("{at}.{name}"),
+                };
+                fields(inner, &path, found);
+                found.insert(path);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                fields(item, &format!("{at}[]"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What version 4 has an agent write is read by the Rollway that runs
+/// version 3: its examples hold no field that this Rollway refuses, and the
+/// prompts of its two stages that answer packets are those of version 3.
+#[test]
+fn what_version_4_writes_is_read_by_the_rollway_of_version_3() {
+    for (file, known) in [
+        ("plan@4-plan.json", &PLAN_FIELDS[..]),
+        ("plan@4-answers.json", &ANSWER_FIELDS[..]),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+        let text = std::fs::read_to_string(path.join(file)).unwrap();
+        let mut found = BTreeSet::new();
+        fields(&serde_json::from_str(&text).unwrap(), "", &mut found);
+        assert!(!found.is_empty(), "{file} holds an example");
+        let unknown: Vec<_> = found
+            .iter()
+            .filter(|field| !known.contains(&field.as_str()))
+            .collect();
+        assert!(unknown.is_empty(), "{file} holds {unknown:?}");
+    }
+    for prompt in ["prompts/answer.md", "prompts/settle.md"] {
+        let of = |version| std::fs::read(package(version).join(prompt)).unwrap();
+        assert!(of(4) == of(3), "{prompt} is that of version 3");
+    }
 }
 
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its

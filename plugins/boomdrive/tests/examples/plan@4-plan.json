@@ -1,0 +1,56 @@
+{
+  "work": {
+    "units": [
+      {
+        "repository": "shop",
+        "unit": "print-the-invoice",
+        "outcome": "A customer's invoice prints on one page, with its due date and its total with tax.",
+        "kind": "change",
+        "points": 3,
+        "rules": ["an-invoice-gives-its-due-date@0123456789ab"],
+        "paths": ["templates/invoice.html"],
+        "waits": []
+      }
+    ],
+    "made": [
+      { "repository": "shop", "rule": "...@...", "by": "a-unit-of-the-plan", "why": "One line." }
+    ],
+    "none": [{ "repository": "shop", "rule": "...@...", "why": "One line." }],
+    "missing": [
+      {
+        "repository": "shop",
+        "units": ["print-the-invoice"],
+        "rule": "...@...",
+        "missing": "Which tax a customer in another country pays: no rule says it."
+      }
+    ]
+  },
+  "plan": {
+    "new_bolts": [
+      {
+        "repository": "shop",
+        "bolt": "invoices-a-customer-can-pay",
+        "goal": "A customer can pay from the invoice alone.",
+        "why": "One line."
+      }
+    ],
+    "places": [
+      {
+        "repository": "shop",
+        "unit": "print-the-invoice",
+        "bolt": "invoices-a-customer-can-pay",
+        "why": "One line."
+      }
+    ],
+    "bolts": [
+      {
+        "repository": "shop",
+        "bolt": "an-open-bolt",
+        "answer": "keep",
+        "paths": ["src/mail/"],
+        "why": "One line."
+      }
+    ],
+    "beside": []
+  }
+}

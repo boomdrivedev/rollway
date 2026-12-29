@@ -18,6 +18,11 @@
 # both. Each agent sets Claude Code's autoCompactWindow to 600000, the
 # window of a stage that judges. The run lands nothing: its branch holds its
 # files alone.
+#
+# Version 4 is for the Rollway that runs version 3. It is version 3 with a
+# session that asks a person its open questions once, before it writes the
+# plan, and it has no agent write a field that version 3 has none write. The
+# flume that runs it takes a set of questions, `flume needs --set`.
 
 [kinds.plan]
 title = "A planning run"

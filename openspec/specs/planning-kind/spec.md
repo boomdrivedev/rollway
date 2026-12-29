@@ -104,23 +104,32 @@ In versions 3 to 5, `plan` SHALL be a stage of one agent whose `model` is `opus`
 - **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** `main.plan` has that agent, prompt and deliverable, and `opus` runs in no other stage but `settle`
 
-### Requirement: Version 5 asks its open questions once, before the plan
+### Requirement: Versions 4 and 5 ask their open questions once, before the plan
 
-In version 5, the prompt of `plan` SHALL have its agent read first, then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), and then write the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. The statechart SHALL be that of version 4, since a stop for an answer moves no state and counts against no bound of it.
+In versions 4 and 5, the prompt of `plan` SHALL have its agent read first, then stop short at most once, with every question that only a person can answer in one set (`flume needs --set`), and then write the plan. It SHALL ask nothing that the repository, Boom or the web says, and nothing that is a builder's choice. The statechart of each SHALL be that of version 3, since a stop for an answer moves no state and counts against no bound of it.
 
-#### Scenario: The statechart of version 5
+#### Scenario: The statecharts of the versions that ask
 
-- **WHEN** the statecharts of `rollway/plan@4` and `rollway/plan@5` are read
+- **WHEN** the statecharts of `rollway/plan@3`, `rollway/plan@4` and `rollway/plan@5` are read
 - **THEN** they are the same, state for state
 
-### Requirement: In version 5 an answer stands in the plan
+### Requirement: In versions 4 and 5 an answer stands in the plan
 
-In version 5, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, in the person's own words, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome.
+In versions 4 and 5, the prompt of `plan` SHALL have each answer stand in the outcome of each unit that needs it, in the person's own words, and each question that the person left open in `missing`. It SHALL allow no guess in an outcome.
 
 #### Scenario: One answer given and one question left open
 
 - **WHEN** the person answers one question of the set and leaves another open
 - **THEN** the outcome of each unit that needs the answer holds it in the person's words, and `missing` names the open question with each unit that needs it
+
+### Requirement: Version 4 runs with the Rollway that runs version 3
+
+Version 4 SHALL be version 3 with the asking, for the Rollway that runs version 3. Its prompts SHALL have an agent write no field that version 3's prompts don't name, and SHALL name no field, file or command that this Rollway doesn't give. Its `prompts/answer.md` and `prompts/settle.md` SHALL be those of version 3. Version 5 SHALL be for the Rollway that reads `begun`, the answer `move` and the `why` of a cancel, and that writes `sent_back` and `bolts` into the questions.
+
+#### Scenario: What an agent of version 4 writes
+
+- **WHEN** an agent of version 4 writes the plan or the answers as its prompt shows them
+- **THEN** the file holds no field that the Rollway of version 3 refuses
 
 ### Requirement: Versions 3 to 5 answer changed work with a small model
 
