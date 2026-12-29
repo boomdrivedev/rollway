@@ -50,6 +50,13 @@ pub(crate) fn command(label: &str, command: &str) -> Command {
     Command::new(label, pieces(command)).label_weight(Weight::Plain)
 }
 
+/// `one` and then `other`, the command that `label` names, behind a comma. The
+/// comma stands behind `one` also where `other` starts the next line.
+pub(crate) fn or(one: Command, label: &str, other: &str) -> Command {
+    let comma: [&str; 0] = [];
+    one.and(",", comma).and(label, pieces(other))
+}
+
 /// `command`, as a shell reads it, in the pieces between which a line can
 /// break: at each space that no quote holds and no backslash keeps.
 pub(crate) fn pieces(command: &str) -> Vec<String> {

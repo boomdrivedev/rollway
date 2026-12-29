@@ -358,7 +358,7 @@ impl Change {
         let mut page = match (command, drop) {
             (Some(command), Some(drop)) => {
                 let command = pages::command(&format!("{text}{label}"), &command);
-                pages::one(command.and(", or drop it: ", pages::pieces(drop)))
+                pages::one(pages::or(command, " or drop it: ", drop))
             }
             (Some(command), None) => {
                 pages::one(pages::command(&format!("{text}{label}"), &command))

@@ -771,12 +771,9 @@ fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool) -> Page {
         if cut {
             end.push(Command::new(EVERY, pages::pieces(&commands.every)).inset(2));
         }
-        let [one, other] = answers.map(|answer| pages::pieces(answer));
-        end.push(
-            Command::new("Not like this: ", one)
-                .and(", or ", other)
-                .inset(2),
-        );
+        let [one, other] = answers;
+        let one = Command::new("Not like this: ", pages::pieces(one));
+        end.push(pages::or(one, " or ", other).inset(2));
     } else if cut {
         end.blank();
         end.push(Command::new(EVERY, pages::pieces(&commands.every)));
