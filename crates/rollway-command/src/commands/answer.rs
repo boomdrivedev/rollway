@@ -1187,7 +1187,8 @@ mod tests {
         let (store, cloud) = support::synced(&kit).await;
         host.store = store;
         let proposal = waiting(&host).await;
-        let store = host.store.clone();
+        // Read before the answer, which holds the store until its push ends.
+        let (read, _) = host.store.read().await.unwrap();
         let pushes = cloud.pushes_of(TOKEN).len();
         cloud.hold_pushes_of(TOKEN);
         let first = async {
@@ -1203,8 +1204,7 @@ mod tests {
                     "signature": null,
                     "at": AT,
                 });
-                let (standing, _) = store.read().await.unwrap();
-                let points = support::as_made(&standing, 1, "v1.ProposalChanged", points);
+                let points = support::as_made(&read, 1, "v1.ProposalChanged", points);
                 cloud.write("v1.ProposalChanged", points);
             } else {
                 let part = json!({
