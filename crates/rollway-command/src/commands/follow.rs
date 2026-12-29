@@ -2218,7 +2218,7 @@ pub(super) mod world {
         pub(in crate::commands) records: Vec<Value>,
         /// The bolts' places whose merge was asked for. One that was not
         /// says so, and goes by its steps from the ask on.
-        asked: Vec<String>,
+        pub(in crate::commands) asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
         /// The steps of the bolt `the-bolt` once it was withdrawn.

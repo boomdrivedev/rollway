@@ -315,6 +315,10 @@ impl Given<'_> {
             let words = "An agent asks a question".to_owned();
             waits.questions.push((words, self.show(first)));
             Line::new(State::Waits, goal, "asks you")
+        } else if let Some(state) = stands.and_then(|stands| stands.fix_state.as_ref()) {
+            let words = "An agent does not go on".to_owned();
+            waits.questions.push((words, self.show(first)));
+            Line::new(State::Waits, goal, state)
         } else if let Some(hold) = stands.and_then(|stands| stands.fix_hold.as_ref()) {
             Line::held(goal, hold)
         } else if let Some(role) = stands.and_then(|stands| {

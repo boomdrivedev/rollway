@@ -490,12 +490,21 @@ Where flume gives no answer in time on the merge of a bolt whose units have merg
 
 ### Requirement: A bolt that an agent mends says so
 
-Where a fix of an ended bolt is at work, the bolt's line SHALL say `came back, and an agent mends it` with the mark of work, and the plan SHALL not give the merge among what waits for the person. Where the fix's agent waits for the person, the line SHALL say `asks you` instead, and the question waits.
+Where a fix of an ended bolt is at work, the bolt's line SHALL say `came back, and an agent mends it` with the mark of work, and the plan SHALL not give the merge among what waits for the person. Where the fix's agent asks the person a question, the line SHALL say `asks you` instead, and the question waits.
 
 #### Scenario: A merge that an agent mends
 
 - **WHEN** the merge queue sent a bolt back, a fix of it is at work, and the plan is printed before and after the fix's agent asks a question
 - **THEN** the bolt's line says first `came back, and an agent mends it`, and nothing of it waits for the person, and then `asks you`, and its question waits
+
+### Requirement: A fix that stopped asks no question
+
+Where a fix's agent waits for the person and asks no question, the bolt's line SHALL read by flume's word for it, or else `does not go on`, and the plan SHALL say that an agent does not go on, also by what was last known. `rollway show` SHALL say of such an agent, a unit's or a fix's, that it does not go on (`a-decision-reads-as-a-question@f71624c61f1f`).
+
+#### Scenario: A fix whose agent was stopped
+
+- **WHEN** a run recorded that the agent of a bolt's fix was stopped, flume gives no answer in time, and `rollway plan` and `rollway show` of the bolt's unit are run
+- **THEN** the bolt's line says `does not go on` with since when it is known, `rollway show` says that the agent of a fix does not go on, and neither says that an agent asks
 
 ### Requirement: The units under a repository stand by what they need
 

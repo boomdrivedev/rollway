@@ -166,6 +166,7 @@ impl On<'_> {
         for change in stands.flat_map(|stands| &stands.said) {
             let is_sent_back = self.stands.is_some_and(|stands| stands.is_sent_back);
             let is_of_a_fix = change.unit.starts_with("fix/");
+            let asks = change.shown.asks.is_some();
             if let (What::Waits, Some(Asks::Role(role))) = (change.change, &change.shown.asks) {
                 let who = if is_of_a_fix {
                     "The agent of a fix"
@@ -182,8 +183,10 @@ impl On<'_> {
             let (state, says) = match change.change {
                 What::SentBack => (State::Failed, "The merge queue sent it back"),
                 What::Waits if is_sent_back && !is_of_a_fix => (State::Waits, "It waits for you"),
-                What::Waits if is_of_a_fix => (State::Waits, "The agent of a fix asks"),
-                What::Waits => (State::Waits, "Its agent asks"),
+                What::Waits if is_of_a_fix && asks => (State::Waits, "The agent of a fix asks"),
+                What::Waits if is_of_a_fix => (State::Waits, "The agent of a fix does not go on"),
+                What::Waits if asks => (State::Waits, "Its agent asks"),
+                What::Waits => (State::Waits, "Its agent does not go on"),
                 What::UnderTest => (State::AtWork, "The merge queue tests it"),
                 What::NotRead => (State::AtWork, "Flume does not say where it is"),
                 _ => continue,

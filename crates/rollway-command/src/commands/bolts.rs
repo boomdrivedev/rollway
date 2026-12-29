@@ -859,8 +859,11 @@ pub(super) struct Stands {
     pub(super) is_under_test: bool,
     /// Whether the merge queue sent it back.
     pub(super) is_sent_back: bool,
-    /// Whether the agent of a fix of it waits for the person.
+    /// Whether the agent of a fix of it asks the person a question.
     pub(super) is_fix_asking: bool,
+    /// The state of a fix of it that waits for the person and asks no
+    /// question, as `state` has its own.
+    pub(super) fix_state: Option<String>,
     /// Whether a fix of it is at work.
     pub(super) is_mended: bool,
     /// The state of a place that waits for the person and asks no question, in
@@ -915,7 +918,8 @@ impl Stands {
     /// Takes what is said of a fix of it.
     fn takes_fix(&mut self, fix: Stands) {
         self.is_mended = true;
-        self.is_fix_asking |= fix.is_for_a_person;
+        self.is_fix_asking |= fix.is_for_a_person && fix.state.is_none();
+        self.fix_state = self.fix_state.take().or(fix.state);
         self.said.extend(fix.said);
         self.fix_hold = self.fix_hold.take().or(fix.hold);
         self.fix_role = self.fix_role.take().or(fix.role);
@@ -1099,13 +1103,13 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
             ..Stands::default()
         });
     }
+    let words = format!("{}, whose words flume gives here", line.state);
+    let mut waits = Change::of(&unit.repository, &unit.name, What::Waits).with_words(words);
+    waits.command = reads;
+    waits.shown.asks = line.is_question().then_some(Asks::You);
     Some(Stands {
         state: (!line.is_question()).then(|| line.state.clone()),
-        said: vec![Change {
-            command: reads,
-            ..Change::of(&unit.repository, &unit.name, What::Waits)
-                .with_words(format!("{}, whose words flume gives here", line.state))
-        }],
+        said: vec![waits],
         is_for_a_person: true,
         ..Stands::default()
     })

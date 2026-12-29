@@ -261,7 +261,7 @@ fn each_ended_bolt_says_where_it_stands() {
     let yes = Some("Send this to main? The goal of the-bolt");
     let asked = Some("An agent asks a question");
     let back = Some("A merge came back");
-    let cases: [Case; 12] = [
+    let cases: [Case; 13] = [
         (|_| {}, State::Next, "goes to main next", None),
         (manual, State::Waits, "needs approval", yes),
         (approved, State::Next, "goes to main next", None),
@@ -323,6 +323,21 @@ fn each_ended_bolt_says_where_it_stands() {
             State::Waits,
             "asks you",
             asked,
+        ),
+        (
+            |made| {
+                stands(
+                    made,
+                    Stands {
+                        is_mended: true,
+                        fix_state: Some("stalled".into()),
+                        ..came_back()
+                    },
+                );
+            },
+            State::Waits,
+            "stalled",
+            Some("An agent does not go on"),
         ),
         (
             |made| made.standing.plan.bolts[0].came_back = true,

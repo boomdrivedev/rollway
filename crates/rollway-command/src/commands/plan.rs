@@ -1384,6 +1384,65 @@ mod tests {
         });
     }
 
+    /// A fix of a bolt whose agent stopped, as a run found it while flume is
+    /// slow, and as flume answers in time: the bolt's line and `rollway show`
+    /// say that the agent does not go on, and neither says that it asks.
+    #[test]
+    fn a_fix_that_stopped_asks_no_question() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [unit(&first, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let merged = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+
+            let mut stopped = Change::of(support::ROLLWAY, "fix/the-bolt-1", What::Waits)
+                .with_words("its agent was stopped");
+            stopped.shown.at = Some("2026-12-26T21:41:50Z".into());
+            stopped.shown.title = "The goal of the-bolt".into();
+            let folder = host.store.run().unwrap();
+            drop(folder.take().await.unwrap());
+            Lines::of(&folder).write(&stopped.answer().record.unwrap().line());
+
+            let mended = json!({
+                "submission": {"read": {"found": {"submission": {
+                    "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+                }}}},
+                "fixes": [{"name": "the-bolt-1", "place": FIX, "ended": "live"}],
+            });
+            let waits = json!({"waiting_on": {
+                "act": "retry", "stage": "fix", "why": "stopped", "words": "its agent was stopped",
+            }});
+            world.0.lock().unwrap().asked.push("bolt--the-bolt".into());
+            world.goes(FIX, &[Step::Is(waits)]);
+            let known = ", known since 9:41 PM UTC on 26 December";
+            for (step, known) in [(Step::Slow, known), (Step::Is(mended), "")] {
+                world.goes("bolt--the-bolt", &[step]);
+                let text = plan(&mut host, false).await.unwrap().text();
+                for line in [
+                    "An agent does not go on rollway show first".to_owned(),
+                    format!("The goal of the-bolt does not go on{known}"),
+                ] {
+                    assert!(text.contains(&line), "{line}: {text}");
+                }
+                assert!(!text.contains("asks"), "{text}");
+                let shown = show(&mut host, Some("first"), false).await.unwrap().text();
+                let line = format!("The agent of a fix does not go on{known}");
+                assert!(shown.contains(&line), "{line}: {shown}");
+                assert!(!shown.contains("asks"), "{shown}");
+            }
+        });
+    }
+
     /// `--done` changes nothing of the JSON, where a unit is done and one is
     /// left, and gives another page.
     #[test]
