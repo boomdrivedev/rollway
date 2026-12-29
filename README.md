@@ -120,7 +120,7 @@ Approved, signed at 3:51 PM. 3 units start now.
 In a terminal, `rollway approve` then stays open as a window on the run: it
 prints the run's lines until the run ends, under each unit's title with the
 time of day, and its last line counts how many agents work, how many ask you
-and how many places are on hold. Ctrl-C or a closed window ends the window
+and how many places are held. Ctrl-C or a closed window ends the window
 alone, and the work goes on. With `--json`, or where standard output is
 no terminal, the command returns at once and names `rollway run --follow`,
 which opens a window again.

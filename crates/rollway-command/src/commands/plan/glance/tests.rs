@@ -861,7 +861,7 @@ fn one_on_hold_beside_one_that_asks() {
             "{text}"
         );
         let line =
-            "next first on hold, by planner, since 9:41 PM on 26 December, until it is started \
+            "next first held, by example/planner, since 9:41 PM UTC on 26 December, until it is started \
                     The oven is cold. The baker lights it...";
         assert!(text.contains(line), "{text}");
         assert!(!text.contains("The rye goes in then."), "{text}");

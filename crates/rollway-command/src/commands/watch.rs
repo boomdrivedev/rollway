@@ -947,7 +947,7 @@ mod tests {
             };
             for (now, is_slow, expected) in [
                 (one(None), false, "1 at work for 130s"),
-                (waiting, false, "1 at work for 130s, 1 asks you, 1 on hold"),
+                (waiting, false, "1 at work for 130s, 1 asks you, 1 held"),
                 (idle, false, "nothing at work for 130s, 1 asks you, 1 asks an agent"),
                 (
                     one(Some(own)),

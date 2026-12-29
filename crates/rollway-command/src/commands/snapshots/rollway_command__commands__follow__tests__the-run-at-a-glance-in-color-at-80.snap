@@ -27,6 +27,6 @@ expression: run
                  <cyan>"<your answer>" --repository /clones/bakery</>
 
  <dim>4:06</>  <bold>Count the crates at the gate</>
-       <dim>·</> on hold, by planner, until it is started
+       <dim>·</> held, by example/planner, until it is started
          The orchard gets no new crates before Monday.
          Then it goes on.

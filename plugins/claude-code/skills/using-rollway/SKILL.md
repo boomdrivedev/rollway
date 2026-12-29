@@ -428,7 +428,7 @@ The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the
 question whole with the command that answers it, and `rollway --json plan`
 gives both as a unit's `asks`. A unit that somebody holds on purpose reads
-`on hold`, with who placed the hold, since when, until when and why, and is
+`held`, with who placed the hold, since when, until when and why, and is
 `hold` in the JSON of a unit and of a follow's record, null where nobody holds
 it. It asks nothing of the member, so its `asks` is empty: bring them no
 question of it. `rollway show <unit>` gives the whole reason and names the

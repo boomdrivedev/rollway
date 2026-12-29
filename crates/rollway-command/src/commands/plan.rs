@@ -1351,7 +1351,7 @@ mod tests {
 
             let answer = plan(&mut host, false).await.unwrap();
             let text = answer.text();
-            let hold = "on hold, by planner, since 9:41 PM on 26 December, \
+            let hold = "held, by example/planner, since 9:41 PM UTC on 26 December, \
                         until its question is answered";
             let line = format!("next tidy {hold} Not before Monday.");
             assert!(text.contains(&line), "{text}");

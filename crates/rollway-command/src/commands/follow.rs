@@ -407,13 +407,13 @@ pub struct Hold {
 }
 
 impl Hold {
-    /// That it is on hold, by whom, since when and until what; that alone
+    /// That it is held, by whom, since when and until what; that alone
     /// where flume gives none of these.
     pub(super) fn line(&self) -> String {
         if self.until.is_empty() {
-            return "on hold".to_owned();
+            return "held".to_owned();
         }
-        let by = match self.by.as_deref().and_then(flume::role) {
+        let by = match &self.by {
             Some(by) => format!("by {by}"),
             None => "flume does not say by whom".to_owned(),
         };
@@ -423,7 +423,7 @@ impl Hold {
             let (time, day) = (time_of_day(since, None), since.date());
             format!(", since {time} on {} {}", day.day(), day.month())
         });
-        format!("on hold, {by}{since}, until {}", self.until)
+        format!("held, {by}{since}, until {}", self.until)
     }
 }
 
@@ -4129,7 +4129,7 @@ mod tests {
             }])
         };
         let waits = |why: &str, stage: Option<&str>, words: Option<&str>| json!({"act": "retry", "why": why, "stage": stage, "words": words});
-        let by = "by planner, since 9:41 PM on 26 December";
+        let by = "by example/planner, since 9:41 PM UTC on 26 December";
         let retry = "flume retry change--greeting --stage code";
         let clone = "--repository /clones/atlas";
         let stage = Some("code");
@@ -4147,7 +4147,7 @@ mod tests {
             (
                 json!([{"on": "submission", "since": since}]),
                 waits("on_hold", None, Some("Lands later.")),
-                "held      greeting  flume does not say by whom, since 9:41 PM on 26 December, \
+                "held      greeting  flume does not say by whom, since 9:41 PM UTC on 26 December, \
                  until it is sent to the merge queue: Lands later.\n"
                     .to_owned(),
             ),
@@ -4410,8 +4410,8 @@ mod tests {
                     hold: Some(hold),
                     ..of(What::Held).with_words("Not yet.\nThe oven is cold.")
                 },
-                "held      Bake the rye  by planner, until it is started: Not yet. The oven is cold. before the hold: Which tin?",
-                "  <dim>·</> on hold, by planner, until it is started\n         Not yet.\n         The oven is cold.\n         before the hold: Which tin?",
+                "held      Bake the rye  by example/planner, until it is started: Not yet. The oven is cold. before the hold: Which tin?",
+                "  <dim>·</> held, by example/planner, until it is started\n         Not yet.\n         The oven is cold.\n         before the hold: Which tin?",
             ),
             (
                 of(What::NotStarted).with_words("no clone"),
@@ -4582,7 +4582,7 @@ mod tests {
             assert_eq!(
                 said,
                 [
-                    "held      first  by planner, until it is started: Not before Monday.\n",
+                    "held      first  by example/planner, until it is started: Not before Monday.\n",
                     "waits     second  asks you: \"Which color?\": flume retry chore--second --stage code \
                      --words \"<your answer>\" --repository /clones/rollway\n",
                 ]
@@ -4592,7 +4592,7 @@ mod tests {
             assert_eq!(waits[0]["words"], "Not before Monday.");
             assert_eq!(waits[0]["hold"]["by"], "example/planner");
             assert!(waits[0].get("shown").is_none(), "{}", waits[0]);
-            let live = format!("nothing at work for 0s, 1 asks you, 1 on hold | {STOPS}");
+            let live = format!("nothing at work for 0s, 1 asks you, 1 held | {STOPS}");
             assert!(shown.contains(&live), "{shown:?}");
         });
     }
@@ -4827,7 +4827,7 @@ mod tests {
             ..Now::default()
         };
         for (now, expected) in [
-            (one, Some("3 at work for 50s, 1 asks you, 1 on hold")),
+            (one, Some("3 at work for 50s, 1 asks you, 1 held")),
             (both, Some("2 at work for 30s, 2 ask you, 1 asks an agent")),
             (
                 idle,

@@ -323,7 +323,8 @@ impl Change {
         }
         let happened = match (self.change, self.says()) {
             (What::Held, Some(says)) => {
-                let says = says.strip_prefix("on hold, ").unwrap_or(&says);
+                let says = says.strip_prefix("held").unwrap_or(&says);
+                let says = says.trim_start_matches(", ");
                 behind(says, &self.told())
             }
             (_, Some(says)) => says,
@@ -557,7 +558,7 @@ pub struct Doing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Now {
     pub doing: Vec<Doing>,
-    /// How many ask the person, how many an agent, and how many are on hold.
+    /// How many ask the person, how many an agent, and how many are held.
     pub asks_you: usize,
     pub asks_an_agent: usize,
     pub on_hold: usize,
@@ -603,7 +604,7 @@ impl Now {
                     "ask an agent"
                 },
             ),
-            (self.on_hold, "on hold"),
+            (self.on_hold, "held"),
         ]);
         let more: String = wait.iter().map(|each| format!(", {each}")).collect();
         if let [Doing {

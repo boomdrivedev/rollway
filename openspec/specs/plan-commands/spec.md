@@ -422,7 +422,7 @@ After what waits, the plan's text SHALL give each repository with a unit that is
 
 ### Requirement: A unit's line says where it stands or what it waits for
 
-A started unit's line SHALL say `on hold`, by whom and until what, where it is on hold, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
+A started unit's line SHALL say `held`, by whom, since when and until what, where somebody holds it, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
 
 #### Scenario: Queued units
 
@@ -540,17 +540,17 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 
 ### Requirement: A hold is no question
 
-Where flume gives a hold on the move that a unit's place, a bolt's merge or its fix waits for, `rollway plan`, `rollway show` and a run SHALL say `on hold, by <who>, since <when>, until <what>`, with its reason (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). None SHALL count it among what waits for the person, or give a command as its answer. Where flume does not give by whom, they SHALL say so, and leave out what else it does not give.
+Where flume gives a hold on the move that a unit's place, a bolt's merge or its fix waits for, `rollway plan`, `rollway show` and a run SHALL say `held, by <who>, since <when>, until <what>`, with its reason (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). None SHALL count it among what waits for the person, or give a command as its answer. Where flume does not give by whom, they SHALL say so, and leave out what else it does not give.
 
 #### Scenario: One on hold beside one that asks
 
-- **WHEN** a plan holds one started unit whose stage the role `planner` holds back with a reason, and one whose agent asks a question, and the plan is printed
-- **THEN** one thing waits for the person, and not two; the first unit reads `on hold, by planner`, with since when and `until it is started`, and the reason under it; and the second reads `asks you`
+- **WHEN** a plan holds one started unit whose stage the role `example/planner` holds back with a reason, and one whose agent asks a question, and the plan is printed
+- **THEN** one thing waits for the person, and not two; the first unit reads `held, by example/planner`, with since when and `until it is started`, and the reason under it; and the second reads `asks you`
 
 #### Scenario: A question that is held
 
-- **WHEN** a unit's agent asked a question, and the role `planner` put a hold with a reason on it
-- **THEN** the unit reads `on hold, by planner`, with since when and `until its question is answered`, and is not counted among what waits for the person
+- **WHEN** a unit's agent asked a question, and the role `example/planner` put a hold with a reason on it
+- **THEN** the unit reads `held, by example/planner`, with since when and `until its question is answered`, and is not counted among what waits for the person
 
 #### Scenario: A hold on a later move
 
@@ -560,7 +560,7 @@ Where flume gives a hold on the move that a unit's place, a bolt's merge or its 
 #### Scenario: A hold with no name and no reason
 
 - **WHEN** flume gives of a hold on a submission neither who put it, nor since when, nor why
-- **THEN** the unit reads `on hold, flume does not say by whom, until it is sent to the merge queue`
+- **THEN** the unit reads `held, flume does not say by whom, until it is sent to the merge queue`
 
 #### Scenario: One unit on hold, whole
 

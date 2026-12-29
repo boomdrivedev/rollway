@@ -195,7 +195,7 @@ impl On<'_> {
     }
 }
 
-/// Adds to `page` that `what` is on hold by the record `held`, with the whole
+/// Adds to `page` that `what` is held by the record `held`, with the whole
 /// reason, what it waited for before, whose command is not given since nobody
 /// is to answer it now, and the command that lets the hold go.
 fn add_hold(page: &mut Page, what: &str, held: Option<&Change>) {
@@ -941,7 +941,7 @@ mod tests {
             });
             world.goes("change--first", &[Step::Is(held)]);
             let text = show(&mut host, Some("first"), false).await.unwrap().text();
-            let whole = "next It is on hold, by planner, until its question is answered \
+            let whole = "next It is held, by example/planner, until its question is answered \
                          One. Two. Three. Four. Five. before the hold: Which color? let it go, which starts the work: \
                          flume retry change--first --stage code";
             assert!(text.contains(whole), "{text}");

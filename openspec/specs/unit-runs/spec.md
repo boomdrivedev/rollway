@@ -736,7 +736,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are on hold, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
+Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 
@@ -751,7 +751,7 @@ Where a follow prints text to a terminal with color, its last line SHALL be the 
 #### Scenario: Several agents
 
 - **WHEN** three agents are at work at once, the first for 13 minutes, one unit asks the person and one is on hold
-- **THEN** the live line's words are `3 at work for 13 min, 1 asks you, 1 on hold`
+- **THEN** the live line's words are `3 at work for 13 min, 1 asks you, 1 held`
 
 #### Scenario: A pipe
 
@@ -903,12 +903,12 @@ Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for
 
 ### Requirement: A follow says a hold as a hold
 
-Where a place that a follow looks at is on hold, the follow SHALL say once `on hold, by <who>, since <when>, until <what>`, with the hold's reason, as `rollway plan` says it (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), and SHALL give no command that answers it. It SHALL say it again only where the hold changes. In plain text the record's first word SHALL be `held`, and its JSON SHALL give the hold as `hold`, with `command` as null.
+Where a place that a follow looks at is on hold, the follow SHALL say once `held, by <who>, since <when>, until <what>`, with the hold's reason, as `rollway plan` says it (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), and SHALL give no command that answers it. It SHALL say it again only where the hold changes. In plain text the record's first word SHALL be `held`, and its JSON SHALL give the hold as `hold`, with `command` as null.
 
 #### Scenario: One on hold beside one that asks
 
-- **WHEN** a follow looks at one place that the role `planner` holds back and at one whose agent asks a question
-- **THEN** it says the hold with its reason and no command, and the question with the `flume retry` that answers it, and in a terminal the live line says `1 asks you, 1 on hold`
+- **WHEN** a follow looks at one place that the role `example/planner` holds back and at one whose agent asks a question
+- **THEN** it says the hold with its reason and no command, and the question with the `flume retry` that answers it, and in a terminal the live line says `1 asks you, 1 held`
 
 ### Requirement: A follow says whom a question is for
 
