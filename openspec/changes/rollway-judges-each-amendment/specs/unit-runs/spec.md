@@ -1,0 +1,111 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: A pass judges each amendment that Flume does not hold
+
+On a drive with no cloud, a pass SHALL judge, after its launches are recorded, each amendment of the store that Flume does not hold with the place of its attempt, by the one function of Rollway's rules. It SHALL give the function what Rollway's store, Boom, the drive's ledger and Flume's own records hold. An amendment whose id Flume gives with the place SHALL be neither judged nor handed over again.
+
+#### Scenario: A good amendment of a running unit
+
+- **WHEN** a pass finds one amendment of a started unit, and the place's `amendments` in Flume are empty
+- **THEN** Flume is asked once to keep the amendment, and the answer names it as handed over
+
+#### Scenario: One that Flume holds
+
+- **WHEN** a pass stopped after Flume kept an amendment, and a next pass runs
+- **THEN** the next pass reads the amendment in the place's status, asks Flume to keep nothing, and names nothing of it
+
+#### Scenario: A drive with no amendment
+
+- **WHEN** a pass runs on a drive whose store holds no amendment
+- **THEN** it reads Boom's log for none, and asks Flume for the status of no place for one
+
+### Requirement: Flume's own records say what a planning run is
+
+A pass SHALL count an amendment's `made_by` as a planning run only where this host's Flume holds a place of that id, in this drive, whose kind is Rollway's planning kind, live or ended. It SHALL read Flume's records from their start for this, wherever its own position is. An amendment that names a host SHALL be refused with `made_by`, since a drive with no cloud gives none.
+
+#### Scenario: A planning run that ended before the last pass
+
+- **WHEN** an amendment names a planning run whose end Rollway read in an earlier pass
+- **THEN** the pass finds it in Flume's records, and hands the amendment over
+
+#### Scenario: A place that is no planning run
+
+- **WHEN** an amendment names the place of the unit's own agent as its planning run
+- **THEN** it is refused with `made_by`, and Flume is asked to keep nothing
+
+### Requirement: An amendment goes to Flume whole and as it was written
+
+A pass SHALL hand an amendment over by `flume amend <place> --amendment <file> --json`, whose file holds the event's whole `amendment`, unchanged. Flume's answer `kept` SHALL count as handed over, and the pass SHALL say where it is `queued`, that the work can land without it. Flume's answer `refused` SHALL count as a refusal for its reason, `landed` or `ended`. After a hand-over with neither answer, the attempt's later amendments SHALL wait for the next pass.
+
+#### Scenario: Work in the merge queue
+
+- **WHEN** Flume answers `kept` with `queued` as true
+- **THEN** the amendment is handed over, and its words say that the work can land without it
+
+#### Scenario: Work that landed meanwhile
+
+- **WHEN** Flume answers `refused` with `landed`
+- **THEN** the answer names the amendment as refused with `landed`
+
+#### Scenario: Flume does not answer
+
+- **WHEN** an attempt has two good amendments, and Flume gives no answer to the first
+- **THEN** both wait, the first with Flume's words, the second is not handed over, and the next pass reads the place's status before it asks again
+
+### Requirement: What cannot be read makes an amendment wait
+
+Where Boom, the ledger or the status of an open attempt's place cannot be read, or Flume's status gives no `amendments`, each amendment that needs it SHALL wait, with the words of what did not read, and SHALL NOT be refused. The rest of the pass SHALL go on. An amendment of an attempt that is over, whose place Flume does not hold or does not give, SHALL be left out of the answer.
+
+#### Scenario: Boom does not answer
+
+- **WHEN** a pass launches one unit, and Boom does not answer for an amendment of another
+- **THEN** the unit is started, and the answer names the amendment as waiting, with Boom's words
+
+#### Scenario: A Flume that knows no amendments
+
+- **WHEN** Flume's status of the place has no `amendments`
+- **THEN** the amendment waits, the words say that this Flume takes none, and Flume is asked to keep nothing
+
+#### Scenario: Ended work whose place is gone
+
+- **WHEN** Flume holds no place for an attempt that landed
+- **THEN** the answer names none of its amendments
+
+### Requirement: The answer gives each amendment and why
+
+The answer of `rollway run` SHALL give `amendments`, each with its unit's repository and name, its launch, its id, `answer` as `handed_over`, `waits` or `refused`, its `reason` where it is refused, and its words. It SHALL hold an empty list where there is none. As text each SHALL be one line. Rollway SHALL write no event of a refusal, and each pass SHALL judge again what Flume does not hold.
+
+#### Scenario: One of each, as JSON
+
+- **WHEN** a pass with `--json` hands one amendment over, finds one that waits for an accept and refuses one with `claims`
+- **THEN** `amendments` holds the three with their `answer`, and `reason` is `claims` for the third and null for the others
+
+#### Scenario: The same refusal in a next pass
+
+- **WHEN** a second pass runs after one that refused an amendment, and nothing changed
+- **THEN** its answer names the same refusal, and the store gained no event
+
+### Requirement: A follow says each answer for an amendment once
+
+A follow SHALL give a record where an amendment is handed over, waits or is refused, and SHALL give it again only where its answer, reason or words changed. It SHALL keep the amendments of one unit apart by their ids. It SHALL read an attempt that is over once.
+
+#### Scenario: A refusal that stays
+
+- **WHEN** three passes of a follow refuse the same amendment for the same reason
+- **THEN** the follow says it once
+
+#### Scenario: Two amendments of one unit
+
+- **WHEN** one amendment of a unit is refused and another waits, over two passes, and then the second is handed over
+- **THEN** the follow gives three records: the refusal, the wait and the hand-over
+
+### Requirement: The store is shut while a pass reads for an amendment
+
+A pass SHALL hold the drive's store for no call to Boom or to Flume that it makes for an amendment.
+
+#### Scenario: Another command during a hand-over
+
+- **WHEN** Boom is asked for a claim, or Flume to keep an amendment, and another opening of the drive's store is made before the answer
+- **THEN** that opening reads the plan
