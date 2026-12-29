@@ -3,4 +3,4 @@ source: crates/rules/tests/rules/cases.rs
 expression: answer
 input_file: crates/rules/tests/cases/an-act-that-lacks-a-field-the-rules-read.json
 ---
-error: the event v1.BoltHeld cannot be read: missing field `bolt`
+error: the event v1.BoltClosed cannot be read: missing field `bolt`

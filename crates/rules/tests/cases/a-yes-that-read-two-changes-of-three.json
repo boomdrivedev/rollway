@@ -7,16 +7,14 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [
@@ -124,7 +122,16 @@
   "act": {
     "name": "v1.ProposalAnswered",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalAnswered",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "ed433087351c80426f665763cf2c46ff4c522dbba2ae8288f8051963b9e94beb",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "answer": "approved",
       "changes": 2,
       "units": [

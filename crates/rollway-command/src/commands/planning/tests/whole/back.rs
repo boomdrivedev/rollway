@@ -47,7 +47,7 @@ async fn sent_back(kit: &Kit, units: &[Value]) {
     let parts = json!({
         "proposal": proposal(), "change": 0, "parts": [part], "at": support::AT,
     });
-    support::write(&host, "v5.ProposalPartsSet", parts).await;
+    support::write(&host, "v1.ProposalPartsSet", parts).await;
     let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
     let (standing, acts) = host.store.reading(read).await.unwrap();
     let key = support::a_key();
@@ -58,7 +58,7 @@ async fn sent_back(kit: &Kit, units: &[Value]) {
     let maker = acts.maker(Some(&key.public_key()));
     let own = rollway_rules::signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
     let own = support::signed_by(&key, own);
-    support::write(&host, "v5.ProposalPartAnswered", own).await;
+    support::write(&host, "v1.ProposalPartAnswered", own).await;
 }
 
 /// The one part of `questions.json`, once it and `given.md` each hold the note
@@ -438,7 +438,7 @@ fn a_unit_of_the_part_that_has_begun() {
         sent_back(&kit, &[more_points()]).await;
         let started = json!({
             "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
-            "at": support::AT,
+            "at": support::AT, "seq": 20,
         });
         support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
         assert_eq!(run.finds().await.exit, 7);

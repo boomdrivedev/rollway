@@ -1,5 +1,5 @@
 //! The units whose turn has come: each queued unit whose start the judge
-//! takes against the plan as it stands, and whose bolt is neither held nor back.
+//! takes against the plan as it stands, and whose bolt has not come back.
 
 use std::collections::BTreeSet;
 
@@ -12,9 +12,9 @@ use crate::plan::{Standing, Unit, UnitState};
 /// and then its units with no bolt, and the units of one bolt in the order
 /// of the plan.
 ///
-/// The judge takes a start in a held bolt, since a place that started just
-/// before the hold is a fact, so the hold is read here, and so is a bolt that
-/// came back, whose units wait until it is tried again.
+/// The judge takes a start in a bolt that came back, since a place that
+/// started just before is a fact, so that is read here: the bolt's units wait
+/// until it is tried again.
 pub fn turns(standing: &Standing) -> Vec<&Unit> {
     let plan = &standing.plan;
     let queued: Vec<&Unit> = plan
@@ -27,10 +27,7 @@ pub fn turns(standing: &Standing) -> Vec<&Unit> {
     for repository in repositories {
         let line = plan.lines.get(repository).into_iter().flatten();
         let bolts = line
-            .filter(|bolt| {
-                plan.bolt(bolt)
-                    .is_some_and(|bolt| !bolt.held && !bolt.came_back)
-            })
+            .filter(|bolt| plan.bolt(bolt).is_some_and(|bolt| !bolt.came_back))
             .map(|bolt| Some(bolt.as_str()));
         for bolt in bolts.chain([None]) {
             turns.extend(queued.iter().copied().filter(|unit| {

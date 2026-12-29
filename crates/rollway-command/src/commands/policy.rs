@@ -1,6 +1,6 @@
 //! `rollway bolt policy`: a bolt's promotion policy, `auto` or `manual`,
 //! set by a member or by an agent with its place, and written as one
-//! `v2.BoltPolicySet` with no signature, judged by the rules at the head
+//! `v1.BoltPolicySet` with no signature, judged by the rules at the head
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
 //! a-stores-gate-records-use-the-gates-words).
 //!
@@ -24,7 +24,7 @@ use serde_json::json;
 use super::bolts::{self, TakenBack};
 use super::{bolt_named, moment, signing, Answer, Host, Outcome, Refused};
 use crate::draft::is_id;
-use crate::events::{v2, Event};
+use crate::events::{v1, Event};
 use crate::ledger;
 use crate::store::drive_store::WriteError;
 
@@ -72,7 +72,7 @@ pub async fn policy(
         "by": by,
         "at": moment((host.clock)()),
     });
-    let event = Event::write(v2::BoltPolicySet::NAME, args.clone())
+    let event = Event::write(v1::BoltPolicySet::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the policy is refused: {refused}")))?;
     host.store
         .write(&event)
@@ -206,14 +206,14 @@ mod tests {
         });
     }
 
-    /// The arguments of each `v2.BoltPolicySet` of the store's log.
+    /// The arguments of each `v1.BoltPolicySet` of the store's log.
     async fn policies(host: &Host) -> Vec<Value> {
         let (standing, _) = host.store.read().await.unwrap();
         let mut set = Vec::new();
         for bolt in &standing.plan.bolts {
             let found = host
                 .store
-                .reading(|reading| reading.event(v2::BoltPolicySet::NAME, "bolt", &bolt.bolt))
+                .reading(|reading| reading.event(v1::BoltPolicySet::NAME, "bolt", &bolt.bolt))
                 .await
                 .unwrap();
             set.extend(found);
@@ -235,7 +235,7 @@ mod tests {
 
     /// timber names a key that the host's copy of the ledger
     /// holds for `member-7f3a`, and the open bolt `the-bolt`, with no
-    /// policy, is set manual: the store holds one `v2.BoltPolicySet` of
+    /// policy, is set manual: the store holds one `v1.BoltPolicySet` of
     /// the bolt, `manual`, by `member-7f3a`, the plan holds the bolt
     /// manual, and no key was asked to sign.
     #[test]
@@ -268,7 +268,7 @@ mod tests {
     }
 
     /// `--place` of a place, with no key that timber names: the store
-    /// holds one `v2.BoltPolicySet` of the bolt by the place.
+    /// holds one `v1.BoltPolicySet` of the bolt by the place.
     #[test]
     fn an_agent_sets_a_bolts_policy_with_its_place() {
         kit::run(Setup::default(), |kit| async move {
@@ -293,7 +293,7 @@ mod tests {
             let bolt = the_bolt(&host).await;
             support::write(
                 &host,
-                "v2.BoltPolicySet",
+                "v1.BoltPolicySet",
                 json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": support::AT}),
             )
             .await;
@@ -404,7 +404,7 @@ mod tests {
     }
 
     /// The same, with `--repository boomdrivedev/sluice`: the store holds
-    /// one `v2.BoltPolicySet` of `SLUICE`'s bolt.
+    /// one `v1.BoltPolicySet` of `SLUICE`'s bolt.
     #[test]
     fn the_repository_given() {
         kit::run(Setup::default(), |kit| async move {
@@ -425,7 +425,7 @@ mod tests {
         });
     }
 
-    /// The id of an open bolt: the store holds one `v2.BoltPolicySet` of
+    /// The id of an open bolt: the store holds one `v1.BoltPolicySet` of
     /// that bolt.
     #[test]
     fn a_bolt_by_its_id() {

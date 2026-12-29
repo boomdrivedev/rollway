@@ -473,8 +473,6 @@ fn helping(rule: Rule) -> Option<&'static str> {
         Rule::BoltExists
         | Rule::BoltNotOpen
         | Rule::BoltOfAnotherRepository
-        | Rule::BoltHeld
-        | Rule::BoltNotHeld
         | Rule::BoltHasWork
         | Rule::BoltManual
         | Rule::BoltAuto
@@ -503,6 +501,7 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
+        | Rule::ElaborationChangedSince
         | Rule::ActNotCounted
         | Rule::ActNotJudged
         | Rule::Unreadable => None,
@@ -893,8 +892,6 @@ mod tests {
                     "bolt-exists",
                     "bolt-not-open",
                     "bolt-of-another-repository",
-                    "bolt-held",
-                    "bolt-not-held",
                     "bolt-has-work",
                     "bolt-manual",
                     "bolt-auto",
@@ -924,6 +921,7 @@ mod tests {
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "elaboration-changed-since",
                     "act-not-counted",
                     "act-not-judged",
                     "unreadable",

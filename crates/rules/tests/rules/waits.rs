@@ -4,6 +4,7 @@
 //! over `base`, a unit that merged into the open bolt `the-first`, beside
 //! `the-next`, an open bolt of the same repository with the unit `other`.
 
+use rollway_rules::signed::proposal_hash;
 use rollway_rules::{judge, turns, Act, Refusal, Rule, Standing, UnitState};
 use serde_json::{json, Value};
 
@@ -26,7 +27,7 @@ fn id(n: u8) -> String {
 fn bolt(n: u8, name: &str) -> Value {
     json!({
         "bolt": id(n), "repository": HERE, "name": name, "goal": "A goal.",
-        "state": "open", "held": false,
+        "state": "open",
     })
 }
 
@@ -76,8 +77,9 @@ fn refuses(standing: &Standing, name: &str, args: Value) -> Refusal {
     judge(&mut standing.clone(), &act).unwrap_err()
 }
 
-fn added(unit: Value) -> Value {
-    json!({"unit": unit, "signature": "", "at": AT})
+fn added(standing: &Standing, unit: Value) -> Value {
+    let hash = standing.bolt_hash(unit["bolt"].as_str().unwrap());
+    json!({"bolt_hash": hash, "unit": unit, "signature": "", "at": AT})
 }
 
 fn proposed(mut unit: Value) -> Value {
@@ -117,7 +119,7 @@ fn a_wait_on_a_merge_into_another_open_bolt() {
     let mut standing = planned(&[]);
     let waits = unit(WAITS, Some(NEXT), "waits", &[BASE]);
     for (name, args) in [
-        ("v1.UnitAdded", added(waits.clone())),
+        ("v1.UnitAdded", added(&standing, waits.clone())),
         ("v1.ProposalMade", proposed(waits.clone())),
     ] {
         let refusal = refuses(&standing, name, args);
@@ -125,12 +127,14 @@ fn a_wait_on_a_merge_into_another_open_bolt() {
         assert_eq!(refusal.words, ways_on(), "{name}");
     }
     let in_first = unit(WAITS, Some(FIRST), "waits", &[BASE]);
-    takes(&mut standing.clone(), "v1.UnitAdded", added(in_first));
+    let in_first = added(&standing, in_first);
+    takes(&mut standing.clone(), "v1.UnitAdded", in_first);
     closes(&mut standing, FIRST);
     let proposal = proposed(waits.clone());
     takes(&mut standing.clone(), "v1.ProposalMade", proposal);
-    takes(&mut standing, "v1.UnitAdded", added(waits));
-    takes(&mut standing, "v2.UnitStarted", start(WAITS));
+    let waits = added(&standing, waits);
+    takes(&mut standing, "v1.UnitAdded", waits);
+    takes(&mut standing, "v1.UnitStarted", start(WAITS));
 }
 
 /// A unit of another repository cannot go into the bolt, so the refusal gives
@@ -165,7 +169,8 @@ fn a_change_that_leaves_a_wait_on_an_open_bolt() {
         });
         takes(&mut standing, "v1.ProposalMade", of_nothing);
         let args = json!({
-            "proposal": id(0xa1), "number": 1, "change": change, "place": null,
+            "proposal": id(0xa1), "proposal_hash": proposal_hash(&standing, &id(0xa1)),
+            "number": 1, "change": change, "place": null,
             "signature": "", "at": AT,
         });
         let refusal = refuses(&standing, "v1.ProposalChanged", args.clone());
@@ -215,13 +220,13 @@ fn a_chore_that_waits() {
 
     let held = in_state(unit(WAITS, None, "waits", &[CHORE]), "queued");
     let mut standing = planned(&[chore("started"), held]);
-    let refusal = refuses(&standing, "v2.UnitStarted", start(WAITS));
+    let refusal = refuses(&standing, "v1.UnitStarted", start(WAITS));
     assert_eq!(refusal.rule, Rule::WaitNotMerged);
     let merged = json!({
         "unit": id(CHORE), "branch": "main", "revision": "a".repeat(40), "at": AT,
     });
     takes(&mut standing, "v1.UnitMerged", merged);
-    takes(&mut standing, "v2.UnitStarted", start(WAITS));
+    takes(&mut standing, "v1.UnitStarted", start(WAITS));
 
     let mut standing = planned(&[]);
     let refusal = refuses(&standing, "v1.ProposalMade", waits(BASE));
@@ -231,7 +236,7 @@ fn a_chore_that_waits() {
     takes(&mut standing, "v1.ProposalMade", waits(BASE));
 }
 
-/// A standing of an older build that holds such a wait gives its unit no turn
+/// A standing that holds such a wait gives its unit no turn
 /// until the bolt has landed, and none where the bolt was dropped.
 #[test]
 fn a_turn_comes_once_the_other_bolt_has_landed() {
@@ -240,7 +245,7 @@ fn a_turn_comes_once_the_other_bolt_has_landed() {
     let turn = |standing: &Standing| -> Vec<String> {
         turns(standing).iter().map(|unit| unit.id.clone()).collect()
     };
-    let refusal = refuses(&standing, "v2.UnitStarted", start(WAITS));
+    let refusal = refuses(&standing, "v1.UnitStarted", start(WAITS));
     assert_eq!(refusal.rule, Rule::WaitNotMerged);
     let why = "which merged into bolt";
     assert!(refusal.words.contains(why), "{}", refusal.words);

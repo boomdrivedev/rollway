@@ -47,7 +47,7 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
 /// which a proposal waits, and `planned` gives `{ "repository", "boom_point" }` of each
-/// `v3.RepositoriesPlanned`. A host that gives none of them
+/// `v1.RepositoriesPlanned`. A host that gives none of them
 /// has no rule `later`.
 ///
 /// Three fields hold a rule back while more answers can come. `asked_at` is the

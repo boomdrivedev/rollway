@@ -140,11 +140,11 @@ describe("the module gives a unit's brief as the machine's build does", () => {
   }
 });
 
-test("the module takes the hold of an open bolt, and gives the bolt held", () => {
-  const { standing, act } = read("a-bolt-held.json");
+test("the module takes the move of a bolt that the act names by its hash, and gives its line", () => {
+  const { standing, act } = read("a-bolt-moved-to-the-head-of-its-line.json");
   const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
-  const bolt = verdict.taken.plan.bolts.find((each) => each.bolt === act.args.bolt);
-  expect(bolt.held).toBe(true);
+  const { repository } = standing.plan.bolts.find((each) => each.bolt === act.args.bolt);
+  expect(verdict.taken.plan.lines[repository][0]).toBe(act.args.bolt);
 });
 
 test("the module throws an Error for an event of no act", () => {
@@ -162,7 +162,8 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
   expect(verdict.taken.elaborations).toEqual([
     {
       elaboration: act.args.elaboration,
-      intent: act.args.intent,
+      subject: act.args.subject,
+      intents: act.args.intents,
       kind: act.args.kind,
       state: "waiting",
     },
@@ -171,7 +172,7 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
 
 test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
   const { standing, act } = read("the-first-of-two-yeses.json");
-  expect(act.name).toBe("v5.PartAnswered");
+  expect(act.name).toBe("v1.ProposalPartAnswered");
   const [proposal] = standing.proposals;
   expect(proposal.parts.at(-1).parts.map((part) => part.owner)).toHaveLength(2);
   const verdict = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(act)));
@@ -212,12 +213,26 @@ test("the module makes the published yes, gives the bytes that its member signs,
   const checked = (args) =>
     rules.check_act(
       JSON.stringify(standing),
-      JSON.stringify({ name: "v5.ProposalPartAnswered", args }),
+      JSON.stringify({ name: "v1.ProposalPartAnswered", args }),
       JSON.stringify({ drive, before: read_up_to.number, head: read_up_to.head, signers_last_act }),
     );
   expect(JSON.parse(checked(yes)).signed).toBe(made.signed);
   const error = thrown(() => checked({ ...yes, drive: "local" }));
   expect(error.message).toContain('signed for the drive "local"');
+});
+
+test("the module gives what each yes starts, and the intents whose accept it waits for", () => {
+  const table = JSON.parse(readFileSync(join(tests, "starts", "cases.json"), "utf8"));
+  const startsOf = (started, accepts) =>
+    JSON.parse(rules.starts(JSON.stringify(started), JSON.stringify(accepts)));
+  for (const { started, text, digest } of table.starts) {
+    expect(startsOf(started, [])).toEqual({ text, digest, waits_for: started.intents });
+  }
+  const { started, digest } = table.starts[1];
+  const [first, second] = started.intents;
+  const accepted = { intent: first, starts: digest };
+  expect(startsOf(started, [accepted]).waits_for).toEqual([second]);
+  expect(startsOf(started, [accepted, { intent: second, starts: digest }]).waits_for).toEqual([]);
 });
 
 test("the module reads a changed proposal, with its unit under its new name", () => {
@@ -243,17 +258,19 @@ test("the module says what a plan changes alike before its yes and after it, and
     const [entry] = JSON.parse(rules.proposed(JSON.stringify(read), JSON.stringify(replaced)));
     return { bolts: entry.bolt_changes, units: entry.unit_changes };
   };
-  const yes = {
-    name: "v1.ProposalAnswered",
-    args: {
-      proposal,
-      answer: "approved",
-      changes: 0,
-      units: units
-        .filter((unit) => unit.does !== "drop")
-        .map((unit) => ({ unit: unit.id, claims: unit.claims })),
-    },
+  const own = {
+    proposal,
+    answer: "approved",
+    changes: 0,
+    units: units
+      .filter((unit) => unit.does !== "drop")
+      .map((unit) => ({ unit: unit.id, claims: unit.claims })),
   };
+  const read_up_to = { number: 0, head: "0".repeat(64) };
+  const maker = { drive: "local", read_up_to, signers_last_act: null };
+  const texts = [standing, own, maker].map((value) => JSON.stringify(value));
+  const { args } = JSON.parse(rules.made_act(texts[0], "ProposalAnswered", texts[1], texts[2]));
+  const yes = { name: "v1.ProposalAnswered", args };
   const { taken } = JSON.parse(rules.judge(JSON.stringify(standing), JSON.stringify(yes)));
   const before = changesOf(standing);
   expect(before.bolts[0].more_points).toBe(4);

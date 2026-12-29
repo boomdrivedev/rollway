@@ -40,7 +40,7 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
-use weir_ledger::{At, HeadAt, Held, Known, LogEntry, Principal, Words};
+use weir_ledger::{At, HeadAt, HeadWriter, Held, Known, LogEntry, Principal, Words};
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
 use weir_resident::sync::Attached;
@@ -847,9 +847,13 @@ async fn read_copy(
         .iter()
         .filter_map(|event| u64::try_from(event.number).ok());
     let last_key = numbers.filter(|number| *number <= size).max();
-    let writer = (!store.is_synced).then_some(host);
+    let writer = if store.is_synced {
+        HeadWriter::Cloud
+    } else {
+        HeadWriter::Host(host.to_owned())
+    };
     let is_ours = |head: &&weir_ledger::StoreHead| {
-        head.store == STORE && head.drive == store.drive.as_str() && head.host.as_deref() == writer
+        head.store == STORE && head.drive == store.drive.as_str() && head.writer == writer
     };
     Ok(AsRead {
         as_last_read,
@@ -1350,7 +1354,7 @@ pub(crate) mod own {
             let at = "2026-12-14T09:00:00Z";
             let signature = sign(owner, &["domain-made", &line(owner), at]);
             let args = json!({"key": line(owner), "signature": signature, "at": at});
-            log.push("v4.LocalDomainMade", args);
+            log.push("v1.LocalDomainMade", args);
             log.last = log.digest(1);
             log
         }
@@ -1404,7 +1408,7 @@ pub(crate) mod own {
                 "machine": MACHINE, "key": line(key), "size": size, "head": head,
                 "by": domain, "signature": signature, "at": "2026-12-14T10:00:00Z",
             });
-            self.push("v2.MachineKeyRegistered", args);
+            self.push("v1.MachineKeyRegistered", args);
             self
         }
 
@@ -1423,7 +1427,7 @@ pub(crate) mod own {
         pub(crate) fn with_key(mut self, key: &SoftKey, owner: &SoftKey) -> Log {
             let mut args = self.change("owner-registered", key, owner);
             args["possession"] = json!(sign(key, &["holds", &self.domain(), &line(key)]));
-            self.push("v4.LocalOwnerKeyRegistered", args);
+            self.push("v1.LocalOwnerKeyRegistered", args);
             self.last = self.digest(self.entries.len());
             self
         }
@@ -1431,7 +1435,7 @@ pub(crate) mod own {
         /// The same ledger with the owner's key `key` revoked by `owner`.
         pub(crate) fn without_key(mut self, key: &SoftKey, owner: &SoftKey) -> Log {
             let args = self.change("owner-revoked", key, owner);
-            self.push("v4.LocalOwnerKeyRevoked", args);
+            self.push("v1.LocalOwnerKeyRevoked", args);
             self.last = self.digest(self.entries.len());
             self
         }
@@ -1460,7 +1464,8 @@ pub(crate) mod own {
                 drive => format!("{HEADS_DOMAIN}/{STORE}/{drive}"),
             };
             let args = json!({
-                "store": STORE, "drive": drive, "host": host, "size": size,
+                "store": STORE, "drive": drive, "size": size,
+                "writtenBy": {"is": "host", "host": host},
                 "root": STANDARD.encode(root.0),
                 "checkpoint": head_note(&origin, size, root, [seed; 32]),
                 "at": at,
@@ -1626,25 +1631,25 @@ mod tests {
                     "member": ada,
                     "credential": "credential-1",
                     "key": key.to_openssh().unwrap(),
-                    "signedIn": "2026-12-14T08:00:00Z",
+                    "vouchedBy": {"is": "sign_in", "signedIn": "2026-12-14T08:55:00Z"},
                     "at": "2026-12-14T09:00:00Z",
                 }),
             );
             let drive = DriveId::new("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap();
-            let head = |size: u64| {
+            let head = |size: u64, writer: Value| {
                 serde_json::json!({
                     "store": STORE,
                     "drive": drive.as_str(),
+                    "writtenBy": writer,
                     "size": size,
                     "root": STANDARD.encode([7; 32]),
                     "checkpoint": "a note",
                     "at": "2026-12-14T10:00:00Z",
                 })
             };
-            cloud.write("v1.HourlyHeadWritten", head(2));
-            let mut hosts = head(40);
-            hosts["host"] = serde_json::json!("hst-21fe31dfa154a261626bf854046fd227");
-            cloud.write("v1.HeadWritten", hosts);
+            cloud.write(HEAD_WRITTEN, head(2, json!({"is": "cloud"})));
+            let host = json!({"is": "host", "host": "hst-21fe31dfa154a261626bf854046fd227"});
+            cloud.write(HEAD_WRITTEN, head(40, host));
             let words = Words::new(HeadWords::new(DOMAIN, "example").unwrap(), call_labels());
             let host = kit.state().join("host");
             std::fs::create_dir_all(&host).unwrap();

@@ -233,7 +233,6 @@ pub fn drawn(
         let mut bolts = Vec::new();
         for bolt in line(plan, repository) {
             let units = units_of(plan, &bolt.bolt);
-            let held = if bolt.held { "   held" } else { "" };
             let policy = policy_words(bolt);
             let approved = approved(approvals, &bolt.bolt);
             let approved_words = approved
@@ -248,7 +247,7 @@ pub fn drawn(
                     )
                 });
             text.push_str(&format!(
-                "  bolt {}   open{held}   {policy}{approved_words}\n",
+                "  bolt {}   open   {policy}{approved_words}\n",
                 bolt.name
             ));
             text.push_str(&format!("    goal: {}\n", bolt.goal));
@@ -268,7 +267,6 @@ pub fn drawn(
                 "bolt": bolt.bolt,
                 "name": bolt.name,
                 "goal": bolt.goal,
-                "held": bolt.held,
                 "policy": bolt.policy,
                 "approved": approved.map(|(artifact, of)| json!({
                     "artifact": artifact,
@@ -544,7 +542,7 @@ mod tests {
     /// An intent, by its version.
     const INTENT: &str = "rollways-work-has-one-owner@3c1d9e0a7b52";
 
-    /// The arguments of `v4.BoltOwned` of the bolt `bolt` named `name` of
+    /// The arguments of `v1.BoltOwnerSet` of the bolt `bolt` named `name` of
     /// `ROLLWAY`: `owner`, from `from`, naming `intent`.
     fn bolt_owned(
         bolt: &str,
@@ -564,10 +562,10 @@ mod tests {
         })
     }
 
-    /// The repository's line holds the open bolts A and B in that order, B
-    /// held, though B's id comes first, A owned by a member as the drive's
+    /// The repository's line holds the open bolts A and B in that order,
+    /// though B's id comes first, A owned by a member as the drive's
     /// member for the repository, and a unit of it with no bolt is queued:
-    /// the plan gives A with its owner, then B marked held with no owner
+    /// the plan gives A with its owner, then B with no owner
     /// recorded, each under its branch's policy and with its units, and the
     /// unit under the repository's units with no bolt.
     #[test]
@@ -596,10 +594,8 @@ mod tests {
                 "at": AT,
             });
             support::write(&host, "v1.BoltMoved", moved).await;
-            let hold = json!({"bolt": b, "by": "member-7f3a", "at": AT});
-            support::write(&host, "v1.BoltHeld", hold).await;
             let owned = bolt_owned(&a, "bolt-a", Some(ADA), "drive", None);
-            support::write(&host, "v4.BoltOwned", owned).await;
+            support::write(&host, "v1.BoltOwnerSet", owned).await;
 
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
@@ -611,7 +607,7 @@ mod tests {
                      \x20   owner: {ADA}, the drive's member for {ROLLWAY}\n\
                      \x20   first    change   3 pts   queued\n\
                      \x20   second   change   3 pts   queued   waits for first\n\
-                     \x20 bolt bolt-b   open   held   the branch's policy\n\
+                     \x20 bolt bolt-b   open   the branch's policy\n\
                      \x20   goal: The goal of bolt-b.\n\
                      \x20   owner: not recorded\n\
                      \x20   third   change   3 pts   queued\n\
@@ -627,7 +623,6 @@ mod tests {
                 json!({"member": ADA, "from": "drive", "intent": null})
             );
             assert_eq!(repository["bolts"][1]["name"], "bolt-b");
-            assert_eq!(repository["bolts"][1]["held"], true);
             assert_eq!(repository["bolts"][1]["owner"], Value::Null);
             assert_eq!(repository["no_bolt"][0]["name"], "tidy-up");
             assert_eq!(repository["no_bolt"][0]["owner"], Value::Null);
@@ -662,7 +657,6 @@ mod tests {
                         "bolt": bolt,
                         "name": "the-bolt",
                         "goal": "The goal of the-bolt.",
-                        "held": false,
                         "policy": null,
                         "approved": null,
                         "owner": null,
@@ -688,14 +682,14 @@ mod tests {
         });
     }
 
-    /// The open bolt `the-bolt` held by a member here, then by the member
+    /// The open bolt `the-bolt` set manual by a member here, then by the member
     /// `m2` on another host's copy, as a sync leaves it: the text gives,
-    /// after the repositories, the second hold's number, its event, the
-    /// bolt by its name, `m2`, the other copy's client id, `bolt-held` and
+    /// after the repositories, the second policy's number, its event, the
+    /// bolt by its name, `m2`, the other copy's client id, `bolt-manual` and
     /// its words; and the JSON's `passed_over` gives the same, marked as no
     /// act of this host.
     #[test]
-    fn a_hold_passed_over_that_another_host_took() {
+    fn a_policy_passed_over_that_another_host_took() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let bolt = id(0xb1);
@@ -706,24 +700,25 @@ mod tests {
                 &[unit(&id(0xc1), Some(&bolt), "first", &[])],
             )
             .await;
-            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
-            support::write(&host, "v1.BoltHeld", hold("m1")).await;
-            support::commit_on(&kit, OTHER, "v1.BoltHeld", hold("m2")).await;
+            let policy = |by: &str| json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
+            support::write(&host, "v1.BoltPolicySet", policy("m1")).await;
+            support::commit_on(&kit, OTHER, "v1.BoltPolicySet", policy("m2")).await;
 
             let answer = plan(&mut host).await.unwrap();
-            let words = format!("bolt {bolt} (the-bolt) is held");
+            let words =
+                format!("bolt {bolt} (the-bolt) is manual, and a manual bolt keeps its policy");
             assert_eq!(
                 answer.text,
                 format!(
                     "{ROLLWAY}\n\
-                     \x20 bolt the-bolt   open   held   the branch's policy\n\
+                     \x20 bolt the-bolt   open   manual\n\
                      \x20   goal: The goal of the-bolt.\n\
                      \x20   owner: not recorded\n\
                      \x20   first   change   3 pts   queued\n\
                      \n\
                      passed over\n\
-                     \x20 4   v1.BoltHeld   bolt the-bolt   by member m2   on host {OTHER}\n\
-                     \x20     bolt-held: {words}\n"
+                     \x20 4   v1.BoltPolicySet   bolt the-bolt   by member m2   on host {OTHER}\n\
+                     \x20     bolt-manual: {words}\n"
                 )
             );
             let printed = printed(&plan(&mut host).await, true);
@@ -733,7 +728,7 @@ mod tests {
                 value["passed_over"],
                 json!([{
                     "number": 4,
-                    "event": "v1.BoltHeld",
+                    "event": "v1.BoltPolicySet",
                     "proposal": null,
                     "bolt": bolt,
                     "unit": null,
@@ -742,19 +737,19 @@ mod tests {
                     "key": null,
                     "client": OTHER,
                     "this_host": false,
-                    "rule": "bolt-held",
+                    "rule": "bolt-manual",
                     "words": words,
                 }])
             );
         });
     }
 
-    /// The store passed over a hold of an open bolt and a proposal made for
-    /// a repository that a waiting proposal covers: the plan gives the hold
+    /// The store passed over a policy of an open bolt and a proposal made for
+    /// a repository that a waiting proposal covers: the plan gives the policy
     /// among its acts passed over, naming the bolt by its name, and nothing
     /// of the proposal.
     #[test]
-    fn a_hold_and_a_proposal_passed_over() {
+    fn a_policy_and_a_proposal_passed_over() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let bolt = id(0xb1);
@@ -769,18 +764,18 @@ mod tests {
             support::made(&host, &waits, &[made_bolt(&id(0xb2), "the-next-bolt")], &[]).await;
             let never = support::proposal_made(&id(0xa3), &[made_bolt(&id(0xb3), "another")], &[]);
             support::commit(&kit, "v1.ProposalMade", never).await;
-            let hold = |by: &str| json!({"bolt": bolt, "by": by, "at": AT});
-            support::write(&host, "v1.BoltHeld", hold("m1")).await;
-            support::commit_on(&kit, OTHER, "v1.BoltHeld", hold("m2")).await;
+            let policy = |by: &str| json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
+            support::write(&host, "v1.BoltPolicySet", policy("m1")).await;
+            support::commit_on(&kit, OTHER, "v1.BoltPolicySet", policy("m2")).await;
 
             let answer = plan(&mut host).await.unwrap();
             let over = answer.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
-            assert_eq!(over[0]["event"], "v1.BoltHeld");
+            assert_eq!(over[0]["event"], "v1.BoltPolicySet");
             assert_eq!(over[0]["number"], 6);
             assert!(
                 answer.text.ends_with(&format!(
-                    "\npassed over\n  6   v1.BoltHeld   bolt the-bolt   by member m2   on host {OTHER}\n      bolt-held: bolt {bolt} (the-bolt) is held\n"
+                    "\npassed over\n  6   v1.BoltPolicySet   bolt the-bolt   by member m2   on host {OTHER}\n      bolt-manual: bolt {bolt} (the-bolt) is manual, and a manual bolt keeps its policy\n"
                 )),
                 "{}",
                 answer.text
@@ -838,7 +833,7 @@ mod tests {
             .await;
             support::write(
                 &host,
-                "v2.BoltPolicySet",
+                "v1.BoltPolicySet",
                 json!({"bolt": a, "policy": "manual", "by": "member-7f3a", "at": AT}),
             )
             .await;
@@ -846,7 +841,7 @@ mod tests {
             for (approver, at) in ["member-7f3a", "member-91c2"].into_iter().zip(times) {
                 support::write(
                     &host,
-                    "v2.BoltApproved",
+                    "v1.BoltApproved",
                     json!({
                         "bolt": a,
                         "artifact": head,
@@ -909,7 +904,7 @@ mod tests {
             )
             .await;
             let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
-            support::write(&host, "v4.BoltOwned", owned).await;
+            support::write(&host, "v1.BoltOwnerSet", owned).await;
 
             let printed = printed(&plan(&mut host).await, true);
             assert_eq!(printed.exit, 0, "{printed:?}");
@@ -945,7 +940,7 @@ mod tests {
             )
             .await;
             let owned = bolt_owned(&a, "bolt-a", None, "drive", None);
-            support::write(&host, "v4.BoltOwned", owned).await;
+            support::write(&host, "v1.BoltOwnerSet", owned).await;
 
             let answer = plan(&mut host).await.unwrap();
             assert_eq!(
@@ -973,7 +968,7 @@ mod tests {
 
     /// `rollway plan`, then `rollway --json plan`, where an open bolt's
     /// owner, a member from `intent`, left the account, so that a
-    /// `v5.BoltUnowned` left it with no owner: the text gives the bolt no
+    /// `v1.BoltOwnerRemoved` left it with no owner: the text gives the bolt no
     /// owner, as its owner left the account, and the JSON gives its owner's
     /// `member` null and `from` `left`.
     #[test]
@@ -989,7 +984,7 @@ mod tests {
             )
             .await;
             let owned = bolt_owned(&bolt, "the-bolt", Some(ADA), "intent", Some(INTENT));
-            support::write(&host, "v4.BoltOwned", owned).await;
+            support::write(&host, "v1.BoltOwnerSet", owned).await;
             let unowned = json!({
                 "bolt": bolt,
                 "repository": ROLLWAY,
@@ -999,7 +994,7 @@ mod tests {
                 "units": [{"unit": id(0xc1), "name": "first"}],
                 "at": support::AT,
             });
-            support::write(&host, "v5.BoltUnowned", unowned).await;
+            support::write(&host, "v1.BoltOwnerRemoved", unowned).await;
 
             let answer = plan(&mut host).await.unwrap();
             assert!(
@@ -1101,7 +1096,7 @@ mod tests {
 
     /// A started unit, then its bolt's merge that is to come: of a manual
     /// bolt only once an approval of it verifies. An open bolt whose merge
-    /// is not due gives no line, and neither does a held one.
+    /// is not due gives no line.
     #[test]
     fn nothing_runs_the_plan_that_has_begun() {
         let one = || (nothing("1 unit waits"), idle([0, 1, 0]));
@@ -1115,7 +1110,7 @@ mod tests {
                 let units = [unit(&only, Some(&bolt), "first", &[])];
                 support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
                 let started = json!({
-                    "unit": only, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+                    "unit": only, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
                 });
                 support::write(&host, "v1.UnitStarted", started).await;
                 assert_eq!(first(&mut host).await, one());
@@ -1123,18 +1118,15 @@ mod tests {
                 if is_manual {
                     let by = "member-7f3a";
                     let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": AT});
-                    support::write(&host, "v2.BoltPolicySet", policy).await;
+                    support::write(&host, "v1.BoltPolicySet", policy).await;
                 }
                 let head = "a".repeat(40);
                 let merged = json!({
-                    "unit": only, "branch": "bolt/the-bolt", "revision": head, "at": AT,
+                    "unit": only, "branch": "bolt/the-bolt", "revision": head, "at": AT, "seq": 21,
                 });
                 support::write(&host, "v1.UnitMerged", merged).await;
                 if !is_manual {
                     assert_eq!(first(&mut host).await, merge());
-                    let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
-                    support::write(&host, "v1.BoltHeld", hold).await;
-                    assert_eq!(first(&mut host).await, none());
                     return;
                 }
                 assert_eq!(first(&mut host).await, none());
@@ -1142,33 +1134,28 @@ mod tests {
                     "bolt": bolt, "artifact": head, "approver": "member-91c2", "at": AT,
                 });
                 // The key is another member's.
-                let another = support::signed_by(&support::a_key(), yes.clone());
-                support::commit(&kit, "v2.BoltApproved", another).await;
+                let another = support::approval_of(&host, yes.clone(), &support::a_key()).await;
+                support::commit(&kit, "v1.BoltApproved", another).await;
                 assert_eq!(first(&mut host).await, none());
                 yes["approver"] = json!("mbr-ada");
-                let yes = support::signed_by(&support::a_key(), yes);
-                support::write(&host, "v2.BoltApproved", yes).await;
+                let yes = support::approval_of(&host, yes, &support::a_key()).await;
+                support::write(&host, "v1.BoltApproved", yes).await;
                 assert_eq!(first(&mut host).await, merge());
             });
         }
     }
 
-    /// A unit whose approval does not count and one of a held bolt: a run
-    /// would start neither, so the plan gives no line.
+    /// A unit whose approval does not count: a run would not start it, so the
+    /// plan gives no line.
     #[test]
     fn nothing_runs_the_plan_that_a_run_would_not_start() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
-            let bolt = id(0xb1);
-            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
-            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-            let hold = json!({"bolt": bolt, "by": "member-7f3a", "at": AT});
-            support::write(&host, "v1.BoltHeld", hold).await;
             let forged = id(0xa2);
             support::made(&host, &forged, &[], &[no_bolt(&id(0xc2), "tidy")]).await;
             let mut yes = support::yes_of(&host, &forged, &support::a_key()).await;
             yes["notes"] = json!("Another's.");
-            support::commit(&kit, "v5.ProposalAnswered", yes).await;
+            support::commit(&kit, "v1.ProposalAnswered", yes).await;
             let none = (String::new(), idle([0, 0, 0]));
             assert_eq!(first(&mut host).await, none);
         });
@@ -1185,11 +1172,11 @@ mod tests {
             let units = [unit(&first, Some(&bolt), "first", &[])];
             support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
             let started = json!({
-                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT,
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
             });
             support::write(&host, "v1.UnitStarted", started).await;
             let merged = json!({
-                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT,
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
             });
             support::write(&host, "v1.UnitMerged", merged).await;
             flume::submit(&world, "/clones/rollway".as_ref(), "bolt--the-bolt").unwrap();
@@ -1222,7 +1209,7 @@ mod tests {
             support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
             for (unit, branch) in [(&first, "bolt/the-bolt"), (&tidy, "main")] {
                 let started = json!({
-                    "unit": unit, "place": support::PLACE, "branch": branch, "at": AT,
+                    "unit": unit, "place": support::PLACE, "branch": branch, "at": AT, "seq": 20,
                 });
                 support::write(&host, "v1.UnitStarted", started).await;
             }
@@ -1269,7 +1256,7 @@ mod tests {
             support::approved(&host, id(0xa1), &[], &units).await;
             for unit in [id(0xc1), id(0xc2)] {
                 let started = json!({
-                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT,
+                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
                 });
                 support::write(&host, "v1.UnitStarted", started).await;
             }

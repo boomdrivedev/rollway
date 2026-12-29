@@ -76,8 +76,12 @@ pub enum OwnerSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Elaboration {
     pub elaboration: String,
-    /// The intent, by its version, as Boom cites it.
-    pub intent: String,
+    /// What it is about, in one line of 1 to 80 characters.
+    pub subject: String,
+    /// The intents that it covers, one or more, each by its version, as Boom
+    /// cites it
+    /// (an-elaboration-covers-one-or-more-intents-and-curation-gathers-them).
+    pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
     pub state: ElaborationState,
@@ -102,8 +106,8 @@ pub struct Plan {
     pub lines: BTreeMap<String, Vec<String>>,
 }
 
-/// A bolt of one repository: open or closed, and held or not while it is
-/// open, with its promotion policy and each approval of one of its heads.
+/// A bolt of one repository: open, closed or dropped, with its promotion
+/// policy and each approval of one of its heads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bolt {
     pub bolt: String,
@@ -111,7 +115,6 @@ pub struct Bolt {
     pub name: String,
     pub goal: String,
     pub state: BoltState,
-    pub held: bool,
     /// Its promotion policy, or none where no act set one, so that it
     /// takes its branch's
     /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
@@ -162,7 +165,7 @@ pub enum BoltState {
     Dropped,
 }
 
-/// A unit of the plan: version 1's `unit`, with where it stands.
+/// A unit of the plan: the store's `unit`, with where it stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     pub id: String,
@@ -192,7 +195,7 @@ pub enum UnitState {
     Dropped,
 }
 
-/// A unit as an act gives it, new to the plan: version 1's `unit`.
+/// A unit as an act gives it, new to the plan: the store's `unit`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewUnit {
     pub id: String,
@@ -266,9 +269,11 @@ impl Elaboration {
         self.state == ElaborationState::Waiting
     }
 
-    /// The name of its intent, without the version.
-    pub fn intent_name(&self) -> &str {
-        intent_name(&self.intent)
+    /// Whether it covers the intent named as `intent` names it, at any
+    /// version.
+    pub fn covers(&self, intent: &str) -> bool {
+        let name = intent_name(intent);
+        self.intents.iter().any(|each| intent_name(each) == name)
     }
 }
 
@@ -389,13 +394,12 @@ impl Standing {
             .find(|elaboration| elaboration.elaboration == id)
     }
 
-    /// The next elaboration that waits for the intent named as `intent`
-    /// names it, at any version.
+    /// The next elaboration that waits and covers the intent named as
+    /// `intent` names it, at any version.
     pub fn elaboration_waiting(&self, intent: &str) -> Option<&Elaboration> {
-        let name = intent_name(intent);
         self.elaborations
             .iter()
-            .find(|elaboration| elaboration.waits() && elaboration.intent_name() == name)
+            .find(|elaboration| elaboration.waits() && elaboration.covers(intent))
     }
 
     /// Puts each list in the order of its ids, and drops each line that

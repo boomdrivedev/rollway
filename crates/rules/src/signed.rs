@@ -1,12 +1,12 @@
-//! The form of a signed act on a proposal or on the plan's work,
-//! `rollway-act/1`: the bytes that
-//! a member signs, the hash of a proposal and of a part, the making of an
-//! act and its check. The command line and the cloud call this one maker and
+//! The one form of a signed act in Rollway's store, `rollway-act/1`: the bytes
+//! that a member signs, the hash of a proposal, of a part and of a next
+//! elaboration, the making of an act and its check. The command line and the cloud call this one maker and
 //! this one check, so no two tools write or read the form apart
 //! (a-rule-two-tools-apply-has-one-owner).
 //!
-//! An act names the drive, the proposal and the part, or the work that it
-//! removes, by their hashes, how
+//! An act names the drive, what it is about by its hash (the proposal and
+//! the part, the work, the bolt or the elaboration, and an approval its head
+//! by the commit), how
 //! far its maker had read the store, and the member's signed act before it,
 //! and the member signs every field but `signature`. [`crate::counted`]
 //! checks the signature and whose key made it. The store's hash tree is its
@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::act::{Act, Answer, AnswerPart, Work};
-use crate::plan::Standing;
+use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, Work};
+use crate::judge::elaboration_words;
+use crate::plan::{Elaboration, Standing};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
@@ -151,19 +152,62 @@ pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
     })))
 }
 
+/// The hash of the next elaboration `elaboration` of `standing`, in the form
+/// `rollway-elaboration/1`: its subject, its intents in its event's order,
+/// and its kind as its event names it, with no version. It says what a member
+/// read, and [`crate::starts`] what their yes starts. None where no
+/// elaboration `elaboration` is proposed.
+pub fn elaboration_hash(standing: &Standing, elaboration: &str) -> Option<String> {
+    standing.elaboration(elaboration).map(hash_of_elaboration)
+}
+
+fn hash_of_elaboration(elaboration: &Elaboration) -> String {
+    sha256(&canonical(&json!({
+        "format": "rollway-elaboration/1",
+        "elaboration": elaboration.elaboration,
+        "subject": elaboration.subject,
+        "intents": elaboration.intents,
+        "kind": elaboration.kind,
+    })))
+}
+
+/// That an answer to `elaboration`, which names it by the hash `named`, read
+/// it as it stands.
+pub(crate) fn elaboration_unchanged(elaboration: &Elaboration, named: &str) -> Result<(), Refusal> {
+    let held = hash_of_elaboration(elaboration);
+    if held == named {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::ElaborationChangedSince,
+        format!(
+            "{} is not as the maker of this answer read it: the answer names it by the hash {named}, and its hash is {held}; read it again",
+            elaboration_words(elaboration)
+        ),
+    ))
+}
+
+/// That `answer` names what it starts where it is a yes, and nothing where it
+/// starts nothing.
+fn names_its_start(answer: &AnswerElaboration) -> Result<(), String> {
+    match (answer.answer, &answer.starts) {
+        (Answer::Approved, None) => Err("it is a yes that does not name what it starts".to_owned()),
+        (Answer::SentBack | Answer::Dropped, Some(_)) => {
+            Err("it starts nothing, and it names a start".to_owned())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// That an act on `proposal`, a waiting proposal of `standing`, which names
-/// it by `named`, read it as its last change leaves it: `read` is the last
-/// change that the act says its maker read, where it says one. An act of an
-/// old store names no hash, and is held to none.
+/// it by the hash `named`, read it as its last change leaves it: `read` is the
+/// last change that the act says its maker read, where it says one.
 pub(crate) fn unchanged(
     standing: &Standing,
     proposal: &Proposal,
-    named: Option<&str>,
+    named: &str,
     read: Option<u64>,
 ) -> Result<(), Refusal> {
-    let Some(named) = named else {
-        return Ok(());
-    };
     let last = proposal.last_change();
     let held = proposal_hash(standing, &proposal.proposal).unwrap_or_default();
     if held == named && read.is_none_or(|read| read == last) {
@@ -179,41 +223,40 @@ pub(crate) fn unchanged(
 }
 
 /// Whether `answer` counts whatever changed since its maker read the
-/// proposal: a send back that names its part by its hash, which is held to
-/// neither of its hashes. A change to a proposal and a parts set can need no
-/// signature, so neither must stop the member who takes a yes back.
+/// proposal: a send back, which is held to neither of its hashes. A change to
+/// a proposal and a parts set can need no signature, so neither must stop the
+/// member who takes a yes back.
 pub(crate) fn counts_always(answer: &AnswerPart) -> bool {
-    answer.answer == Answer::SentBack && answer.part_hash.is_some()
+    answer.answer == Answer::SentBack
 }
 
 /// That the maker of `answer`, a yes or a drop of a part of `proposal`, had
-/// read its newest parts set, send back and drop. An act of an old store does
-/// not say how far its maker had read, and is held to none.
+/// read its newest parts set, send back and drop.
 pub(crate) fn has_read_each_no(proposal: &Proposal, answer: &AnswerPart) -> Result<(), Refusal> {
     let must = proposal.must_read;
-    match answer.read_up_to {
-        Some(read) if read.number < must && !counts_always(answer) => Err(Refusal::new(
-            Rule::ProposalChangedSince,
-            format!(
-                "proposal {} is not as the maker of this answer read it: they had read the store up to event {}, and event {must} then set its parts, sent a part back or dropped one; read it again",
-                proposal.proposal, read.number
-            ),
-        )),
-        _ => Ok(()),
+    let read = answer.read_up_to.number;
+    if read >= must || counts_always(answer) {
+        return Ok(());
     }
+    Err(Refusal::new(
+        Rule::ProposalChangedSince,
+        format!(
+            "proposal {} is not as the maker of this answer read it: they had read the store up to event {read}, and event {must} then set its parts, sent a part back or dropped one; read it again",
+            proposal.proposal
+        ),
+    ))
 }
 
 /// That an answer to the part of `owner` of `proposal`, which names the part
-/// by `named`, read the part as it stands.
+/// by the hash `named`, read the part as it stands.
 pub(crate) fn part_unchanged(
     standing: &Standing,
     proposal: &str,
     owner: Option<&str>,
-    named: Option<&str>,
+    named: &str,
 ) -> Result<(), Refusal> {
-    let held = part_hash(standing, proposal, owner);
-    match (named, held) {
-        (Some(named), Some(held)) if named != held => Err(Refusal::new(
+    match part_hash(standing, proposal, owner) {
+        Some(held) if named != held => Err(Refusal::new(
             Rule::ProposalChangedSince,
             format!(
                 "the part of {} of proposal {proposal} is not as the maker of this answer read it: the answer names it by the hash {named}, and its hash is {held}; read it again",
@@ -229,7 +272,9 @@ pub(crate) fn part_unchanged(
 /// the store whose standing is `standing`: `signature` is null, for the
 /// member's key to sign over the others, or to stay for an agent's change.
 /// It is refused where `own` names no proposal of `standing`, no part of
-/// it, or no work of its plan. Of `WorkRemoved` it gives `dependents` too.
+/// it, no next elaboration, or no work or bolt of its plan. Of `WorkRemoved`
+/// it gives `dependents` too. The caller gives `starts` of an answer to an
+/// elaboration, and nothing here holds a bolt's approval to its head.
 pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result<Value, String> {
     let mut args = own;
     if act == "WorkRemoved" {
@@ -239,6 +284,27 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
         let hash = hash.ok_or_else(|| format!("the plan holds no work {:?}", work.id))?;
         args["dependents"] = json!(standing.dependents(&work));
         args["work_hash"] = json!(hash);
+        return Ok(formed(args, act, maker));
+    }
+    let bolt = match act {
+        "BoltMoved" => Some(&args["bolt"]),
+        "UnitAdded" => Some(&args["unit"]["bolt"]),
+        _ => None,
+    };
+    if let Some(bolt) = bolt {
+        let hash = bolt.as_str().and_then(|bolt| standing.bolt_hash(bolt));
+        args["bolt_hash"] =
+            json!(hash.ok_or_else(|| format!("the plan holds no bolt {}", bolt.clone()))?);
+        return Ok(formed(args, act, maker));
+    }
+    if act == "ElaborationAnswered" {
+        let elaboration = args["elaboration"].as_str().unwrap_or_default();
+        let hash = elaboration_hash(standing, elaboration);
+        args["elaboration_hash"] =
+            json!(hash.ok_or_else(|| format!("no elaboration {elaboration:?} is proposed"))?);
+        return Ok(formed(args, act, maker));
+    }
+    if act == "BoltApproved" {
         return Ok(formed(args, act, maker));
     }
     let proposal = args["proposal"].as_str().unwrap_or_default().to_owned();
@@ -270,7 +336,8 @@ fn formed(mut args: Value, act: &str, maker: &Maker) -> Value {
 /// Checks the act of the event `name` with the arguments `args` against
 /// `standing`, which the events before it leave, and `log`: its form and its
 /// name, its drive, the proposal and the part by their hashes, but for a
-/// part's send back, which is held to neither, or the work by its hash, how
+/// part's send back, which is held to neither, or the work, the bolt or the
+/// elaboration by its hash, what a yes to an elaboration starts, how
 /// far its maker had read, and the member's act before it. It says the first that
 /// does not hold. The signature over [`signed_bytes`] is checked by
 /// [`crate::counted`].
@@ -310,6 +377,19 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
         Ok(Act::Remove(remove)) => {
             tries::unchanged(standing, &remove).map_err(|refusal| refusal.words)
         }
+        Ok(Act::MoveBolt(moved)) => bolt_as_read(standing, Some(&moved.bolt), &moved.bolt_hash),
+        Ok(Act::AddUnit(add)) => bolt_as_read(standing, add.unit.bolt.as_deref(), &add.bolt_hash),
+        Ok(Act::AnswerElaboration(answer)) => match standing.elaboration(&answer.elaboration) {
+            None => Err(format!(
+                "no elaboration {} is proposed before it",
+                answer.elaboration
+            )),
+            Some(on) => elaboration_unchanged(on, &answer.elaboration_hash)
+                .map_err(|refusal| refusal.words)
+                .and_then(|()| names_its_start(&answer)),
+        },
+        // Its head is a commit's id, which is its hash.
+        Ok(Act::Approve(_)) => Ok(()),
         Ok(_) => Err(format!("{name} is no act that a member signs in this form")),
         Err(unreadable) => Err(unreadable.to_string()),
     };
@@ -335,23 +415,35 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
     )
 }
 
+/// That an act on the bolt `bolt`, which it names by the hash `named`, read it
+/// as it stands.
+fn bolt_as_read(standing: &Standing, bolt: Option<&str>, named: &str) -> Result<(), String> {
+    let Some(bolt) = bolt else {
+        return Err("it names no bolt".to_owned());
+    };
+    let Some(held) = standing.plan.bolt(bolt) else {
+        return Err(format!("the plan holds no bolt {bolt} before it"));
+    };
+    tries::bolt_unchanged(held, named).map_err(|refusal| refusal.words)
+}
+
 /// That an act on `proposal` read it as it stands: the whole of it where
 /// `whole` gives the hash that the act names it by, with the changes that its
 /// maker had read, and its part `part`, an owner and the part's hash.
 fn as_read(
     standing: &Standing,
     proposal: &str,
-    whole: Option<(Option<String>, Option<u64>)>,
-    part: Option<(Option<String>, Option<String>)>,
+    whole: Option<(String, Option<u64>)>,
+    part: Option<(Option<String>, String)>,
 ) -> Result<(), String> {
     let Some(on) = standing.proposal(proposal) else {
         return Err(format!("no proposal {proposal} is made before it"));
     };
     if let Some((named, read)) = whole {
-        unchanged(standing, on, named.as_deref(), read).map_err(|refusal| refusal.words)?;
+        unchanged(standing, on, &named, read).map_err(|refusal| refusal.words)?;
     }
     if let Some((owner, named)) = part {
-        part_unchanged(standing, proposal, owner.as_deref(), named.as_deref())
+        part_unchanged(standing, proposal, owner.as_deref(), &named)
             .map_err(|refusal| refusal.words)?;
     }
     Ok(())

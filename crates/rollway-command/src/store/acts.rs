@@ -14,18 +14,17 @@ use serde_json::Value;
 use weir_tree::{leaf, RightEdge};
 
 use super::tables::PartAnswerColumns;
-use crate::events::{self, v1, v5};
+use crate::events::{self, v1};
 use crate::ledger::Ledger;
 use crate::sign::PublicKey;
 
-/// The names of a whole proposal's answer, by their generated types. A test
-/// holds them to the names that the rules read as one
+/// The name of a whole proposal's answer, by its generated type. A test
+/// holds it to the names that the rules read as one
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const WHOLE_ANSWERS: [&str; 2] =
-    [v1::ProposalAnswered::NAME, v5::ProposalAnswered::NAME];
+pub(crate) const WHOLE_ANSWER: &str = v1::ProposalAnswered::NAME;
 
-/// The names of a part's answer, held as [`WHOLE_ANSWERS`] is.
-pub(crate) const PART_ANSWERS: [&str; 2] = [v5::PartAnswered::NAME, v5::ProposalPartAnswered::NAME];
+/// The name of a part's answer, held as [`WHOLE_ANSWER`] is.
+pub(crate) const PART_ANSWER: &str = v1::ProposalPartAnswered::NAME;
 
 /// An answer that the store took.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,8 +119,7 @@ impl Acts {
             self.heads
                 .insert(event.number, self.edge.root().to_string());
         }
-        let is_answer =
-            WHOLE_ANSWERS.contains(&&*event.name) || PART_ANSWERS.contains(&&*event.name);
+        let is_answer = event.name == WHOLE_ANSWER || event.name == PART_ANSWER;
         if let Some(not_judged) = answered.filter(|_| is_answer) {
             let (key, member) =
                 checked.map_or((None, None), |checked| (checked.key, checked.member));
@@ -281,7 +279,7 @@ impl Acts {
 
 impl Signed {
     pub fn is_of_a_part(&self) -> bool {
-        PART_ANSWERS.contains(&&*self.name)
+        self.name == PART_ANSWER
     }
 }
 
@@ -337,7 +335,7 @@ mod tests {
     }
 
     fn counts(acts: &mut Acts, yes: &Value) -> Result<(), Uncounted> {
-        acts.check("v5.ProposalAnswered", yes).unwrap().counts
+        acts.check("v1.ProposalAnswered", yes).unwrap().counts
     }
 
     /// An event that is no act and one of a later version stand between a
@@ -346,10 +344,10 @@ mod tests {
     #[test]
     fn a_yes_after_an_event_that_rollway_does_not_read() {
         let key = SoftKey::new(Made::Ed25519Sk, 1);
-        for (name, read) in [("v5.WorkAttemptStarted", 3), ("v9.Unknown", 1)] {
+        for (name, read) in [("v1.WorkAttemptStarted", 3), ("v1.Unknown", 1)] {
             let (mut log, _) = proposed();
             log.push(event(2, name, json!({"any": "thing"})));
-            log.push(event(3, "v5.BoltMergeRequested", json!({"bolt": id(1)})));
+            log.push(event(3, "v1.BoltMergeRequested", json!({"bolt": id(1)})));
             let mut acts = acts(&log);
             assert_eq!(acts.read_up_to().number, read, "{name}");
             let yes = approved(&acts, &key, &id(0xa1));
@@ -371,7 +369,7 @@ mod tests {
             let mut other = yes.clone();
             other[field] = json!("another");
             // A field that no longer reads leaves no act to count.
-            let checked = acts.check("v5.ProposalAnswered", &other);
+            let checked = acts.check("v1.ProposalAnswered", &other);
             assert!(
                 checked.is_none_or(|checked| checked.counts.is_err()),
                 "{field}"
@@ -388,14 +386,14 @@ mod tests {
         let key = SoftKey::new(Made::Ed25519Sk, 1);
         let mut other = approved(&before, &key, &id(0xa1));
         other["notes"] = json!("Another's.");
-        log.push(event(2, "v5.ProposalAnswered", other));
+        log.push(event(2, "v1.ProposalAnswered", other));
         let passed = acts(&log);
         assert!(passed.standing.proposals[0].waits());
         assert_eq!(passed.standing.plan.units, []);
         assert_eq!(passed.answers(&id(0xa1)), Vec::<&Signed>::new());
 
         let yes = approved(&passed, &key, &id(0xa1));
-        log.push(event(3, "v5.ProposalAnswered", yes));
+        log.push(event(3, "v1.ProposalAnswered", yes));
         let taken = acts(&log);
         assert_eq!(taken.standing.plan.units.len(), 1);
         assert_eq!(taken.answers(&id(0xa1)).len(), 1);
@@ -413,7 +411,7 @@ mod tests {
 
         // The store holds the yes twice, and the second is the member's last
         // act.
-        log.push(event(2, "v5.ProposalAnswered", yes.clone()));
+        log.push(event(2, "v1.ProposalAnswered", yes.clone()));
         let mut after = acts(&log);
         assert!(counts(&mut after, &yes).is_err());
         assert_eq!(

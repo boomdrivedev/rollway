@@ -7,8 +7,7 @@
           "repository": "example/garden",
           "name": "the-garden-has-a-guide",
           "goal": "The garden has a guide.",
-          "state": "open",
-          "held": false
+          "state": "open"
         }
       ],
       "units": [

@@ -291,7 +291,7 @@ mod tests {
             .await;
             support::write(
                 &host,
-                "v2.BoltPolicySet",
+                "v1.BoltPolicySet",
                 json!({"bolt": open, "policy": "auto", "by": PLACE, "at": AT}),
             )
             .await;
@@ -414,7 +414,7 @@ mod tests {
             assert!(before.text.contains("was: "), "{}", before.text);
 
             let yes = support::yes_of(&host, &id(0xa2), &support::a_key()).await;
-            support::write(&host, "v5.ProposalAnswered", yes).await;
+            support::write(&host, "v1.ProposalAnswered", yes).await;
             let after = show(&mut host, Some(&id(0xa2)), false).await.unwrap();
             assert_eq!(after.json["state"], "approved");
             for changes in ["bolt_changes", "unit_changes"] {
@@ -482,7 +482,7 @@ mod tests {
             let first = [unit(&id(0xc1), Some(&bolt), "first", &[])];
             support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &first).await;
             let policy = json!({"bolt": bolt, "policy": "manual", "by": PLACE, "at": AT});
-            support::write(&host, "v2.BoltPolicySet", policy).await;
+            support::write(&host, "v1.BoltPolicySet", policy).await;
             let second = [unit(&id(0xc2), Some(&bolt), "second", &[])];
             support::made(&host, &id(0xa2), &[], &second).await;
             for full in [false, true] {
@@ -621,7 +621,7 @@ mod tests {
                 "intent": null,
                 "at": AT,
             });
-            support::write(&host, "v4.BoltOwned", owned).await;
+            support::write(&host, "v1.BoltOwnerSet", owned).await;
 
             let sheet = show(&mut host, Some(&waiting), true).await.unwrap();
             let rollway = format!(
@@ -751,14 +751,14 @@ mod tests {
                 "signature": signature,
                 "at": AT,
             });
-            support::commit(&kit, "v5.PartAnswered", dropped).await;
+            support::commit(&kit, "v1.ProposalPartAnswered", dropped).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             let fingerprint = sign::fingerprint(&member.public_key());
             assert_eq!(sheet.json["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
             let over = sheet.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
-            assert_eq!(over[0]["event"], "v5.PartAnswered");
+            assert_eq!(over[0]["event"], "v1.ProposalPartAnswered");
             assert_eq!(over[0]["key"], json!(fingerprint));
             assert_eq!(over[0]["rule"], "act-not-counted");
             let words = over[0]["words"].as_str().unwrap();
@@ -1068,8 +1068,8 @@ mod tests {
                 ],
             )
             .await;
-            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
-            support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
+            support::write(&host, "v1.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v1.ProposalPartAnswered", ada_yes(&made, 0)).await;
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert!(
                 sheet.text.contains(&format!(
@@ -1167,7 +1167,7 @@ mod tests {
                 "owner": null, "intents": [INTENT], "bolts": [bolt], "units": [id(0xc1)],
             });
             let parts = json!({"proposal": made, "change": 0, "parts": [part], "at": AT});
-            support::write(&host, "v5.ProposalPartsSet", parts).await;
+            support::write(&host, "v1.ProposalPartsSet", parts).await;
 
             let member = crate::ledger::given::member_of(1);
             host.run = Box::new(with_log(accepts(&[(INTENT, 1)])));
@@ -1203,7 +1203,7 @@ mod tests {
                 unit(&id(0xc2), Some(&bolt), "second", &[]),
             ];
             support::made(&host, &made, &[made_bolt(&bolt, "the-bolt")], &units).await;
-            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v1.ProposalPartsSet", two_parts(&made, &bolt)).await;
             host.run = Box::new(with_log(accepts(&[(INTENT, 1), (OTHER_INTENT, 2)])));
             let sheet = show(&mut host, Some(&made), false).await.unwrap();
             assert_eq!(sheet.json["owner"], Value::Null);
@@ -1236,23 +1236,23 @@ mod tests {
                 ],
             )
             .await;
-            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v1.ProposalPartsSet", two_parts(&made, &bolt)).await;
             let mut yes = ada_yes(&made, 0);
             yes["units"] = json!([]);
-            support::commit_on(&kit, OTHER, "v5.PartAnswered", yes).await;
+            support::commit_on(&kit, OTHER, "v1.ProposalPartAnswered", yes).await;
 
             let sheet = show(&mut host, Some(&made), true).await.unwrap();
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"], Value::Null);
             let over = sheet.json["passed_over"].as_array().unwrap();
             assert_eq!(over.len(), 1, "{over:?}");
-            assert_eq!(over[0]["event"], "v5.PartAnswered");
+            assert_eq!(over[0]["event"], "v1.ProposalPartAnswered");
             assert_eq!(over[0]["proposal"], json!(made));
             assert_eq!(over[0]["rule"], "answer-units-differ");
             assert_eq!(over[0]["client"], OTHER);
             assert!(
                 sheet.text.contains(&format!(
-                    "\npassed over\n  3   v5.PartAnswered   proposal {made}   by a signature that names no key   on host {OTHER}\n      answer-units-differ: "
+                    "\npassed over\n  3   v1.ProposalPartAnswered   proposal {made}   by a signature that names no key   on host {OTHER}\n      answer-units-differ: "
                 )),
                 "{}",
                 sheet.text
@@ -1279,8 +1279,8 @@ mod tests {
                 ],
             )
             .await;
-            support::write(&host, "v5.ProposalPartsSet", two_parts(&made, &bolt)).await;
-            support::write(&host, "v5.PartAnswered", ada_yes(&made, 0)).await;
+            support::write(&host, "v1.ProposalPartsSet", two_parts(&made, &bolt)).await;
+            support::write(&host, "v1.ProposalPartAnswered", ada_yes(&made, 0)).await;
             let points = json!({
                 "proposal": made,
                 "number": 1,

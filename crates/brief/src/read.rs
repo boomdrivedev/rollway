@@ -54,7 +54,7 @@ pub struct Repository {
     pub boom_point: Option<u64>,
 }
 
-/// Why a repository is due, in the form of version 1's `reason`.
+/// Why a repository is due, in the form of the store's `reason`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reason {
@@ -85,13 +85,15 @@ pub struct ClaimIntent {
     pub owner: Option<String>,
 }
 
-/// An intent whose next elaboration is due, with its state and the kind
-/// that runs it.
+/// An intent whose next elaboration is due, with its state, the kind that
+/// runs it and the elaboration's subject.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DueIntent {
     pub intent: String,
     pub state: IntentState,
     pub kind: String,
+    /// What the next elaboration is about, in one line of 1 to 80 characters.
+    pub subject: String,
 }
 
 /// Where an intent stands in Boom.
@@ -152,6 +154,7 @@ pub(crate) struct GivenDueIntent {
     intent: String,
     state: String,
     kind: String,
+    subject: String,
 }
 
 /// Reads a field that may be null but must be there.
@@ -165,7 +168,7 @@ fn there<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D:
     Value::deserialize(deserializer).map(Some)
 }
 
-/// The words of each reason that version 1's `reason` gives.
+/// The words of each reason that the store's `reason` gives.
 const WHYS: [&str; 5] = [
     "not-holding",
     "asked",
@@ -296,12 +299,12 @@ pub(crate) fn repository(at: usize, given: GivenRepository) -> Result<Repository
     })
 }
 
-/// The greatest number of an entry that version 3's `boom_point` takes, the
+/// The greatest number of an entry that the store's `boom_point` takes, the
 /// greatest whole number that a JavaScript host holds exactly.
 const LAST_POINT: u64 = 9_007_199_254_740_991;
 
 /// The number of an entry of Boom's store that `given`, the field `field`,
-/// gives: version 3's `boom_point`.
+/// gives: the store's `boom_point`.
 fn boom_point(field: &str, given: &Value) -> Result<u64, String> {
     let point = given.as_u64().filter(|point| *point <= LAST_POINT);
     point.ok_or_else(|| {
@@ -363,10 +366,12 @@ pub(crate) fn due_intents(given: Vec<GivenDueIntent>) -> Result<Vec<DueIntent>, 
         is_record(&format!("{field}.intent"), &intent.intent, "an intent")?;
         let state = state(&format!("{field}.state"), &intent.state)?;
         is_kind(&format!("{field}.kind"), &intent.kind)?;
+        is_subject(&format!("{field}.subject"), &intent.subject)?;
         intents.push(DueIntent {
             intent: intent.intent,
             state,
             kind: intent.kind,
+            subject: intent.subject,
         });
     }
     Ok(intents)
@@ -377,7 +382,7 @@ fn is_id(text: &str) -> bool {
     text.len() == 32 && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
-/// The member that `given`, the field `field`, names: version 4's
+/// The member that `given`, the field `field`, names: the store's
 /// `owner`, a member's id of 1 to 200 characters, or null for none. A field
 /// that is not there is refused, so that a launcher says none in so many
 /// words. `who` says whom it names.
@@ -394,7 +399,7 @@ fn member(field: &str, given: Option<&Value>, who: &str) -> Result<Option<String
     }
 }
 
-/// That `kind`, the field `field`, is a kind: version 1's `kind`.
+/// That `kind`, the field `field`, is a kind: the store's `kind`.
 fn is_kind(field: &str, kind: &str) -> Result<(), String> {
     if kind.is_empty() || kind.chars().count() > 200 || kind.contains('@') {
         return Err(format!(
@@ -404,7 +409,20 @@ fn is_kind(field: &str, kind: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `repository` is a repository: version 1's `repository`,
+/// That `subject`, the field `field`, is a next elaboration's subject, as
+/// the store's `ElaborationProposed` bounds it: one line of 1 to 80
+/// characters.
+fn is_subject(field: &str, subject: &str) -> Result<(), String> {
+    let length = subject.chars().count();
+    if length == 0 || length > 80 || subject.contains(['\r', '\n']) {
+        return Err(format!(
+            "the brief's {field} {subject:?} is not a subject: one line of 1 to 80 characters"
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `repository` is a repository: the store's `repository`,
 /// `owner/name` on its forge.
 pub fn is_repository(repository: &str) -> bool {
     let part = |text: &str| {
@@ -420,7 +438,7 @@ pub fn is_repository(repository: &str) -> bool {
 }
 
 /// That `record`, the field `field`, is a record of Boom's by its version:
-/// version 1's `record`, its name in kebab case, `@` and 12 lowercase
+/// the store's `record`, its name in kebab case, `@` and 12 lowercase
 /// hexadecimal digits. `what` names what it cites.
 fn is_record(field: &str, record: &str, what: &str) -> Result<(), String> {
     let formed = record.len() <= 300
@@ -443,7 +461,7 @@ fn is_record(field: &str, record: &str, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// That `reason`, the field `field`, is in the form of version 1's
+/// That `reason`, the field `field`, is in the form of the store's
 /// `reason`.
 fn is_reason(field: &str, reason: &Reason) -> Result<(), String> {
     if !WHYS.contains(&reason.why.as_str()) {

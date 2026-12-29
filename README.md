@@ -180,9 +180,12 @@ Rollway's data folder, `$XDG_DATA_HOME/rollway`, else
 `~/.local/share/rollway`, or its state folder, `$XDG_STATE_HOME/rollway`,
 else `~/.local/state/rollway`, whichever holds it: a new store that syncs
 is made in the state folder, and any other in the data folder. It is
-opened through weir-resident with the events of versions 1 to 5 of
-its schema in `boomdrivedev/schemas`, at the commit that `devenv.yaml`
-pins.
+opened through weir-resident with the events of its schema in
+`boomdrivedev/schemas`, at the commit that `devenv.yaml` pins. Rollway
+reads one form of each event. Where a store holds an event in another
+form, each command is refused and says what to do: move the store's
+folder to another place and start over with an empty plan, or, where the
+cloud keeps the drive, make a new drive.
 It syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`

@@ -38,7 +38,7 @@ pub struct Given {
     /// Each planning run of the drive, in the order in which they started,
     /// whoever started them.
     pub runs: Vec<Run>,
-    /// Each repository of each `v3.RepositoriesPlanned` of the drive.
+    /// Each repository of each `v1.RepositoriesPlanned` of the drive.
     #[serde(default)]
     pub planned: Vec<PlannedTo>,
     /// Each elaboration that a rule of `rules` came from. Its rules are related

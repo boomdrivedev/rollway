@@ -30,7 +30,7 @@ use super::{
     Refused, FOLLOW, STATUS,
 };
 use crate::draft::is_id;
-use crate::events::{v5, Event};
+use crate::events::{v1, Event};
 use crate::ledger;
 use crate::sign::{self, PublicKey};
 use crate::store::drive_store::Reached;
@@ -165,7 +165,7 @@ pub async fn retry(
         "request_number": null,
         "at": moment((host.clock)()),
     });
-    judged(&standing, v5::WorkRetryRequested::NAME, &args)?;
+    judged(&standing, v1::WorkRetryRequested::NAME, &args)?;
     match session {
         Session::Place(Some(place)) if is_id(place) => args["place"] = json!(place),
         Session::Place(place) => {
@@ -177,8 +177,8 @@ pub async fn retry(
         Session::Person => args["member"] = json!(person(host).await?),
     }
     // Who asks decides too: a place tries no bolt again.
-    judged(&standing, v5::WorkRetryRequested::NAME, &args)?;
-    let event = Event::write(v5::WorkRetryRequested::NAME, args.clone())
+    judged(&standing, v1::WorkRetryRequested::NAME, &args)?;
+    let event = Event::write(v1::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
     let answer = Answer {
@@ -246,7 +246,7 @@ pub async fn drop(
     let act = made(standing, "WorkRemoved", own(&signed_at), &acts.maker(None));
     let after = judged(
         standing,
-        v5::WorkRemoved::NAME,
+        v1::WorkRemoved::NAME,
         &act.map_err(Refused::Words)?,
     )?;
 
@@ -275,7 +275,7 @@ pub async fn drop(
         )
     });
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.\n");
-    let removal = (v5::WorkRemoved::NAME, args);
+    let removal = (v1::WorkRemoved::NAME, args);
     let event = signing::signed(signer.as_ref(), &head, &[], removal, &words, "the drop")?;
     let whole = bolt.as_ref().filter(|_| work.kind == WorkType::Bolt);
     let (reached, taken) = match whole {
@@ -623,7 +623,7 @@ mod tests {
             .await;
             let answer = asked.unwrap().returned();
             assert_eq!(answer.json["member"], member_of(1));
-            assert_eq!(logged(&kit).await.pop().unwrap(), "v5.WorkRetryRequested");
+            assert_eq!(logged(&kit).await.pop().unwrap(), "v1.WorkRetryRequested");
         });
     }
 
@@ -665,7 +665,7 @@ mod tests {
     fn a_bolt_that_came_back() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, key) = three_units(&kit).await;
-            support::write(&host, "v5.WorkAttemptFinished", refused_bolt()).await;
+            support::write(&host, "v1.WorkAttemptFinished", refused_bolt()).await;
             let shown = status(&mut host).await.unwrap();
             for part in [
                 "came back bolt/the-bolt  its launch was refused: The policy names no checks.; try it again: rollway retry --bolt the-bolt --repository ",
@@ -699,9 +699,9 @@ mod tests {
     fn a_store_with_a_bolts_retries_from_any_time() {
         kit::run(Setup::default(), |kit| async move {
             let (host, _, _) = three_units(&kit).await;
-            let retried = "v5.WorkRetryRequested";
+            let retried = "v1.WorkRetryRequested";
             support::commit(&kit, retried, retried_bolt()).await;
-            support::commit(&kit, "v5.WorkAttemptFinished", refused_bolt()).await;
+            support::commit(&kit, "v1.WorkAttemptFinished", refused_bolt()).await;
             let (standing, _) = host.store.read().await.unwrap();
             assert!(standing.bolt_came_back(&id(0xb1)).is_some());
             for _ in 0..2 {
@@ -759,7 +759,7 @@ mod tests {
                 assert_eq!(answer.json["merge"]["taken_back"], true);
                 assert_eq!(state(&host).await, BoltState::Dropped);
                 let logged = logged(&kit).await;
-                assert!(logged.contains(&"v5.BoltMergeCancelRequested".to_owned()));
+                assert!(logged.contains(&"v1.BoltMergeCancelRequested".to_owned()));
                 run::run(&mut host, None).await.unwrap();
                 assert_eq!(world.calls("merge").len(), 2 + pending);
             });
@@ -845,7 +845,7 @@ mod tests {
                     "head": A,
                     "at": support::NOW,
                 });
-                support::write(&other, "v5.BoltMergeRequested", ask).await;
+                support::write(&other, "v1.BoltMergeRequested", ask).await;
             }
             let mut state = world.0.lock().unwrap();
             state.landed = (meanwhile == Meanwhile::Merges).then_some(B);
@@ -942,7 +942,7 @@ mod tests {
                 askpass: None,
             };
             let signer = crate::sign::Keys::signer(&keys, &settings).unwrap();
-            let removal = (v5::WorkRemoved::NAME, args);
+            let removal = (v1::WorkRemoved::NAME, args);
             let event = signing::signed(signer.as_ref(), &head, &[], removal, "", "the drop");
             let event = event.unwrap();
 
@@ -954,7 +954,7 @@ mod tests {
             assert!(!refusal.words.contains("merge"), "{}", refusal.words);
             assert_eq!(world.calls("merge").len(), 1, "the ask alone");
             let logged = logged(&kit).await;
-            assert!(!logged.contains(&"v5.BoltMergeCancelRequested".to_owned()));
+            assert!(!logged.contains(&"v1.BoltMergeCancelRequested".to_owned()));
         });
     }
 

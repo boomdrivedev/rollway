@@ -196,12 +196,13 @@ pub struct WholeUnit {
     pub waits: Vec<String>,
 }
 
-/// An intent whose next elaboration is due, by its version, with the kind
-/// that runs it.
+/// A next elaboration that is due: its subject, the intents that it covers,
+/// each by its version, and the kind that runs it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DueElaboration {
-    pub intent: String,
+    pub subject: String,
+    pub intents: Vec<String>,
     pub kind: String,
 }
 
@@ -616,7 +617,8 @@ pub fn walk(
             && standing.elaboration_waiting(&intent.intent).is_none()
         {
             walked.elaborations.push(DueElaboration {
-                intent: intent.intent.clone(),
+                subject: intent.subject.clone(),
+                intents: vec![intent.intent.clone()],
                 kind: intent.kind.clone(),
             });
         }
@@ -715,7 +717,6 @@ mod tests {
                     name: "a-member-signs".to_owned(),
                     goal: "A member signs each answer.".to_owned(),
                     state: BoltState::Open,
-                    held: false,
                     policy: None,
                     approvals: Vec::new(),
                     came_back: false,
@@ -1052,8 +1053,9 @@ mod tests {
     }
 
     /// Two intents in progress, the second with a next elaboration waiting
-    /// at an older version: the walk gives a next elaboration for the first
-    /// alone, with its kind.
+    /// that covers it at an older version, after another intent: the walk
+    /// gives a next elaboration for the first alone, with its subject and
+    /// its kind.
     #[test]
     fn two_intents_one_with_an_elaboration_waiting() {
         let intents = vec![
@@ -1061,17 +1063,23 @@ mod tests {
                 intent: TRUSTS.to_owned(),
                 state: IntentState::InProgress,
                 kind: "research".to_owned(),
+                subject: "How a drive trusts an act".to_owned(),
             },
             DueIntent {
                 intent: "members-sign-every-act@5e6f7a8b9c0d".to_owned(),
                 state: IntentState::InProgress,
                 kind: "elaboration".to_owned(),
+                subject: "Which acts a member signs".to_owned(),
             },
         ];
         let mut standing = Standing::default();
         standing.elaborations.push(Elaboration {
             elaboration: id(0xd1),
-            intent: "members-sign-every-act@0a1b2c3d4e5f".to_owned(),
+            subject: "Who signs what".to_owned(),
+            intents: vec![
+                "a-reader-feels-welcome@5e6f7a8b9c0d".to_owned(),
+                "members-sign-every-act@0a1b2c3d4e5f".to_owned(),
+            ],
             kind: "elaboration".to_owned(),
             state: ElaborationState::Waiting,
         });
@@ -1079,7 +1087,8 @@ mod tests {
         assert_eq!(
             walked.elaborations,
             [DueElaboration {
-                intent: TRUSTS.to_owned(),
+                subject: "How a drive trusts an act".to_owned(),
+                intents: vec![TRUSTS.to_owned()],
                 kind: "research".to_owned(),
             }]
         );

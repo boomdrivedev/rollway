@@ -7,8 +7,7 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-workspace-is-seeded",
           "goal": "The the workspace is seeded lands.",
-          "state": "closed",
-          "held": false
+          "state": "closed"
         }
       ],
       "units": [
@@ -35,6 +34,7 @@
       "unit": "a0000000000000000000000000000001",
       "place": "f0000000000000000000000000000001",
       "branch": "unit/judge-each-act",
+      "seq": 20,
       "at": "2026-12-11T09:00:00Z"
     }
   }

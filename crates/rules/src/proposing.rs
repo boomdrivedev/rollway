@@ -18,7 +18,7 @@ use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
-use crate::signed::unchanged;
+use crate::signed::{proposal_hash, unchanged};
 use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
@@ -167,7 +167,6 @@ impl View {
                         name: proposed.name.clone(),
                         goal: proposed.goal.clone(),
                         state: BoltState::Open,
-                        held: false,
                         policy: None,
                         approvals: Vec::new(),
                         came_back: false,
@@ -564,7 +563,7 @@ pub(crate) fn change(
             ),
         ));
     }
-    unchanged(standing, proposal, change.proposal_hash.as_deref(), None)?;
+    unchanged(standing, proposal, &change.proposal_hash, None)?;
     let plan = &standing.plan;
     let view = View::of(proposal, plan, last);
     touches(plan, &view, proposal, &change.change)?;
@@ -848,11 +847,14 @@ fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> 
     }
     let mut trial = standing.clone();
     for (number, each) in (change.number..).zip(offer.iter().chain([&change.change])) {
+        let Some(proposal_hash) = proposal_hash(&trial, &change.proposal) else {
+            return Vec::new();
+        };
         let act = Act::Change(ChangeProposal {
             proposal: change.proposal.clone(),
             number,
             change: each.clone(),
-            proposal_hash: None,
+            proposal_hash,
         });
         if take(&mut trial, &act, false).is_err() {
             return Vec::new();
@@ -877,8 +879,12 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
         return Err(not_waiting(proposal));
     }
     read_change(proposal, answer.changes)?;
-    let named = answer.proposal_hash.as_deref();
-    unchanged(standing, proposal, named, Some(answer.changes))?;
+    unchanged(
+        standing,
+        proposal,
+        &answer.proposal_hash,
+        Some(answer.changes),
+    )?;
     if proposal.has_parts() {
         return Err(Refusal::new(
             Rule::ProposalHasParts,
@@ -1079,7 +1085,6 @@ mod tests {
             name: "the-plan".to_owned(),
             goal: "The plan is kept.".to_owned(),
             state: BoltState::Open,
-            held: false,
             policy: None,
             approvals: Vec::new(),
             came_back: false,
@@ -1102,36 +1107,36 @@ mod tests {
             },
             UnitState::Queued,
         ));
-        let acts = [
-            Act::Propose(Propose {
-                proposal: p.clone(),
-                repositories: vec![ROLLWAY.to_owned()],
-                bolts: Vec::new(),
-                units: Vec::new(),
-            }),
-            Act::Change(ChangeProposal {
-                proposal: p.clone(),
-                proposal_hash: None,
-                number: 1,
-                change: Change::NewBolt {
-                    bolt: b.clone(),
-                    repository: ROLLWAY.to_owned(),
-                    name: "the-next-plan".to_owned(),
-                    goal: "The next plan is kept.".to_owned(),
-                },
-            }),
-            Act::Change(ChangeProposal {
-                proposal: p,
-                proposal_hash: None,
-                number: 2,
-                change: Change::Move {
-                    unit: u,
-                    bolt: Some(b),
-                },
-            }),
+        let propose = Act::Propose(Propose {
+            proposal: p.clone(),
+            repositories: vec![ROLLWAY.to_owned()],
+            bolts: Vec::new(),
+            units: Vec::new(),
+        });
+        let take = |standing: &mut Standing, act| {
+            judge(standing, &act).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        };
+        take(&mut standing, propose);
+        let changes = [
+            Change::NewBolt {
+                bolt: b.clone(),
+                repository: ROLLWAY.to_owned(),
+                name: "the-next-plan".to_owned(),
+                goal: "The next plan is kept.".to_owned(),
+            },
+            Change::Move {
+                unit: u,
+                bolt: Some(b),
+            },
         ];
-        for act in &acts {
-            judge(&mut standing, act).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        for (number, change) in (1..).zip(changes) {
+            let act = Act::Change(ChangeProposal {
+                proposal: p.clone(),
+                proposal_hash: proposal_hash(&standing, &p).unwrap(),
+                number,
+                change,
+            });
+            take(&mut standing, act);
         }
         standing
     }

@@ -19,6 +19,15 @@ The composition SHALL take what is due as JSON text: the `drive`, the `kinds` th
 - **WHEN** any due repositories, reasons, claims and intents in the brief's forms compose
 - **THEN** the reader of a brief reads the text, and gives each repository, reason, claim and intent that was given, each once
 
+### Requirement: A due intent gives its next elaboration's subject
+
+Each due intent SHALL give its `subject`, what its next elaboration is about, beside its `intent`, its `state` and its `kind`. One that is not one line of 1 to 80 characters SHALL be refused in words that name its field.
+
+#### Scenario: A subject of another form
+
+- **WHEN** a brief gives a due intent an empty subject, one of 81 characters, or one of two lines
+- **THEN** each is refused with words that name the intent's `subject` and its form
+
 ### Requirement: What is due is refused in words that name its field
 
 The composition SHALL refuse what is due where it is not JSON, holds a field that it does not take, lacks one, gives a field in another form than the brief's, or gives no repository and no intent. The words SHALL name the field as the caller gave it, at its place in the caller's lists.
@@ -209,7 +218,7 @@ A caller SHALL give the state `dropped-by-plan` for a unit that an approved prop
 
 ### Requirement: A rule that no run can plan now is later
 
-A rule that no unit, no run and no `v3.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
+A rule that no unit, no run and no `v1.RepositoriesPlanned` took SHALL be given as `later` in a repository where no run can plan it there now. Nothing SHALL be started for it, and `until` beside it SHALL say what it waits for. A caller that gives no state of an intent and of a unit SHALL get no rule as later.
 
 #### Scenario: One rule found done and one later
 
@@ -466,7 +475,7 @@ For each state of a unit that names an older version of a due rule, and of the r
 
 ### Requirement: A repository that a run planned whole takes each rule accepted before
 
-The function SHALL take, for each repository of each `v3.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
+The function SHALL take, for each repository of each `v1.RepositoriesPlanned`, the entry of Boom's store that it gives, and for each rule the entry that accepted its version. A rule accepted at or before an entry to which its repository was planned SHALL be given as planned there, and nothing SHALL be started for it, also where a run of it failed. A rule accepted after it, and one whose entry the caller does not give, SHALL stand as the units and the runs leave it.
 
 #### Scenario: A rule accepted at the entry and one after it
 

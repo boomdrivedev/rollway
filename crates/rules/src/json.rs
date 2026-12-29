@@ -22,6 +22,7 @@ use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
 use crate::signed::{self, Log, Maker};
+use crate::starts::{Accepted, Started};
 use crate::verdict::{Refusal, Rule, Verdict};
 use crate::written::Written;
 
@@ -326,8 +327,8 @@ pub fn unit_brief_json(
     Ok(unit_brief_with(&standing, &written, held, drive, serves))
 }
 
-/// Makes the act on a proposal whose name is `act`, such as
-/// `ProposalPartAnswered`, over the standing whose text is `standing`: `own`
+/// Makes the signed act whose name is `act`, such as `ProposalPartAnswered`
+/// or `ElaborationAnswered`, over the standing whose text is `standing`: `own`
 /// is the text of the act's own fields, and `maker` that of `{ "drive",
 /// "read_up_to": { "number", "head" }, "signers_last_act" }`. It gives the
 /// text of `{ "args", "signed" }`: the event's arguments with a null
@@ -362,6 +363,37 @@ pub fn check_act_json(standing: &str, act: &str, log: &str) -> Result<String, St
         "hash": signed::act_hash(&event.args),
     });
     Ok(checked.to_string())
+}
+
+/// What the yes to the elaboration whose text is `started` starts, `{
+/// "subject", "intents", "kind", "repository" }` with `questions` and
+/// `answers` where its card had questions and `note` where the member wrote
+/// one, and what it still waits for.
+/// `accepts` is the text of a list of the accepts of intents that count, each
+/// `{ "intent", "starts" }`. It gives the text of `{ "text", "digest",
+/// "waits_for" }`: the text that is hashed, its digest, and each intent of the
+/// elaboration with no accept that carries this digest; or the words that say
+/// why a text cannot be read.
+pub fn starts_json(started: &str, accepts: &str) -> Result<String, String> {
+    let read = |error: serde_json::Error| unread("what the yes starts", &error);
+    let started: serde_json::Value = serde_json::from_str(started).map_err(read)?;
+    if started.get("questions").is_some() != started.get("answers").is_some() {
+        return Err(
+            "what the yes starts cannot be read: `questions` and `answers` go together".into(),
+        );
+    }
+    let started: Started = serde_json::from_value(started).map_err(read)?;
+    if started.intents.is_empty() {
+        return Err("what the yes starts cannot be read: `intents` names no intent".into());
+    }
+    let accepts: Vec<Accepted> =
+        serde_json::from_str(accepts).map_err(|error| unread("the accepts", &error))?;
+    let starts = serde_json::json!({
+        "text": started.text(),
+        "digest": started.digest(),
+        "waits_for": started.waits_for(&accepts),
+    });
+    Ok(starts.to_string())
 }
 
 /// The standing whose text is `standing`, or the words that say why it

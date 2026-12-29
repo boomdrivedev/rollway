@@ -436,7 +436,7 @@ mod tests {
         let unit = no_bolt(&id(0xc0 + n), &format!("unit-{n}"));
         support::made(&host, &id(0xa0 + n), &[], &[unit]).await;
         let yes = support::yes_of(&host, &id(0xa0 + n), &plain(OWNER)).await;
-        support::write(&host, "v5.ProposalAnswered", yes).await;
+        support::write(&host, "v1.ProposalAnswered", yes).await;
     }
 
     /// How many units the yeses that count have put into the plan.
@@ -451,7 +451,7 @@ mod tests {
             let args = json!({
                 "repositories": [ROLLWAY], "place": null, "boom_point": point, "at": AT,
             });
-            Event::read("v3.RepositoriesPlanned", args).unwrap()
+            Event::read("v1.RepositoriesPlanned", args).unwrap()
         };
         (1..=n).map(event).collect()
     }
@@ -717,7 +717,7 @@ mod tests {
             let merge = json!({
                 "unit": id(9), "revision": "b".repeat(40), "branch": "main", "at": AT, "seq": 1,
             });
-            let refused = Event::read("v2.UnitMerged", merge).unwrap();
+            let refused = Event::read("v1.UnitMerged", merge).unwrap();
             assert!(store(&kit, &timber).write(&refused).await.is_err());
             store(&kit, &timber).read().await.unwrap();
             status::status(&mut host(&kit, &timber)).await.unwrap();

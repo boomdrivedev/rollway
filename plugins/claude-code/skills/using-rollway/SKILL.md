@@ -370,7 +370,7 @@ flume. One call is one pass:
    branch, for each unit whose turn has come, and for the merge of each
    bolt whose units have ended. A unit's turn comes once each unit that it
    waits for has merged into its own bolt or has landed, while its bolt
-   has a branch and is not held.
+   has a branch.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 4. It reads flume's store again, and records each start.

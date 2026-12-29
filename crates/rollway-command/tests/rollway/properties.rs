@@ -10,10 +10,10 @@
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
 //! rules' own generator's, elaborations' acts, bolts' policies and
-//! approvals, unit runs of either version, owners' acts, parts sets,
-//! parts' answers and bolts left with no owner among them.
+//! approvals, unit runs, owners' acts, parts sets, parts' answers and bolts
+//! left with no owner among them.
 //! Each commit passes weir's check of the schema, so a generated event that
-//! its version does not take fails the test. Each case opens a store, so
+//! the schema does not take fails the test. Each case opens a store, so
 //! the property runs 32 cases. Example tests beside it show a reader the
 //! property.
 
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use livestore_schema::Event as _;
 use proptest::prelude::*;
 use rollway_command::drive::local;
-use rollway_command::events::{v1, v2, v4, v5, Event};
+use rollway_command::events::{v1, Event};
 use rollway_command::ledger::Ledger;
 use rollway_command::sign::PublicKey;
 use rollway_command::store::open::{self, Folders};
@@ -101,7 +101,7 @@ fn row(
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
         v1::ProposalMade::NAME => [Some("/proposal"), None, None, Some("/place"), None, None],
-        v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => [
+        v1::ProposalChanged::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -109,10 +109,7 @@ fn row(
             None,
             Some("/signature"),
         ],
-        v1::ProposalAnswered::NAME
-        | v5::ProposalAnswered::NAME
-        | v5::PartAnswered::NAME
-        | v5::ProposalPartAnswered::NAME => [
+        v1::ProposalAnswered::NAME | v1::ProposalPartAnswered::NAME => [
             Some("/proposal"),
             None,
             None,
@@ -136,24 +133,15 @@ fn row(
             None,
             Some("/signature"),
         ],
-        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
-            [None, Some("/bolt"), None, None, Some("/by"), None]
+        v1::BoltPolicySet::NAME => [None, Some("/bolt"), None, None, Some("/by"), None],
+        v1::BoltClosed::NAME | v1::BoltOwnerSet::NAME | v1::BoltOwnerRemoved::NAME => {
+            [None, Some("/bolt"), None, None, None, None]
         }
-        v1::BoltClosed::NAME
-        | v4::BoltOwned::NAME
-        | v5::BoltOwnerSet::NAME
-        | v5::BoltUnowned::NAME
-        | v5::BoltOwnerRemoved::NAME => [None, Some("/bolt"), None, None, None, None],
-        v1::UnitStarted::NAME
-        | v2::UnitStarted::NAME
-        | v1::UnitDropped::NAME
-        | v2::UnitDropped::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
-        v1::UnitMerged::NAME | v2::UnitMerged::NAME => {
-            [None, None, Some("/unit"), None, None, None]
-        }
-        v5::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
-        v5::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
-        v5::WorkRetryRequested::NAME => [
+        v1::UnitStarted::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
+        v1::UnitMerged::NAME => [None, None, Some("/unit"), None, None, None],
+        v1::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
+        v1::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
+        v1::WorkRetryRequested::NAME => [
             None,
             of_bolt,
             of_unit,
@@ -161,8 +149,8 @@ fn row(
             Some("/member"),
             None,
         ],
-        v5::WorkRemoved::NAME => [None, of_bolt, of_unit, None, None, Some("/signature")],
-        v2::BoltApproved::NAME => [
+        v1::WorkRemoved::NAME => [None, of_bolt, of_unit, None, None, Some("/signature")],
+        v1::BoltApproved::NAME => [
             None,
             Some("/bolt"),
             None,
@@ -448,9 +436,9 @@ fn a_bolt_set_manual_approved_and_kept_manual() {
         [
             "v1.ProposalMade",
             "v1.ProposalAnswered",
-            "v2.BoltPolicySet",
-            "v2.BoltApproved",
-            "v2.BoltPolicySet",
+            "v1.BoltPolicySet",
+            "v1.BoltApproved",
+            "v1.BoltPolicySet",
         ]
     );
     let mut judged = Judged::default();
@@ -500,8 +488,8 @@ fn a_bolts_owner_set_and_one_refused() {
         names,
         [
             "v1.ProposalMade",
-            "v4.BoltOwned",
-            "v5.BoltOwnerSet",
+            "v1.BoltOwnerSet",
+            "v1.BoltOwnerSet",
             "v1.ProposalAnswered",
         ]
     );
@@ -563,11 +551,11 @@ fn a_proposals_parts_answered_and_one_refused() {
         names,
         [
             "v1.ProposalMade",
-            "v5.ProposalPartsSet",
-            "v5.ProposalPartAnswered",
-            "v5.PartAnswered",
-            "v5.ProposalPartAnswered",
-            "v5.BoltUnowned",
+            "v1.ProposalPartsSet",
+            "v1.ProposalPartAnswered",
+            "v1.ProposalPartAnswered",
+            "v1.ProposalPartAnswered",
+            "v1.BoltOwnerRemoved",
         ]
     );
     let mut judged = Judged::default();

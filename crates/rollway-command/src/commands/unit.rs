@@ -244,7 +244,6 @@ fn drawn(
     match bolt {
         Some(bolt) => {
             let state = match bolt.state {
-                BoltState::Open if bolt.held => "open   held",
                 BoltState::Open => "open",
                 BoltState::Closed => "closed",
                 BoltState::Dropped => "dropped",
@@ -294,7 +293,6 @@ fn drawn(
                 "name": bolt.name,
                 "goal": bolt.goal,
                 "state": bolt.state,
-                "held": bolt.held,
             })),
             "beside": listed(&beside),
             "merged_before": merged
@@ -529,12 +527,12 @@ mod tests {
             let start = json!({
                 "unit": first, "place": PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
             });
-            write(&host, "v2.UnitStarted", start).await;
+            write(&host, "v1.UnitStarted", start).await;
             let merge = json!({
                 "unit": first, "revision": "b".repeat(40), "branch": "bolt/the-bolt",
                 "at": AT, "seq": 21,
             });
-            write(&host, "v2.UnitMerged", merge).await;
+            write(&host, "v1.UnitMerged", merge).await;
 
             let unit = show(&mut host, Some("second"), false).await.unwrap();
             assert_eq!(unit.json["unit"]["id"], json!(second));

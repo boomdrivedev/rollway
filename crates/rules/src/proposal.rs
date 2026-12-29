@@ -49,7 +49,7 @@ fn is_none(number: &u64) -> bool {
     *number == 0
 }
 
-/// A proposal's parts as of one of its changes: version 5's
+/// A proposal's parts as of one of its changes: the store's
 /// `ProposalPartsSet` without its time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartsSet {
@@ -58,7 +58,7 @@ pub struct PartsSet {
     pub parts: Vec<Part>,
 }
 
-/// One part of a proposal as a parts set names it: version 5's `part`.
+/// One part of a proposal as a parts set names it: the store's `part`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {
     /// The owner of the intents its work comes from, by their id, or none.
@@ -135,7 +135,7 @@ pub enum ProposalState {
     Dropped,
 }
 
-/// A bolt that a proposal touches: version 1's `bolt`, which the proposal
+/// A bolt that a proposal touches: the store's `bolt`, which the proposal
 /// makes new or names open.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedBolt {
@@ -147,7 +147,7 @@ pub struct ProposedBolt {
 }
 
 /// A unit that a proposal touches, as the proposal leaves it, and what the
-/// proposal does to it: version 1's `proposed_unit`.
+/// proposal does to it: the store's `proposed_unit`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedUnit {
     pub does: Does,
@@ -198,7 +198,7 @@ pub struct NumberedChange {
     pub change: Change,
 }
 
-/// One member's or agent's act on a waiting proposal: version 1's
+/// One member's or agent's act on a waiting proposal: the store's
 /// `change`, tagged by `act`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "act", rename_all = "kebab-case")]

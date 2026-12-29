@@ -31,7 +31,7 @@ use crate::timber::script::Script;
 
 pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
-    client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
+    as_made, client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
 };
 
 /// The moment of the tests' clock, as `at` gives it.
@@ -280,9 +280,12 @@ pub(crate) fn proposal_made(proposal: &str, bolts: &[Value], units: &[Value]) ->
     })
 }
 
-/// Writes the event `name` with `args`, judged at the head, and fails the
-/// test where it is refused.
+/// Writes the event `name` with `args`, filled by [`as_made`] and judged at the
+/// head, and fails the test where it is refused.
 pub(crate) async fn write(host: &Host, name: &str, args: Value) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.count()?));
+    let (standing, count) = host.store.reading(read).await.unwrap();
+    let args = as_made(&standing, count, name, args);
     let event =
         Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
     host.store
@@ -291,11 +294,10 @@ pub(crate) async fn write(host: &Host, name: &str, args: Value) {
         .unwrap_or_else(|error| panic!("{name} was not written: {error:?}"));
 }
 
-/// Commits the event `name` with `args` to the drive `local`'s store with
-/// no judge, as another host's event reaches the host's copy.
+/// Commits the event `name` with `args`, filled by [`as_made`], to the drive
+/// `local`'s store with no judge, as another host's event reaches the host's
+/// copy.
 pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
-    let event =
-        Event::read(name, args).unwrap_or_else(|refused| panic!("{name} is refused: {refused}"));
     let store = open::open(
         &folders(kit),
         build(),
@@ -307,7 +309,7 @@ pub(crate) async fn commit(kit: &Kit, name: &str, args: Value) {
     )
     .await
     .unwrap_or_else(|error| panic!("the store did not open: {error}"));
-    store.commit(vec![event.input().unwrap()]).await.unwrap();
+    crate::store::tables::tests::committed(&store, name, args).await;
     store.shut().await.unwrap();
 }
 
@@ -360,10 +362,10 @@ pub(crate) async fn made(host: &Host, proposal: &str, bolts: &[Value], units: &[
 pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], units: &[Value]) {
     made(host, &proposal, bolts, units).await;
     let yes = yes_of(host, &proposal, &a_key()).await;
-    write(host, "v5.ProposalAnswered", yes).await;
+    write(host, "v1.ProposalAnswered", yes).await;
 }
 
-/// The arguments of the `v5.ProposalAnswered` that approves the whole
+/// The arguments of the `v1.ProposalAnswered` that approves the whole
 /// proposal `proposal` as the host's store holds it, signed by `key`.
 pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value {
     let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
@@ -382,6 +384,16 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     signed_by(key, yes)
 }
 
+/// The arguments of the `v1.BoltApproved` with its own fields `own` where the
+/// host's store stands, signed by `key`.
+pub(crate) async fn approval_of(host: &Host, own: Value, key: &SoftKey) -> Value {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let maker = acts.maker(Some(&key.public_key()));
+    let yes = signed::made(&standing, "BoltApproved", own, &maker).unwrap();
+    signed_by(key, yes)
+}
+
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
 /// part of [`ADA`], who approves that part with her key; then the unit starts
 /// and merges, and the bolt closes.
@@ -391,7 +403,7 @@ pub(crate) async fn built(host: &Host) {
     made(host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
     let part = json!({"owner": ADA, "intents": [], "bolts": [bolt], "units": [only]});
     let parts = json!({"proposal": proposal, "change": 0, "parts": [part], "at": AT});
-    write(host, "v5.ProposalPartsSet", parts).await;
+    write(host, "v1.ProposalPartsSet", parts).await;
 
     let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
     let (standing, acts) = host.store.reading(read).await.unwrap();
@@ -402,15 +414,15 @@ pub(crate) async fn built(host: &Host) {
     });
     let maker = acts.maker(Some(&a_key().public_key()));
     let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
-    write(host, "v5.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
+    write(host, "v1.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
 
     let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
     let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
-    write(host, "v2.UnitStarted", started).await;
+    write(host, "v1.UnitStarted", started).await;
     let merged = json!({
         "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
     });
-    write(host, "v2.UnitMerged", merged).await;
+    write(host, "v1.UnitMerged", merged).await;
     let closed = json!({"bolt": bolt, "branch": "main", "revision": revision, "at": AT});
     write(host, "v1.BoltClosed", closed).await;
 }

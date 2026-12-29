@@ -1,5 +1,5 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
-//! of its events, of versions 1 to 5. Each act, of the
+//! of its events. Each act, of the
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
@@ -8,7 +8,7 @@
 //! So is the event of which repositories a planning run planned, which an ask
 //! reads there.
 //! Nor is each event that Rollway reads nowhere yet. The store's tree grows
-//! with them all, and an event of a later version, which LiveStore passes
+//! with them all, and an event of a name that this build does not know, which LiveStore passes
 //! over, stops nothing: the tables hold the tree up to it, and no head past it
 //! (rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order).
 //!
@@ -46,7 +46,7 @@ use weir_tree::RightEdge;
 
 use super::drive_store::RUNS;
 use super::tables;
-use crate::events::{v1, v2, v3, v4, v5};
+use crate::events::v1;
 use crate::ledger::Ledger;
 
 /// The store's LiveStore schema, not yet built: the tables of
@@ -71,40 +71,29 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
     builder
         .materialize::<v1::ProposalMade, _>(judging(&by))
         .materialize::<v1::ProposalChanged, _>(judging(&by))
-        .materialize::<v5::ProposalChanged, _>(judging(&by))
         .materialize::<v1::ProposalAnswered, _>(judging(&by))
-        .materialize::<v5::ProposalAnswered, _>(judging(&by))
         .materialize::<v1::UnitAdded, _>(judging(&by))
         .materialize::<v1::BoltMoved, _>(judging(&by))
-        .materialize::<v1::BoltHeld, _>(judging(&by))
-        .materialize::<v1::BoltReleased, _>(judging(&by))
         .materialize::<v1::BoltClosed, _>(judging(&by))
         .materialize::<v1::UnitStarted, _>(judging(&by))
         .materialize::<v1::UnitMerged, _>(judging(&by))
-        .materialize::<v1::UnitDropped, _>(judging(&by))
         .materialize::<v1::ElaborationProposed, _>(judging(&by))
         .materialize::<v1::ElaborationAnswered, _>(judging(&by))
-        .materialize::<v2::BoltPolicySet, _>(judging(&by))
-        .materialize::<v2::BoltApproved, _>(judging(&by))
-        .materialize::<v2::UnitStarted, _>(judging(&by))
-        .materialize::<v2::UnitMerged, _>(judging(&by))
-        .materialize::<v2::UnitDropped, _>(judging(&by))
-        .materialize::<v4::BoltOwned, _>(judging(&by))
-        .materialize::<v5::BoltOwnerSet, _>(judging(&by))
-        .materialize::<v5::ProposalPartsSet, _>(judging(&by))
-        .materialize::<v5::PartAnswered, _>(judging(&by))
-        .materialize::<v5::ProposalPartAnswered, _>(judging(&by))
-        .materialize::<v5::BoltUnowned, _>(judging(&by))
-        .materialize::<v5::BoltOwnerRemoved, _>(judging(&by))
-        .materialize::<v5::BoltMergeRequested, _>(|_, context| grown(context))
-        .materialize::<v5::BoltMergeCancelRequested, _>(|_, context| grown(context))
-        .materialize::<v3::RepositoriesPlanned, _>(|_, context| grown(context))
-        .materialize::<v5::BoltBranchCreated, _>(|_, context| grown(context))
-        .materialize::<v5::BoltMergeStatusChanged, _>(|_, context| grown(context))
-        .materialize::<v5::WorkAttemptStarted, _>(|_, context| grown(context))
-        .materialize::<v5::WorkAttemptFinished, _>(judging(&by))
-        .materialize::<v5::WorkRemoved, _>(judging(&by))
-        .materialize::<v5::WorkRetryRequested, _>(judging(&by))
+        .materialize::<v1::BoltPolicySet, _>(judging(&by))
+        .materialize::<v1::BoltApproved, _>(judging(&by))
+        .materialize::<v1::BoltOwnerSet, _>(judging(&by))
+        .materialize::<v1::ProposalPartsSet, _>(judging(&by))
+        .materialize::<v1::ProposalPartAnswered, _>(judging(&by))
+        .materialize::<v1::BoltOwnerRemoved, _>(judging(&by))
+        .materialize::<v1::BoltMergeRequested, _>(|_, context| grown(context))
+        .materialize::<v1::BoltMergeCancelRequested, _>(|_, context| grown(context))
+        .materialize::<v1::RepositoriesPlanned, _>(|_, context| grown(context))
+        .materialize::<v1::BoltBranchCreated, _>(|_, context| grown(context))
+        .materialize::<v1::BoltMergeStatusChanged, _>(|_, context| grown(context))
+        .materialize::<v1::WorkAttemptStarted, _>(|_, context| grown(context))
+        .materialize::<v1::WorkAttemptFinished, _>(judging(&by))
+        .materialize::<v1::WorkRemoved, _>(judging(&by))
+        .materialize::<v1::WorkRetryRequested, _>(judging(&by))
 }
 
 /// The statements of an event: those of [`ruled`], then the store's tree.
@@ -316,14 +305,11 @@ fn named_at(name: &str) -> Option<Named> {
     const WORK: Option<&[&str]> = Some(&["work", "id"]);
     Some(match name {
         v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
-        v1::ProposalChanged::NAME | v5::ProposalChanged::NAME => {
-            [PROPOSAL, None, None, PLACE, None, SIGNATURE]
+        v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
+        v1::ProposalAnswered::NAME | v1::ProposalPartAnswered::NAME => {
+            [PROPOSAL, None, None, None, None, SIGNATURE]
         }
-        v1::ProposalAnswered::NAME
-        | v5::ProposalAnswered::NAME
-        | v5::PartAnswered::NAME
-        | v5::ProposalPartAnswered::NAME => [PROPOSAL, None, None, None, None, SIGNATURE],
-        v5::ProposalPartsSet::NAME => [PROPOSAL, None, None, None, None, None],
+        v1::ProposalPartsSet::NAME => [PROPOSAL, None, None, None, None, None],
         v1::UnitAdded::NAME => [
             None,
             Some(&["unit", "bolt"]),
@@ -333,23 +319,16 @@ fn named_at(name: &str) -> Option<Named> {
             SIGNATURE,
         ],
         v1::BoltMoved::NAME => [None, BOLT, None, PLACE, None, SIGNATURE],
-        v1::BoltHeld::NAME | v1::BoltReleased::NAME | v2::BoltPolicySet::NAME => {
-            [None, BOLT, None, None, BY, None]
+        v1::BoltPolicySet::NAME => [None, BOLT, None, None, BY, None],
+        v1::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
+        v1::BoltClosed::NAME | v1::BoltOwnerSet::NAME | v1::BoltOwnerRemoved::NAME => {
+            [None, BOLT, None, None, None, None]
         }
-        v2::BoltApproved::NAME => [None, BOLT, None, None, APPROVER, SIGNATURE],
-        v1::BoltClosed::NAME
-        | v4::BoltOwned::NAME
-        | v5::BoltOwnerSet::NAME
-        | v5::BoltUnowned::NAME
-        | v5::BoltOwnerRemoved::NAME => [None, BOLT, None, None, None, None],
-        v1::UnitStarted::NAME
-        | v2::UnitStarted::NAME
-        | v1::UnitDropped::NAME
-        | v2::UnitDropped::NAME => [None, None, UNIT, PLACE, None, None],
-        v1::UnitMerged::NAME | v2::UnitMerged::NAME => [None, None, UNIT, None, None, None],
-        v5::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
-        v5::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
-        v5::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
+        v1::UnitStarted::NAME => [None, None, UNIT, PLACE, None, None],
+        v1::UnitMerged::NAME => [None, None, UNIT, None, None, None],
+        v1::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
+        v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
+        v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
         v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
         v1::ElaborationAnswered::NAME => [None, None, None, None, None, SIGNATURE],
         _ => return None,
@@ -476,7 +455,7 @@ fn taken_away(
 /// time; an answer's last change read, notes and signature, and the
 /// proposal on each bolt and unit that its yes makes, with when each unit
 /// entered the plan; when a unit added entered it; a start's place and
-/// branch, and a merge's revision, of either version; a close's branch and
+/// branch, and a merge's revision; a close's branch and
 /// revision; a next elaboration's place and time; its answer's notes,
 /// signature and time; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
@@ -661,11 +640,7 @@ fn event_columns(
                 ],
             )]
         }
-        Act::MoveBolt(_)
-        | Act::HoldBolt(_)
-        | Act::ReleaseBolt(_)
-        | Act::DropUnit(_)
-        | Act::Remove(_) => Vec::new(),
+        Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
     }
 }
 

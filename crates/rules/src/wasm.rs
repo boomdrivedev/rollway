@@ -180,7 +180,7 @@ pub fn unit_brief(
         .map_err(|words| JsError::new(&words))
 }
 
-/// Makes the act `act` on a proposal, such as `ProposalPartAnswered`, over
+/// Makes the signed act `act`, such as `ProposalPartAnswered`, over
 /// the standing whose JSON text is `standing`, from the JSON text `own` of
 /// its own fields and the JSON text `maker` of `{ "drive", "read_up_to",
 /// "signers_last_act" }`. It gives the JSON text of `{ "args", "signed" }`:
@@ -202,4 +202,19 @@ pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<Str
 #[wasm_bindgen]
 pub fn check_act(standing: &str, act: &str, log: &str) -> Result<String, JsError> {
     crate::check_act_json(standing, act, log).map_err(|words| JsError::new(&words))
+}
+
+/// Gives what the yes to an elaboration starts, as `starts` of the signed
+/// answer names it, and what the start still waits for. `started` is the JSON
+/// text of `{ "subject", "intents", "kind", "repository" }`, with `questions`
+/// and `answers` where the card had questions, and `accepts` that of a list of
+/// the accepts of intents that count, each `{ "intent", "starts" }`, `starts`
+/// null where one carries none. It gives the JSON text of `{ "text",
+/// "digest", "waits_for" }`: the text that is hashed, its digest, and each
+/// intent of the elaboration that no accept holds with this digest. The
+/// elaboration starts once that list is empty. Throws an `Error` whose words
+/// say why where a text cannot be read.
+#[wasm_bindgen]
+pub fn starts(started: &str, accepts: &str) -> Result<String, JsError> {
+    crate::starts_json(started, accepts).map_err(|words| JsError::new(&words))
 }

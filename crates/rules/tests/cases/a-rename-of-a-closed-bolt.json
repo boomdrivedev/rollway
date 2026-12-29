@@ -7,32 +7,28 @@
           "repository": "boomdrivedev/rollway",
           "name": "the-rules-judge",
           "goal": "The the rules judge lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000002",
           "repository": "boomdrivedev/rollway",
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000003",
           "repository": "boomdrivedev/boom",
           "name": "boom-judges-claims",
           "goal": "The boom judges claims lands.",
-          "state": "open",
-          "held": false
+          "state": "open"
         },
         {
           "bolt": "b0000000000000000000000000000004",
           "repository": "boomdrivedev/rollway",
           "name": "the-workspace-is-seeded",
           "goal": "The the workspace is seeded lands.",
-          "state": "closed",
-          "held": false
+          "state": "closed"
         }
       ],
       "units": [
@@ -128,7 +124,16 @@
   "act": {
     "name": "v1.ProposalChanged",
     "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalChanged",
+      "drive": "local",
       "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "6f80ec5dd7c844c016b7073acd155a8403ea8f97b4049270079a48a0bcbbf9e2",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
       "number": 1,
       "change": {
         "act": "rename-bolt",

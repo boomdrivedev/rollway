@@ -8,7 +8,6 @@
           "name": "greeting",
           "goal": "The goal of greeting.",
           "state": "open",
-          "held": false,
           "came_back": true
         }
       ],

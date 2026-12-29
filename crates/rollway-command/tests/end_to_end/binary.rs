@@ -555,7 +555,7 @@ pub fn approve(home: &Path, proposal: &str) {
     let maker = acts.maker(Some(&key().public_key()));
     let mut yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
     yes["signature"] = json!(key().sign(NAMESPACE, &signed::signed_bytes(&yes)));
-    write(home, &[("v5.ProposalAnswered", yes)]);
+    write(home, &[("v1.ProposalAnswered", yes)]);
 }
 
 /// The drive `local`'s store of the scratch folder `home`.

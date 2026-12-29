@@ -8,11 +8,11 @@
 //! joins the new work of a repository that a proposal waits on to that
 //! proposal (a-repository-is-in-at-most-one-waiting-proposal), and proposes
 //! each due intent's next elaboration. Each new bolt takes its owner from
-//! the brief, by code, in a `v5.BoltOwnerSet` after the act that proposes it
+//! the brief, by code, in a `v1.BoltOwnerSet` after the act that proposes it
 //! (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
 //! work-takes-the-owner-of-the-intent-it-comes-from). Each unit of a
 //! proposal takes its parts from the brief, by code, in a
-//! `v5.ProposalPartsSet` after the acts that make the proposal or join work
+//! `v1.ProposalPartsSet` after the acts that make the proposal or join work
 //! to it (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 
 use super::answers::{Checked, Clash, Kind, Moved, NewBolt, NewUnit, Placement, Wait, Work};
 use super::walk::{self, Questions};
-use crate::events::{v1, v5, Event};
+use crate::events::{v1, Event};
 
 /// What the acts are composed against: the standing that the run read,
 /// how far the store's log went, the moment in RFC 3339, and the
@@ -127,7 +127,7 @@ pub fn owner(brief: &Brief, work: &Work, bolt: &str) -> Owner {
     }
 }
 
-/// The `v5.BoltOwnerSet` that gives the new bolt `bolt` of `work`, by its id
+/// The `v1.BoltOwnerSet` that gives the new bolt `bolt` of `work`, by its id
 /// `id`, its owner at `at`, on the branch of the bolt's place in flume,
 /// `bolt/<name>`, with the bolt's questions.
 fn owned(
@@ -139,7 +139,7 @@ fn owned(
 ) -> Made<'static> {
     let owner = owner(brief, work, &bolt.name);
     Made::Event(
-        v5::BoltOwnerSet::NAME,
+        v1::BoltOwnerSet::NAME,
         json!({
             "bolt": id,
             "repository": work.repository,
@@ -260,7 +260,7 @@ pub fn parts(
     parts
 }
 
-/// The `v5.ProposalPartsSet` of the proposal `proposal` of `trial` as its
+/// The `v1.ProposalPartsSet` of the proposal `proposal` of `trial` as its
 /// last change leaves it, at `at`, or none where the trial holds no such
 /// proposal or it touches no unit.
 fn parts_set(
@@ -404,7 +404,7 @@ fn questions_of(work: &Work) -> Vec<u32> {
 /// Composes the acts that `checked` and the walk `walked` of `brief` give
 /// against `against`, and judges each in turn against a copy of its
 /// standing: the acts, or every refusal as a clash. Each new bolt's
-/// `v5.BoltOwnerSet` comes after the act that proposes the bolt: the
+/// `v1.BoltOwnerSet` comes after the act that proposes the bolt: the
 /// proposal's after it in the order of its bolts, and a joined bolt's after
 /// its `new-bolt` change.
 pub fn composed(
@@ -635,7 +635,8 @@ pub fn composed(
             v1::ElaborationProposed::NAME,
             json!({
                 "elaboration": ids().map_err(Failed::Words)?,
-                "intent": due.intent,
+                "subject": due.subject,
+                "intents": due.intents,
                 "kind": due.kind,
                 "place": place,
                 "at": at,
@@ -654,11 +655,11 @@ pub fn composed(
             Made::Change(own, questions) => {
                 let args =
                     act_made(&trial, "ProposalChanged", own, maker).map_err(Failed::Words)?;
-                (v5::ProposalChanged::NAME, args, questions)
+                (v1::ProposalChanged::NAME, args, questions)
             }
             Made::Parts(proposal, questions, again) => {
                 match parts_set(brief, &trial, &proposal, at, &again) {
-                    Some(args) => (v5::ProposalPartsSet::NAME, args, questions),
+                    Some(args) => (v1::ProposalPartsSet::NAME, args, questions),
                     None => continue,
                 }
             }
@@ -1146,7 +1147,7 @@ fn joined_work<'a>(
     });
     let left = replaced.iter().filter_map(|one| one.to.clone());
     let left: Vec<ProposedUnit> = held.iter().cloned().chain(left).collect();
-    let mut clashes = left_apart(standing, work, &left, v5::ProposalChanged::NAME);
+    let mut clashes = left_apart(standing, work, &left, v1::ProposalChanged::NAME);
     for (unit, questions) in added.iter().cloned().chain(put_back) {
         let waits = unit["waits"].as_array().into_iter().flatten();
         for wait in waits {
@@ -1161,7 +1162,7 @@ fn joined_work<'a>(
             clashes.push(Clash {
                 clash: Kind::Refused,
                 questions,
-                act: Some(v5::ProposalChanged::NAME.to_owned()),
+                act: Some(v1::ProposalChanged::NAME.to_owned()),
                 rule: Some("unit-waited-for".to_owned()),
                 words: format!(
                     "the unit {} stays and waits for {}, which the proposal drops",

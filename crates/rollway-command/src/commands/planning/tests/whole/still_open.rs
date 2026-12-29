@@ -202,7 +202,7 @@ fn a_rule_that_changed_while_its_unit_was_at_work() {
         let (unit, host) = (support::id(0xc1), support::host(&kit, ""));
         let started = json!({
             "unit": unit, "place": support::PLACE, "branch": "bolt/greetings",
-            "at": support::AT,
+            "at": support::AT, "seq": 20,
         });
         support::write(&host, "v1.UnitStarted", started).await;
         let shown = run.finds().await;
@@ -213,7 +213,7 @@ fn a_rule_that_changed_while_its_unit_was_at_work() {
 
         let merged = json!({
             "unit": unit, "branch": "bolt/greetings", "revision": "a".repeat(40),
-            "at": support::AT,
+            "at": support::AT, "seq": 21,
         });
         support::write(&host, "v1.UnitMerged", merged).await;
         let shown = run.finds().await;

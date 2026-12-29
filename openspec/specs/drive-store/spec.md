@@ -64,7 +64,7 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: The pinned copy and its Rust
 
 - **WHEN** the devenv shell pins `boomdrivedev/schemas` at `ad8063053e4d960c1691b1bd02e07dbdc42d166d`
-- **THEN** `moon run command:test` passes, and the generated Rust holds versions 1, 2, 3, 4 and 5
+- **THEN** `moon run command:test` passes, and the generated Rust holds version 1 alone
 
 #### Scenario: A schema changed and its Rust not
 
@@ -74,54 +74,68 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v3.RepositoriesPlanned` and version 5's starts of the plan's work and merges of its bolts read as no act, and each example of each other event reads as the act of its event, an event of version 5 that follows an older one as that one's act
+- **THEN** `v1.RepositoriesPlanned`, the start of the plan's work and the events of a bolt's branch and merge read as no act, and each example of each other event reads as the act of its event
 
 ### Requirement: The store holds each ask for a bolt's merge by its number
 
-Rollway SHALL write `v5.BoltMergeRequested` before it asks flume for a bolt's merge, and `v5.BoltMergeCancelRequested` before it takes that ask back, each with the bolt, its launch and the ask's number. A bolt's asks SHALL be numbered from 1. An ask that is made again for the same head, with no cancel between, SHALL keep its number and write nothing. The two events SHALL change nothing of the plan. A cancel of an ask that the store does not hold SHALL name the number 1.
+Rollway SHALL write `v1.BoltMergeRequested` before it asks flume for a bolt's merge, and `v1.BoltMergeCancelRequested` before it takes that ask back, each with the bolt, its launch and the ask's number. A bolt's asks SHALL be numbered from 1. An ask that is made again for the same head, with no cancel between, SHALL keep its number and write nothing. The two events SHALL change nothing of the plan. A cancel of an ask that the store does not hold SHALL name the number 1.
 
 #### Scenario: An ask, its cancel and the next ask
 
 - **WHEN** the merge of a bolt is asked for, the ask is taken back, and the merge is asked for again
-- **THEN** the store gains `v5.BoltMergeRequested` numbered 1, `v5.BoltMergeCancelRequested` numbered 1 and `v5.BoltMergeRequested` numbered 2, and the plan is as before
+- **THEN** the store gains `v1.BoltMergeRequested` numbered 1, `v1.BoltMergeCancelRequested` numbered 1 and `v1.BoltMergeRequested` numbered 2, and the plan is as before
 
-### Requirement: Rollway writes the newer of two events and reads both
+### Requirement: The store speaks version 1, and names the maker of no event
 
-Rollway SHALL write `v5.ProposalChanged`, `v5.ProposalAnswered`, `v5.ProposalPartAnswered`, `v5.BoltOwnerSet` and `v5.BoltOwnerRemoved` for the acts that `v1.ProposalChanged`, `v1.ProposalAnswered`, `v5.PartAnswered`, `v4.BoltOwned` and `v5.BoltUnowned` were, and SHALL write none of those. It SHALL read each older event as the same act, so that a store that holds them opens and gives the same plan.
+Rollway SHALL open each store speaking version 1, which `marks.json` of the pinned copy marks stable, and naming the maker of no event, since a host pushes none that the cloud holds to its maker. The store SHALL refuse a commit that holds an event that the version does not have, naming the store and the event, and SHALL hold nothing of that commit.
 
-#### Scenario: A store of the older events
+#### Scenario: A commit of an event that the version does not have
 
-- **WHEN** the rules read a store's older events, and the same acts as the newer events
-- **THEN** the two standings are equal
-
-### Requirement: The store speaks versions 1 to 5, and a bolt's hold and release name their maker
-
-Rollway SHALL open each store speaking versions 1, 2, 3, 4 and 5, each of which `marks.json` of the pinned copy marks stable, and naming `by` as the maker of `v1.BoltHeld` and `v1.BoltReleased`, as the cloud names them. The store SHALL refuse a commit that holds an event that none of them has, naming the store and the event, and SHALL hold nothing of that commit.
-
-#### Scenario: A commit of an event that no version has
-
-- **WHEN** the store `rollway_local` is given `v1.BoltHeld` and `v3.BoltHeld` in one commit
-- **THEN** the commit is refused naming `rollway_local` and `v3.BoltHeld`, as a name that the cloud does not speak, and the store holds neither event
+- **WHEN** the store `rollway_local` is given `v1.BoltPolicySet` and `v3.BoltPolicySet` in one commit
+- **THEN** the commit is refused naming `rollway_local` and `v3.BoltPolicySet`, as a name that the cloud does not speak, and the store holds neither event
 
 #### Scenario: The makers of the store's events
 
 - **WHEN** the makers that Rollway gives at the opening of its store are read
-- **THEN** `v1.BoltHeld` and `v1.BoltReleased` each name `by`, and no other event names a maker, `v2.BoltPolicySet`, `v2.BoltApproved`, `v3.RepositoriesPlanned`, `v4.BoltOwned` and each event of version 5 among them
+- **THEN** there is none
 
 #### Scenario: A policy and an approval in one commit
 
-- **WHEN** the store `rollway_local` is given the first example of `v2.BoltPolicySet` and the first example of `v2.BoltApproved` in one commit
+- **WHEN** the store `rollway_local` is given the first example of `v1.BoltPolicySet` and the first example of `v1.BoltApproved` in one commit
 - **THEN** the store takes the commit, and its log holds both events in that order
 
 #### Scenario: A proposal and a bolt's owner in one commit
 
-- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` that makes a bolt, and a `v5.BoltOwnerSet` of that bolt, in one commit
+- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` that makes a bolt, and a `v1.BoltOwnerSet` of that bolt, in one commit
 - **THEN** the store takes the commit, and its log holds both events in that order
 
 #### Scenario: A proposal and its parts in one commit
 
-- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` and a `v5.ProposalPartsSet` of that proposal at change 0, in one commit
+- **WHEN** the store `rollway_local` is given a `v1.ProposalMade` and a `v1.ProposalPartsSet` of that proposal at change 0, in one commit
 - **THEN** the store takes the commit, and its log holds both events in that order
+
+### Requirement: A store that holds an event in another form is not read
+
+Rollway SHALL read one form of each event (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`). Where a store holds an event of a version that Rollway does not speak, or an event of a name that it knows in another form, each command that opens the store SHALL be refused, and SHALL show and write no part of a plan. An event of version 1 whose name Rollway does not know SHALL be passed over.
+
+#### Scenario: An event of an older name
+
+- **WHEN** a store that an earlier Rollway left holds a `v5.PartAnswered`, and the plan is read and an act is written, two times each
+- **THEN** each is refused in that sentence, naming the folder and `v5.PartAnswered`
+
+#### Scenario: An older form under a name that stands
+
+- **WHEN** a store that an earlier Rollway left holds a `v1.UnitStarted` with no `seq`, and the plan is read and an act is written, two times each
+- **THEN** each is refused in that sentence, naming the folder and `v1.UnitStarted`
+
+### Requirement: The refusal of a store in another form says how to start over
+
+The refusal SHALL be one sentence that names the store's folder and one event that Rollway does not read. It SHALL say to start over with an empty plan by moving that folder to another place, which keeps it as the person's copy, or, where the cloud keeps the drive, by making a new drive. It SHALL say to update Rollway where a newer one wrote the event. Rollway SHALL move, change and empty no such store.
+
+#### Scenario: The folder moved to another place
+
+- **WHEN** the folder of such a store is moved to another place, and the plan is read and an act is written
+- **THEN** the plan is empty, and a new store takes the act
 
 ### Requirement: Each act of a write is judged at the head of the host's copy before the write commits
 
@@ -145,7 +159,7 @@ Rollway SHALL judge each act of a write by its rules, in the write's order. It S
 #### Scenario: A proposal and its bolt's owner in one write
 
 - **WHEN** a write gives a proposal that makes a bolt, then that bolt's owner set, to an empty store
-- **THEN** the store holds the `v1.ProposalMade` and then the `v5.BoltOwnerSet`, and its tables hold the proposal waiting and the bolt's owner
+- **THEN** the store holds the `v1.ProposalMade` and then the `v1.BoltOwnerSet`, and its tables hold the proposal waiting and the bolt's owner
 
 ### Requirement: A member's act is written only where it counts at the head
 
@@ -507,15 +521,15 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 - **WHEN** an open bolt is set manual by `member-7f3a`, then approved at one head by `member-7f3a` and at the same head by `member-91c2`
 - **THEN** the tables give the bolt manual, set by `member-7f3a` at the policy's time, and both approvals in the store's order, each with its artifact, its approver, its time and its signature
 
-#### Scenario: A unit's run of version 2
+#### Scenario: A unit's run
 
-- **WHEN** a queued unit is started by a `v2.UnitStarted` and merged by a `v2.UnitMerged`, each with its `seq`
-- **THEN** the tables give the unit merged with its place, branch and revision, as the same runs of version 1 give it
+- **WHEN** a queued unit is started by a `v1.UnitStarted` and merged by a `v1.UnitMerged`
+- **THEN** the tables give the unit merged with its place, branch and revision
 
 #### Scenario: A bolt's owner read back
 
 - **WHEN** a proposal that makes a bolt is made with that bolt's owner from `intent`, the bolt is then owned again from `drive`, and the proposal is approved
-- **THEN** the tables give the bolt open, with its newest owner, from `drive`, and the branch and the time of the second `v4.BoltOwned`
+- **THEN** the tables give the bolt open, with its newest owner, from `drive`, and the branch and the time of the second `v1.BoltOwnerSet`
 
 #### Scenario: A proposal's parts and answers read back
 
@@ -524,8 +538,8 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 
 #### Scenario: A bolt left with no owner read back
 
-- **WHEN** an open bolt owned by member A from `intent` is left with no owner by a `v5.BoltUnowned`
-- **THEN** the tables give the bolt with no owner, from `left`, with no intent, and the branch and the time of the `v5.BoltUnowned`
+- **WHEN** an open bolt owned by member A from `intent` is left with no owner by a `v1.BoltOwnerRemoved`
+- **THEN** the tables give the bolt with no owner, from `left`, with no intent, and the branch and the time of the `v1.BoltOwnerRemoved`
 
 #### Scenario: Any sequence of acts
 
@@ -566,8 +580,8 @@ Where Rollway's rules refuse an event's act against what the events before it in
 
 #### Scenario: What an event passed over names
 
-- **WHEN** the store's order holds two `v1.BoltHeld` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
-- **THEN** `passed_over` holds the second hold under `bolt-held`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
+- **WHEN** the store's order holds two `v1.BoltPolicySet` of `manual` of one open bolt, each by a member on their own host, and two `v1.ProposalChanged` numbered 1 of one waiting proposal, each signed by a member
+- **THEN** `passed_over` holds the second policy under `bolt-manual`, with its bolt, its member and no place, and the second change under `change-out-of-order`, or under `act-not-counted` where its signature does not count, with its proposal, its signature and no place, each with the client id of the copy that committed it
 
 #### Scenario: A wait on a merge into another open bolt, from an older build
 
@@ -576,16 +590,16 @@ Where Rollway's rules refuse an event's act against what the events before it in
 
 ### Requirement: The store's tree grows with every event
 
-The store's tree, by whose heads a signed act says how far its member read, SHALL grow with every event of the store's log, one that is no act and one that Rollway reads nowhere among them. An event whose name Rollway's build does not know SHALL stop no opening and no later event. The build's heads SHALL then end at the event before it, and an act that the build makes SHALL name that head as how far its member read.
+The store's tree, by whose heads a signed act says how far its member read, SHALL grow with every event of the store's log, one that is no act and one that Rollway reads nowhere among them. An event of version 1 whose name Rollway's build does not know SHALL stop no opening and no later event. The build's heads SHALL then end at the event before it, and an act that the build makes SHALL name that head as how far its member read.
 
 #### Scenario: An event that Rollway reads nowhere
 
-- **WHEN** the store's order holds a `v5.WorkAttemptStarted` and then a `v1.ProposalMade`
+- **WHEN** the store's order holds a `v1.WorkAttemptStarted` and then a `v1.ProposalMade`
 - **THEN** the tables hold the proposal, waiting, and a yes that reads up to the last of them counts
 
-#### Scenario: An event of a later version
+#### Scenario: An event of a name that the build does not know
 
-- **WHEN** the store's order holds a proposal and then an event of a version that the build does not know, and a member approves the proposal
+- **WHEN** the store's order holds a proposal and then an event of version 1 whose name the build does not know, and a member approves the proposal
 - **THEN** the yes names the head at the event before the unknown one, and it counts
 
 ### Requirement: A command holds the store only while it reads or writes it
@@ -617,12 +631,12 @@ Where the store has a backend, each read and each write of a command SHALL first
 
 #### Scenario: A unit that the cloud started
 
-- **WHEN** the host's copy holds a queued unit, the cloud's broker then writes its `v2.UnitStarted`, and `rollway plan` or `rollway show` of the unit runs
+- **WHEN** the host's copy holds a queued unit, the cloud's broker then writes its `v1.UnitStarted`, and `rollway plan` or `rollway show` of the unit runs
 - **THEN** its first answer gives the unit as started
 
 #### Scenario: A planning run's look
 
-- **WHEN** the host's copy holds a queued unit that names a claim of the brief at another version, the cloud's broker then writes its `v2.UnitStarted`, and `rollway planning walk` runs
+- **WHEN** the host's copy holds a queued unit that names a claim of the brief at another version, the cloud's broker then writes its `v1.UnitStarted`, and `rollway planning walk` runs
 - **THEN** the walk gives the unit as in flight
 
 #### Scenario: A read of a drive with no cloud
@@ -719,12 +733,12 @@ Rollway's rules and its command line SHALL take each event's name from the Rust 
 #### Scenario: A unit's landing selects each merge
 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a unit's merge
-- **THEN** they are the events that a unit's landing selects, `v1.UnitMerged` and `v2.UnitMerged`
+- **THEN** it is the event that a unit's landing selects, `v1.UnitMerged`
 
 #### Scenario: The sheet selects each answer
 
 - **WHEN** the tests read which events of the Rust's list of names the rules read as a whole answer, and which as a part's answer
-- **THEN** the one are `v1.ProposalAnswered` and `v5.ProposalAnswered`, and the other `v5.PartAnswered` and `v5.ProposalPartAnswered`, the events that a proposal's sheet selects
+- **THEN** the one is `v1.ProposalAnswered`, and the other `v1.ProposalPartAnswered`, the events that a proposal's sheet selects
 
 ### Requirement: The tables keep each wait of a unit as its event names it
 
@@ -737,12 +751,12 @@ The store's tables SHALL hold each wait of a unit, of the plan and of a proposal
 
 ### Requirement: The tables hold the position and when each unit entered the plan
 
-The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where none of them carries one. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where it took none. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
 
 #### Scenario: The greatest number of a run
 
-- **WHEN** the store takes runs of version 1, then runs of version 2 with `seq` 20, 131 and 44 in that order
-- **THEN** the position is 0 after the runs of version 1, 20 after the next run, and 131 at the end
+- **WHEN** the store takes proposals, then runs with `seq` 20, 131 and 44 in that order
+- **THEN** the position is 0 before the runs, 20 after the first, and 131 at the end
 
 #### Scenario: A run that the rules passed over
 

@@ -102,7 +102,7 @@ async fn planned(kit: &Kit) {
     support::approved(&host, support::id(0xa1), &bolts, &units).await;
     let started = json!({
         "unit": support::id(0xc2), "place": support::PLACE, "branch": "bolt/mails",
-        "at": support::AT,
+        "at": support::AT, "seq": 20,
     });
     support::write(&host, "v1.UnitStarted", started).await;
 }
@@ -780,7 +780,7 @@ fn a_run_of_every_due_rule_that_finds_nothing() {
             let again = run.changes(None).await;
             assert_eq!((again.exit, again.stdout), (0, shown.stdout));
             let (logged, to) = if is_every {
-                (vec!["v3.RepositoriesPlanned"], Some(POINT))
+                (vec!["v1.RepositoriesPlanned"], Some(POINT))
             } else {
                 (vec![], None)
             };
@@ -805,7 +805,7 @@ fn a_run_of_every_due_rule_that_proposes() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         let logged = support::logged(&kit).await;
-        assert_eq!(logged.last().unwrap(), "v3.RepositoriesPlanned");
+        assert_eq!(logged.last().unwrap(), "v1.RepositoriesPlanned");
         assert_eq!(planned_to(&kit).await, Some(POINT));
     });
 }
@@ -824,7 +824,7 @@ fn a_run_that_leaves_a_rule_for_later() {
             planned(&kit).await;
             let started = json!({
                 "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
-                "at": support::AT,
+                "at": support::AT, "seq": 20,
             });
             support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
             let boom = boom(&[], "none@000000000000");
@@ -967,7 +967,7 @@ fn a_rule_on_a_unit_of_a_waiting_proposal() {
         let dropped =
             rollway_rules::signed::made(&standing, "ProposalChanged", dropped, &maker).unwrap();
         let dropped = support::signed_by(&key, dropped);
-        support::write(&host, "v5.ProposalChanged", dropped).await;
+        support::write(&host, "v1.ProposalChanged", dropped).await;
 
         let boom = boom(&[], "none@000000000000");
         let mut run = run_on(&kit, worktree(&kit), &[STORED, LANGUAGE], boom);
@@ -1137,7 +1137,7 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let maker = acts.maker(Some(&key.public_key()));
         let yes = rollway_rules::signed::made(&standing, "ProposalPartAnswered", yes, &maker);
         let yes = support::signed_by(&key, yes.unwrap());
-        support::write(&host, "v5.ProposalPartAnswered", yes).await;
+        support::write(&host, "v1.ProposalPartAnswered", yes).await;
         let page = crate::commands::show::show(&mut host, Some("wish-well"), false);
         let page = page.await.unwrap();
         let says = format!(
