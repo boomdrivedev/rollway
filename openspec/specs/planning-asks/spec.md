@@ -114,8 +114,8 @@ Where the composition refuses the brief, `boom` or `flume` does not run, refuses
 
 #### Scenario: A kind that is not locked
 
-- **WHEN** flume refuses the launch because no lock records the kind `rollway/plan@5`
-- **THEN** the ask exits 1, says that nothing was launched, and gives the whole command `flume kinds lock --host rollway/plan@5 rollway/bolt@1`, which locks the bolt's kind too
+- **WHEN** flume refuses the launch because no lock records the kind `rollway/plan@7`
+- **THEN** the ask exits 1, says that nothing was launched, and gives the whole command `flume kinds lock --host rollway/plan@7 rollway/bolt@1`, which locks the bolt's kind too
 
 #### Scenario: A program that is not there
 
@@ -149,15 +149,6 @@ Once its run is launched, an ask SHALL say of each of its claims, at its version
 
 - **WHEN** an ask names a claim that Boom accepted at or before the entry to which Rollway's store says that the repository was planned
 - **THEN** its run is launched, and the ask says that the claim is planned already
-
-### Requirement: An ask names the rules that its claim's elaboration waits for
-
-Where a claim of an ask would start nothing by itself until other rules of its elaboration are answered, the ask SHALL say `Later: after the other rules of its elaboration`, with the name and the version of each, and that this ask plans the claim now. It SHALL read from Boom which rules still wait. With `--json` it SHALL give those claims as `later`, each as the function gives it. What Boom does not give SHALL be said, in JSON as `later_unread`, and SHALL refuse nothing.
-
-#### Scenario: A claim beside a rule that waits
-
-- **WHEN** an ask names an accepted claim of an elaboration of which another rule waits for its answer
-- **THEN** its run is launched, and the ask says that the claim is later after that rule, by its name
 
 ### Requirement: What an ask can't read of the plan refuses nothing
 

@@ -17,7 +17,7 @@ use weir_kinds::{read_package_dir, Identity};
 const VERSIONS: [u32; 2] = [1, 2];
 /// The versions that plan new work by reasoning and changed work by
 /// packets.
-const REASONS: [u32; 3] = [3, 4, 5];
+const REASONS: [u32; 4] = [3, 4, 5, 7];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -204,7 +204,7 @@ fn each_package_is_read() {
     assert_eq!(held, kinds);
 }
 
-/// Versions 3 to 5 read through weir's kinds crate: each one statechart kind
+/// Versions 3 to 7 read through weir's kinds crate: each one statechart kind
 /// at its version that does not land, with its seven states.
 #[test]
 fn the_versions_that_reason_read_as_flume_reads_them() {
@@ -236,7 +236,7 @@ fn the_versions_that_reason_read_as_flume_reads_them() {
     }
 }
 
-/// The two commands of versions 3 to 5: the walk's exit takes the run to the model
+/// The two commands of versions 3 to 7: the walk's exit takes the run to the model
 /// that what is due needs, and each refusal of `propose` to the session
 /// that wrote what it refuses. No transition reads another failure.
 #[test]
@@ -265,7 +265,7 @@ fn the_commands_of_the_versions_that_reason() {
     }
 }
 
-/// The agent stages of versions 3 to 5: each its model, its window, its prompt inside
+/// The agent stages of versions 3 to 7: each its model, its window, its prompt inside
 /// the package, its deliverable and where its pass goes.
 #[test]
 fn the_agents_of_the_versions_that_reason() {
@@ -299,12 +299,12 @@ fn the_agents_of_the_versions_that_reason() {
     }
 }
 
-/// Versions 4 and 5 run as version 3 does, state for state: their session
+/// Versions 4 to 7 run as version 3 does, state for state: their session
 /// stops short for an answer inside `plan`, which moves no state and counts
 /// against no bound.
 #[test]
 fn the_versions_that_ask_change_no_state_of_the_chart() {
-    for version in [4, 5] {
+    for version in [4, 5, 7] {
         assert_eq!(states(version), states(3), "version {version}");
     }
 }

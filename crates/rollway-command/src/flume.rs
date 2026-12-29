@@ -162,7 +162,7 @@ pub fn is_slow(words: &str) -> bool {
 }
 
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@5", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@7", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with

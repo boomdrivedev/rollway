@@ -1,0 +1,63 @@
+{
+  "given": {
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "intents": ["in-progress"]
+      },
+      {
+        "rule": "a-greeting-falls-back-to-friend@77c1d4e09b2a",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "intents": ["in-progress"]
+      }
+    ],
+    "repositories": ["trial/greeter"],
+    "units": [],
+    "runs": [
+      {
+        "repository": "trial/greeter",
+        "rules": ["a-greeting-falls-back-to-friend@77c1d4e09b2a"],
+        "came_to": "goes-on"
+      }
+    ],
+    "unanswered": [
+      {
+        "rule": "the-greeting-is-stored-once@7be204c91d35",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        }
+      }
+    ],
+    "answered": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "binds": {
+          "repositories": ["trial/greeter"]
+        },
+        "at": "2026-12-28T09:00:00Z"
+      }
+    ],
+    "asked_at": "2026-12-28T10:00:00Z"
+  },
+  "answer": {
+    "goes_on": true,
+    "start": [],
+    "rules": [
+      {
+        "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
+        "repository": "trial/greeter",
+        "is": "waits"
+      },
+      {
+        "rule": "a-greeting-falls-back-to-friend@77c1d4e09b2a",
+        "repository": "trial/greeter",
+        "is": "planning"
+      }
+    ]
+  }
+}

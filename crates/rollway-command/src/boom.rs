@@ -4,11 +4,10 @@
 //! version, an intent whole, and the claims that stand for a repository. An ask reads those in
 //! [`crate::commands::ask`].
 
-use std::collections::BTreeSet;
 use std::process::Command;
 
 use rollway_rules::owners::BoomEntry;
-use rollway_rules::waiting::{Elaboration, Judged, OfElaboration, VersionIs};
+use rollway_rules::waiting::Judged;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -364,93 +363,6 @@ impl Origin {
         let (repository, name) = (self.repository.as_ref()?, self.elaboration.as_ref()?);
         Some(format!("{repository}/{name}"))
     }
-}
-
-/// Each of `elaborations`, `<repository>/<name>`, with those of the accepted
-/// rules `accepted` that it proposed and each rule of it that waits for a
-/// person's answer. A rule that was answered otherwise is left out, since
-/// nothing waits for it. Boom gives what waits with no origin, so the origins
-/// come from its log, which is read only where a rule waits.
-pub fn elaborations(
-    run: &dyn Run,
-    elaborations: &[String],
-    accepted: &[String],
-    drive: &str,
-) -> Result<Vec<Elaboration>, String> {
-    #[derive(Deserialize)]
-    struct Waiting {
-        batches: Vec<Batch>,
-        #[serde(default)]
-        left_out: Vec<Batch>,
-    }
-    #[derive(Deserialize)]
-    struct Batch {
-        #[serde(default)]
-        versions: Vec<Version>,
-    }
-    #[derive(Deserialize)]
-    struct Version {
-        claim: String,
-        version: String,
-        kind: String,
-        status: String,
-    }
-    #[derive(Deserialize)]
-    struct Log {
-        entries: Vec<Logged>,
-    }
-    #[derive(Deserialize)]
-    struct Logged {
-        act: String,
-        #[serde(default)]
-        target: Option<String>,
-        #[serde(default)]
-        signed: Option<String>,
-    }
-    let waiting: Waiting = asked(run, &["accept", "--waiting"], drive)?;
-    // Boom leaves a batch out of its one sign where it refuses it, and its
-    // versions wait all the same.
-    let versions = waiting.batches.into_iter().chain(waiting.left_out);
-    let waiting: BTreeSet<String> = versions
-        .flat_map(|batch| batch.versions)
-        .filter(|one| one.status == "proposed")
-        .filter(|one| matches!(one.kind.as_str(), "decision" | "invariant"))
-        .map(|one| format!("{}@{}", one.claim, one.version))
-        .collect();
-    if waiting.is_empty() {
-        return Ok(Vec::new());
-    }
-    let log: Log = asked(run, &["log"], drive)?;
-    let mut found = vec![Elaboration { rules: Vec::new() }; elaborations.len()];
-    for entry in log.entries.iter().filter(|entry| entry.act == "proposed") {
-        let (Some(rule), Some(signed)) = (&entry.target, &entry.signed) else {
-            continue;
-        };
-        let is = if waiting.contains(rule) {
-            VersionIs::Proposed
-        } else if accepted.contains(rule) {
-            VersionIs::Accepted
-        } else {
-            continue;
-        };
-        let signed: Value = serde_json::from_str(signed).map_err(|error| {
-            format!("the entry of `boom log` for {rule} does not read: {error}")
-        })?;
-        let origins = signed["claim"]["origin"].as_array();
-        for origin in origins.into_iter().flatten() {
-            let of = &origin["elaboration"];
-            let (Some(repository), Some(name)) = (of["repository"].as_str(), of["name"].as_str())
-            else {
-                continue;
-            };
-            let named = format!("{repository}/{name}");
-            if let Some(at) = elaborations.iter().position(|one| *one == named) {
-                let rule = rule.clone();
-                found[at].rules.push(OfElaboration { rule, is });
-            }
-        }
-    }
-    Ok(found)
 }
 
 /// The repositories that Boom registers.

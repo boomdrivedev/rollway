@@ -55,6 +55,15 @@ For a queued unit that names, at another version, a planned claim of a repositor
 - **WHEN** a queued unit, a started unit and one that came back, of a repository that no proposal waits on, each name an older version of a planned claim
 - **THEN** the walk asks one question of the queued unit, giving the unit, the claim's version and the version that the unit names, and lists the other two in flight
 
+### Requirement: One question about a unit gives each of its changed rules
+
+The walk SHALL ask one question about a queued unit, whose answer stands for all of its changed rules. `rules` SHALL give each claim of the brief that the unit names at another version alone: the version that the unit names as `names`, the brief's as `claim`, and its words as `statement`.
+
+#### Scenario: A unit with several changed rules
+
+- **WHEN** a queued unit names an older version of three claims of the brief: a planned one, one that another queued unit names at the brief's version, and one with no intent in progress
+- **THEN** the walk asks one question of the unit, whose `rules` gives all three
+
 ### Requirement: The walk commits its questions in the place
 
 The walk SHALL write its questions, the next elaborations that are due, the claims left unplanned and the units in flight to `.rollway-planning/questions.json` of the folder that it runs in, and SHALL commit that file alone. It SHALL exit 0, and answer how many questions it asked.
@@ -397,12 +406,12 @@ The walk SHALL take no claim as covered by a unit that a waiting proposal adds a
 
 ### Requirement: A unit that a sent-back part changed, moved or dropped is asked of again
 
-A queued unit of the plan that a waiting proposal changes, moves or drops in a part whose send back stands SHALL stand for the run as the plan holds it. Where it names a claim of the brief, at whatever version, the walk SHALL ask once what becomes of it, also where another unit covers the claim, with the part's owner, who sent it back and the notes. It SHALL ask at the first claim that the unit names at another version, else at the first that it names.
+A queued unit of the plan that a waiting proposal changes, moves or drops in a part whose send back stands SHALL stand for the run as the plan holds it. Where it names a claim of the brief, at whatever version, the walk SHALL ask once what becomes of it, also where another unit covers the claim, with the part's owner, who sent it back and the notes. It SHALL give in `rules` each claim that the unit names at another version, and an empty `rules` where none changed and the notes alone ask.
 
 #### Scenario: A sent-back move
 
 - **WHEN** a waiting proposal moves a queued unit to another bolt, that part is sent back, and the find reads a brief with the claim that the unit names at the brief's version
-- **THEN** `questions.json` asks what becomes of the unit, and gives it in the bolt that the plan holds it in
+- **THEN** `questions.json` asks what becomes of the unit with an empty `rules`, and gives it in the bolt that the plan holds it in
 
 ### Requirement: The answer about a unit of a sent-back part replaces what the part did
 
@@ -560,6 +569,11 @@ A rule SHALL be new where no unit in work or waiting for a yes names it, changed
 - **WHEN** the find reads a changed rule that one queued unit and one started unit name
 - **THEN** the rule is changed, and `found.json` gives the started unit as one that stays
 
+#### Scenario: A started unit that has merged
+
+- **WHEN** a rule changed while the one unit that names it was at work, and the unit has merged
+- **THEN** the rule is new, and `given.md` gives the session what the rule leaves open under `Still open:`
+
 ### Requirement: The find counts a unit that a proposal touches both ways
 
 A unit that a waiting proposal touches SHALL count both as the proposal leaves it and as the plan holds it. One that a part sent back adds SHALL NOT count, and one that such a part changes, moves or drops SHALL count as the plan holds it alone.
@@ -571,12 +585,21 @@ A unit that a waiting proposal touches SHALL count both as the proposal leaves i
 
 ### Requirement: Changed work is asked in packets
 
-`questions.json` SHALL ask what becomes of each queued unit on another version of a due rule where no proposal waits in its repository, and of each that a sent-back part changes, moves or drops, and nothing else. The questions of one bolt SHALL follow each other. Each SHALL give the lines that differ between the two versions, and why the change crosses a context's edge, where the rule binds two contexts or more or changed under units of two repositories.
+`questions.json` SHALL ask what becomes of each queued unit on another version of a due rule where no proposal waits in its repository, and of each that a sent-back part changes, moves or drops, and nothing else. The questions of one bolt SHALL follow each other.
 
 #### Scenario: What a packet asks
 
 - **WHEN** a changed rule that binds one context is named by one queued unit and one started unit, and a new rule is due too
 - **THEN** `questions.json` holds one question, of the queued unit, with the lines that differ and no crossing
+
+### Requirement: A packet compares each changed rule
+
+Each of a question's `rules` SHALL give the lines that differ between its two versions as `differs`, and the question SHALL say why the change crosses a context's edge, where one of its rules binds two contexts or more or changed under units of two repositories. Where Boom does not give one of these versions, the find SHALL fail and name it.
+
+#### Scenario: Two changed rules that each leave a question open
+
+- **WHEN** a queued unit names two changed rules, and the new version of each has a question under `Still open:`
+- **THEN** `questions.json` holds one question, whose `rules` gives both with the open questions among the lines that differ, and one `amend` puts the unit on both new versions
 
 ### Requirement: The find's exit says which stage runs next
 
@@ -705,6 +728,11 @@ Where nothing is refused and nothing clashes, `rollway planning change` SHALL wr
 
 - **WHEN** one rule is new, one changed under a queued unit, and the answer amends that unit
 - **THEN** one proposal holds the new unit and the amended one
+
+#### Scenario: An answer that adds only what is missing
+
+- **WHEN** the small model amends a unit to the words that it has, under one line `Missing: `
+- **THEN** the proposal changes the unit to those words with that line, at the rule's new version
 
 #### Scenario: Nothing due
 

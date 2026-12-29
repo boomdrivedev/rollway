@@ -1256,7 +1256,7 @@ mod tests {
             gives(&json!({"launched": {"place": {
                 "place": PLACE,
                 "store_id": ID,
-                "identity": "rollway/plan@5",
+                "identity": "rollway/plan@7",
                 "kind": "plan",
             }}}))
         }
@@ -1576,7 +1576,7 @@ mod tests {
                     "asked for work in {REPOSITORY}, to make hold:\n  \
                      {GREETS_ACCEPTED}\n  \
                      {FALLS_BACK_ACCEPTED}\n\
-                     launched rollway/plan@5 at {PLACE}, place {ID}\n"
+                     launched rollway/plan@7 at {PLACE}, place {ID}\n"
                 )
             );
             let answer: Value = serde_json::from_str(&printed(&outcome, true).stdout).unwrap();
@@ -1586,7 +1586,7 @@ mod tests {
                 json!({
                     "repository": REPOSITORY,
                     "claims": [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED],
-                    "kind": "rollway/plan@5",
+                    "kind": "rollway/plan@7",
                     "place": PLACE,
                     "id": ID,
                     "brief": serde_json::from_str::<Value>(&parameters).unwrap(),
@@ -1616,14 +1616,14 @@ mod tests {
         /// the kind.
         #[test]
         fn a_kind_that_is_not_locked() {
-            let why = "the kind rollway/plan@5 is recorded in no lock: record it by `flume kinds lock rollway/plan@5` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@5` (155; core.34)";
+            let why = "the kind rollway/plan@7 is recorded in no lock: record it by `flume kinds lock rollway/plan@7` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@7` (155; core.34)";
             let answer = json!({"refused": {"refusal": {"reason": why}}});
             let flume = host(
                 Some(FOLDER),
                 kit::Answer::code(1).stdout(answer.to_string()),
             );
             let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
-            let lock = "flume kinds lock --host rollway/plan@5 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@7 rollway/bolt@1";
             assert_eq!(
                 support::kind(outcome.clone()),
                 ("not_found".to_owned(), json!([lock]))
