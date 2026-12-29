@@ -1072,9 +1072,10 @@ fn under_an_intent() -> Value {
 
 /// The thread from an intent to a unit's agent: the session is given the
 /// intent's words with the text under them, the kept proposal names it by
-/// its version in its parts and as its bolt's, and the sheet, the unit's
-/// page and its brief name it by its words and its version. Where Boom does
-/// not answer, each still names it by its version.
+/// its version in its parts and as its bolt's, and the full sheet, the unit's
+/// page and its brief name it by its words and its version. The short sheet
+/// gives its words alone. Where Boom does not answer, it names it by its
+/// version.
 #[test]
 fn the_thread_from_an_intent_to_a_units_agent() {
     kit::run(Setup::default(), |kit| async move {
@@ -1130,13 +1131,10 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let sheet = crate::commands::show::show(&mut host, None, false)
             .await
             .unwrap();
-        let by_words = format!("for: Each reader feels welcome.\n     {WELCOME}\n");
-        assert_eq!(
-            sheet.text().matches(&flat(&by_words)).count(),
-            1,
-            "{}",
-            sheet.text()
-        );
+        let text = sheet.text();
+        let by_words = "for: Each reader feels welcome.";
+        assert_eq!(text.matches(by_words).count(), 1, "{text}");
+        assert!(!text.contains(WELCOME), "{text}");
         assert_eq!(
             sheet.json["intents"],
             json!([{"intent": WELCOME, "words": "Each reader feels welcome.", "state": "in progress"}])
@@ -1146,6 +1144,8 @@ fn the_thread_from_an_intent_to_a_units_agent() {
         let full = crate::commands::show::show(&mut host, None, true)
             .await
             .unwrap();
+        let by_both = flat(&format!("{by_words}\n     {WELCOME}\n"));
+        assert_eq!(full.text().matches(&by_both).count(), 1, "{}", full.text());
         let owner = format!("owner: none, as {WELCOME} names none");
         assert!(full.text().contains(&flat(&owner)), "{}", full.text());
 
