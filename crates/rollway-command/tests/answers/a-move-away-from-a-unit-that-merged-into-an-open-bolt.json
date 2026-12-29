@@ -88,8 +88,13 @@
         "question": 1,
         "repository": "boomdrivedev/rollway",
         "ask": "version",
-        "claim": "members-sign-every-act@0c1d2e3f4a5b",
-        "statement": "Each act of a member is signed by their key.",
+        "rules": [
+          {
+            "names": "members-sign-every-act@0a0a0a0a0a0a",
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "statement": "Each act of a member is signed by their key."
+          }
+        ],
         "unit": {
           "name": "use-a-key",
           "kind": "change",
@@ -99,7 +104,6 @@
           "bolt": "a-member-signs",
           "waits": ["trust-a-key"]
         },
-        "names": "members-sign-every-act@0a0a0a0a0a0a",
         "bolts": [
           {
             "name": "a-member-signs",

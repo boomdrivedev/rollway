@@ -312,8 +312,10 @@ fn the_ways_of_the_find() {
             assert_eq!(asked.len(), asks);
             for question in asked {
                 assert_eq!(question["unit"]["name"], "name-the-reader");
-                assert_eq!(question["names"], NAMES_OLD);
-                let differs = question["differs"].as_array().unwrap();
+                assert_eq!(question["rules"].as_array().unwrap().len(), 1);
+                assert_eq!(question["rules"][0]["names"], NAMES_OLD);
+                assert_eq!(question["rules"][0]["claim"], NAMES);
+                let differs = question["rules"][0]["differs"].as_array().unwrap();
                 assert!(differs.contains(&json!("+ In each mail.")), "{differs:?}");
                 assert_eq!(question.get("crosses"), None);
             }
@@ -637,6 +639,9 @@ fn a_change_across_a_contexts_edge() {
         assert_eq!(shown.exit, 3, "{shown:?}");
         let clashes = run_file(&run.folder, "clashes.json");
         assert_eq!(clashes["clashes"][0]["clash"], "crosses-context");
+        let words = clashes["clashes"][0]["words"].as_str().unwrap();
+        let why = "a-greeting-names-its-reader binds the contexts mail, greeting";
+        assert!(words.contains(why), "{words}");
         assert_eq!(run.changes(None).await.exit, 1);
         wrote(&run.folder, "settled.json", &json!({"answers": [keeps]}));
         let shown = run.changes(None).await;

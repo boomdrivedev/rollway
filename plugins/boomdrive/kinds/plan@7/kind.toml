@@ -19,15 +19,15 @@
 # window of a stage that judges. The run lands nothing: its branch holds its
 # files alone.
 #
-# Version 6 is version 5 with what a rule leaves open under `Still open:`. The
+# Version 7 is version 5 with what a rule leaves open under `Still open:`. The
 # session asks each question of a new rule there first, and the small model puts
 # each one of a changed rule on the unit that needs it, as a line `Missing: `. It
-# runs with the Rollway that runs version 5. The flume that runs it takes a set
-# of questions, `flume needs --set`.
+# is for a Rollway whose questions.json gives each changed rule of a unit in
+# `rules`. The flume that runs it takes a set of questions, `flume needs --set`.
 
 [kinds.plan]
 title = "A planning run"
-version = 6
+version = 7
 lands = false
 
 [kinds.plan.regions.main]

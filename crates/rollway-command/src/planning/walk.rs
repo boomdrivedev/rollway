@@ -7,7 +7,8 @@
 //! A claim is planned as its intents' states steer it
 //! (an-intents-state-steers-what-planning-plans). A planned claim that a
 //! unit already makes hold at the brief's version asks nothing; a queued
-//! unit that names it at another version asks what becomes of the unit,
+//! unit that names it at another version asks once what becomes of the unit,
+//! with each of its rules that changed, since its answer moves it to them all,
 //! and one that started or came back is listed in flight
 //! (a-changed-claim-reaches-work-in-flight-as-an-amendment); any other
 //! asks which unit makes it hold, and in which bolt.
@@ -84,16 +85,19 @@ pub struct Question {
     pub question: u32,
     pub repository: String,
     pub ask: Ask,
-    /// The claim by the brief's version.
-    pub claim: String,
-    /// The claim's words.
-    pub statement: String,
+    /// For `place`, the claim by the brief's version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    /// For `place`, the claim's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement: Option<String>,
+    /// For `version`, each rule of the unit that has changed. None where a
+    /// sent-back part's note alone asks of the unit, and for `place`.
+    #[serde(default)]
+    pub rules: Vec<ChangedRule>,
     /// For `version`, the queued unit whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<WholeUnit>,
-    /// For `version`, the version of the claim that the unit names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub names: Option<String>,
     /// The repository's open bolts, in its line's order, and for `version`
     /// then those that its waiting proposal makes, to which a unit can move.
     pub bolts: Vec<BoltLine>,
@@ -111,14 +115,26 @@ pub struct Question {
     /// of version 3, whose parts are in `sent_back`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub back: Vec<Back>,
-    /// For a packet of version 3, the lines that differ between the version
-    /// that the unit names and the claim's, `- ` and `+ ` before each.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub differs: Vec<String>,
-    /// For a packet of version 3, why the change crosses a context's edge,
-    /// so that the larger model answers it.
+    /// For a packet of version 3, why the change of one of its rules crosses a
+    /// context's edge, so that the larger model answers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crosses: Option<String>,
+}
+
+/// A rule of a queued unit that stands at another version in the brief.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedRule {
+    /// The rule at the version that the unit names.
+    pub names: String,
+    /// The rule by the brief's version.
+    pub claim: String,
+    /// Its words at the brief's version.
+    pub statement: String,
+    /// For a packet of version 3, the lines that differ between the two
+    /// versions, `- ` and `+ ` before each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differs: Vec<String>,
 }
 
 /// A part of a waiting proposal whose send back stands: its owner, the member
@@ -266,6 +282,26 @@ pub fn asked_at<'a>(claims: &'a [Claim], unit: &Unit) -> Option<&'a str> {
     let another = |claim: &&Claim| names(claim) && !unit.claims.contains(&claim.claim);
     let first = planned().find(another).or_else(|| planned().find(names));
     first.map(|claim| claim.claim.as_str())
+}
+
+/// Each claim of `claims`, those of one repository of the brief, that `unit`
+/// names at another version alone. An answer about the unit moves it to each
+/// of them, so also to one that is not planned or that another unit covers.
+fn changed(claims: &[Claim], unit: &Unit) -> Vec<ChangedRule> {
+    let news = claims
+        .iter()
+        .filter(|claim| !unit.claims.contains(&claim.claim));
+    news.filter_map(|claim| {
+        let mut cited = unit.claims.iter();
+        let names = cited.find(|cited| record_name(cited) == record_name(&claim.claim))?;
+        Some(ChangedRule {
+            names: names.clone(),
+            claim: claim.claim.clone(),
+            statement: claim.statement.clone(),
+            differs: Vec::new(),
+        })
+    })
+    .collect()
 }
 
 /// Each part of the proposal `proposal` of `standing`, as its last change
@@ -508,8 +544,9 @@ pub fn walk(
                         question: number,
                         repository: name.to_owned(),
                         ask: Ask::Version,
-                        claim: claim.claim.clone(),
-                        statement: claim.statement.clone(),
+                        claim: None,
+                        statement: None,
+                        rules: changed(&repository.claims, unit),
                         unit: Some(WholeUnit {
                             name: unit.name.clone(),
                             bolt: bolt_name(&unit.bolt),
@@ -528,13 +565,11 @@ pub fn walk(
                                 })
                                 .collect(),
                         }),
-                        names: Some(names),
                         bolts: into.clone(),
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
                         left_out: Vec::new(),
                         back: back.collect(),
-                        differs: Vec::new(),
                         crosses: None,
                     });
                 }
@@ -558,16 +593,15 @@ pub fn walk(
                 question: number,
                 repository: name.to_owned(),
                 ask: Ask::Place,
-                claim: claim.claim.clone(),
-                statement: claim.statement.clone(),
+                claim: Some(claim.claim.clone()),
+                statement: Some(claim.statement.clone()),
+                rules: Vec::new(),
                 unit: None,
-                names: None,
                 bolts: bolts.clone(),
                 units: units.clone(),
                 kinds: brief.kinds.clone(),
                 left_out: Vec::new(),
                 back,
-                differs: Vec::new(),
                 crosses: None,
             });
         }
@@ -709,11 +743,17 @@ mod tests {
         }
     }
 
+    /// Each question as the claim that it places, or the first rule of its
+    /// unit that changed, and what it asks.
     fn asked(walked: &Questions) -> Vec<(&str, Ask)> {
         walked
             .questions
             .iter()
-            .map(|question| (question.claim.as_str(), question.ask))
+            .map(|question| {
+                let changed = question.rules.first().map(|rule| rule.claim.as_str());
+                let claim = question.claim.as_deref().or(changed);
+                (claim.unwrap_or_default(), question.ask)
+            })
             .collect()
     }
 
@@ -820,10 +860,10 @@ mod tests {
                 question: 1,
                 repository: ROLLWAY.to_owned(),
                 ask: Ask::Place,
-                claim: SIGNS.to_owned(),
-                statement: "The words of members-sign-every-act.".to_owned(),
+                claim: Some(SIGNS.to_owned()),
+                statement: Some("The words of members-sign-every-act.".to_owned()),
+                rules: Vec::new(),
                 unit: None,
-                names: None,
                 bolts: vec![BoltLine {
                     name: "a-member-signs".to_owned(),
                     goal: "A member signs each answer.".to_owned(),
@@ -838,7 +878,6 @@ mod tests {
                 kinds: vec!["change".to_owned(), "chore".to_owned()],
                 left_out: Vec::new(),
                 back: Vec::new(),
-                differs: Vec::new(),
                 crosses: None,
             }]
         );
@@ -863,7 +902,7 @@ mod tests {
         );
         assert_eq!(asked(&walked), [(SIGNS, Ask::Version)]);
         let question = &walked.questions[0];
-        assert_eq!(question.names.as_deref(), Some(SIGNS_BEFORE));
+        assert_eq!(question.rules, [changed_rule(SIGNS_BEFORE, SIGNS)]);
         assert_eq!(
             question.unit,
             Some(WholeUnit {
@@ -883,6 +922,49 @@ mod tests {
             claim: SIGNS.to_owned(),
         });
         assert_eq!(walked.in_flight, in_flight);
+    }
+
+    /// The rule `claim` of the brief, which a unit names as `names`.
+    fn changed_rule(names: &str, claim: &str) -> ChangedRule {
+        ChangedRule {
+            names: names.to_owned(),
+            claim: claim.to_owned(),
+            statement: format!("The words of {}.", record_name(claim)),
+            differs: Vec::new(),
+        }
+    }
+
+    /// A queued unit with three rules that changed: one that is planned, one
+    /// that another unit covers and one of no intent in progress. Its answer
+    /// moves it to all three, so its one question gives all three, and not the
+    /// rule that did not change.
+    #[test]
+    fn a_unit_with_several_changed_rules() {
+        const TRUSTS_BEFORE: &str = "a-drive-trusts-its-acts@0b0b0b0b0b0b";
+        const KEEPS: &str = "a-store-keeps-each-act@0c0c0c0c0c0c";
+        const KEEPS_BEFORE: &str = "a-store-keeps-each-act@0d0d0d0d0d0d";
+        const SAME: &str = "a-key-is-used@111111111111";
+        let of_unit = [KEEPS_BEFORE, SAME, TRUSTS_BEFORE, SIGNS_BEFORE];
+        let standing = plan(vec![
+            unit(0xc1, "approve-signs", &of_unit, UnitState::Queued),
+            unit(0xc2, "trust-each-act", &[TRUSTS], UnitState::Queued),
+        ]);
+        let claims = vec![
+            claim(TRUSTS, false, &[]),
+            claim(SIGNS, false, &[]),
+            claim(KEEPS, false, &[IntentState::Done]),
+            claim(SAME, false, &[]),
+        ];
+        let walked = walk(&brief(claims, Vec::new()), &standing, 0, &[]);
+        assert_eq!(walked.questions.len(), 1, "{:?}", walked.questions);
+        assert_eq!(
+            walked.questions[0].rules,
+            [
+                changed_rule(TRUSTS_BEFORE, TRUSTS),
+                changed_rule(SIGNS_BEFORE, SIGNS),
+                changed_rule(KEEPS_BEFORE, KEEPS),
+            ]
+        );
     }
 
     /// A waiting proposal whose member A part, whose one unit adds a unit

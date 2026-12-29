@@ -9,7 +9,7 @@ use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Unit};
 
 use super::*;
-use crate::planning::find::{self, Is as Sorted, Read};
+use crate::planning::find::{self, Is as Sorted};
 use crate::planning::open::OpenPlan;
 use crate::planning::walk;
 
@@ -165,7 +165,7 @@ fn by_find(standing: &Standing) -> Outcome {
     let plans = [OpenPlan::of(standing, ROLLWAY, &[])];
     let (due, unplanned) = find::due(&brief, &plans);
     assert_eq!(unplanned, []);
-    let packets = find::packets(&brief, standing, 0, &[], &due, &Read::new());
+    let packets = find::packets(&brief, standing, 0, &[]);
     let Some(one) = due.first() else {
         return Outcome::Taken;
     };

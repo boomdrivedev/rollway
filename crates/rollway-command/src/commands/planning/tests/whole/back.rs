@@ -143,7 +143,7 @@ fn a_change() {
         assert_eq!(unit["now"]["words"], "Name the reader in full.");
         let asked = question(&run.folder, "name-the-reader");
         assert_eq!(asked["unit"], unit["was"]);
-        assert_eq!(asked["names"], NAMES_OLD);
+        assert_eq!(asked["rules"][0]["names"], NAMES_OLD);
 
         let words = "Name the reader by their first name.";
         let amends = json!({"answer": "amend", "words": words});
@@ -216,7 +216,11 @@ fn a_move() {
         assert_eq!(part["units"][0]["now"]["bolt"], "greetings");
         let asked = question(&run.folder, "log-a-mail");
         assert_eq!(asked["unit"]["bolt"], "mails");
-        assert_eq!(asked["names"], asked["claim"]);
+        // The note alone asks of it.
+        assert_eq!(asked["rules"], json!([]));
+        for gone in ["names", "claim", "statement", "differs"] {
+            assert_eq!(asked.get(gone), None, "{gone}");
+        }
 
         let keeps = json!({"answer": "keep"});
         answered(&run.folder, vec![about(&run.folder, "log-a-mail", keeps)]);
