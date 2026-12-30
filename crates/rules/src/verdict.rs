@@ -12,7 +12,7 @@ use crate::proposal::Change;
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     /// The act is taken, and leaves this standing.
-    Taken(Standing),
+    Taken(Box<Standing>),
     /// The act is refused, and the standing is as it was.
     Refused(Refusal),
 }
@@ -104,8 +104,9 @@ pub enum Rule {
     /// question is a member's alone.
     BoltRetryNotAMembers,
     /// An end that the plan holds already, a start with another number than
-    /// the unit's next or with the launch of a try that ended, or an answer that names another
-    /// launch than the work's last that ended.
+    /// the work's next or with the launch of a try that ended, a start of a
+    /// bolt that has started or that waits for its answer, or an answer that
+    /// names another launch than the work's last that ended.
     LaunchNotLast,
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
@@ -146,9 +147,15 @@ pub enum Rule {
     /// A proposal that changes or moves a unit whose waits were set after the
     /// proposal's point.
     WaitsSetSince,
-    /// A start of a unit that waits for planning, since an ended try of it had an
-    /// amendment that planning has not answered for in the plan.
+    /// A start of a unit that waits for planning, since a rule of it was replaced,
+    /// or an ended try of it had an amendment, and planning has not answered for
+    /// that in the plan. The unit can be one that was never tried.
     UnitWaitsForPlanning,
+    /// A start of a unit with a version of a rule of which the host's versions in
+    /// force say nothing, so that nobody knows whether the rule changed
+    /// (a-figure-a-tool-cannot-measure-is-absent-with-its-reason). Any other
+    /// refusal of the start comes first.
+    RuleNotKnown,
     /// An elaboration whose id names one already proposed.
     ElaborationExists,
     /// A name of an elaboration that another one has under the same intent,
@@ -237,7 +244,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 72] = [
+    pub const ALL: [Rule; 73] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -277,6 +284,7 @@ impl Rule {
         Rule::UnitInProposal,
         Rule::WaitsSetSince,
         Rule::UnitWaitsForPlanning,
+        Rule::RuleNotKnown,
         Rule::ElaborationExists,
         Rule::ElaborationNameTaken,
         Rule::ElaborationUnknown,

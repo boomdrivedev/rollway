@@ -502,6 +502,9 @@ const PROPOSALS: &str = "rollway proposals --all";
 /// The command that runs what is left of the plan, and shows it.
 const FOLLOW: &str = "rollway run --follow";
 
+/// The command that makes one pass over the plan.
+const RUN: &str = "rollway run";
+
 /// The command that shows the plan.
 pub(crate) const PLAN: &str = "rollway plan";
 
@@ -556,7 +559,9 @@ fn helping(rule: Rule) -> Option<&'static str> {
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
-        | Rule::LaunchNotLast => Some(STATUS),
+        | Rule::LaunchNotLast
+        // The status gives Boom's own words.
+        | Rule::RuleNotKnown => Some(STATUS),
         Rule::NamedTwice
         | Rule::LineAfterItself
         | Rule::PointsOffScale
@@ -949,6 +954,7 @@ mod tests {
                     "bolt-not-came-back",
                     "bolt-retry-not-a-members",
                     "launch-not-last",
+                    "rule-not-known",
                 ],
             ),
             (

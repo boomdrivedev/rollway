@@ -228,6 +228,7 @@ mod tests {
                 approvals: Vec::new(),
                 came_back: false,
                 placed_by_member: false,
+                started: false,
             }],
             ..Plan::default()
         }

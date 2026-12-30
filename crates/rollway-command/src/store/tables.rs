@@ -36,7 +36,9 @@ pub fn tables() -> Vec<Table> {
     vec![
         // A bolt, with its promotion policy, `auto`, `manual` or null where
         // it takes its branch's, and who set it and when
-        // (a-stores-gate-records-use-the-gates-words).
+        // (a-stores-gate-records-use-the-gates-words). Its last start names
+        // its launch and its base, the branch that it is cut from; its close
+        // names its branch, the one that it merged into.
         Table::new("bolts")
             .column(Column::text("bolt").primary_key())
             .column(Column::text("repository"))
@@ -44,6 +46,9 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("goal"))
             .column(Column::text("state"))
             .column(Column::boolean("came_back"))
+            .column(Column::boolean("started"))
+            .column(Column::text("launch").nullable())
+            .column(Column::text("base").nullable())
             .column(Column::integer("line").nullable())
             .column(Column::boolean("placed_by_member"))
             .column(Column::text("proposal").nullable())
@@ -477,6 +482,7 @@ const SHAPES: [Shape; 17] = [
             "policy",
             "came_back",
             "placed_by_member",
+            "started",
         ],
     },
     Shape {
@@ -707,6 +713,7 @@ fn rows(standing: &Standing) -> [Rows; 17] {
                 bolt.policy.as_ref().map_or(SqlValue::Null, word),
                 boolean(bolt.came_back),
                 boolean(bolt.placed_by_member),
+                boolean(bolt.started),
             ],
         );
     }
@@ -1084,7 +1091,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT bolt, repository, name, goal, state, line, policy, came_back, placed_by_member FROM bolts ORDER BY bolt",
+        "SELECT bolt, repository, name, goal, state, line, policy, came_back, placed_by_member, started FROM bolts ORDER BY bolt",
     )? {
         let id = text_of(table, &row, "bolt")?;
         let policy = match optional_of(table, &row, "policy")? {
@@ -1100,6 +1107,7 @@ pub fn standing<E: Display>(
             approvals: approvals.remove(&id).unwrap_or_default(),
             came_back: boolean_of(table, &row, "came_back")?,
             placed_by_member: boolean_of(table, &row, "placed_by_member")?,
+            started: boolean_of(table, &row, "started")?,
             bolt: id,
         };
         if let Some(line) = row.get("line").and_then(Value::as_i64) {
@@ -1408,6 +1416,8 @@ pub fn standing<E: Display>(
         bolt_tries,
         // The store proves none of them, so the caller says which there are.
         amended: Vec::new(),
+        // A start that the log holds stays taken, whatever is in force since.
+        newest: None,
     };
     standing.normalize();
     Ok(standing)
@@ -1587,6 +1597,37 @@ pub fn unit_columns<E: Display>(
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
             entered: optional_of(table, &row, "entered")?,
+        })
+    })
+    .collect()
+}
+
+/// The start of a bolt's last try, which its row of `bolts` holds beside what
+/// the rules keep of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoltColumns {
+    pub bolt: String,
+    /// Whether that try has started and has not ended with nothing merged.
+    pub started: bool,
+    /// The launch that the start named, or none where there is none.
+    pub launch: Option<String>,
+    /// The branch that the start named, from which the bolt's own is cut.
+    pub base: Option<String>,
+}
+
+/// Each bolt's own columns, in the order of their ids, read through `query`.
+pub fn bolt_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<BoltColumns>, String> {
+    let table = "bolts";
+    let sql = "SELECT bolt, started, launch, base FROM bolts ORDER BY bolt";
+    let rows = read(&query, table, sql)?.into_iter();
+    rows.map(|row| {
+        Ok(BoltColumns {
+            bolt: text_of(table, &row, "bolt")?,
+            started: boolean_of(table, &row, "started")?,
+            launch: optional_of(table, &row, "launch")?,
+            base: optional_of(table, &row, "base")?,
         })
     })
     .collect()
@@ -2129,11 +2170,7 @@ pub(crate) mod tests {
         }
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let nowhere = [
-                "v1.BoltBranchCreated",
-                "v1.BoltMergeStatusChanged",
-                "v1.WorkAttemptAmended",
-            ];
+            let nowhere = ["v1.BoltMergeStatusChanged", "v1.WorkAttemptAmended"];
             for name in nowhere {
                 committed(&store, name, example(name)).await;
             }
@@ -3134,6 +3171,117 @@ pub(crate) mod tests {
             assert_eq!(units[0]["place"], Value::Null);
             assert_eq!(units[0]["branch"], json!(branch));
             assert_eq!(units[0]["revision"], json!(revision));
+        });
+    }
+
+    /// The start of the try number `attempt` of the bolt `bolt` by the launch
+    /// `launch`, from `base`.
+    fn bolt_started(bolt: &str, launch: &str, attempt: u64, base: &str) -> (&'static str, Value) {
+        let args = json!({
+            "work": {"type": "bolt", "id": bolt}, "launch": launch, "attempt": attempt,
+            "branch": base, "at": AT,
+        });
+        ("v1.WorkAttemptStarted", args)
+    }
+
+    /// A bolt started by its launch, whose place is dropped, and that a member
+    /// tries again: its row names the launch and the base of its last start,
+    /// and says whether that try goes on. Its close alone sets its branch.
+    #[test]
+    fn a_bolts_start_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let [first, second] = [1, 2].map(|n: u8| format!("lch-{}", id(n)));
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            let work = json!({"type": "bolt", "id": bolt});
+            let ended = (
+                "v1.WorkAttemptFinished",
+                json!({
+                    "work": work, "launch": first, "outcome": "dropped",
+                    "words": "Not this way.", "head": null, "branch": null,
+                    "revision": null, "seq": 21, "at": AT,
+                }),
+            );
+            let retry = (
+                "v1.WorkRetryRequested",
+                json!({
+                    "work": work, "launch": first, "words": null, "member": "member-7f3a",
+                    "place": null, "request_number": null, "at": AT,
+                }),
+            );
+            // What the bolt's row says after each: whether it has started and
+            // came back, and its last start's launch and base.
+            let steps = [
+                (None, (0, 0), None),
+                (
+                    Some(bolt_started(&bolt, &first, 1, "main")),
+                    (1, 0),
+                    Some((&first, "main")),
+                ),
+                (Some(ended), (0, 1), Some((&first, "main"))),
+                (Some(retry), (0, 0), Some((&first, "main"))),
+                (
+                    Some(bolt_started(&bolt, &second, 2, "trunk")),
+                    (1, 0),
+                    Some((&second, "trunk")),
+                ),
+            ];
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            for (event, (started, came_back), start) in steps {
+                if let Some((name, args)) = event {
+                    committed(&store, name, args.clone()).await;
+                    events.push((name, args));
+                }
+                assert_eq!(held(&store), judged(&events));
+                let row = &rows(&store, "bolts")[0];
+                assert_eq!(
+                    (&row["started"], &row["came_back"]),
+                    (&json!(started), &json!(came_back))
+                );
+                let (launch, base) = start.unzip();
+                assert_eq!(
+                    (&row["launch"], &row["base"]),
+                    (&json!(launch), &json!(base))
+                );
+                assert_eq!(row["branch"], Value::Null);
+            }
+            let tries = rows(&store, "bolt_tries");
+            assert_eq!(tries.len(), 1, "{tries:?}");
+            assert_eq!(tries[0]["launch"], json!(first));
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// Two starts of one bolt's first try, as two hosts write them: the tables
+    /// hold the first, and the second is passed over under the bolt's id.
+    #[test]
+    fn a_second_start_of_a_bolts_try_is_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let launch = format!("lch-{}", id(1));
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            events.push(bolt_started(&bolt, &launch, 1, "main"));
+            events.push(bolt_started(&bolt, &launch, 1, "trunk"));
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            let row = &rows(&store, "bolts")[0];
+            assert_eq!(row["started"], 1);
+            assert_eq!(
+                (&row["launch"], &row["base"]),
+                (&json!(launch), &json!("main"))
+            );
+            let [over] = &passed(&store)[..] else {
+                panic!("{:?}", passed(&store))
+            };
+            assert_eq!(over.event, "v1.WorkAttemptStarted");
+            assert_eq!(over.rule, "launch-not-last");
+            assert_eq!(over.bolt, Some(bolt));
+            assert_eq!((&over.unit, &over.place), (&None, &None));
         });
     }
 

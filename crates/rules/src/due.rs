@@ -66,13 +66,16 @@ impl Plan {
 /// bolts: in the order of the repositories' names, each repository's bolts
 /// in the order of its line and then its units with no bolt.
 ///
-/// A bolt's place is due before its first unit, and its units once its
-/// branch stands and while no request for its merge does. Its merge is due
+/// A bolt's place is due while `places` gives none of it and any unit of it was
+/// not dropped, also where each has started or merged: whoever makes the place
+/// writes the bolt's start first, where the plan holds none
+/// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). Its units are due
+/// once its branch stands and while no request for its merge does. Its merge is due
 /// once its units have ended, and for a manual bolt once an approval names
 /// its head. While its merge is asked for and a unit of it is queued, the
 /// ask is due to be taken back, and the unit once no ask stands. Of a held
 /// bolt nothing is due, nor of one that came back, until a member's retry.
-/// Its place is then due again, also where each unit of it has merged.
+/// Its place is then due again.
 pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let plan = &standing.plan;
     let turns = turns(standing);
@@ -91,11 +94,7 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
             match place.map(|place| place.stage) {
                 None => {
                     let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    let is_again = !standing.bolt_tries(id).is_empty();
-                    if units.any(|unit| {
-                        unit.state == UnitState::Queued
-                            || is_again && unit.state != UnitState::Dropped
-                    }) {
+                    if units.any(|unit| unit.state != UnitState::Dropped) {
                         due.push(Due::StartBolt(id.clone()));
                     }
                 }

@@ -60,7 +60,7 @@ mod withdrawing;
 mod written;
 
 pub use act::{Act, Unreadable};
-pub use again::AmendedTry;
+pub use again::{AmendedTry, Newest};
 pub use amendments::{amendments_json, rests_on, rests_on_json, RestsOn};
 pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{

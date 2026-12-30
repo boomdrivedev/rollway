@@ -292,12 +292,47 @@ pub(crate) async fn synced(kit: &Kit) -> (DriveStore, Cloud) {
     (store, cloud)
 }
 
-/// A child call whose flume holds no launch, and nothing else scripted.
+/// What `boom show <name> --json` answers, by its exit code, where Boom holds the
+/// versions `held`, each `<name>@<version>`: of each name the first is in force, and
+/// it took the place of the others. Of any other name it answers that it has none.
+pub(crate) fn boom_shows(held: &[&str], name: &str) -> (i32, Value) {
+    let versions = held.iter().filter_map(|claim| claim.split_once('@'));
+    let versions = versions.filter(|(of, _)| *of == name);
+    let versions: Vec<&str> = versions.map(|(_, version)| version).collect();
+    let Some(accepted) = versions.first() else {
+        let reason = format!("no claim has the name {name}");
+        let refused = json!({"format": "boom-refused/1", "refused": {"reason": reason}});
+        return (2, refused);
+    };
+    let of_each = versions.iter().enumerate().map(|(at, version)| {
+        let status = if at == 0 { "accepted" } else { "superseded" };
+        json!({"version": version, "status": status, "base": versions.get(at + 1)})
+    });
+    let shown = json!({
+        "format": "boom-show/3", "claim": name, "accepted": accepted,
+        "versions": of_each.collect::<Vec<_>>(), "superseded_by": [],
+    });
+    (0, shown)
+}
+
+/// Scripts what [`boom_shows`] answers of each name of `held`.
+pub(crate) fn holds_in_boom(run: &Scripted, held: &[&str]) {
+    for claim in held {
+        let name = claim.split_once('@').map_or(*claim, |(name, _)| name);
+        let (code, shown) = boom_shows(held, name);
+        let said = Answer::code(code).stdout(shown.to_string());
+        run.script("boom", &["show", name, "--json"], said);
+    }
+}
+
+/// A child call whose flume holds no launch and whose Boom holds [`CLAIM`] in
+/// force, and nothing else scripted.
 pub(crate) fn empty_flume() -> Scripted {
     let flume = Scripted::default();
     let read = ["launches", "--json", "--drive", "local", "--after", "0"];
     let none = json!({"launches": {"launches": [], "last": 0}});
     flume.script("flume", &read, Answer::code(0).stdout(none.to_string()));
+    holds_in_boom(&flume, &[CLAIM]);
     flume
 }
 
@@ -542,6 +577,17 @@ pub(crate) async fn approval_of(host: &Host, own: Value, key: &SoftKey) -> Value
     let maker = acts.maker(Some(&key.public_key()));
     let yes = signed::made(&standing, "BoltApproved", own, &maker).unwrap();
     signed_by(key, yes)
+}
+
+/// The removal of `work`, whose launch is `launch` or null, as the member of
+/// [`a_key`] signs it where the host's store stands.
+pub(crate) async fn removal(host: &Host, work: Value, launch: Value) -> Event {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let own = json!({"work": work, "launch": launch, "at": AT});
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let args = signed::made(&standing, "WorkRemoved", own, &maker).unwrap();
+    Event::read("v1.WorkRemoved", signed_by(&a_key(), args)).unwrap()
 }
 
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the

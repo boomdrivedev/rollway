@@ -50,6 +50,7 @@ use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::{Ledger, Told};
 use crate::pages::{self, labelled};
 use crate::passed;
+use crate::planning::answered::ANSWERED;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 
@@ -360,11 +361,15 @@ fn head<'a>(
 
 /// Why a proposal is due, in words.
 fn due(reasons: &[Reason]) -> String {
+    let reasons: Vec<&Reason> = reasons
+        .iter()
+        .filter(|reason| answered(reason).is_none())
+        .collect();
     if reasons.is_empty() {
         return "no reason given".to_owned();
     }
     reasons
-        .iter()
+        .into_iter()
         .map(|reason| match &reason.link {
             Some(link) => format!("{}, {link}", reason.why),
             None => reason.why.clone(),
@@ -385,6 +390,18 @@ fn unversioned(claim: &str) -> &str {
 /// has started, and whose words no proposal changes.
 pub(crate) const MISSING_FOR: &str = "Missing for ";
 
+/// What `reason` says that a person answered the proposal's run, with what
+/// became of the answer, or none.
+fn answered(reason: &Reason) -> Option<&str> {
+    reason.link.as_deref()?.strip_prefix(ANSWERED)
+}
+
+/// Whether `reason` says why a proposal is due, and not what a unit lacks or
+/// what a person answered.
+fn is_cause(reason: &Reason) -> bool {
+    lacks(reason).is_none() && answered(reason).is_none()
+}
+
 /// What `reason` says that a started unit lacks, or none.
 fn lacks(reason: &Reason) -> Option<&str> {
     reason.link.as_deref()?.strip_prefix(MISSING_FOR)
@@ -394,7 +411,7 @@ fn lacks(reason: &Reason) -> Option<&str> {
 /// reason is given.
 fn because(reasons: &[Reason]) -> Option<String> {
     let mut said: Vec<String> = Vec::new();
-    for reason in reasons.iter().filter(|reason| lacks(reason).is_none()) {
+    for reason in reasons.iter().filter(|reason| is_cause(reason)) {
         let words = match reason.why.as_str() {
             "asked" => "you asked".to_owned(),
             "not-holding" => "a claim does not hold yet".to_owned(),
@@ -427,7 +444,7 @@ fn why(reasons: &[Reason]) -> Option<String> {
             None => words,
         }
     };
-    let reasons = reasons.iter().filter(|reason| lacks(reason).is_none());
+    let reasons = reasons.iter().filter(|reason| is_cause(reason));
     let said: Vec<String> = reasons.map(said).collect();
     (!said.is_empty()).then(|| said.join("; "))
 }
@@ -547,6 +564,9 @@ pub fn drawn(
     }
     for intent in &serves {
         text.push_str(&purpose_line(intent, look));
+    }
+    for says in columns.reasons.iter().filter_map(answered) {
+        text.push_str(&labelled("answered: ", says));
     }
     put(&mut page, &text);
     for lacks in columns.reasons.iter().filter_map(lacks) {
@@ -1239,6 +1259,16 @@ pub(crate) fn title(name: &str) -> String {
     name.replace('-', " ")
 }
 
+/// The most words that the name of a new bolt has, so that a list and a branch
+/// show it whole.
+pub(crate) const BOLT_WORDS: usize = 5;
+
+/// How many words `name`, a new bolt's, has, where they are over [`BOLT_WORDS`].
+pub(crate) fn words_over(name: &str) -> Option<usize> {
+    let words = name.split(['-', ' ']).filter(|word| !word.is_empty());
+    Some(words.count()).filter(|count| *count > BOLT_WORDS)
+}
+
 /// How many characters the first line of a unit's words has at most, as its
 /// title.
 const TITLE: usize = 72;
@@ -1246,7 +1276,7 @@ const TITLE: usize = 72;
 /// The title that `words`, a unit's words after what they say is missing,
 /// open with, and the words after it: their first line, where an empty line follows it and it is of
 /// [`TITLE`] characters at most; else none, and all of them.
-fn opened(words: &str) -> (Option<&str>, &str) {
+pub(crate) fn opened(words: &str) -> (Option<&str>, &str) {
     let split = words.split_once('\n').and_then(|(first, rest)| {
         let (blank, body) = rest.split_once('\n').unwrap_or((rest, ""));
         let first = first.trim();
@@ -1262,6 +1292,18 @@ pub(crate) fn title_of(words: &str, name: &str) -> String {
     opened(missing(&words).1)
         .0
         .map_or_else(|| title(name), str::to_owned)
+}
+
+/// The title of `goal`, a bolt's goal, with no full stop at its end, and the
+/// words after it: its first line, as [`opened`] reads a unit's; else the whole
+/// goal, and none.
+pub(crate) fn titled_goal(goal: &str) -> (&str, &str) {
+    let goal = goal.trim();
+    let (title, words) = match opened(goal) {
+        (Some(title), words) => (title, words.trim()),
+        (None, whole) => (whole, ""),
+    };
+    (title.trim_end_matches('.'), words)
 }
 
 /// The most characters that flume takes of the title of a launch.
@@ -1415,10 +1457,11 @@ struct Drawing<'a> {
     cut: bool,
 }
 
-/// The goal of `shown`, or its name in plain words where it has none.
-fn goal_of(shown: &BoltChange) -> String {
-    match shown.goal.trim().trim_end_matches('.') {
-        "" => title(&shown.name),
+/// The title of `goal`, or `name`, the bolt's, in plain words where it has
+/// none.
+fn goal_title(goal: &str, name: &str) -> String {
+    match titled_goal(goal).0 {
+        "" => title(name),
         goal => goal.to_owned(),
     }
 }
@@ -1429,11 +1472,16 @@ fn kind_words(unit: &ProposedUnit) -> String {
 }
 
 impl Drawing<'_> {
-    /// Adds the bolt `shown` of `repository` to `page`: its goal, and under it
-    /// whether it is new, and its name, and on the full sheet its id and its
-    /// owner.
-    fn bolt(&self, page: &mut Page, standing: &Standing, repository: &str, shown: &BoltChange) {
-        put(page, &goal_of(shown));
+    /// Adds the bolt `shown` of `repository` to `page`: its goal's title, and
+    /// under it the goal's other words, two lines of them at most but on the
+    /// full sheet, whether it is new, and its name, and on the full sheet its id
+    /// and its owner.
+    fn bolt(&mut self, page: &mut Page, standing: &Standing, repository: &str, shown: &BoltChange) {
+        put(page, &goal_title(&shown.goal, &shown.name));
+        let words = titled_goal(&shown.goal).1;
+        let two = first_two(words, 0, &self.look.terminal).filter(|_| !self.look.full);
+        self.cut |= two.is_some();
+        put(page, two.as_deref().unwrap_or(words));
         let made = if shown.is == BoltIs::New {
             "new"
         } else {
@@ -1472,10 +1520,8 @@ impl Drawing<'_> {
                     bolt: Some(id),
                     name,
                 }) => {
-                    let held = self.plan.bolt(id);
-                    let goal = held.map(|bolt| bolt.goal.trim().trim_end_matches('.'));
-                    let goal = goal.filter(|goal| !goal.is_empty()).map(str::to_owned);
-                    let from = goal.unwrap_or_else(|| title(name.as_deref().unwrap_or(id)));
+                    let goal = self.plan.bolt(id).map_or("", |bolt| bolt.goal.as_str());
+                    let from = goal_title(goal, name.as_deref().unwrap_or(id));
                     format!("moved here from {from}")
                 }
                 Some(CameFrom { bolt: None, .. }) => "moved here from no bolt".to_owned(),

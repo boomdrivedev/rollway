@@ -89,6 +89,8 @@ status)
     echo '{"status": {"places": [{"current": "code", "stages": [{"name": "code", "state": "begun", "starts": 1}], "agent": {"program": "claude", "started": "yes"}}]}}'
   fi
   ;;
+# A flume that knows no `flume merge`, whose store so names no request.
+store) echo '{"stores": [{"store": "flume_local", "drive": "local"}], "closed": []}' ;;
 retry)
   touch "$here/lands--$of"
   echo '{"acted": {}}'

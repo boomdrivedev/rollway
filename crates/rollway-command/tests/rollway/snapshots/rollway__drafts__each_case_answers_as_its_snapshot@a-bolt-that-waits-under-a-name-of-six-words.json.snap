@@ -1,0 +1,61 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-bolt-that-waits-under-a-name-of-six-words.json
+---
+[
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "add",
+        "unit": {
+          "bolt": "cccccccccccccccccccccccccccccccc",
+          "claims": [],
+          "id": "00000000000000000000000000000002",
+          "kind": "chore",
+          "name": "the-second",
+          "points": 1,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-second."
+        }
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 1,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "a14c1dd0d11abfab54b5ce7423c6c2b0408b0d8886d5b23089aede97e7bdb14e",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 1,
+      "parts": [
+        {
+          "bolts": [
+            "cccccccccccccccccccccccccccccccc"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000002",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        }
+      ],
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  }
+]

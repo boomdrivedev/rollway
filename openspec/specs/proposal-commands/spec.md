@@ -51,6 +51,20 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 - **WHEN** each case of the draft's table of cases, a standing and a draft, is read
 - **THEN** each answer, the proposal that it makes or the refusal's words, equals its snapshot
 
+### Requirement: A draft names a new bolt in five words at most
+
+Rollway SHALL refuse a draft that makes a new bolt under a name of more than five words, the words that its hyphens part, naming the bolt, its repository and the count, with nothing written. A bolt that the plan or the waiting proposal holds SHALL be found by its name, however long.
+
+#### Scenario: A new bolt with a name of six words
+
+- **WHEN** a draft gives a new bolt whose name has six words, for a new proposal and for one that waits
+- **THEN** each is refused with the count, and nothing is written
+
+#### Scenario: A bolt that waits under a longer name
+
+- **WHEN** a draft gives a unit for a bolt of the waiting proposal whose name has six words
+- **THEN** the unit joins in that bolt
+
 ### Requirement: A proposal whose unit names a kind that lands nothing is refused
 
 Before it writes, `rollway propose` SHALL ask flume which kinds land in each repository for which the draft makes a proposal's units, or adds or rewords a unit of a waiting one, once for each repository. Where flume says that such a unit's kind lands nothing there, Rollway SHALL refuse the draft as `invalid_input` with nothing written, naming each such unit, its kind and its repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
@@ -172,7 +186,7 @@ Where the cloud gave no head of the drive's ledger just now, a line above the fi
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words and its claims' names.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal's title with its units (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words and its claims' names.
 
 #### Scenario: The sheet of a proposal across two repositories
 
@@ -187,6 +201,15 @@ The title of a unit on a sheet SHALL be the first line of its words, where that 
 
 - **WHEN** a proposal is shown with a unit whose words open with a line of 25 characters and an empty line, and one whose first line has 73
 - **THEN** the first unit stands under that line, and the second under its name in plain words
+
+### Requirement: A goal's title is its first line
+
+The title of a bolt's goal SHALL be the goal's first line, where that line has 72 characters at most and an empty line follows it, and else the whole goal, each with no full stop at its end. A sheet SHALL give the goal's other words under its title, two lines of them at most but with `--full`. The text of the plan and of a follow SHALL name a bolt by the title alone. The text of `rollway show` given a unit, and each JSON, SHALL give the goal whole.
+
+#### Scenario: A goal that opens with a title
+
+- **WHEN** a proposal is shown with a new bolt whose goal is `Friends are greeted`, an empty line and `Each mail says hello.`
+- **THEN** the bolt stands under `Friends are greeted`, with `Each mail says hello.` on the line under it
 
 ### Requirement: A sheet says what the plan holds already
 
@@ -316,6 +339,15 @@ Where a proposal's reason has a link that begins `Missing for `, a sheet SHALL g
 
 - **WHEN** a proposal whose reasons and whose units' words say what is missing is shown, with `--full` and without it, and the run that made it has no files left
 - **THEN** both sheets give each missing thing, and the JSON holds it
+
+### Requirement: What a person answered stands on the sheet
+
+Where a proposal's reason has a link that begins `Answered: `, a sheet SHALL give it on a line of its own above the repositories, as `answered:` with the question, the answer, and its rule or why it needs none, and not among the words of why the plan is asked for. The list of proposals SHALL leave it out.
+
+#### Scenario: A proposal of a run that asked
+
+- **WHEN** a proposal whose reasons hold two answers is shown, with `--full` and without it
+- **THEN** both sheets give both lines, and neither says that a signal came in
 
 ### Requirement: A changed unit says what changes
 
