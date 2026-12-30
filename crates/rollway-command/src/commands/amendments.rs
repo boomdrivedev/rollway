@@ -424,19 +424,23 @@ impl Known {
     }
 }
 
-/// Each version that a queued unit of `standing` names, and each of a unit that a
-/// waiting proposal adds or changes, which its yes would queue.
-pub(super) fn named_to_start(standing: &Standing) -> BTreeSet<String> {
+/// Each version that a queued unit of `standing` names.
+pub(super) fn named_by_queued(standing: &Standing) -> BTreeSet<String> {
     let queued = standing.plan.units.iter();
     let queued = queued.filter(|unit| unit.state == UnitState::Queued);
-    let queued = queued.flat_map(|unit| unit.claims.iter().cloned());
+    queued.flat_map(|unit| unit.claims.iter().cloned()).collect()
+}
+
+/// The same, and each version of a unit that a waiting proposal adds or changes,
+/// which its yes would queue.
+fn named_to_start(standing: &Standing) -> BTreeSet<String> {
+    let mut named = named_by_queued(standing);
     let waiting = standing.proposals.iter().filter(|each| each.waits());
     let waiting = waiting.filter_map(|each| standing.proposed(&each.proposal, each.last_change()));
     let to_come = waiting.flat_map(|proposed| proposed.units);
     let to_come = to_come.filter(|unit| matches!(unit.does, Does::Add | Does::Change));
-    queued
-        .chain(to_come.flat_map(|unit| unit.claims))
-        .collect()
+    named.extend(to_come.flat_map(|unit| unit.claims));
+    named
 }
 
 /// `standing`, the plan of the host's store, as a command knows it that knows
@@ -1086,6 +1090,9 @@ mod tests {
         /// The number of the version of a claim that is in force in Boom, by the
         /// claim's name, where that is not the first.
         in_force: BTreeMap<String, u8>,
+        /// The claim that superseded another, by the other's name: that one has no
+        /// version in force.
+        superseded_by: BTreeMap<String, String>,
         /// The claims whose accept Boom's log does not hold.
         not_accepted: Vec<String>,
         /// The version of another claim that a version supersedes.
@@ -1289,6 +1296,13 @@ mod tests {
                     let in_force = self.in_force.get(name).unwrap_or(&1);
                     shown["accepted"] = json!(in_force.to_string().repeat(12));
                     shown["versions"][0]["status"] = json!(status);
+                    if let Some(by) = self.superseded_by.get(name) {
+                        shown["accepted"] = Value::Null;
+                        shown["superseded_by"] = json!([{
+                            "claim": by, "version": "1".repeat(12), "status": "superseded",
+                            "meant": null,
+                        }]);
+                    }
                     shown
                 }
                 _ => panic!("boom {arguments:?} was asked"),
@@ -1983,6 +1997,88 @@ mod tests {
                 }
             });
         }
+    }
+
+    /// The host of a plan with no unit yet, whose Boom has the first version of each
+    /// claim in force.
+    async fn with_no_unit(kit: &Kit) -> (Host, Programs) {
+        planned(kit, 0, 0).await
+    }
+
+    /// The second version of the claim `n` is in force in Boom from now on.
+    fn accepts(programs: &Programs, n: u8) {
+        let name = format!("a-rule-of-{n}");
+        programs.state().in_force.insert(name, 2);
+    }
+
+    /// The names that the pass whose answer is `json` gives as started.
+    fn started_by(json: &Value) -> Vec<&str> {
+        let started = json["started"].as_array().unwrap().iter();
+        started.map(|unit| unit["name"].as_str().unwrap()).collect()
+    }
+
+    /// The names of the units that it did not start, each with why.
+    fn not_started_by(json: &Value) -> Vec<(&str, &str)> {
+        let left = json["not_started"].as_array().unwrap().iter();
+        left.map(|unit| (unit["name"].as_str().unwrap(), unit["why"].as_str().unwrap()))
+            .collect()
+    }
+
+    /// A unit that never started and whose rule was replaced since it was queued is
+    /// not started, whether the newer version came before or after the yes, or is of
+    /// another claim. It names the ask that lets it go on, and starts once planning
+    /// put it on the version in force.
+    #[test]
+    fn a_queued_unit_whose_rule_was_replaced_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            accepts(&programs, 1);
+            let answer = run(&mut host, None).await.unwrap();
+            is_held_back(&answer.json, &programs);
+
+            let kept = on(1, &claim(1, 2), "change");
+            approved(&host, id(0xa2), &[], &[kept]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1)]);
+            assert_eq!(not_started_by(&answer.json), []);
+            let [asked] = &programs.state().launched[..] else {
+                panic!("flume is asked for one launch");
+            };
+            let brief = asked.iter().find(|each| each.starts_with("--brief="));
+            let brief = brief.unwrap();
+            assert!(brief.contains("The words of unit-1."), "{brief}");
+            assert!(brief.contains(&claim(1, 2)), "{brief}");
+            assert!(!brief.contains(&claim(1, 1)), "{brief}");
+        });
+        // The rule is replaced while the proposal waits for its yes.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            accepts(&programs, 1);
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            is_held_back(&answer.json, &programs);
+        });
+        // The claim 2 superseded the claim 1, and its second version is in force.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            let by = ("a-rule-of-1".to_owned(), "a-rule-of-2".to_owned());
+            programs.state().superseded_by.extend([by]);
+            accepts(&programs, 2);
+            let answer = run(&mut host, None).await.unwrap();
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(1));
+            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
+            let ask = format!("rollway ask {ROLLWAY} a-rule-of-2");
+            assert!(why.ends_with(&ask), "{why}");
+            assert!(programs.state().launched.is_empty());
+        });
     }
 
     /// Whether the unit 1 of the host's plan waits for planning.

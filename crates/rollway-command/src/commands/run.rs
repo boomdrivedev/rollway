@@ -53,6 +53,7 @@ use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back,
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
+use crate::boom::{self, InForce};
 use crate::commits;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch};
@@ -201,6 +202,7 @@ pub(super) async fn pass(
         standing,
         runs,
         refused: BTreeSet::new(),
+        in_force: None,
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -243,6 +245,8 @@ pub(super) async fn pass(
     let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
     plan.refused = refused.map_err(Refused::Words)?;
     plan.amended();
+    let named = amendments::named_by_queued(&plan.standing);
+    plan.ask_boom(&*host.run, named);
 
     let closes = bolts.closes(&plan.standing, &plan.runs.entered);
     let closes: Vec<_> = closes
@@ -423,8 +427,9 @@ pub(super) async fn pass(
             Err(why) => Err(why),
         },
     };
-    // Last, so that a slow read of Boom holds back no launch, and so that a
-    // unit that this pass started gets its amendments in it.
+    // Last, so that a slow read of what the amendments need from Boom holds back no
+    // launch, and so that a unit that this pass started gets its amendments in it.
+    // The versions in force are read before, since each start rests on them.
     match amendments::looked((&host.store, &*host.run), clones, bolts).await {
         Ok(look) => pass.amendments = look.handed_over(&*host.run),
         Err(why) => {
@@ -560,6 +565,9 @@ pub(super) struct Plan {
     /// are, as the pass read them once. Each other one has its unit wait for
     /// planning, also one that was written since.
     pub(super) refused: BTreeSet<String>,
+    /// Which versions are in force, as Boom said it to the pass, or none before it
+    /// was asked.
+    pub(super) in_force: Option<InForce>,
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -740,13 +748,44 @@ impl Named {
 }
 
 impl Plan {
-    /// Gives the plan the amendments of its ended tries, so that the rules start
-    /// no unit that waits for planning.
+    /// Gives the plan the amendments of its ended tries and the versions in force,
+    /// so that the rules start no unit that waits for planning or for Boom.
     fn amended(&mut self) {
         let amended = self
             .standing
             .amended_tries(&self.runs.amended, &self.refused);
         self.standing.amended = amended;
+        let newest = self.in_force.as_ref().map(|said| said.newest.clone());
+        self.standing.newest = newest;
+    }
+
+    /// Asks Boom which version is in force in the place of each of `named`, and has
+    /// its answer take the place of what the pass knew of them. After a call that
+    /// Boom did not answer, the pass asks no more, and none of them is known.
+    fn ask_boom(&mut self, run: &dyn Run, named: BTreeSet<String>) {
+        let known = self.in_force.get_or_insert_default();
+        known.newest.retain(|one| !named.contains(&one.claim));
+        known.unread.retain(|claim, _| !named.contains(claim));
+        if let Some(why) = &known.silent {
+            let unread = named.into_iter().map(|claim| (claim, why.clone()));
+            known.unread.extend(unread);
+        } else {
+            let said = boom::in_force(run, &named, &self.drive);
+            known.newest.extend(said.newest);
+            known.unread.extend(said.unread);
+            known.silent = said.silent;
+        }
+        self.amended();
+    }
+
+    /// Why the queued `unit` waits for planning or for Boom before it starts, or
+    /// none where it waits for neither.
+    pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
+        let for_planning = amendments::waits_for_planning(host, &self.standing, unit);
+        for_planning.or_else(|| {
+            let unread = &self.in_force.as_ref()?.unread;
+            amendments::waits_for_boom(&self.standing, unread, unit)
+        })
     }
 
     /// What is due, where `places` is what is known of the bolts.
@@ -767,8 +806,8 @@ impl Plan {
             .collect()
     }
 
-    /// Each queued unit that waits for planning before it starts again, in a bolt
-    /// that is open or in none, with what a person does about it.
+    /// Each queued unit that waits for planning or for Boom before it starts, in a
+    /// bolt that is open or in none, with what a person does about it.
     fn wait_for_planning(&self, host: &Host) -> Vec<(Named, String)> {
         let plan = &self.standing.plan;
         let units = plan.units.iter().filter(|unit| {
@@ -776,7 +815,7 @@ impl Plan {
             bolt.is_none_or(|bolt| bolt.is_open())
         });
         let waits = units.filter_map(|unit| {
-            let why = amendments::waits_for_planning(host, &self.standing, unit)?;
+            let why = self.why_waits(host, unit)?;
             Some((Named::of(unit), why))
         });
         waits.collect()
@@ -1020,12 +1059,10 @@ impl Plan {
             UnitState::Queued if now != unit => {
                 format!("it was changed in the plan {before}, so a later pass starts it as it stands now")
             }
-            UnitState::Queued if self.standing.waits_for_planning(now) => {
-                return amendments::waits_for_planning(host, &self.standing, now);
-            }
             UnitState::Queued => {
                 let is_due = self.due(places).contains(&Due::StartUnit(unit.id.clone()));
-                return (!is_due).then(|| NOT_DUE.to_owned());
+                let why = self.why_waits(host, now);
+                return why.or_else(|| (!is_due).then(|| NOT_DUE.to_owned()));
             }
             state => format!("the plan holds it as {} {before}", state_words(state)),
         })
@@ -1535,6 +1572,7 @@ pub(super) mod tests {
             standing,
             runs,
             refused: BTreeSet::new(),
+            in_force: None,
         }
     }
 

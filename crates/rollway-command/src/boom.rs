@@ -491,8 +491,9 @@ pub struct InForce {
     pub newest: Vec<rollway_rules::Newest>,
     /// Why Boom did not say it of each other version, by that version.
     pub unread: BTreeMap<String, String>,
-    /// Whether Boom gave no answer to a call, so that nobody needs to ask again.
-    pub is_silent: bool,
+    /// The words of a call that Boom did not answer, after which nobody needs to ask
+    /// again.
+    pub silent: Option<String>,
 }
 
 /// What Boom says of a claim by its name, of what is in force.
@@ -541,7 +542,7 @@ pub fn in_force(run: &dyn Run, cited: &BTreeSet<String>, drive: &str) -> InForce
             }
         }
     }
-    found.is_silent = asking.silent.is_some();
+    found.silent = asking.silent;
     found
 }
 
@@ -869,7 +870,7 @@ mod tests {
             assert_eq!(found.newest.len(), 1, "{claim}");
             assert_eq!(found.newest[0].claim, "stands@222222222222");
             assert!(found.unread[claim].contains(why), "{:?}", found.unread);
-            assert!(!found.is_silent, "Boom answered of {claim}");
+            assert!(found.silent.is_none(), "Boom answered of {claim}");
         }
 
         let before = boom.calls().len();
@@ -893,7 +894,7 @@ mod tests {
             let silent = Silent { is_late, calls };
             let found = in_force(&silent, &three, LOCAL);
             assert_eq!(silent.calls.load(Ordering::Relaxed), 1);
-            assert!(found.is_silent);
+            assert!(found.silent.is_some());
             assert_eq!(found.newest, []);
             assert!(found.unread.keys().eq(&three));
             assert!(found.unread.values().all(|why| why.contains(words)));
