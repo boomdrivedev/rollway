@@ -2320,7 +2320,7 @@ pub(super) mod scripts {
 
     /// Writes the start of the first try of the unit `0xc0 + n` from `branch`,
     /// as a pass writes it before it asks for the launch.
-    pub(super) async fn starts(host: &Host, n: u8, branch: &str) {
+    pub(in crate::commands) async fn starts(host: &Host, n: u8, branch: &str) {
         let start = json!({
             "work": {"type": "unit", "id": id(0xc0 + n)},
             "launch": launch_of_unit(n, 1),

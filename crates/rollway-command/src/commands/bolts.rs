@@ -818,21 +818,15 @@ pub(super) fn approval_awaited(host: &Host, bolt: &Bolt, head: Option<&str>) -> 
     }
 }
 
-/// How many times flume launched a place of `bolt` of the host's drive from
-/// the moment `since` on, or why flume does not say.
-pub(super) fn attempts(host: &Host, bolt: &Bolt, since: &str) -> Result<usize, String> {
-    let read = flume::launches(&*host.run, host.store.drive().as_str(), 0)?;
-    let mut places = Places::default();
-    places.take(&read.records);
-    Ok(places.attempts(bolt, since))
-}
-
-/// The command that gives up the place of the dropped `bolt`, or none where
-/// flume names none that stands.
-pub(super) fn dropped(host: &Host, bolt: &Bolt) -> Option<String> {
+/// The command that gives up the place of the dropped `bolt`, which had started
+/// by `runs`, or none where flume names none that stands.
+pub(super) fn dropped(host: &Host, bolt: &Bolt, runs: &Runs) -> Option<String> {
     let unit = followed(bolt, &*host.run, &mut Clones::default()).ok()?;
     let place = flume::status(&*host.run, &unit.folder, &unit.place).ok()?;
-    place.map(|_| unit.flume("drop", ""))
+    let of = OfMerge::of(runs, &bolt.bolt);
+    place
+        .filter(|place| of.is_of(place))
+        .map(|_| unit.flume("drop", ""))
 }
 
 /// Each open bolt of `standing` whose merge failed or whose agent asks, by what

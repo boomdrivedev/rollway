@@ -37,7 +37,7 @@ use crate::flume;
 use crate::ledger;
 use crate::pages;
 use crate::sign::{self, PublicKey};
-use crate::store::drive_store::Reached;
+use crate::store::drive_store::{Reached, Runs};
 
 /// Each unit of `standing` that came back, by its id, with the record that
 /// says how its launch ended and the commands that answer it. Where flume
@@ -235,8 +235,8 @@ pub async fn drop(
 ) -> Result<Written, Refused> {
     let read = host
         .store
-        .reading_to_sign(|reading| Ok((reading.head()?, reading.entered()?)));
-    let (head, entered) = read.await.map_err(Refused::Words)?;
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.runs()?)));
+    let (head, runs) = read.await.map_err(Refused::Words)?;
     let (standing, acts) = (&head.standing, &head.acts);
     let (work, named, launch, bolt) = match given {
         Named::Unit(given) => {
@@ -255,16 +255,13 @@ pub async fn drop(
         }
         Named::Bolt(given) => {
             let bolt = bolt_named(standing, given, repository)?;
-            let units = standing.plan.units.iter();
-            let units = units.filter(|unit| unit.bolt.as_ref() == Some(&bolt.bolt));
-            let since = units.filter_map(|unit| entered.get(&unit.id)).min();
             (
                 Work {
                     id: bolt.bolt.clone(),
                     kind: WorkType::Bolt,
                 },
                 format!("bolt {} of {}", bolt.name, bolt.repository),
-                launch_of(host, standing, &bolt, since.map_or("", String::as_str))?,
+                launch_of(host, standing, &runs, &bolt)?,
                 Some(bolt),
             )
         }
@@ -345,7 +342,7 @@ pub async fn drop(
     };
     if let Some(bolt) = bolt.as_ref().filter(is_over) {
         // Its place is flume's, and holds what no plan asks for any more.
-        if let Some(command) = bolts::dropped(host, bolt) {
+        if let Some(command) = bolts::dropped(host, bolt, &runs) {
             page.push(pages::command(
                 "Its place still stands; give it up: ",
                 &command,
@@ -429,14 +426,13 @@ fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
     )
 }
 
-/// The launch whose end a drop of `bolt`, in the plan since `since`, answers:
-/// the one that brought it back, else its last by flume's records, or none
-/// where it had none.
+/// The launch whose end a drop of `bolt` answers: the one that brought it back,
+/// else that of its start in `runs`, or none where it has not started.
 fn launch_of(
     host: &Host,
     standing: &Standing,
+    runs: &Runs,
     bolt: &Bolt,
-    since: &str,
 ) -> Result<Option<String>, Refused> {
     if let Some(last) = standing.bolt_came_back(&bolt.bolt) {
         return Ok(Some(last.launch.clone()));
@@ -447,9 +443,8 @@ fn launch_of(
                 .to_owned(),
         ));
     }
-    let drive = host.store.drive().as_str();
-    let attempts = bolts::attempts(host, bolt, since).map_err(Refused::Words)?;
-    Ok((attempts > 0).then(|| launch_id(drive, WorkType::Bolt, &bolt.bolt, attempts)))
+    let started = runs.bolts.get(&bolt.bolt);
+    Ok(started.and_then(|started| started.launch.clone()))
 }
 
 /// What the act of the event `name` with `args` leaves of `standing`, or the
@@ -499,6 +494,7 @@ mod tests {
         queued, screen, under_test, withdrawn, works, Step, World,
     };
     use crate::commands::run;
+    use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::status::status;
     use crate::commands::support::{self, approved, flat, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
@@ -759,7 +755,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, ..) = three_units(&kit).await;
             host.run = Box::new(Scripted::default());
-            run::scripts::starts_bolt(&host, 1, 1).await;
+            starts_bolt(&host, 1, 1).await;
             let dropped = of_first_launch(json!({
                 "outcome": "dropped", "words": null,
                 "branch": null, "revision": null, "head": null, "seq": 7,
@@ -1066,6 +1062,105 @@ mod tests {
                 assert!(why.contains(part), "{part}: {why}");
             }
             assert_eq!(state(&host).await, BoltState::Open);
+        });
+    }
+
+    /// The drop of a bolt names the launch of its start, or the one that brought
+    /// it back, and none for a bolt that never started, whatever place a person
+    /// launched under its name. flume's records are not read for it.
+    #[test]
+    fn the_launch_of_a_bolts_drop() {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Has {
+            Started,
+            NeverStarted,
+            ComeBack,
+        }
+        for has in [Has::Started, Has::NeverStarted, Has::ComeBack] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world, key) = three_units(&kit).await;
+                match has {
+                    Has::Started => starts_bolt(&host, 1, 1).await,
+                    Has::NeverStarted => {
+                        launched(&world, None);
+                    }
+                    Has::ComeBack => {
+                        starts_bolt(&host, 1, 1).await;
+                        support::write(&host, "v1.WorkAttemptFinished", refused_bolt()).await;
+                    }
+                }
+                let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
+                let answer = dropped.unwrap().returned();
+                let launch = (has != Has::NeverStarted).then(|| launch_of_bolt(1, 1));
+                assert_eq!(answer.json["launch"], json!(launch));
+                assert_eq!(state(&host).await, BoltState::Dropped);
+                assert_eq!(world.calls("launches"), Vec::<Vec<String>>::new());
+            });
+        }
+    }
+
+    /// flume launches the place of `the-bolt` by the id `launch`, or with none,
+    /// as a person or an older Rollway asks for it.
+    fn launched(world: &World, launch: Option<String>) {
+        let launch = flume::Launch {
+            kind: "rollway/bolt".into(),
+            name: "the-bolt".into(),
+            id: launch,
+            ..flume::Launch::default()
+        };
+        flume::launch(world, &launch).unwrap();
+    }
+
+    /// A bolt that an older Rollway launched, whose merge is asked for and whose
+    /// start is not in the plan yet: the drop is refused with the command that
+    /// writes the start, and after that pass it takes the ask back.
+    #[test]
+    fn a_drop_of_a_bolt_with_an_ask_and_no_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            world.0.lock().unwrap().merges = true;
+            host.run = Box::new(world.clone());
+            let first = unit(&id(0xc1), Some(&id(0xb1)), "first", &[]);
+            approved(
+                &host,
+                id(0xa1),
+                &[made_bolt(&id(0xb1), "the-bolt")],
+                &[first],
+            )
+            .await;
+            let launch = launch_of_bolt(1, 1);
+            launched(&world, Some(launch.clone()));
+            run::scripts::starts(&host, 1, "bolt/the-bolt").await;
+            let merged = json!({
+                "unit": id(0xc1), "revision": A, "branch": "bolt/the-bolt",
+                "at": support::NOW, "seq": 2,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+            let ask = json!({
+                "bolt": id(0xb1), "launch": launch, "request_number": 1,
+                "head": A, "at": support::NOW,
+            });
+            support::write(&host, "v1.BoltMergeRequested", ask).await;
+            flume::merge(&world, "local", &launch, 1, Some(A)).unwrap();
+            world.goes("bolt--the-bolt", &[queued("1", json!("under_test"))]);
+            world.0.lock().unwrap().withdrawn = vec![withdrawn()];
+
+            let refused = dropped(&kit, &mut host).await;
+            let Err(Refused::Words(why)) = refused else {
+                panic!("{refused:?}");
+            };
+            for part in ["nothing is dropped", "a run writes it: rollway run"] {
+                assert!(why.contains(part), "{part}: {why}");
+            }
+            assert_eq!(state(&host).await, BoltState::Open);
+            assert_eq!(world.calls("merge").len(), 1);
+
+            run::run(&mut host, None).await.unwrap();
+            let answer = dropped(&kit, &mut host).await.unwrap();
+            assert_eq!(answer.json["merge"]["taken_back"], true);
+            assert_eq!(answer.json["launch"], launch);
+            assert_eq!(state(&host).await, BoltState::Dropped);
         });
     }
 
