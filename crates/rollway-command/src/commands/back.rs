@@ -189,7 +189,7 @@ pub async fn retry(
         WorkType::Unit => planning_awaited(host, &work_id).await?,
         WorkType::Bolt => None,
     };
-    let why = waits.map_or_else(String::new, |why| format!(" Now {why}"));
+    let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
     let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
     Ok(goes_on(host, answer).await)
 }

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Repository};
+use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Reason, Repository};
 use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit};
@@ -677,5 +677,52 @@ fn the_terminal_gives_a_rule_as_the_shared_cases_do() {
         given.rules = vec![of_terminal];
         let answer = serde_json::to_value(waiting(&given)).unwrap();
         assert_eq!(answer, case["answer"], "{intents:?}");
+    }
+}
+
+/// A rule of which no intent is in progress, with a unit that waits for its plan: the
+/// run of a member's ask asks of the unit, and any other run leaves the rule
+/// unplanned. So it does where no unit waits for it.
+#[test]
+fn an_ask_answers_for_a_unit_with_no_intent_in_progress() {
+    let written = [amended(&[OLDER])];
+    let queued = unit(0xc1, "greet", OLDER, UnitState::Queued);
+    let none = proposed(Does::Add, queued.clone());
+    let mut again = standing(vec![queued], Proposes::None, none);
+    let before = again.clone();
+    let ended = Try {
+        launch: written[0].launch.0.clone(),
+        outcome: TryEnd::Dropped,
+        words: None,
+        head: None,
+        asked: None,
+    };
+    again.tries.insert(id(0xc1), vec![ended]);
+    let known = again.amended_tries(&written, &BTreeSet::new());
+    let again = again.with_amended(&known);
+    for (standing, why, is_asked) in [
+        (&again, "asked", true),
+        (&again, "not-holding", false),
+        (&before, "asked", false),
+    ] {
+        let mut brief = brief();
+        brief.repositories[0].claims = vec![claim(false, &[IntentState::Done])];
+        brief.repositories[0].reasons = vec![Reason {
+            why: why.to_owned(),
+            link: None,
+        }];
+        let plans = [OpenPlan::of(standing, ROLLWAY, &[])];
+        let own = BTreeSet::from([id(0xc1)]);
+        let supersedes = Supersedes::new();
+        let (due, unplanned) = find::due(&brief, &plans, (&[], &own), &supersedes);
+        let sorted = find::Sorted {
+            due: &due,
+            started: &[],
+            supersedes: &supersedes,
+        };
+        let packets = find::packets(&brief, standing, 0, &[], &sorted);
+        assert_eq!(packets.questions.len(), usize::from(is_asked), "{why}");
+        assert_eq!(unplanned.is_empty(), is_asked, "{why}");
+        assert_eq!(packets.unplanned.is_empty(), is_asked, "{why}");
     }
 }

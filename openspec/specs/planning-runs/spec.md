@@ -21,12 +21,26 @@ A planning run's code on the command line: the brief that a launch gives it, the
 
 ### Requirement: The intents' states steer which claims are planned
 
-The walk SHALL plan a claim of a due repository where the brief says that it held there before, where it names no intent, or where one of its intents is in progress. It SHALL leave every other claim unplanned, listed with why, and ask no question of it.
+The walk SHALL plan a claim of a due repository where the brief says that it held there before, where it names no intent, or where one of its intents is in progress. It SHALL leave every other claim unplanned, listed with why, and ask no question of it, but for one that a unit waits for in a run that a member asked for.
 
 #### Scenario: Claims of done, slipped and intentless work
 
 - **WHEN** a repository's claims are one whose only intent is done, one whose only intent is done and that held before, one with no intent, and one whose intents are done and in progress
 - **THEN** the walk asks of the last three, and lists the first as unplanned because its intents are all done or canceled
+
+### Requirement: An asked run answers for a unit whatever the intents
+
+Where a repository is due because it was `asked`, the walk and the find SHALL plan a claim of it also where no intent of the claim is in progress, while a unit of the repository waits for planning by an amendment that names the claim's rule. In every other run such a claim SHALL stay unplanned.
+
+#### Scenario: A rule whose intent is done
+
+- **WHEN** a unit waits for planning on a rule whose one intent is done, and a member asks for that rule
+- **THEN** the run asks what becomes of the unit
+
+#### Scenario: A run that nobody asked for
+
+- **WHEN** a brief gives the same rule, and its repository is due for another reason than `asked`
+- **THEN** the rule is listed as unplanned
 
 ### Requirement: A claim that a unit already makes hold gives no question
 

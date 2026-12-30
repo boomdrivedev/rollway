@@ -1703,7 +1703,7 @@ mod launches {
                 |plan| plan.standing.plan.units[0].state = UnitState::Started,
                 Some("the plan holds it as started"),
             ),
-            (amended_before, Some("it waits for planning")),
+            (amended_before, Some(amendments::WAITS_FOR_PLANNING)),
         ];
         kit::run(Setup::default(), |kit| async move {
             let host = support::host(&kit, "");

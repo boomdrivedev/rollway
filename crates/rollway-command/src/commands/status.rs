@@ -77,12 +77,20 @@ pub async fn status(host: &mut Host) -> Outcome {
             if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
                 waits.insert(0, branch(&bolt.name));
             }
-            let for_planning = standing.waits_for_planning(unit);
+            let why = amendments::waits_for_planning(host, &standing, unit);
+            let for_planning = why.is_some();
+            let of_units = waits_words(&waits);
+            // Last, since it ends with a command.
+            let words = match why {
+                Some(why) if waits.is_empty() => why,
+                Some(why) => format!("{of_units}, and {why}"),
+                None => of_units,
+            };
+            let line = format!("{word:<9} {}  {words}", unit.name);
+            pages.push(pages::plain(line.trim_end()));
             if for_planning {
                 waits.insert(0, "planning".to_owned());
             }
-            let line = format!("{word:<9} {}  {}", unit.name, waits_words(&waits));
-            pages.push(pages::plain(line.trim_end()));
             json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits, "waits_for_planning": for_planning})
         });
         json[key] = Value::Array(listed.collect());

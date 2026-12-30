@@ -96,6 +96,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         over: &over,
         is_slow: unanswered.is_any(),
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
+        is_cloud: host.store.syncing().is_some(),
         on_drive: &|command| next_command(host, command),
     });
     let page = if is_done {

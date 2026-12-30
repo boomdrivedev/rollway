@@ -29,7 +29,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
-use super::ask::KIND;
+use super::ask::{Amendments, KIND};
 use super::bolts::Bolts;
 use super::run::{Clones, Named};
 use super::{next_command, Host, Refused, WAITING};
@@ -39,6 +39,7 @@ use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
 use crate::planning::find::same_rule;
 use crate::planning::started::started;
+use crate::planning::walk::{awaited, record_name};
 use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
 
@@ -408,32 +409,45 @@ pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Standing, 
     Ok(standing.with_amended(&standing.amended_tries(&written, &refused)))
 }
 
-/// Why `unit` of `standing` does not start again, and what lets it go on, where it
-/// waits for planning; none where it does not. Nobody is to try it
-/// again. On a drive with no cloud a planning run starts by an ask alone, whose
-/// command the words end with.
+/// What the line of a unit says that waits for planning before it starts again.
+pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it changed";
+
+/// What lets `unit` of `standing`, which waits for planning, go on, in words, and
+/// the command of that: the answer to the proposal that waits in its repository, or
+/// a member's ask for the plan of each rule that it waits for, which plans them
+/// whatever the state of their intents. On a drive with the cloud, `is_cloud`, a
+/// planning run starts by itself where an intent of the rule is in progress.
+pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (&'static str, String) {
+    let mut proposals = standing.proposals.iter();
+    if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
+        return ("after the proposal that waits", WAITING.to_owned());
+    }
+    let amended = standing.unanswered(unit).into_iter();
+    let pairs = amended.flat_map(|one| &one.amendment.claims);
+    let rules: BTreeSet<&str> = pairs.map(|pair| record_name(&pair.claim)).collect();
+    let rules: Vec<&str> = rules.into_iter().collect();
+    let ask = format!("rollway ask {} {}", unit.repository, rules.join(" "));
+    let words = if is_cloud {
+        "where no intent of the rule is in progress, ask for its plan"
+    } else {
+        "ask for the rule's plan"
+    };
+    (words, ask)
+}
+
+/// Why `unit` of `standing` does not start again, and what lets it go on, with the
+/// command, where it waits for planning; none where it does not. Nobody is to try
+/// it again.
 pub(super) fn waits_for_planning(host: &Host, standing: &Standing, unit: &Unit) -> Option<String> {
     if !standing.waits_for_planning(unit) {
         return None;
     }
-    let why =
-        "it waits for planning, since a rule of it changed while an earlier try had its work; \
-               it starts by itself once its plan rests on the rule as it stands";
-    let mut proposals = standing.proposals.iter();
-    if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
-        let read = next_command(host, WAITING);
-        return Some(format!("{why}, after the proposal that waits: {read}"));
-    }
-    if host.store.syncing().is_some() {
-        return Some(why.to_owned());
-    }
-    let amended = standing.unanswered(unit).into_iter();
-    let pairs = amended.flat_map(|one| &one.amendment.claims);
-    let name = |cited: &str| cited.split('@').next().unwrap_or_default().to_owned();
-    let rules: BTreeSet<String> = pairs.map(|pair| name(&pair.claim)).collect();
-    let rules: Vec<String> = rules.into_iter().collect();
-    let ask = format!("rollway ask {} {}", unit.repository, rules.join(" "));
-    Some(format!("{why}: {}", next_command(host, &ask)))
+    let (words, command) = goes_on(standing, unit, host.store.syncing().is_some());
+    let command = next_command(host, &command);
+    Some(format!(
+        "{WAITS_FOR_PLANNING}; it starts by itself once its plan rests on the rule as it \
+         stands; {words}: {command}"
+    ))
 }
 
 /// The id of each amendment that was refused, of the present attempts of the
@@ -493,6 +507,25 @@ pub(crate) async fn refused_in(
         refused.extend(ended.into_iter().filter(|id| before.contains(id)));
     }
     Ok(refused)
+}
+
+/// What an ask in `repository` reads of the amendments of its units: those that were
+/// refused, for its brief, and the rules for whose plan a unit waits before it
+/// starts again. A drive with no store has neither, and none is made.
+pub(crate) async fn asked_in(
+    store: &DriveStore,
+    run: &dyn Run,
+    repository: &str,
+) -> Result<Amendments, String> {
+    if !store.is_there() {
+        return Ok(Amendments::default());
+    }
+    let refused = refused_in(store, run, repository).await?;
+    let read = store.reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
+    let (standing, written) = read.await?;
+    let known = standing.amended_tries(&written, &refused.iter().cloned().collect());
+    let awaited = awaited(&standing.with_amended(&known), repository);
+    Ok(Amendments { refused, awaited })
 }
 
 /// The unit `id`, which the plan does not have.
@@ -907,8 +940,8 @@ mod tests {
     use crate::commands::show::show;
     use crate::commands::status::status;
     use crate::commands::support::{
-        self, a_key, approved, by_ledger, commit, id, logged, unit, with_a_silent_cloud, write, AT,
-        ROLLWAY,
+        self, a_key, approved, by_ledger, commit, flat, id, logged, unit, with_a_silent_cloud,
+        write, AT, ROLLWAY,
     };
     use crate::commands::{Host, Refused};
     use crate::planning::acts::{self, Amending};
@@ -1576,7 +1609,7 @@ mod tests {
                 assert_eq!(answer.json["started"], json!([]));
                 assert_eq!(answer.json["not_started"][0]["name"], name(1));
                 let why = answer.json["not_started"][0]["why"].as_str().unwrap();
-                assert!(why.starts_with("it waits for planning"), "{why}");
+                assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
                 assert!(why.ends_with(&ask), "{why}");
             }
             assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
@@ -1586,14 +1619,18 @@ mod tests {
             assert_eq!(queued["waits"], json!(["planning"]));
             assert_eq!(queued["waits_for_planning"], json!(true));
             assert_eq!(shown.json["waiting"], json!([]), "nobody is asked again");
+            let text = flat(&shown.text());
+            assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+            assert!(text.contains(&ask), "{text}");
             let shown = plan(&mut host, false).await.unwrap();
             let of_plan = &shown.json["repositories"][0]["no_bolt"][0];
             assert_eq!(of_plan["waits_for_planning"], json!(true));
-            assert!(
-                shown.text().contains("waits for planning"),
-                "{}",
-                shown.text()
-            );
+            let text = flat(&shown.text());
+            assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+            assert!(text.contains(&ask), "{text}");
+            let asked = asked_in(&host.store, &*host.run, ROLLWAY).await.unwrap();
+            assert_eq!(asked.refused, Vec::<String>::new());
+            assert_eq!(asked.awaited, BTreeSet::from(["a-rule-of-1".to_owned()]));
             let shown = show(&mut host, Some("unit-1"), false).await.unwrap();
             assert_eq!(shown.json["unit"]["waits_for_planning"], json!(true));
             let idle = Idle::read(&host).await.unwrap().unwrap();
@@ -1652,7 +1689,7 @@ mod tests {
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"], json!([]));
             let why = answer.json["not_started"][0]["why"].as_str().unwrap();
-            assert!(why.starts_with("it waits for planning"), "{why}");
+            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
             assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
         }
         kit::run(Setup::default(), |kit| async move {

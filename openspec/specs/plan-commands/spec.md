@@ -463,12 +463,21 @@ A started unit's line SHALL say `held`, by whom, since when and until what, wher
 
 ### Requirement: A unit that waits for planning reads so wherever the plan is shown
 
-A queued unit's line SHALL say `waits for planning` before anything else that it waits for, where it waits for planning before it starts again. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
+A queued unit SHALL say `waits for planning: a rule of it changed`, where it waits for planning before it starts again. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
 
 #### Scenario: A unit that waits for planning
 
 - **WHEN** a unit whose ended try had an amendment is tried again, and planning has not answered
-- **THEN** `rollway plan` gives its line as `waits for planning`, `rollway status` says that it waits for `planning`, `rollway show` says why, and none says that a run would start it
+- **THEN** `rollway plan` gives its line as `waits for planning: a rule of it changed`, `rollway status` and `rollway show` say so too, and none says that a run would start it
+
+### Requirement: A unit that waits for planning gives the command that lets it go on
+
+Where a unit waits for planning, each place that says so SHALL give the whole `rollway ask` of the rules that it waits for, or the command that reads the proposal which waits in its repository first. On a drive with the cloud, where a run starts by itself for a rule of an intent in progress, the words SHALL say that the ask is for a rule with none.
+
+#### Scenario: A drive with no cloud
+
+- **WHEN** `rollway plan` gives a unit that waits for planning, and no proposal waits in its repository
+- **THEN** `rollway ask <repository> <rule>` stands under the unit's line, with the name of the rule that changed
 
 ### Requirement: The JSON of a unit says whether it waits for planning
 

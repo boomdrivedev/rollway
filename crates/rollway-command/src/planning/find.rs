@@ -192,7 +192,9 @@ pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a s
             units.filter(|held| matches!(held.stands, UnitStands::Queued | UnitStands::Started))
         };
         let planned = repository.claims.iter();
-        let planned = planned.filter(|claim| walk::unplanned(claim).is_none());
+        let is_planned =
+            |claim: &&Claim| walk::unplanned_in(repository, &plan.awaited, claim).is_none();
+        let planned = planned.filter(is_planned);
         rules.extend(planned.map(|claim| claim.claim.as_str()).filter(|rule| {
             in_work().any(|held| waiting::can_be_superseded(rule, &held.unit.claims))
         }));
@@ -248,7 +250,7 @@ pub fn due(
     let (mut due, mut unplanned) = (Vec::new(), Vec::new());
     for (repository, plan) in brief.repositories.iter().zip(plans) {
         for claim in &repository.claims {
-            if let Some(why) = walk::unplanned(claim) {
+            if let Some(why) = walk::unplanned_in(repository, &plan.awaited, claim) {
                 unplanned.push(Unplanned {
                     repository: repository.repository.clone(),
                     claim: claim.claim.clone(),
@@ -265,7 +267,8 @@ pub fn due(
             // rule.
             let is_asked_here = |held: &OpenUnit| {
                 plan.again.contains(&held.unit.id)
-                    && walk::asked_at(&repository.claims, &held.unit) == Some(claim.claim.as_str())
+                    && walk::asked_at(repository, &plan.awaited, &held.unit)
+                        == Some(claim.claim.as_str())
             };
             let is_covered = covering().any(|held| is_named(held) && !is_asked_here(held));
             let begun = |id: &str| {

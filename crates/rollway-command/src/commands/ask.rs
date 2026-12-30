@@ -12,7 +12,7 @@
 //! The run that it launches reads the plan. The ask reads Rollway's store
 //! before that only for the amendments that were refused, on a drive with no
 //! cloud, since it composes the brief that names them
-//! ([`super::amendments::refused_in`]), and it makes no store. Once the run is
+//! ([`super::amendments::asked_in`]), and it makes no store. Once the run is
 //! launched, [`super::taken`] says which of the claims were planned already.
 //! [`wait`] then follows the run by its status, says each of its stages and
 //! what its agent does as a follow says a unit's, with the last line of a
@@ -21,6 +21,7 @@
 //! program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ use crate::pages;
 use crate::planning::commit::{self, PLANNED};
 use crate::planning::kinds::Runs;
 use crate::planning::reasons::Planned;
-use crate::planning::walk::unplanned;
+use crate::planning::walk::unplanned_in;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
@@ -59,7 +60,17 @@ pub(super) const KIND: &str = "rollway/plan";
 
 /// Gives, of the repository that it is given, the amendments of its started
 /// units that were refused, by their ids, or why they do not read.
-pub type Refusals<'a> = dyn Fn(&str) -> Result<Vec<String>, String> + 'a;
+pub type Refusals<'a> = dyn Fn(&str) -> Result<Amendments, String> + 'a;
+
+/// What an ask reads of the amendments of a repository's units.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Amendments {
+    /// The id of each that was refused.
+    pub refused: Vec<String>,
+    /// The rules, by their names, for whose plan a unit waits before it starts
+    /// again ([`crate::planning::walk::awaited`]).
+    pub awaited: BTreeSet<String>,
+}
 
 /// What an ask takes from the host.
 pub struct Asking<'a> {
@@ -70,7 +81,7 @@ pub struct Asking<'a> {
     pub run: Box<dyn Run>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
-    /// What gives the refused amendments of a repository.
+    /// What gives the amendments of a repository's units.
     pub refused: Box<Refusals<'a>>,
 }
 
@@ -153,13 +164,13 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
     };
     let kinds = kinds(asking, asked, &folder)?;
     // What does not read refuses nothing: the run takes each amendment to count.
-    let (refused, unread) = match (asking.refused)(&asked.repository) {
-        Ok(refused) => (refused, None),
-        Err(why) => (Vec::new(), Some(why)),
+    let (amended, unread) = match (asking.refused)(&asked.repository) {
+        Ok(amended) => (amended, None),
+        Err(why) => (Amendments::default(), Some(why)),
     };
-    let text = composed(asking, asked, (&due, &kinds), &refused)?;
+    let text = composed(asking, asked, (&due, &kinds), &amended.refused)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
-    is_planned(asking, &brief)?;
+    is_planned(asking, &brief, &amended.awaited, unread.as_deref())?;
     let claims = claims(&brief);
     let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
@@ -477,14 +488,21 @@ fn intents(shown: &Shown, claim: &str) -> Result<Vec<Value>, Refused> {
 }
 
 /// That planning plans one claim of `brief` or more, by the states of their
-/// intents (an-intents-state-steers-what-planning-plans). An ask of none is
-/// refused before anything is launched, naming why of each and the command
-/// that shows each intent.
-fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
-    let claims = brief.repositories.iter().flat_map(|each| &each.claims);
+/// intents (an-intents-state-steers-what-planning-plans), or since a unit waits
+/// for the plan of one that `awaited` names. An ask of none is refused before
+/// anything is launched, naming why of each and the command that shows each
+/// intent, and `unread`, why nobody knows whether a unit waits, where that is so.
+fn is_planned(
+    asking: &Asking,
+    brief: &Brief,
+    awaited: &BTreeSet<String>,
+    unread: Option<&str>,
+) -> Result<(), Refused> {
+    let repositories = brief.repositories.iter();
+    let claims = repositories.flat_map(|each| each.claims.iter().map(move |claim| (each, claim)));
     let mut lines = Vec::new();
-    for claim in claims {
-        let Some(why) = unplanned(claim) else {
+    for (repository, claim) in claims {
+        let Some(why) = unplanned_in(repository, awaited, claim) else {
             return Ok(());
         };
         lines.push(format!("  {}: {why}", claim.claim));
@@ -492,6 +510,11 @@ fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
             let shows = boom::intent_command(&intent.intent, asking.drive.as_str());
             lines.push(format!("    `{shows}` gives {}", intent.intent));
         }
+    }
+    if let Some(why) = unread {
+        lines.push(format!(
+            "  it is not known whether a unit waits for the plan of one: {why}"
+        ));
     }
     Err(Refused::Words(format!(
         "nothing was launched, since planning plans the rules of intents in progress:\n{}",
@@ -871,7 +894,7 @@ mod tests {
                 counter.set(counter.get() + 1);
                 Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
-            refused: Box::new(|_| Ok(Vec::new())),
+            refused: Box::new(|_| Ok(Amendments::default())),
         }
     }
 
@@ -1210,7 +1233,8 @@ mod tests {
             names(&boom, GREETS_ACCEPTED, &[(WELCOME, "done")]);
             let brief = briefed(&asking(boom.clone()), &asked(&[GREETS])).unwrap();
             let brief = rollway_brief::read(&brief).unwrap();
-            let words = refused(is_planned(&asking(boom), &brief));
+            let none = BTreeSet::new();
+            let words = refused(is_planned(&asking(boom.clone()), &brief, &none, None));
             assert!(words.contains("nothing was launched"), "{words}");
             assert!(
                 words.contains("its intents are all done or canceled"),
@@ -1220,6 +1244,13 @@ mod tests {
                 words.contains("`boom intent show each-reader-feels-welcome` gives"),
                 "{words}"
             );
+            let asking = asking(boom);
+            let words = refused(is_planned(&asking, &brief, &none, Some("no store reads")));
+            assert!(words.contains("no store reads"), "{words}");
+
+            let name = GREETS_ACCEPTED.split_once('@').unwrap().0.to_owned();
+            let awaited = BTreeSet::from([name]);
+            is_planned(&asking, &brief, &awaited, None).expect("a unit waits for its plan");
         }
 
         /// `boom` that does not start, that refuses in each form of its
@@ -1480,7 +1511,11 @@ mod tests {
                 let mut asking = asking(flume.clone());
                 asking.refused = Box::new(move |repository| {
                     assert_eq!(repository, REPOSITORY);
-                    refused.clone()
+                    let refused = refused.clone();
+                    refused.map(|refused| Amendments {
+                        refused,
+                        ..Amendments::default()
+                    })
                 });
                 let (answer, _) = ask(&mut asking, &asked(&[GREETS])).unwrap();
                 let parameters = flume.asks.lock().unwrap()[0].parameters.clone();

@@ -479,8 +479,8 @@ fn run(
             let runtime = runtime()?;
             let mut host = host(build, ledger, offset, terminal, drive.clone(), json);
             let refused = |repository: &str| {
-                let refused = amendments::refused_in(&host.store, &*host.run, repository);
-                runtime.block_on(refused)
+                let amended = amendments::asked_in(&host.store, &*host.run, repository);
+                runtime.block_on(amended)
             };
             let (mut answer, planning) = ask(drive, &asked, refused)?;
             return runtime.block_on(async {
@@ -720,11 +720,11 @@ fn host(
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
 /// the `flume` on `PATH`, each through the child call of [`Programs`], where
-/// `refused` gives the refused amendments of a repository.
+/// `refused` gives the amendments of a repository's units.
 fn ask(
     drive: DriveId,
     asked: &Asked,
-    refused: impl Fn(&str) -> Result<Vec<String>, String>,
+    refused: impl Fn(&str) -> Result<commands::ask::Amendments, String>,
 ) -> Result<(Answer, Followed), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());

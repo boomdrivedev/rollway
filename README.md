@@ -176,7 +176,8 @@ Flume first. Where an amendment is refused for `follows`, `claims` or `made_by`,
 the claim waits again. Where the work was over first, `landed` or `ended`, that
 amendment is done with, and the claim does not wait for it: a unit that came back
 and is tried again waits for planning, and starts by itself once an approved plan
-rests on the rule as it stands. On a drive with
+rests on the rule as it stands. Its line gives the `rollway ask` for that plan, which
+plans the rule also where no intent of it is in progress. On a drive with
 the cloud, one more run answers for the unit, and after that only your ask starts
 one. On a drive with no cloud, your next ask does, and names the refused
 amendments to its run.

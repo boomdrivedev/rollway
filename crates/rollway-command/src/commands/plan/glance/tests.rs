@@ -60,6 +60,7 @@ impl Made {
             over: &self.over,
             is_slow: self.is_slow,
             idle: self.idle.clone(),
+            is_cloud: false,
             on_drive,
         })
     }
@@ -181,7 +182,11 @@ fn a_unit_that_waits_for_planning() {
     let amendment = serde_json::from_value(amendment).unwrap();
     made.standing.amended = vec![AmendedTry { launch, amendment }];
     let glance = made.glance();
-    assert_eq!(lines(&glance), [("again", "waits for planning")]);
+    let note = "waits for planning: a rule of it changed";
+    assert_eq!(lines(&glance), [("again", note)]);
+    let (_, command) = glance.repositories[0].lines[0].goes_on.as_ref().unwrap();
+    let ask = format!("rollway ask {ROLLWAY} a-newer-rule");
+    assert!(command.contains(&ask), "{command}");
     assert_eq!(glance.waits, []);
 }
 

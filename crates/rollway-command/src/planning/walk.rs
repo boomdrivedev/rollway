@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 
-use rollway_brief::{Brief, Claim, IntentState};
+use rollway_brief::{Brief, Claim, IntentState, Repository};
 use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
@@ -314,12 +314,20 @@ pub fn stands_again(standing: &Standing, back: &[SentBack]) -> BTreeSet<String> 
     queued.map(|unit| unit.id.clone()).collect()
 }
 
-/// The claim of `claims`, those of one repository of the brief, at which the
-/// one question about `unit`, which a sent-back part touches, is asked: the
-/// first planned one that the unit names at another version, else the first
-/// that it names.
-pub fn asked_at<'a>(claims: &'a [Claim], unit: &Unit) -> Option<&'a str> {
-    let planned = || claims.iter().filter(|claim| unplanned(claim).is_none());
+/// The claim of `repository`, one of the brief, at which the one question about
+/// `unit`, which a sent-back part touches, is asked: the first planned one that the
+/// unit names at another version, else the first that it names. `awaited` are the
+/// rules that [`awaited`] gives.
+pub fn asked_at<'a>(
+    repository: &'a Repository,
+    awaited: &BTreeSet<String>,
+    unit: &Unit,
+) -> Option<&'a str> {
+    let claims = repository.claims.iter();
+    let planned = || {
+        let claims = claims.clone();
+        claims.filter(|claim| unplanned_in(repository, awaited, claim).is_none())
+    };
     let names = |claim: &&Claim| {
         let mut cited = unit.claims.iter();
         cited.any(|cited| record_name(cited) == record_name(&claim.claim))
@@ -545,6 +553,7 @@ pub fn walk(
             .map(|unit| unit.id.as_str())
             .collect();
         let again = stands_again(standing, &backs);
+        let awaited = awaited(standing, name);
         // The claims that a waiting proposal's other units add or change, as
         // its changes leave it.
         let proposed: BTreeSet<String> = waits
@@ -562,7 +571,7 @@ pub fn walk(
         let mut asked_of: BTreeSet<&str> = BTreeSet::new();
 
         for claim in &repository.claims {
-            if let Some(why) = unplanned(claim) {
+            if let Some(why) = unplanned_in(repository, &awaited, claim) {
                 walked.unplanned.push(Unplanned {
                     repository: name.to_owned(),
                     claim: claim.claim.clone(),
@@ -572,7 +581,7 @@ pub fn walk(
             }
             let is_asked_here = |unit: &Unit| {
                 again.contains(&unit.id)
-                    && asked_at(&repository.claims, unit) == Some(claim.claim.as_str())
+                    && asked_at(repository, &awaited, unit) == Some(claim.claim.as_str())
             };
             let covered = proposed.contains(&claim.claim)
                 || in_work
@@ -692,8 +701,41 @@ fn next(walked: &Questions) -> u32 {
     u32::try_from(walked.questions.len()).map_or(u32::MAX, |asked| asked + 1)
 }
 
-/// Why `claim` is not planned, or none where it is: it is planned where it
-/// held before, names no intent, or has an intent in progress.
+/// The rules, each by its name, for whose plan a unit of `repository` in
+/// `standing` waits before it starts again: those of each amendment of its ended
+/// tries that planning has not answered for.
+pub fn awaited(standing: &Standing, repository: &str) -> BTreeSet<String> {
+    let units = standing.plan.units.iter();
+    let units = units.filter(|unit| unit.repository == repository);
+    let units = units.filter(|unit| standing.waits_for_planning(unit));
+    let amended = units.flat_map(|unit| standing.unanswered(unit));
+    let pairs = amended.flat_map(|one| &one.amendment.claims);
+    let names = pairs.flat_map(|pair| [&pair.claim, &pair.replaces]);
+    names.map(|cited| record_name(cited).to_owned()).collect()
+}
+
+/// Why `claim` of `repository`, one of the brief, is not planned, or none where it
+/// is: as [`unplanned`] says, but that the run which a member asked for plans one
+/// that `awaited` names, whatever its intents. A unit waits for that plan, and
+/// nothing else would let it go on but a drop.
+pub fn unplanned_in(
+    repository: &Repository,
+    awaited: &BTreeSet<String>,
+    claim: &Claim,
+) -> Option<&'static str> {
+    let is_asked = repository.reasons.iter().any(|reason| reason.why == ASKED);
+    if is_asked && awaited.contains(record_name(&claim.claim)) {
+        return None;
+    }
+    unplanned(claim)
+}
+
+/// The reason of a repository that is due because a member asked.
+const ASKED: &str = "asked";
+
+/// Why `claim` is not planned by the states of its intents, or none where it is:
+/// it is planned where it held before, names no intent, or has an intent in
+/// progress.
 pub fn unplanned(claim: &Claim) -> Option<&'static str> {
     let in_progress = claim
         .intents

@@ -82,7 +82,7 @@ The brief of an ask SHALL give each claim the intents that `boom show` gives for
 
 ### Requirement: An ask that planning would leave unplanned launches nothing
 
-Where the states of their intents leave every claim of an ask unplanned, the ask SHALL be refused before flume launches anything. Its words SHALL give each claim with why, and the command that shows each of its intents.
+Where the states of their intents leave every claim of an ask unplanned, the ask SHALL be refused before flume launches anything. Its words SHALL give each claim with why, and the command that shows each of its intents. A claim SHALL NOT count as unplanned while a unit of the repository waits for planning on its rule.
 
 #### Scenario: A claim of a done intent
 

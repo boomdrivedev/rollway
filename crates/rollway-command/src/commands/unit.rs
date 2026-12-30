@@ -164,7 +164,7 @@ impl On<'_> {
         }
         if let Some(why) = &self.waits_for_planning {
             page.blank();
-            page.push(Item::new(State::Next, "It waits for planning").bold());
+            page.push(Item::new(State::Next, "Waits for planning: a rule of it changed").bold());
             pages::add(page, Weight::Plain, 2, why);
         }
         if let Some(stands) = self.stands {
