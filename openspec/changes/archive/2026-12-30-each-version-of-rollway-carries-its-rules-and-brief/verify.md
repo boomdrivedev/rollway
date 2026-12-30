@@ -1,15 +1,13 @@
 # Verify
 
-The work meets the change. The change is not archived: one rule asks for planned work that the plan does not hold, and only an answer from outside this repository settles it.
+The work meets the change, and the change is archived.
 
-## A demand that no task carried
+## The parts that this change leaves out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned piece of work holds each part of an accepted design that a change leaves out, before the change lands, or that a person agreed to leave the part out. The proposal and the design name two such parts:
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned piece of work holds each part of an accepted design that a change leaves out. The planner answered this stage that both parts are planned, in the list of the repositories' coming work. This stage did not read that list.
 
-1. The flake still compiles the package `rollway`. `nix-users-take-each-tool-from-the-boomdrive-flake@1153c086203e` says that a tool's own flake compiles nothing.
-2. The page and the cloud do not yet take the two files by their hash. `a-tools-webassembly-module-has-one-recipe-built-for-size@194fc902d1e9` says so in its point 6. This is work of another repository.
-
-Neither Rollway's plan nor its one waiting proposal has a unit for either. A plan kept elsewhere may hold them, which this stage could not see, and no text given to it says that a person agreed to leave them out.
+1. The flake still compiles the package `rollway`, where `nix-users-take-each-tool-from-the-boomdrive-flake@1153c086203e` says that a tool's own flake compiles nothing. Planned in Rollway as `rollways-own-flake-compiles-nothing`, after this change.
+2. The page and the cloud do not yet take the two files by their digest, as point 6 of `a-tools-webassembly-module-has-one-recipe-built-for-size@194fc902d1e9` asks. Planned in the repository of the page and the cloud as `the-cloud-and-the-page-run-the-rules-of-rollways-own-version`.
 
 ## The checks
 
