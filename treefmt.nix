@@ -48,6 +48,9 @@ in
     "crates/rollway-command/src/snapshots/*.snap"
     "crates/rollway-command/src/commands/snapshots/*.snap"
     "crates/rollway-command/src/commands/plan/glance/snapshots/*.snap"
+    # bun's snapshots of the answers of the scripts that build and pack the
+    # WebAssembly modules, as bun writes them.
+    "crates/rules/tests/wasm/__snapshots__/recipe.test.mjs.snap"
     # The store's events as weir's generator prints them into the rules from
     # the published schemas that devenv.yaml pins, which command:test holds byte
     # for byte to what weir writes
