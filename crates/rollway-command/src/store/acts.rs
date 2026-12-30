@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn a_yes_after_an_event_that_rollway_does_not_read() {
         let key = SoftKey::new(Made::Ed25519Sk, 1);
-        for (name, read) in [("v1.WorkAttemptStarted", 3), ("v1.Unknown", 1)] {
+        for (name, read) in [("v1.BoltBranchCreated", 3), ("v1.Unknown", 1)] {
             let (mut log, _) = proposed();
             log.push(event(2, name, json!({"any": "thing"})));
             log.push(event(3, "v1.BoltMergeRequested", json!({"bolt": id(1)})));

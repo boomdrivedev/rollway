@@ -374,16 +374,26 @@ On a drive with no cloud, `rollway run` runs the plan's units through
 flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
-   pass, and records each unit's start and each end.
+   pass, and records the end of each unit's launch.
 2. It closes in the plan each bolt that has merged.
 3. It asks flume for the place of each new bolt, which makes the bolt's
-   branch, for each unit whose turn has come, and for the merge of each
-   bolt whose units have ended. A unit's turn comes once each unit that it
-   waits for has merged into its own bolt or has landed, while its bolt
-   has a branch.
+   branch.
+4. It asks flume again for the launch of each started unit that flume
+   does not hold, by the same id.
+5. It starts each unit whose turn has come: it writes the start into the
+   plan, with the id of the launch, and then asks flume for that launch by
+   the id. A unit's turn comes once each unit that it waits for has merged
+   into its own bolt or has landed, while its bolt has a branch.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
-4. It reads flume's store again, and records each start.
+6. It asks for the merge of each bolt whose units have ended, and reads
+   flume's store again.
+
+So a unit can read as started while flume has no launch of it yet, as
+where flume did not run or no lock records the unit's kind. The answer
+names it as not started, with why, and each later pass asks for the same
+launch again. A place that somebody launched by hand under a unit's name
+is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
@@ -448,26 +458,29 @@ and what waits for it wait until someone answers. `rollway status` gives
 each first, with its words and two commands. `rollway retry <unit>`, with
 `--words "<what to do otherwise>"`, tries it again, and you may run it with
 your place. `rollway drop --unit <unit>` is the member's alone, as their
-key signs it. Where flume was asked for a dropped unit already, its agent
-works on outside the plan: the answer's `launched` names it, where its work
-still merges, and as `give_up` the command that stops it. A bolt whose own launch was refused, or whose place was
+key signs it. It takes no started unit out of the plan, also while flume
+takes the unit's launch: `flume drop <place>` ends the place, and the unit
+then comes back. A bolt whose own launch was refused, or whose place was
 dropped, came back too: its units wait on with it, and its two answers,
 `rollway retry --bolt <bolt>` and `rollway drop --bolt <bolt>`, are the
 member's alone. A bolt whose merge failed stands there in the same way, and
 its answer is the member's.
 
 The answer names each unit started, merged and back. It names each
-unit that nothing started for another reason, with why, and the next pass
-asks for it again where it is still due. It names each record that Rollway could not record, with
+unit that did not start for another reason, with why, and the next pass
+asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`. For
+a unit's kind the answer gives the command as the unit's `command`.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
 
 Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 `each-drive-has-one-broker-that-hands-its-work-to-its-machines`,
+`a-unit-starts-in-the-plan-before-its-launch-is-asked-for`,
+`a-launch-belongs-to-the-unit-whose-start-names-its-id`,
 `flume-never-names-a-bolt`, `a-reader-keeps-its-own-position`,
 `a-planning-launch-reads-the-drive-only-through-its-brief`.
 

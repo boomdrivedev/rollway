@@ -457,7 +457,7 @@ mod tests {
             assert_eq!(unit.kind, "flume/chore");
             assert_eq!(unit.words, WORDS);
             assert_eq!((unit.points, &unit.bolt), (1, &None));
-            assert_eq!(launch_option(&world, "--base"), None);
+            assert_eq!(launch_option(&world, "--base").as_deref(), Some("main"));
         });
     }
 
@@ -590,7 +590,7 @@ mod tests {
             );
             let logged = support::logged(&kit).await;
             assert_eq!(logged[..2], EVENTS);
-            assert_eq!(logged[2..], ["v1.UnitStarted"]);
+            assert_eq!(logged[2..], ["v1.WorkAttemptStarted"]);
         });
     }
 

@@ -472,7 +472,7 @@ impl Bolts {
         clones: &mut Clones,
     ) -> Option<Change> {
         let made = clones.folder(run, &bolt.repository).and_then(|folder| {
-            let launch = Launch {
+            let mut launch = Launch {
                 drive: drive.to_owned(),
                 repository: folder,
                 kind: KIND.to_owned(),
@@ -483,7 +483,14 @@ impl Bolts {
                 priority,
                 ..Launch::default()
             };
-            flume::launch(run, &launch).map_err(|why| why.words)
+            let made = flume::launch(run, &launch).or_else(|why| {
+                if !flume::takes_no_id(&why.words) {
+                    return Err(why);
+                }
+                launch.id = None;
+                flume::launch(run, &launch)
+            });
+            made.map_err(|why| why.words)
         });
         match made {
             Ok(place) => {
@@ -1197,7 +1204,12 @@ pub(super) fn merges(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use proptest::prelude::*;
+    use weir_bounded::Halt;
+    use weir_resident::children::{Call, Ended};
+    use weir_resident::kit::{Answer as Said, Scripted};
 
     use super::*;
     use crate::commands::run::tests::bolt;
@@ -1232,6 +1244,49 @@ mod tests {
         let mut held = bolt(1, "the-bolt");
         held.goal = "é".repeat(201);
         assert_eq!(launch_title(&held), "é".repeat(200));
+    }
+
+    /// A flume that takes no id of a launch, since it knows no such option or
+    /// gives the ids itself, is asked for a bolt's place again with none.
+    #[test]
+    fn a_bolts_launch_whose_id_flume_does_not_take() {
+        struct TakesNoId(Said, Mutex<Vec<bool>>);
+        impl Run for TakesNoId {
+            fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                let arguments = call.command().get_args();
+                let arguments: Vec<&str> = arguments.map(|each| each.to_str().unwrap()).collect();
+                let answer = if arguments[0] == "clone" {
+                    let folder = json!({"clone": {"folder": "/clones/rollway"}});
+                    Said::code(0).stdout(folder.to_string())
+                } else {
+                    let has_id = arguments.contains(&"--id");
+                    self.1.lock().unwrap().push(has_id);
+                    let made = json!({"launched": {"place": {"place": "/places/1"}}});
+                    let made = Said::code(0).stdout(made.to_string());
+                    if has_id {
+                        self.0.clone()
+                    } else {
+                        made
+                    }
+                };
+                let script = Scripted::default();
+                script.script("flume", &arguments, answer);
+                script.output(call, halt)
+            }
+        }
+        let bolt = bolt(1, "the-bolt");
+        let gives = "the attached drive d1, whose launches with an id come as its offers";
+        let gives = json!({"refused": {"refusal": {"reason": gives}}}).to_string();
+        for refused in [
+            Said::code(2).stderr("error: unexpected argument '--id' found"),
+            Said::code(1).stdout(gives),
+        ] {
+            let run = TakesNoId(refused, Mutex::default());
+            let (mut bolts, mut clones) = (Bolts::default(), Clones::default());
+            let started = bolts.start(&run, &bolt, "d1", None, None, &mut clones);
+            assert_eq!(started.unwrap().change, What::Started);
+            assert_eq!(*run.1.lock().unwrap(), [true, false]);
+        }
     }
 
     /// While a fix of a bolt is live, flume can say that nobody asked for
@@ -1301,7 +1356,7 @@ mod tests {
         const LAUNCH: &str = "lch-6791e0ed211b1408b6d9da87523872c6";
         const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         const NEXT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let bolt = crate::commands::run::tests::bolt(1, "the-bolt");
+        let bolt = bolt(1, "the-bolt");
         let of = ("local", &bolt);
         let numbered = |held: &[(i64, &str)]| Numbered {
             launch: LAUNCH.into(),

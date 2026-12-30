@@ -61,6 +61,7 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::MoveBolt(moved) => reorder(standing, moved),
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => start_unit(&mut standing.plan, &on.unit),
+        Act::StartTry(start) => tries::start(standing, start),
         Act::MergeUnit(on) => tries::merge(standing, &on.unit),
         Act::FinishTry(end) => tries::finish(standing, end),
         Act::Retry(retry) => tries::retry(standing, retry),
@@ -453,7 +454,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
 
 /// A queued unit started, where its bolt is open or it has no bolt, once
 /// its base holds the work of each unit that it waits for.
-fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
+pub(crate) fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
     let queued = known_unit(plan, unit)?;
     if queued.state != UnitState::Queued {
         return Err(not_queued(queued));

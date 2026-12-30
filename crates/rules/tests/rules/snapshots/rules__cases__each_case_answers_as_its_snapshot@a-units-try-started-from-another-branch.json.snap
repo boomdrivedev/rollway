@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-units-try-started-from-another-branch.json
+---
+{
+  "refused": {
+    "rule": "work-changed-since",
+    "words": "this starts unit a0000000000000000000000000000002 (judge-a-yes) from bolt/the-rules-read, and it starts from bolt/the-rules-judge; read it again",
+    "offer": []
+  }
+}
