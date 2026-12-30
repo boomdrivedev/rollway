@@ -13,7 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
-use crate::act::{Act, Unreadable};
+use crate::act::{Act, Unreadable, Work};
 use crate::again::AmendedTry;
 use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
@@ -27,6 +27,7 @@ use crate::proposal::{PartStanding, Proposal, ProposalState, Proposed, ProposedU
 use crate::signed::{self, Log, Maker};
 use crate::since::{since_made, SinceMade};
 use crate::starts::{Accepted, Started};
+use crate::tries::{closed_with, ClosedBolt};
 use crate::verdict::{Refusal, Rule, Verdict};
 use crate::written::Written;
 
@@ -59,17 +60,49 @@ struct Kept<'a> {
 /// A [`Verdict`] whose standing keeps what people wrote on its plans.
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Answered<'a> {
+enum Ruled<'a> {
     Taken(Kept<'a>),
     Refused(&'a Refusal),
 }
 
+/// A verdict with each bolt that a taken removal closed, which is left out of
+/// the text where it closed none.
+#[derive(Serialize)]
+struct Answered<'a> {
+    #[serde(flatten)]
+    ruled: Ruled<'a>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    closed_bolts: Vec<ClosedBolt>,
+}
+
 impl<'a> Answered<'a> {
-    fn of(verdict: &'a Verdict, written: &'a Written) -> Answered<'a> {
+    /// The answer of `verdict`, where `removal` is the standing before the act
+    /// and the work that it removes, or none where the act removes nothing.
+    fn of(
+        verdict: &'a Verdict,
+        written: &'a Written,
+        removal: Option<(&Standing, &Work)>,
+    ) -> Answered<'a> {
         match verdict {
-            Verdict::Taken(standing) => Answered::Taken(Kept { standing, written }),
-            Verdict::Refused(refusal) => Answered::Refused(refusal),
+            Verdict::Taken(standing) => Answered {
+                ruled: Ruled::Taken(Kept { standing, written }),
+                closed_bolts: removal.map_or_else(Vec::new, |(before, work)| {
+                    closed_with(before, standing, work)
+                }),
+            },
+            Verdict::Refused(refusal) => Answered {
+                ruled: Ruled::Refused(refusal),
+                closed_bolts: Vec::new(),
+            },
         }
+    }
+}
+
+/// The work that `act` removes, or none where it removes nothing.
+fn removed(act: &Act) -> Option<&Work> {
+    match act {
+        Act::Remove(remove) => Some(&remove.work),
+        _ => None,
     }
 }
 
@@ -80,7 +113,10 @@ impl<'a> Answered<'a> {
 /// intent as that of the intent's first:
 /// [`judge_event_json`] judges an event that a store holds. It gives the verdict's
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
-/// "offer" } }`, or the words that say why a text cannot be read. The standing
+/// "offer" } }`, or the words that say why a text cannot be read. Beside
+/// `taken`, a removal that left nothing of other bolts has `closed_bolts`, a
+/// list of `{ "bolt", "repository", "name" }`, each bolt that closed with it.
+/// The standing
 /// that it leaves keeps the words of people that `standing` holds, and takes
 /// none of the act's, which nothing says a person wrote. It keeps no event's
 /// number, so whoever folds a store's events calls [`judge_at_json`].
@@ -125,8 +161,9 @@ fn judged_json(standing: &str, act: &str, number: Option<u64>) -> Result<String,
         Some(number) => verdict_at(&standing, &act, number),
         None => verdict(&standing, &act),
     };
+    let removal = removed(&act).map(|work| (&standing, work));
     Ok(
-        serde_json::to_string_pretty(&Answered::of(&verdict, &written))
+        serde_json::to_string_pretty(&Answered::of(&verdict, &written, removal))
             .expect("a verdict is always written as JSON"),
     )
 }
@@ -167,8 +204,14 @@ pub fn judge_event_json(
     let ledger: Ledger =
         serde_json::from_str(ledger).map_err(|error| unread("the ledger", &error))?;
     ledger.reads()?;
+    let mut removal = None;
     let judged = match serde_json::from_str::<Event>(event) {
         Ok(event) => {
+            let act = Act::from_event(&event.name, event.args.clone()).ok();
+            removal = act
+                .as_ref()
+                .and_then(removed)
+                .map(|work| (standing.clone(), work.clone()));
             let holders = |key: &_| ledger.holder(key);
             let judged = judge_event(&mut standing, &event.name, &event.args, &place, &holders);
             if judged.taken.is_ok() {
@@ -186,8 +229,9 @@ pub fn judge_event_json(
         Err(refusal) => Verdict::Refused(refusal),
     };
     let checked = judged.checked.as_ref();
+    let removal = removal.as_ref().map(|(before, work)| (before, work));
     let answer = serde_json::json!({
-        "verdict": Answered::of(&verdict, &written),
+        "verdict": Answered::of(&verdict, &written, removal),
         "key": checked.and_then(|checked| checked.key.as_ref()),
         "member": checked.and_then(|checked| checked.member.as_ref()),
         "last_act": checked.and_then(|checked| checked.last_act.as_ref()),

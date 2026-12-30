@@ -469,13 +469,14 @@ fn retry_bolt(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Work removed from the plan with each unit that goes with it. A bolt that
-/// this leaves with nothing to do and nothing merged is dropped with it. A
+/// Work removed from the plan with each unit that goes with it. Each bolt that
+/// a unit goes from, and that this leaves with nothing to do and nothing
+/// merged, is dropped with it, as a yes drops it ([`drop_empty`]). A
 /// removal of a bolt is taken whichever launch it names, since a host that
 /// launches its bolts itself writes no end of them.
 pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Refusal> {
     let id = &remove.work.id;
-    let (named, bolt) = match remove.work.kind {
+    let named = match remove.work.kind {
         WorkType::Unit => {
             let unit = known_unit(&standing.plan, id)?;
             if !matches!(unit.state, UnitState::Queued | UnitState::CameBack) {
@@ -483,7 +484,7 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
             }
             let launch = remove.launch.as_ref();
             answers_last(standing.tries(id), &unit_words(unit), launch)?;
-            (unit_words(unit), unit.bolt.clone())
+            unit_words(unit)
         }
         WorkType::Bolt => {
             let bolt = bolt_open(&standing.plan, id)?;
@@ -500,21 +501,48 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
                     ),
                 ));
             }
-            (bolt_words(bolt), Some(id.clone()))
+            bolt_words(bolt)
         }
     };
-    let dependents = as_read(standing, &named, remove)?;
-    for unit in &dependents {
+    let mut goes = as_read(standing, &named, remove)?;
+    match remove.work.kind {
+        WorkType::Unit => goes.push(id.clone()),
+        WorkType::Bolt => drop_bolt(&mut standing.plan, id),
+    }
+    for unit in &goes {
         set(&mut standing.plan, unit, UnitState::Dropped);
     }
-    if remove.work.kind == WorkType::Unit {
-        set(&mut standing.plan, id, UnitState::Dropped);
-    }
-    let bolt = bolt.filter(|bolt| remove.work.kind == WorkType::Bolt || is_empty(standing, bolt));
-    if let Some(bolt) = bolt {
-        drop_bolt(&mut standing.plan, &bolt);
-    }
+    let units = goes.iter().filter_map(|unit| standing.plan.unit(unit));
+    let takes_from = units.filter_map(|unit| unit.bolt.clone()).collect();
+    drop_empty(standing, &takes_from);
     Ok(())
+}
+
+/// A bolt that closed with the work of a removal, since that left nothing of
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ClosedBolt {
+    pub bolt: String,
+    pub repository: String,
+    pub name: String,
+}
+
+/// Each bolt that the removal of `work` closed, which took the plan of
+/// `before` to that of `after`, in the plan's order: none is the bolt that the
+/// removal itself is of. The command line and the browser's module name them
+/// by this.
+pub fn closed_with(before: &Standing, after: &Standing, work: &Work) -> Vec<ClosedBolt> {
+    let was_open = |id: &str| before.plan.bolt(id).is_some_and(Bolt::is_open);
+    let closed = after.plan.bolts.iter().filter(|bolt| {
+        let is_removed = work.kind == WorkType::Bolt && bolt.bolt == work.id;
+        !is_removed && bolt.state == BoltState::Dropped && was_open(&bolt.bolt)
+    });
+    let named = closed.map(|bolt| ClosedBolt {
+        bolt: bolt.bolt.clone(),
+        repository: bolt.repository.clone(),
+        name: bolt.name.clone(),
+    });
+    named.collect()
 }
 
 /// The units that go with the work of `remove`, named by `named`, where the
@@ -553,7 +581,7 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 }
 
 /// Drops each of `bolts` that is open and holds nothing to do and nothing
-/// merged, once a yes took units out of them.
+/// merged, once a yes or a removal took units out of them.
 pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
     for bolt in bolts {
         if is_empty(standing, bolt) {
