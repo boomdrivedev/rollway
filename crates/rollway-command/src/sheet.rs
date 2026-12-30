@@ -1244,7 +1244,7 @@ const TITLE: usize = 72;
 /// The title that `words`, a unit's words after what they say is missing,
 /// open with, and the words after it: their first line, where an empty line follows it and it is of
 /// [`TITLE`] characters at most; else none, and all of them.
-fn opened(words: &str) -> (Option<&str>, &str) {
+pub(crate) fn opened(words: &str) -> (Option<&str>, &str) {
     let split = words.split_once('\n').and_then(|(first, rest)| {
         let (blank, body) = rest.split_once('\n').unwrap_or((rest, ""));
         let first = first.trim();

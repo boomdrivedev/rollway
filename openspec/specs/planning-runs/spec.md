@@ -672,11 +672,11 @@ The check SHALL refuse a new rule that has no answer, or more than one, of these
 
 ### Requirement: A unit says more than its rules
 
-The check SHALL refuse a unit whose outcome is empty, or holds no word besides the statements of the rules that it names; a name that is not in kebab case or that an open unit has; a kind that the brief does not name; and points that are off the scale.
+The check SHALL refuse a unit whose outcome is empty, or holds no word besides its title and the statements of the rules that it names; a name that is not in kebab case or that an open unit has; a kind that the brief does not name; and points that are off the scale.
 
 #### Scenario: A rule said again
 
-- **WHEN** the outcome of a unit is the statement of its one rule in other letters and marks
+- **WHEN** the outcome of a unit is the statement of its one rule in other letters and marks, with a title above it or with none
 - **THEN** `refused.json` says that the outcome is only its rules said again
 
 ### Requirement: A unit's words are short

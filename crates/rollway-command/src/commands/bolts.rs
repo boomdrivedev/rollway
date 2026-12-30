@@ -1293,9 +1293,18 @@ mod tests {
     #[test]
     fn a_goal_that_opens_with_a_title() {
         for (goal, title) in [
-            ("Friends are greeted\n\nEach mail says hello.", "Friends are greeted"),
-            ("Friends are greeted.\n\nOne.\n\nTwo.", "Friends are greeted"),
-            ("Friends are greeted.\nEach mail says hello.", "Friends are greeted. Each mail says hello"),
+            (
+                "Friends are greeted\n\nEach mail says hello.",
+                "Friends are greeted",
+            ),
+            (
+                "Friends are greeted.\n\nOne.\n\nTwo.",
+                "Friends are greeted",
+            ),
+            (
+                "Friends are greeted.\nEach mail says hello.",
+                "Friends are greeted. Each mail says hello",
+            ),
             ("Friends are greeted.", "Friends are greeted"),
         ] {
             let mut held = bolt(1, "the-bolt");

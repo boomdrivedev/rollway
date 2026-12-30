@@ -252,6 +252,34 @@ mod tests {
         });
     }
 
+    /// A new bolt whose goal opens with a title: the sheet gives the title on a
+    /// line of its own and the goal's words on the next, two lines of them, with
+    /// the command that prints every word, which the full sheet does. The JSON
+    /// gives the goal whole.
+    #[test]
+    fn a_sheet_of_a_goal_with_a_title() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let words = "Each mail says hello to its reader by name. ".repeat(6);
+            let goal = format!("Friends are greeted\n\n{}", words.trim_end());
+            let mut bolt = made_bolt(&id(0xb1), "greet-friends");
+            bolt["goal"] = json!(goal);
+            let units = [unit(&id(0xc1), Some(&id(0xb1)), "say-hello", &[])];
+            support::made(&host, &id(0xa1), &[bolt], &units).await;
+            let short = show(&mut host, None, false).await.unwrap();
+            let full = show(&mut host, None, true).await.unwrap();
+            let text = plain(&short.pages);
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            let at = lines.iter().position(|line| *line == "Friends are greeted");
+            let at = at.unwrap_or_else(|| panic!("{text}"));
+            assert!(lines[at + 1].starts_with("Each mail says hello"), "{text}");
+            assert!(lines[at + 2].ends_with("..."), "{text}");
+            assert!(text.contains("rollway show --full"), "{text}");
+            assert!(flat(&plain(&full.pages)).contains(words.trim_end()));
+            assert_eq!(short.json["sections"][0]["bolts"][0]["goal"], json!(goal));
+        });
+    }
+
     /// A unit whose words are longer than two lines: the sheet gives two,
     /// the second ending with `...`, and at its end the command that prints
     /// every word, which the full sheet does. Each line breaks between words

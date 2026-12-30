@@ -73,6 +73,8 @@ The draft's fields:
   `null` where there is none.
 - `bolts`: the new bolts. Each is
   `{"repository": <owner/name>, "name": <name>, "goal": <words>}`.
+  A `goal` may open with a title as `words` may, below. The sheet, the plan
+  and the history of main name the bolt by that title, else by the whole goal.
 - `units`: the new units, in a bolt or in none. Each is `{"repository",
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
@@ -123,7 +125,7 @@ a unit with no bolt to `boomdrivedev/flume`:
     {
       "repository": "boomdrivedev/rollway",
       "name": "a-drive-plans-in-rollway",
-      "goal": "A drive plans with Rollway's commands."
+      "goal": "Plan a drive in Rollway\n\nA drive plans with Rollway's commands."
     }
   ],
   "units": [

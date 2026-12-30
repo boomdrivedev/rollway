@@ -22,7 +22,7 @@ use super::given::unit_name;
 use super::kinds::why_left_out;
 use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
 use super::paths::shares;
-use crate::sheet::{title_of, MISSING_FOR};
+use crate::sheet::{opened, title_of, MISSING_FOR};
 
 /// The most characters that a unit's words have, beside what they say is
 /// missing.
@@ -551,9 +551,9 @@ impl<'a> One<'a> {
     }
 
     /// Whether the outcome of `unit` holds nothing but the statements of
-    /// its rules.
+    /// its rules, under its title where it opens with one.
     fn is_only_its_rules(&self, unit: &Unit) -> bool {
-        let mut left = bare(&unit.outcome);
+        let mut left = bare(opened(unit.outcome.trim()).1);
         let mut due = self.against.brief.repositories.iter();
         let due = due.find(|due| due.repository == self.plan.repository);
         for claim in due.into_iter().flat_map(|due| &due.claims) {

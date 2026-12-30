@@ -172,7 +172,7 @@ Where the cloud gave no head of the drive's ledger just now, a line above the fi
 
 ### Requirement: The sheet shows each repository's bolts and their units
 
-The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal with its units (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words and its claims' names.
+The sheet of `rollway show`, `ask`, `propose` and a member's answer SHALL give a section for each repository in the proposal's order, with its units with no bolt, and each bolt by its goal's title with its units (`a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d`). A unit SHALL have a number, counted from 1 through the sheet, its title, at the right edge its kind and points, and under them its words and its claims' names.
 
 #### Scenario: The sheet of a proposal across two repositories
 
@@ -187,6 +187,15 @@ The title of a unit on a sheet SHALL be the first line of its words, where that 
 
 - **WHEN** a proposal is shown with a unit whose words open with a line of 25 characters and an empty line, and one whose first line has 73
 - **THEN** the first unit stands under that line, and the second under its name in plain words
+
+### Requirement: A goal's title is its first line
+
+The title of a bolt's goal SHALL be the goal's first line, where that line has 72 characters at most and an empty line follows it, and else the whole goal, each with no full stop at its end. A sheet SHALL give the goal's other words under its title, two lines of them at most but with `--full`. The text of the plan and of a follow SHALL name a bolt by the title alone. The text of `rollway show` given a unit, and each JSON, SHALL give the goal whole.
+
+#### Scenario: A goal that opens with a title
+
+- **WHEN** a proposal is shown with a new bolt whose goal is `Friends are greeted`, an empty line and `Each mail says hello.`
+- **THEN** the bolt stands under `Friends are greeted`, with `Each mail says hello.` on the line under it
 
 ### Requirement: A sheet says what the plan holds already
 

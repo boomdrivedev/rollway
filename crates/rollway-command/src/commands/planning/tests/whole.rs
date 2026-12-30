@@ -433,7 +433,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 26] = [
+    let refusals: [(&str, Breaks); 27] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -448,6 +448,10 @@ fn each_refusal() {
         }),
         ("the outcome of show-the-tax is only its rules said again", |plan| {
             let words = format!("the words of {};", PRICES.to_uppercase());
+            plan["work"]["units"][2]["outcome"] = json!(words);
+        }),
+        ("the outcome of show-the-tax is only its rules said again", |plan| {
+            let words = format!("Show the tax\n\nThe words of {}.", PRICES);
             plan["work"]["units"][2]["outcome"] = json!(words);
         }),
         ("the outcome of show-the-tax has 401 characters", |plan| {
