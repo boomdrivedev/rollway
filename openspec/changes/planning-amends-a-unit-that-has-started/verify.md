@@ -1,36 +1,26 @@
 # Verify
 
-The work falls short of one requirement, so the change is not archived.
+The work meets the change, judged by reading at `3710ea3b`. No check of the gate and no test has run at this head, so those runs are owed.
 
 ## Checks
 
-- `sluice exec bolt/rollway-next` at `0527cec5`: no result. It still waited for room on the host when the word came to run no whole gate on this computer, and this stage ended its own run. `#check-static` and `#check-openspec` at this head are owed.
+- `sluice exec bolt/rollway-next`: no result. It waited for room on the host when the word came to run no whole gate on this computer, and this stage ended its own run. `#check-static` and `#check-openspec` at this head are owed, Clippy among them.
 - `openspec validate planning-amends-a-unit-that-has-started --strict`: valid.
-- `openspec instructions apply --change planning-amends-a-unit-that-has-started --json`: `all_done`, 35 of 35 tasks.
-- Tests: not run. They run on the Mac Studio on the bolt's newest head. Owed there: `rules:test`, `brief:test`, `command:test` and `plugin:test`. The specs were judged by reading the code, the tests and the documents.
+- `openspec instructions apply --change planning-amends-a-unit-that-has-started --json`: `all_done`, 38 of 38 tasks. The tasks whose check is a test are ticked with no run seen by this stage.
+- Tests: not run. They run on the Mac Studio on the bolt's newest head. Owed there: `rules:test`, `brief:test`, `command:test` and `plugin:test`.
 
-## What falls short
+## The shortfall of the last report is mended
 
-### A started unit that names both a rule and a claim that it supersedes keeps the superseded claim
+A started unit on a rule's older version and on a claim that the rule supersedes, or on two superseded claims, is now asked of for each of them.
 
-`planning-runs`, "A rule reaches the units on a claim that it supersedes", says that the find SHALL take each unit in work on the superseded claim as one on another version of the rule, and that its question SHALL give the superseded version as `names`. The find does not where the unit names the rule by its own name too:
+- `behind` in `crates/rules/src/waiting.rs` gives each claim of a unit whose place a rule takes. `waiting`, `due` and the packets take the list from there, and `can_be_superseded`, built on it, says for the find and for the ask when Boom is asked what a rule superseded.
+- The question gives the rule once for each version, the amendment has a pair for each, and `rests_on` and the judge both take two pairs with one new version. So the next find asks nothing of the unit, and the rule is planned.
+- The tables of the find, of `waiting` and of the ask have these cases, and `every_unit_on_a_rule_is_answered_once` goes over each combination with the state after the answer.
 
-- `behind` in `crates/rollway-command/src/planning/find.rs` looks at `supersedes` only for a rule that the unit does not name by its own name, and gives one `names` for each rule.
-- `may_supersede` there, and `told` in `crates/rollway-command/src/commands/taken.rs`, do not ask Boom of a rule that each unit in work names by its own name.
+## The requirements, by reading
 
-How it happens: a started unit names `new@1` and `old@1`, and a member accepts `new@2`, which supersedes `old`. The question gives `new@1` alone, so the amendment leaves the attempt on `new@2` and `old@1`. The next find asks nothing of the unit.
-
-`waiting` in `crates/rules/src/waiting.rs` answers otherwise: `others` counts a unit that names a claim of `supersedes`, also where it names the rule at its version. So on a drive whose broker gives `supersedes`, the rule waits again, a second run starts and finds nothing to ask, and the rule is then later until `a-member-asks`, and never planned, while the unit is at work. That breaks two requirements of `planning-briefs`: "What a run leaves and what waits for later are one list", and the scenario "A unit that was amended" of "A rule waits while a started unit is behind it".
-
-The same is left where one unit names two claims that the rule superseded: `behind` gives the first alone.
-
-No test covers either case. In the tables a unit names one claim of the two.
-
-To mend: give a question each version that the rule takes the place of in the unit, its own older one and each superseded one, and ask Boom also of a rule that a unit in work names beside another claim. Add both cases to the tables of the find and of `waiting`, with the state after the amendment.
-
-## What holds, by reading
-
-- The shortfall of the last report is mended: a started unit on a superseded claim is asked of beside another unit that names the rule, in the find and in the ask, and both tests have the case.
-- `amendment-rules`, `browser-rules` and `planning-kind`: each requirement and scenario.
-- `planning-briefs`: each other requirement and scenario.
-- `planning-runs` and `planning-asks`: each other requirement and scenario.
+- `amendment-rules` and `browser-rules`: `rests_on` counts and refuses as the judge does, the property test compares the two, and the module gives the same function.
+- `planning-briefs`: a rule waits while a started unit is behind it, two runs at most answer by themselves, and a brief takes and checks `refused_amendments`.
+- `planning-runs`: the find reads refusals from the brief alone. The change writes one amendment for each started unit, in a write of its own before `v1.RepositoriesPlanned`, and once. A split, a cancel or a move clashes as `unit-started`, and a unit that changed since the find is left.
+- `planning-asks`: the brief of an ask on a drive with no cloud names the refused amendments, one that does not read refuses no ask, and the ask says each amended unit.
+- `planning-kind`: version 9 has version 8's statechart, and both prompts say what the spec asks.
