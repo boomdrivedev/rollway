@@ -64,7 +64,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable())
             .column(Column::text("signature").nullable()),
         // A unit of the plan, with when it entered the plan: the time of the
-        // act that added it, or of the answer that made it.
+        // act that added it, or of the answer that made it. Its last start
+        // names its launch, or its place where a `v1.UnitStarted` started it.
         Table::new("units")
             .column(Column::text("unit").primary_key())
             .column(Column::text("repository"))
@@ -75,6 +76,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::integer("points"))
             .column(Column::text("state"))
             .column(Column::text("proposal").nullable())
+            .column(Column::text("launch").nullable())
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
@@ -208,7 +210,8 @@ pub fn tables() -> Vec<Table> {
         // Each try of a unit that merged nothing, by its number from 1: its
         // launch, its outcome, the words of its end, the head that flume
         // kept and what its retry asks, as the rules leave them, with the
-        // place and the branch where it ran and when it was tried again
+        // place that its start named, where it named one, the branch where it
+        // ran and when it was tried again
         // (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
         Table::new("unit_tries")
             .column(Column::text("unit").primary_key())
@@ -1869,11 +1872,7 @@ pub(crate) mod tests {
         }
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let nowhere = [
-                "v1.BoltBranchCreated",
-                "v1.BoltMergeStatusChanged",
-                "v1.WorkAttemptStarted",
-            ];
+            let nowhere = ["v1.BoltBranchCreated", "v1.BoltMergeStatusChanged"];
             for name in nowhere {
                 committed(&store, name, example(name)).await;
             }
@@ -2735,6 +2734,108 @@ pub(crate) mod tests {
             assert_eq!(units[0]["place"], PLACE);
             assert_eq!(units[0]["branch"], "unit/the-unit");
             assert_eq!(units[0]["revision"], json!(revision));
+        });
+    }
+
+    /// The start of the try number `attempt` of the unit `unit` by the launch
+    /// `launch`, from the branch of `a_bolt_with_a_unit`'s bolt `bolt`.
+    fn try_started(unit: &str, launch: &str, attempt: u64, bolt: &str) -> (&'static str, Value) {
+        let args = json!({
+            "work": {"type": "unit", "id": unit}, "launch": launch, "attempt": attempt,
+            "branch": format!("bolt/bolt-{bolt}"), "at": AT,
+        });
+        ("v1.WorkAttemptStarted", args)
+    }
+
+    /// A unit started by its launch and merged has that launch and no place.
+    /// One whose try was dropped and is tried again has the try with its
+    /// launch and its branch, and its next start names the next launch.
+    #[test]
+    fn a_units_try_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let [first, second] = [1, 2].map(|n: u8| format!("lch-{}", id(n)));
+            let branch = format!("bolt/bolt-{bolt}");
+            let revision = "a".repeat(40);
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            events.extend([
+                try_started(&unit_id, &first, 1, &bolt),
+                (
+                    "v1.WorkAttemptFinished",
+                    json!({
+                        "work": {"type": "unit", "id": unit_id}, "launch": first,
+                        "outcome": "dropped", "words": "Not this way.", "head": null,
+                        "branch": null, "revision": null, "seq": 21, "at": AT,
+                    }),
+                ),
+                (
+                    "v1.WorkRetryRequested",
+                    json!({
+                        "work": {"type": "unit", "id": unit_id}, "launch": first,
+                        "words": "Read the log.", "member": null, "place": PLACE,
+                        "request_number": null, "at": "2026-12-12T12:00:00Z",
+                    }),
+                ),
+            ]);
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            assert_eq!(held(&store), judged(&events));
+            assert_eq!(rows(&store, "units")[0]["state"], "queued");
+            assert_eq!(
+                rows(&store, "unit_tries"),
+                [json!({
+                    "unit": unit_id, "number": 1, "launch": first, "outcome": "dropped",
+                    "words": "Not this way.", "head": null, "asked": "Read the log.",
+                    "place": null, "branch": branch, "retried": "2026-12-12T12:00:00Z",
+                })]
+            );
+
+            let more = [
+                try_started(&unit_id, &second, 2, &bolt),
+                (
+                    "v1.UnitMerged",
+                    json!({"unit": unit_id, "branch": branch, "revision": revision, "at": AT, "seq": 31}),
+                ),
+            ];
+            for (name, args) in &more {
+                committed(&store, name, args.clone()).await;
+            }
+            events.extend(more);
+            assert_eq!(held(&store), judged(&events));
+            assert_eq!(passed(&store), Vec::new());
+            let units = rows(&store, "units");
+            assert_eq!(units[0]["state"], "merged");
+            assert_eq!(units[0]["launch"], json!(second));
+            assert_eq!(units[0]["place"], Value::Null);
+            assert_eq!(units[0]["branch"], json!(branch));
+            assert_eq!(units[0]["revision"], json!(revision));
+        });
+    }
+
+    /// The same start again is refused, since the unit runs: it is passed
+    /// over under the unit's id, and the unit keeps its launch.
+    #[test]
+    fn a_start_that_the_rules_refuse_is_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let [first, second] = [1, 2].map(|n: u8| format!("lch-{}", id(n)));
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            events.push(try_started(&unit_id, &first, 1, &bolt));
+            events.push(try_started(&unit_id, &second, 1, &bolt));
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            assert_eq!(rows(&store, "units")[0]["launch"], json!(first));
+            let [over] = &passed(&store)[..] else {
+                panic!("{:?}", passed(&store))
+            };
+            assert_eq!(over.event, "v1.WorkAttemptStarted");
+            assert_eq!(over.rule, "unit-not-queued");
+            assert_eq!(over.unit, Some(unit_id));
+            assert_eq!((&over.bolt, &over.place), (&None, &None));
         });
     }
 

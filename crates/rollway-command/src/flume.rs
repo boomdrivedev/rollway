@@ -71,13 +71,16 @@ fn each_record<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<Record>, D::Er
             value["number"].as_i64()?,
             value["place"].as_str()?.to_owned(),
         );
-        let name = value["launch"]["name"].as_str().map(str::to_owned);
+        let is_launch = value["launch"].is_object();
+        let of = if is_launch { "launch" } else { "end" };
+        let launch_id = value[of]["launch_id"].as_str().map(str::to_owned);
         let read = serde_json::from_value(value);
         Some(read.unwrap_or_else(|error| Record {
             number,
             place,
             fact: Fact::Unread {
-                name,
+                launch_id,
+                is_launch,
                 why: error.to_string(),
             },
         }))
@@ -1423,6 +1426,7 @@ mod tests {
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
                             priority: Some(5),
+                            launch_id: None,
                         }),
                     },
                     Record {

@@ -17,7 +17,7 @@ use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::records::{launched_unit, Fact};
+use rollway_rules::records::Fact;
 use rollway_rules::signed::made;
 use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit, UnitState};
 use serde_json::{json, Value};
@@ -368,7 +368,12 @@ fn already_asked(host: &Host, standing: &Standing, runs: &Runs, goes: &[String])
         let Fact::Launch(launch) = &record.fact else {
             continue;
         };
-        let unit = launched_unit(standing, &runs.entered, &runs.retried, launch);
+        let is_its = |unit: &&Unit| {
+            let started = runs.started.get(&unit.id);
+            launch.launch_id.is_some()
+                && started.is_some_and(|started| started.launch == launch.launch_id)
+        };
+        let unit = standing.plan.units.iter().find(is_its);
         let Some(unit) = unit.filter(|unit| goes.contains(&unit.id)) else {
             continue;
         };

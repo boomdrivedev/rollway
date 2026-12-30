@@ -912,7 +912,12 @@ impl Reading<'_> {
                             unit.unit
                         ));
                     };
-                    runs.started.insert(unit.unit, Started { place, branch });
+                    let ran = Started {
+                        launch: None,
+                        place: Some(place),
+                        branch,
+                    };
+                    runs.started.insert(unit.unit, ran);
                 }
                 UnitState::Queued => {
                     let at = unit.entered.ok_or_else(|| {
@@ -929,7 +934,11 @@ impl Reading<'_> {
         }
         for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
             if let (Some(place), Some(branch)) = (each.place, each.branch) {
-                let ran = Started { place, branch };
+                let ran = Started {
+                    launch: None,
+                    place: Some(place),
+                    branch,
+                };
                 runs.earlier.push((each.unit.clone(), ran));
             }
             if let Some(at) = each.retried {
@@ -2641,7 +2650,8 @@ mod tests {
                 BTreeMap::from([(
                     id(0xc1),
                     Started {
-                        place: PLACE.to_owned(),
+                        launch: None,
+                        place: Some(PLACE.to_owned()),
                         branch: "bolt/one".to_owned(),
                     }
                 )])

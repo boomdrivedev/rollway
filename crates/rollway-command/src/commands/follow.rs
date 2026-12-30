@@ -1866,7 +1866,8 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         if is_over(id) {
             continue;
         }
-        if let Some(unit) = standing.plan.unit(id) {
+        let at = bolts.places.place_of(started);
+        if let Some((unit, at)) = standing.plan.unit(id).zip(at) {
             let place = flume::place_name(&unit.kind, &unit.name);
             let title = title_of(&unit.words, &unit.name);
             let name = (unit.name.clone(), title);
@@ -1874,15 +1875,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 plans: false,
                 claims: unit.claims.clone(),
             };
-            running.push(of(
-                id,
-                &unit.repository,
-                name,
-                place,
-                &started.place,
-                Some(given),
-                None,
-            ));
+            running.push(of(id, &unit.repository, name, place, at, Some(given), None));
         }
     }
     for place in &made.places {
