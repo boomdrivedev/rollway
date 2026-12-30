@@ -1,0 +1,14 @@
+---
+source: crates/rules/tests/rules/since.rs
+expression: "read.unwrap_or_else(|words| format!(\"error: {words}\"))"
+input_file: crates/rules/tests/since/an-answered-proposal.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "changes": 2,
+    "marks": {},
+    "taken_out": [],
+    "emptied_bolts": []
+  }
+]

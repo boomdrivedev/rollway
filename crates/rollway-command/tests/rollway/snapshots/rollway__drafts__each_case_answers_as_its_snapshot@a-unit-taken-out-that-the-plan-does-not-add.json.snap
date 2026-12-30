@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-unit-taken-out-that-the-plan-does-not-add.json
+---
+refused: the draft takes out unit the-third of boomdrivedev/rollway, which is no unit that the plan that waits adds

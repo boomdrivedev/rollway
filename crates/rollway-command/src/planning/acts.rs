@@ -15,13 +15,14 @@
 //! `v1.ProposalPartsSet` after the acts that make the proposal or join work
 //! to it (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use livestore_schema::Event as _;
 use rollway_brief::{Brief, ClaimIntent};
 use rollway_rules::signed::{made as act_made, Maker};
 use rollway_rules::{
-    judge, with_missing, Act, Does, Part, Proposal, ProposedUnit, Standing, UnitState,
+    judge, parts_to_set, with_missing, Act, Does, OwnedIntent, Part, Proposal, ProposedUnit,
+    Standing, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -174,19 +175,10 @@ fn intents_of<'a>(brief: &'a Brief, unit: &ProposedUnit) -> Vec<&'a ClaimIntent>
         .collect()
 }
 
-/// What one owner's part gathers as `parts` walks the units: its intents
-/// in the order it meets them, and the ids of its bolts and of its units.
-type Gathered = (Vec<String>, BTreeSet<String>, BTreeSet<String>);
-
 /// The parts of the proposal `proposal` of `standing`, as its last change
-/// leaves it: each unit that its newest parts set names keeps the parts
-/// that the set gives it, and each other unit is in the part of each owner
-/// of its intents in `brief`, or in the part of no owner where none of its
-/// intents has one. A part's intents are each intent of its units that has
-/// the part's owner or no owner, each once, and its bolts each bolt that
-/// one of its units is in. The parts are in the order of their owners'
-/// ids, the part of no owner last, and each part's bolts and units in the
-/// order of their ids (a-unit-is-in-the-part-of-each-owner-of-its-intents).
+/// leaves it, by [`parts_to_set`]: a unit that its newest parts set does not
+/// name is in the part of each owner of its intents in `brief`
+/// (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 ///
 /// `again` gives, by the id of each unit that the run dropped and added
 /// again, the id that it had, whose parts it keeps.
@@ -196,72 +188,14 @@ pub fn parts(
     proposal: &str,
     again: &BTreeMap<String, String>,
 ) -> Vec<Part> {
-    let (Some(held), Some(proposed)) = (
-        standing.proposal(proposal),
-        standing
-            .proposal(proposal)
-            .and_then(|held| standing.proposed(proposal, held.last_change())),
-    ) else {
-        return Vec::new();
-    };
-    let newest = held.parts.last().map_or(&[][..], |set| &set.parts[..]);
-    let mut by_owner: BTreeMap<Option<String>, Gathered> = BTreeMap::new();
-    let mut add = |owner: Option<String>, intents: Vec<String>, unit: &ProposedUnit| {
-        let (held, bolts, units) = by_owner.entry(owner).or_default();
-        for intent in intents {
-            if !held.contains(&intent) {
-                held.push(intent);
-            }
-        }
-        units.insert(unit.id.clone());
-        bolts.extend(unit.bolt.clone());
-    };
-    for unit in &proposed.units {
-        let kept: Vec<&Part> = newest
-            .iter()
-            .filter(|part| {
-                let had = again.get(&unit.id);
-                part.units.contains(&unit.id) || had.is_some_and(|had| part.units.contains(had))
-            })
-            .collect();
-        if !kept.is_empty() {
-            for part in kept {
-                add(part.owner.clone(), part.intents.clone(), unit);
-            }
-            continue;
-        }
-        let intents = intents_of(brief, unit);
-        let mut owners: Vec<&str> = Vec::new();
-        for owner in intents.iter().filter_map(|intent| intent.owner.as_deref()) {
-            if !owners.contains(&owner) {
-                owners.push(owner);
-            }
-        }
-        let of = |owner: Option<&str>| -> Vec<String> {
-            intents
-                .iter()
-                .filter(|intent| intent.owner.is_none() || intent.owner.as_deref() == owner)
-                .map(|intent| intent.intent.clone())
-                .collect()
-        };
-        if owners.is_empty() {
-            add(None, of(None), unit);
-        }
-        for owner in owners {
-            add(Some(owner.to_owned()), of(Some(owner)), unit);
-        }
-    }
-    let mut parts: Vec<Part> = by_owner
-        .into_iter()
-        .map(|(owner, (intents, bolts, units))| Part {
-            owner,
-            intents,
-            bolts: bolts.into_iter().collect(),
-            units: units.into_iter().collect(),
-        })
-        .collect();
-    parts.sort_by_key(|part| (part.owner.is_none(), part.owner.clone()));
-    parts
+    parts_to_set(standing, proposal, again, |unit| {
+        let intents = intents_of(brief, unit).into_iter();
+        let owned = intents.map(|intent| OwnedIntent {
+            intent: intent.intent.clone(),
+            owner: intent.owner.clone(),
+        });
+        owned.collect()
+    })
 }
 
 /// The `v1.ProposalPartsSet` of the proposal `proposal` of `trial` as its

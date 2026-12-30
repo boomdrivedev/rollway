@@ -883,7 +883,12 @@ mod tests {
         older: &[&str],
     ) -> (Vec<Due>, Questions) {
         let brief = brief();
-        let started = started("local", standing, amended, &BTreeSet::new());
+        let started = started(
+            "local",
+            (standing, &BTreeMap::new()),
+            amended,
+            &BTreeSet::new(),
+        );
         let standing = resting(standing, &started);
         let plans = [OpenPlan::of(&standing, ROLLWAY, &[])];
         let older: Vec<String> = older.iter().map(|&older| older.to_owned()).collect();

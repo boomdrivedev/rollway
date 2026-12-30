@@ -185,6 +185,30 @@ pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
 }
 
+/// Reads what agents' changes brought into each proposal of the standing whose
+/// JSON text is `standing` since it was made, for whoever shows the proposal
+/// (a-repository-is-in-at-most-one-waiting-proposal). The standing does not
+/// hold who made a change, so `signed` gives it: the JSON text of a list of
+/// `{ "proposal", "signed" }`, the numbers of the proposal's changes that
+/// carry a member's signature, from the events that the caller folds.
+///
+/// It gives the JSON text of a list of one entry for each proposal, in the
+/// standing's order, `{ "proposal", "changes", "marks", "taken_out",
+/// "emptied_bolts" }`: `marks` is an object of `added` or `changed` by the
+/// unit's id, `taken_out` holds each unit taken out, whole, as it was before
+/// it went, and `emptied_bolts` the id of each new bolt that they left empty.
+/// The three are empty for a proposal that has its answer.
+///
+/// A materializer calls it once for each event that it folds and writes what
+/// it gives as rows, and no page calls it as it reads
+/// (a-stores-materializers-write-what-a-view-reads). Throws an `Error` whose
+/// words say why where a text cannot be read, or where a waiting proposal has
+/// changes and `signed` does not name it, with the proposal's id.
+#[wasm_bindgen]
+pub fn since_made(standing: &str, signed: &str) -> Result<String, JsError> {
+    crate::since_made_json(standing, signed).map_err(|words| JsError::new(&words))
+}
+
 /// Reads whom each proposal of the standing whose JSON text is `standing`
 /// counts for at its last change: the member whose key signed the yes that
 /// put its intent in progress

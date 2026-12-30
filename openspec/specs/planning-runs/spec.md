@@ -795,6 +795,11 @@ The find SHALL take a started unit to rest on what the rules' function gives for
 - **WHEN** the amendment of a started unit is named in the brief's `refused_amendments`
 - **THEN** a question asks of the unit again, with the version that it rested on before as `names`
 
+#### Scenario: A launch that Flume has not confirmed
+
+- **WHEN** the plan holds the start of a unit behind a due rule, and Flume does not hold its launch yet
+- **THEN** a question asks of the unit as of any started one, with the launch that its start names
+
 #### Scenario: A unit that is tried again
 
 - **WHEN** a unit was amended in its first attempt, came back, and started again

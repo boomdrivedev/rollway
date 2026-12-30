@@ -1,0 +1,123 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000001",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "draw-the-sheet",
+            "kind": "flume/chore",
+            "words": "Make draw the sheet hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000002",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "draw-the-list",
+            "kind": "flume/chore",
+            "words": "Make draw the list hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000003",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "draw-the-line",
+            "kind": "flume/chore",
+            "words": "Make draw the line hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          }
+        ],
+        "changes": [
+          {
+            "number": 1,
+            "change": {
+              "act": "add",
+              "unit": {
+                "id": "a0000000000000000000000000000004",
+                "repository": "boomdrivedev/rollway",
+                "bolt": null,
+                "name": "draw-the-marks",
+                "kind": "flume/chore",
+                "words": "Make draw the marks hold.",
+                "points": 3,
+                "claims": [
+                  "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+                ],
+                "waits": []
+              }
+            }
+          },
+          {
+            "number": 2,
+            "change": {
+              "act": "drop",
+              "unit": "a0000000000000000000000000000001"
+            }
+          },
+          {
+            "number": 3,
+            "change": {
+              "act": "add",
+              "unit": {
+                "id": "a0000000000000000000000000000001",
+                "repository": "boomdrivedev/rollway",
+                "bolt": null,
+                "name": "draw-the-sheet",
+                "kind": "flume/chore",
+                "words": "Draw the sheet with its marks.",
+                "points": 3,
+                "claims": [
+                  "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+                ],
+                "waits": []
+              }
+            }
+          },
+          {
+            "number": 4,
+            "change": {
+              "act": "drop",
+              "unit": "a0000000000000000000000000000002"
+            }
+          },
+          {
+            "number": 5,
+            "change": {
+              "act": "points",
+              "unit": "a0000000000000000000000000000003",
+              "points": 5
+            }
+          }
+        ],
+        "state": "waiting"
+      }
+    ]
+  },
+  "signed": [
+    {
+      "proposal": "e0000000000000000000000000000001",
+      "signed": [5]
+    }
+  ]
+}

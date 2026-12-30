@@ -37,6 +37,7 @@ use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
 use crate::planning::started::started;
+use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
 
 /// Why an amendment is refused whose launch Rollway never made.
@@ -131,17 +132,35 @@ struct At {
 }
 
 /// Where the attempt of `unit` stands whose launch is `launch`, where `ran`
-/// gives the place of each of the unit's attempts in their order. An attempt
-/// that is over stays so, whatever a later one of the same name does.
+/// gives the launch and the place of each of the unit's attempts in their order.
+/// An attempt is the unit's by the launch that its start names, and by the one
+/// that the rules make for its try where no start named any
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id). One that is over
+/// stays so, whatever a later one of the same name does. A unit that has started
+/// and whose launch flume does not hold has no place yet.
 fn stands(
     (drive, standing): (&str, &Standing),
     unit: Option<&Unit>,
     launch: &str,
-    ran: &[Option<String>],
+    ran: &[Ran],
     places: &Places,
 ) -> At {
     let current = unit.map_or(0, |unit| standing.tries(&unit.id).len() + 1);
-    let is_it = |unit: &Unit, number| launch_id(drive, WorkType::Unit, &unit.id, number) == launch;
+    // A unit's row names its last start until the next one, so that start is of
+    // an attempt before it where that attempt has its launch or its place.
+    let named = |number: usize| {
+        let own = ran.get(number - 1)?;
+        let mut earlier = ran[..number - 1].iter();
+        let is_earlier = earlier.any(|each| {
+            own.launch.is_some() && each.launch == own.launch
+                || own.place.is_some() && each.place == own.place
+        });
+        (!is_earlier).then_some(own)
+    };
+    let is_it = |unit: &Unit, number| match named(number).and_then(|own| own.launch.as_ref()) {
+        Some(named) => named == launch,
+        None => launch_id(drive, WorkType::Unit, &unit.id, number) == launch,
+    };
     let found = unit.and_then(|unit| {
         let number = (1..=current).find(|number| is_it(unit, *number))?;
         Some((unit, number))
@@ -153,10 +172,10 @@ fn stands(
             place: None,
         };
     };
-    let place = ran.get(number - 1).cloned().flatten();
-    // A unit's row names the place of its last start until the next one.
-    let earlier = &ran[..ran.len().min(number - 1)];
-    let place = place.filter(|place| !earlier.iter().flatten().any(|each| each == place));
+    let place = named(number).and_then(|own| {
+        let of_launch = || places.made_by(own.launch.as_deref()?);
+        own.place.as_deref().or_else(of_launch).map(str::to_owned)
+    });
     let end = place.as_deref().and_then(|place| places.end_of(place));
     let end = end.map(|end| end.outcome.as_str());
     let is_current = number == current;
@@ -164,7 +183,8 @@ fn stands(
         (UnitState::Merged, _) if is_current => Stands::Landed,
         (_, Some("landed")) => Stands::Landed,
         (_, Some(_)) => Stands::Ended,
-        (UnitState::Started, None) if is_current => Stands::Open,
+        (UnitState::Started, None) if is_current && place.is_some() => Stands::Open,
+        (UnitState::Started, None) if is_current => Stands::NoPlace,
         (UnitState::Queued, None) if is_current => Stands::NoPlace,
         _ => Stands::Ended,
     };
@@ -245,7 +265,11 @@ pub(super) async fn looked(
                 versions: Vec::new(),
                 accepts: Vec::new(),
             },
-            unread: records_unread.clone().filter(|_| !is_over(at.stands)),
+            // Only flume's records say which place a launch made, and so what
+            // the place of work that is over took.
+            unread: records_unread
+                .clone()
+                .filter(|_| !is_over(at.stands) || at.is_known && at.place.is_none()),
             claims_unread: BTreeMap::new(),
             launch,
         };
@@ -297,11 +321,14 @@ pub(crate) async fn refused_in(
     if store.syncing().is_some() || !store.is_there() {
         return Ok(Vec::new());
     }
-    let read = store.reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
-    let (standing, amended) = read.await?;
+    let read = store.reading(|reading| {
+        let plan = (reading.standing()?, reading.starts()?);
+        Ok((plan, reading.amendments()?))
+    });
+    let ((standing, starts), amended) = read.await?;
     let started = started(
         store.drive().as_str(),
-        &standing,
+        (&standing, &starts),
         &amended,
         &BTreeSet::new(),
     );
@@ -701,20 +728,22 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    use rollway_rules::Rule;
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
+    use crate::commands::back;
     use crate::commands::follow::world::screen;
     use crate::commands::follow::{follow, passed, Told, What};
-    use crate::commands::run::{fails::units_now, pass, run};
+    use crate::commands::run::{pass, run, scripts::plan_now};
     use crate::commands::status::status;
     use crate::commands::support::{
         self, a_key, approved, by_ledger, commit, id, logged, unit, with_a_silent_cloud, write, AT,
         ROLLWAY,
     };
-    use crate::commands::Host;
+    use crate::commands::{Host, Refused};
     use crate::planning::acts::{self, Amending};
     use crate::planning::answers::{Checked, ToAmend, Work};
     use crate::planning::started::Started;
@@ -773,6 +802,12 @@ mod tests {
         not_shown: Vec<String>,
         /// Whether Boom gives no answer.
         is_boom_down: bool,
+        /// Whether flume does not run where a launch is asked of it.
+        is_launch_down: bool,
+        /// Why flume refuses each launch, where it does.
+        refuses_launch: Option<&'static str>,
+        /// The arguments of each launch that flume was asked for.
+        launched: Vec<Vec<String>>,
         /// Each call, by its program and its first arguments.
         calls: Vec<String>,
         /// What a test does at each call.
@@ -832,6 +867,16 @@ mod tests {
                 }}));
         }
 
+        /// They gain the launch of the unit `n` at its try `attempt`, by the id
+        /// that its start names, and flume holds its place.
+        fn takes(&self, n: u8, attempt: u8) {
+            self.launches(&place(n, attempt), "flume/change@5", &name(n));
+            let id = json!(launch(n, attempt.into()));
+            let last = self.state().records.len() - 1;
+            self.state().records[last]["launch"]["launch_id"] = id;
+            self.holds(n, attempt, &[]);
+        }
+
         /// They gain the end of the place `id` with `outcome`.
         fn ends(&self, id: &str, outcome: &str) {
             let commit = (outcome == "landed").then(|| "a".repeat(40));
@@ -856,6 +901,11 @@ mod tests {
                     (0, json!({"launches": {"launches": records, "last": last}}))
                 }
                 ["clone", ..] => (0, json!({"clone": {"folder": "/clones/rollway"}})),
+                ["status", "--binding", ..] => {
+                    let held = json!({"binding": {"read": {"branch": "main"}}, "kinds": []});
+                    (0, json!({"status": {"repositories": [held]}}))
+                }
+                ["launch", ..] => self.launch(arguments),
                 ["status", place, "--line", ..] => {
                     let line =
                         json!({"name": place, "stage": null, "state": "working", "run": null});
@@ -884,6 +934,34 @@ mod tests {
                 }
                 _ => panic!("flume {arguments:?} was asked"),
             }
+        }
+
+        /// flume's answer to a launch, whose place it makes where it refuses
+        /// none.
+        fn launch(&mut self, arguments: &[&str]) -> (i32, Value) {
+            let given = arguments.iter().map(|&each| each.to_owned());
+            self.launched.push(given.collect());
+            if let Some(why) = self.refuses_launch {
+                return (1, json!({"refused": {"refusal": {"reason": why}}}));
+            }
+            let after = |option: &str| {
+                let at = arguments.iter().position(|each| *each == option);
+                arguments[at.unwrap() + 1]
+            };
+            let (name, number) = (after("--name"), self.records.len() + 1);
+            let place = format!("{number:032x}");
+            self.records
+                .push(json!({"number": number, "place": place, "launch": {
+                    "name": name, "kind": "flume/change@5", "repository": ROLLWAY,
+                    "branch": format!("change/{name}"), "base": after("--base"),
+                    "launched_at": "2026-12-12T10:00:00Z", "stream": null, "priority": null,
+                    "launch_id": after("--id"),
+                }}));
+            let status = json!({
+                "store_id": place, "place": format!("/places/change--{name}"), "amendments": [],
+            });
+            self.statuses.insert(format!("change--{name}"), status);
+            (0, json!({"launched": {"place": {"place": place}}}))
         }
 
         fn boom(&self, arguments: &[&str]) -> Value {
@@ -934,6 +1012,9 @@ mod tests {
                 at_each();
             }
             let (code, answer) = match program {
+                "flume" if state.is_launch_down && arguments[0] == "launch" => {
+                    return Err(io::ErrorKind::NotFound.into())
+                }
                 "flume" => state.flume(&arguments),
                 "boom" if state.is_boom_down => return Err(io::ErrorKind::NotFound.into()),
                 "boom" if state.not_shown.iter().any(|one| one == arguments[1]) => {
@@ -994,6 +1075,36 @@ mod tests {
             "unit": id(0xc0 + n), "place": id_of, "branch": "main", "at": AT, "seq": seq,
         });
         write(host, "v1.UnitStarted", start).await;
+    }
+
+    /// Writes the start of the unit `n` at its try `attempt` by its launch, as a
+    /// pass does before it asks flume for that launch.
+    async fn starts_in_the_plan(host: &Host, n: u8, attempt: u8) {
+        let start = json!({
+            "work": {"type": "unit", "id": id(0xc0 + n)}, "launch": launch(n, attempt.into()),
+            "attempt": attempt, "branch": "main", "at": AT,
+        });
+        write(host, "v1.WorkAttemptStarted", start).await;
+    }
+
+    /// The host of a plan whose one unit, 1, has started in the plan alone: a
+    /// pass stopped before flume had its launch. The unit has the claims 1 to 3 at
+    /// their first version, and the amendment 1, which planning made for that
+    /// launch. flume holds the planning run [`RUN`], and does not run where a
+    /// launch is asked of it.
+    async fn not_confirmed(kit: &Kit) -> (Host, Programs) {
+        let mut host = support::host(kit, "");
+        let programs = Programs::default();
+        host.run = Box::new(programs.clone());
+        let mut unit = unit(&id(0xc1), None, &name(1), &[]);
+        unit["claims"] = json!([claim(1, 1), claim(2, 1), claim(3, 1)]);
+        approved(&host, id(0xa1), &[], &[unit]).await;
+        programs.launches(RUN, "rollway/plan@9", "ask-1");
+        programs.ends(RUN, "done");
+        programs.state().is_launch_down = true;
+        starts_in_the_plan(&host, 1, 1).await;
+        amends(kit, 1, 1, &amendment(1, None, 1)).await;
+        (host, programs)
     }
 
     /// Ends the try `attempt` of the unit `n` with `outcome`, in flume and in
@@ -1126,15 +1237,196 @@ mod tests {
         });
     }
 
+    /// Where the attempt of a start that names its launch stands: it has no place
+    /// until flume holds that launch, whatever a launch by hand of the same name
+    /// did, and it ends with the place that the launch made. A next start has
+    /// nothing of the attempt before it.
+    #[test]
+    fn how_the_attempt_of_a_start_stands_by_its_launch() {
+        /// Where the try `attempt` of the unit 1 stands, by the plan and by
+        /// flume's records.
+        async fn at(host: &Host, programs: &Programs, attempt: usize) -> (Stands, Option<String>) {
+            let read = host
+                .store
+                .reading(|reading| Ok((reading.standing()?, reading.attempts()?)));
+            let (standing, ran) = read.await.unwrap();
+            let mut places = Places::default();
+            places.take(&flume::launches(programs, "local", 0).unwrap().records);
+            let unit = id(0xc1);
+            let held = standing.plan.unit(&unit);
+            let plan = ("local", &standing);
+            let at = stands(plan, held, &launch(1, attempt), &ran[&unit], &places);
+            assert!(at.is_known);
+            (at.stands, at.place)
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = not_confirmed(&kit).await;
+            assert_eq!(at(&host, &programs, 1).await, (Stands::NoPlace, None));
+            programs.launches(&place(9, 1), "flume/change@5", &name(1));
+            let by_hand = "a launch by hand of its name";
+            assert_eq!(
+                at(&host, &programs, 1).await,
+                (Stands::NoPlace, None),
+                "{by_hand}"
+            );
+            programs.takes(1, 1);
+            let first = Some(place(1, 1));
+            let open = (Stands::Open, first.clone());
+            assert_eq!(at(&host, &programs, 1).await, open);
+            ends(&host, &programs, 1, 1, "dropped").await;
+            let ended = (Stands::Ended, first);
+            assert_eq!(at(&host, &programs, 1).await, ended);
+            retried(&host, 1, 1).await;
+            assert_eq!(at(&host, &programs, 2).await, (Stands::NoPlace, None));
+            starts_in_the_plan(&host, 1, 2).await;
+            assert_eq!(at(&host, &programs, 1).await, ended);
+            assert_eq!(at(&host, &programs, 2).await, (Stands::NoPlace, None));
+            programs.takes(1, 2);
+            let second = Some(place(1, 2));
+            assert_eq!(
+                at(&host, &programs, 2).await,
+                (Stands::Open, second.clone())
+            );
+            ends(&host, &programs, 1, 2, "landed").await;
+            assert_eq!(at(&host, &programs, 2).await, (Stands::Landed, second));
+        });
+    }
+
+    /// An amendment of a unit whose start is in the plan and whose launch flume
+    /// has not confirmed waits, in a pass and in the status, and no ask names it as
+    /// refused. The pass whose launch flume takes hands it over, once.
+    #[test]
+    fn an_amendment_waits_until_flume_confirms_the_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = not_confirmed(&kit).await;
+            for _ in 0..2 {
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answers(&answer.json), [(1, "waits", None)]);
+                assert_eq!(words(&answer.json, 0), "it waits for the unit's place");
+            }
+            let shown = status(&mut host).await.unwrap();
+            assert_eq!(answers(&shown.json), [(1, "waits", None)]);
+            let refused = refused_in(&host.store, &*host.run, ROLLWAY).await;
+            assert_eq!(refused.unwrap(), Vec::<String>::new());
+            assert_eq!(programs.state().amended, Vec::<Value>::new());
+
+            programs.state().is_launch_down = false;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answers(&answer.json), [(1, "handed_over", None)]);
+            let next = run(&mut host, None).await.unwrap();
+            assert_eq!(next.json["amendments"], json!([]));
+            assert_eq!(programs.state().amended, [amendment(1, None, 1)]);
+            assert_eq!(programs.state().launched.len(), 1);
+        });
+    }
+
+    /// flume refuses the launch that an amendment waits for: the unit comes back,
+    /// and the amendment is of a try that ended. The unit's next start has the
+    /// words and the rules that the plan was changed to since, and nothing of
+    /// that amendment.
+    #[test]
+    fn an_amendment_whose_launch_flume_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = not_confirmed(&kit).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answers(&answer.json), [(1, "waits", None)]);
+            programs.state().is_launch_down = false;
+            programs.state().refuses_launch = Some("the disk is full");
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["came_back"][0]["name"], name(1));
+            let ended = [(1, "refused", Some("ended"))];
+            assert_eq!(answers(&answer.json), ended);
+
+            programs.state().refuses_launch = None;
+            programs.state().launched.clear();
+            retried(&host, 1, 1).await;
+            let mut changed = unit(&id(0xc1), None, &name(1), &[]);
+            changed["does"] = json!("change");
+            changed["words"] = json!("The words that the plan has now.");
+            changed["claims"] = json!([claim(1, 2), claim(2, 1), claim(3, 1)]);
+            approved(&host, id(0xa2), &[], &[changed]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answers(&answer.json), ended);
+            let [asked] = &programs.state().launched[..] else {
+                panic!("flume was asked for one launch");
+            };
+            let after = |option: &str| {
+                let at = asked.iter().position(|each| each == option).unwrap();
+                asked[at + 1].clone()
+            };
+            assert_eq!(after("--id"), launch(1, 2));
+            assert_eq!(after("--rule"), claim(1, 2));
+            let brief = asked.iter().find(|each| each.starts_with("--brief="));
+            let brief = brief.unwrap();
+            assert!(
+                brief.contains("The words that the plan has now."),
+                "{brief}"
+            );
+            assert!(!brief.contains("The new words of 1."), "{brief}");
+            assert_eq!(programs.state().amended, Vec::<Value>::new());
+        });
+    }
+
+    /// A member drops the unit between its start and flume's answer: the rules
+    /// refuse that, as of any started unit, so the unit goes on and its amendment
+    /// waits, and goes to flume with the launch.
+    #[test]
+    fn a_drop_between_a_start_and_its_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = not_confirmed(&kit).await;
+            let before = logged(&kit).await;
+            let named = back::Named::Unit("unit-1");
+            let Err(Refused::Rules(refusal)) = back::drop(&mut host, named, None, None).await
+            else {
+                panic!("a started unit was dropped");
+            };
+            assert_eq!(refusal.rule, Rule::UnitNotQueued);
+            assert_eq!(logged(&kit).await, before);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answers(&answer.json), [(1, "waits", None)]);
+            programs.state().is_launch_down = false;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answers(&answer.json), [(1, "handed_over", None)]);
+        });
+    }
+
+    /// Where flume's records do not read, nobody knows the place of work that
+    /// landed by its launch, so nothing says what that place took and the
+    /// amendment waits.
+    #[test]
+    fn an_amendment_of_landed_work_whose_place_is_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = not_confirmed(&kit).await;
+            programs.takes(1, 1);
+            let took = amendment(1, None, 1);
+            programs.holds(1, 1, std::slice::from_ref(&took));
+            ends(&host, &programs, 1, 1, "landed").await;
+            let silent = Scripted::default();
+            for (run, expected) in [
+                (&silent as &dyn Run, vec![Became::Waits]),
+                (&*host.run, vec![]),
+            ] {
+                let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+                let look = looked((&host.store, run), &mut clones, &mut bolts).await;
+                let given = look.unwrap().given();
+                let given: Vec<Became> = given.iter().map(|each| each.answer).collect();
+                assert_eq!(given, expected);
+            }
+        });
+    }
+
     /// The first started unit of `host`, where the amendments `refused` were
     /// refused.
     async fn rests(host: &Host, refused: &[String]) -> Started {
-        let read = host
-            .store
-            .reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
-        let (standing, amended) = read.await.unwrap();
+        let read = host.store.reading(|reading| {
+            let plan = (reading.standing()?, reading.starts()?);
+            Ok((plan, reading.amendments()?))
+        });
+        let ((standing, starts), amended) = read.await.unwrap();
         let refused = refused.iter().cloned().collect();
-        started("local", &standing, &amended, &refused).remove(0)
+        started("local", (&standing, &starts), &amended, &refused).remove(0)
     }
 
     /// What a started unit rests on: the plan's versions and words where its
@@ -1655,7 +1947,7 @@ mod tests {
             let read = Arc::new(Mutex::new(0));
             let (count, folders) = (Arc::clone(&read), folders(&kit));
             programs.state().at_each = Some(Box::new(move || {
-                assert_eq!(units_now(&folders), 1);
+                assert_eq!(plan_now(&folders).plan.units.len(), 1);
                 *count.lock().unwrap() += 1;
             }));
             let answer = run(&mut host, None).await.unwrap();

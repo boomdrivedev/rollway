@@ -3,6 +3,8 @@
 //! intents, the two give one outcome. Each state is matched whole, so a new
 //! one does not compile until it has its outcome here.
 
+use std::collections::BTreeMap;
+
 use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Repository};
 use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
@@ -124,7 +126,12 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
 /// The started units of `standing`, with the amendments `amended`, of which
 /// none was refused.
 fn at_work(standing: &Standing, amended: &[WorkAttemptAmended]) -> Vec<Started> {
-    started::started("local", standing, amended, &BTreeSet::new())
+    started::started(
+        "local",
+        (standing, &BTreeMap::new()),
+        amended,
+        &BTreeSet::new(),
+    )
 }
 
 /// The amendment of the first attempt of the unit `0xc1` that puts [`NEWER`] in

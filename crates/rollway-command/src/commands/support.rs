@@ -38,15 +38,14 @@ pub(crate) use crate::store::tables::tests::{
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
 
-/// Words that the store refuses at a commit though the rules take them, each
-/// by what it holds, with a word of the refusal: a secret of a made-up value,
-/// and a path of a computer.
-pub(crate) fn refused_words() -> [(String, &'static str); 2] {
-    [
-        (format!("Use the token ghp_{}", "a1B2".repeat(9)), "secret"),
-        ("Fix /Users/ada/notes.md".to_owned(), "path"),
-    ]
+/// Words that the store refuses at a commit though the rules take them: they
+/// hold a secret, of a made-up value.
+pub(crate) fn with_a_secret() -> String {
+    format!("Use the token ghp_{}", "a1B2".repeat(9))
 }
+
+/// Words that name a file and a folder of a computer by their whole paths.
+pub(crate) const WITH_PATHS: &str = "Fix /Users/ada/notes.md, and read /home/ada/plans/ first.";
 
 /// The keys of a test that asks for none.
 pub(crate) struct NoKeys;
@@ -94,10 +93,15 @@ pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
 /// id from a counter from `0xe0`, no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
+    host_of(store(kit), stdin)
+}
+
+/// The same host over `store`, which a thread with no kit can make too.
+pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
     Host {
-        store: store(kit),
+        store,
         stdin: Box::new(move || Ok(stdin.clone())),
         vars: Vars::default(),
         clock: Box::new(|| {
@@ -416,6 +420,13 @@ pub(crate) async fn commit_on(kit: &Kit, client: &str, name: &str, args: Value) 
 
 /// The name of each event of the drive `local`'s log, in its order.
 pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
+    let events = events(kit).await.into_iter();
+    events.map(|(name, _)| name).collect()
+}
+
+/// Each event of the drive `local`'s log by its name and its arguments, in
+/// its order.
+pub(crate) async fn events(kit: &Kit) -> Vec<(String, Value)> {
     let store = open::open(
         &folders(kit),
         build(),
@@ -427,9 +438,9 @@ pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
     )
     .await
     .unwrap_or_else(|error| panic!("the store did not open: {error}"));
-    let names = crate::store::tables::tests::logged(&store);
+    let events = crate::store::tables::tests::events(&store);
     store.shut().await.unwrap();
-    names
+    events
 }
 
 /// Makes the proposal `proposal` with `bolts` and `units`.
@@ -467,6 +478,24 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     let maker = acts.maker(Some(&key.public_key()));
     let yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
     signed_by(key, yes)
+}
+
+/// Changes the proposal `proposal` by `change`, as the member of [`a_key`],
+/// who signs it.
+pub(crate) async fn a_member_changes(host: &Host, proposal: &str, change: Value) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let last = standing.proposal(proposal).unwrap().last_change();
+    let own = json!({
+        "proposal": proposal,
+        "number": last + 1,
+        "change": change,
+        "place": null,
+        "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let change = signed::made(&standing, "ProposalChanged", own, &maker).unwrap();
+    write(host, "v1.ProposalChanged", signed_by(&a_key(), change)).await;
 }
 
 /// The arguments of the `v1.BoltApproved` with its own fields `own` where the

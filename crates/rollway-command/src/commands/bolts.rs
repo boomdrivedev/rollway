@@ -38,7 +38,7 @@ use crate::background::Folder;
 use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch, MergeRequest, Place, Queued};
-use crate::sheet::title_of;
+use crate::sheet::{lands_under, title_of};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Reading, Runs};
 
@@ -90,6 +90,12 @@ pub(super) struct Bolts {
 /// What a person calls `bolt`: its goal.
 pub(super) fn goal_of(bolt: &Bolt) -> String {
     bolt.goal.trim().trim_end_matches('.').to_owned()
+}
+
+/// The title of the launch of `bolt`'s place, its goal, which its landing
+/// then says.
+fn launch_title(bolt: &Bolt) -> String {
+    lands_under(&goal_of(bolt), &bolt.name)
 }
 
 /// The requests to merge that flume's store holds for a bolt's launch, each
@@ -372,8 +378,9 @@ impl Bolts {
                     let change = match clones.folder(run, &bolt.repository) {
                         Ok(folder) => Change {
                             command: Some(format!(
-                                "flume launch --kind {KIND} --name {} --repository {} --drive {drive} --recipient {}{}",
+                                "flume launch --kind {KIND} --name {} --title={} --repository {} --drive {drive} --recipient {}{}",
                                 bolt.name,
+                                quoted(launch_title(bolt).as_ref()),
                                 quoted(&folder),
                                 quoted(recipient.unwrap_or(flume::RECIPIENT).as_ref()),
                                 priority.map_or_else(String::new, |priority| format!(
@@ -469,17 +476,25 @@ impl Bolts {
         clones: &mut Clones,
     ) -> Option<Change> {
         let made = clones.folder(run, &bolt.repository).and_then(|folder| {
-            let launch = Launch {
+            let mut launch = Launch {
                 drive: drive.to_owned(),
                 repository: folder,
                 kind: KIND.to_owned(),
                 name: bolt.name.clone(),
+                title: Some(launch_title(bolt)),
                 recipient: recipient.map(str::to_owned),
                 id: Some(self.next_launch(drive, bolt)),
                 priority,
                 ..Launch::default()
             };
-            flume::launch(run, &launch).map_err(|why| why.words)
+            let made = flume::launch(run, &launch).or_else(|why| {
+                if !flume::takes_no_id(&why.words) {
+                    return Err(why);
+                }
+                launch.id = None;
+                flume::launch(run, &launch)
+            });
+            made.map_err(|why| why.words)
         });
         match made {
             Ok(place) => {
@@ -1193,7 +1208,90 @@ pub(super) fn merges(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use proptest::prelude::*;
+    use weir_bounded::Halt;
+    use weir_resident::children::{Call, Ended};
+    use weir_resident::kit::{Answer as Said, Scripted};
+
     use super::*;
+    use crate::commands::run::tests::bolt;
+
+    proptest! {
+        /// Whatever a bolt's goal says, flume takes the title of its launch:
+        /// one line of 1 to 200 characters, the goal's own words from the
+        /// first on, or the bolt's name in words where it says none.
+        #[test]
+        fn the_title_of_a_bolts_launch(goal in "([a-zé'-]{1,30}[.]?[ \n\t]{1,2}){0,40}") {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = goal.clone();
+            let title = launch_title(&held);
+            let long = title.chars().count();
+            prop_assert!((1..=200).contains(&long) && !title.contains(['\n', '\t']), "{title:?}");
+            let goal = goal_of(&held);
+            let words: Vec<&str> = goal.split_whitespace().collect();
+            let given: Vec<&str> = title.split(' ').collect();
+            if words.is_empty() {
+                prop_assert_eq!(title, "the bolt");
+            } else {
+                prop_assert!(words.starts_with(&given), "{title:?}");
+                let next = words.get(given.len()).map(|next| long + 1 + next.chars().count());
+                prop_assert!(next.is_none_or(|next| next > 200), "{title:?}");
+            }
+        }
+    }
+
+    /// A goal of one word longer than flume takes is cut in the word.
+    #[test]
+    fn a_goal_of_one_long_word() {
+        let mut held = bolt(1, "the-bolt");
+        held.goal = "é".repeat(201);
+        assert_eq!(launch_title(&held), "é".repeat(200));
+    }
+
+    /// A flume that takes no id of a launch, since it knows no such option or
+    /// gives the ids itself, is asked for a bolt's place again with none.
+    #[test]
+    fn a_bolts_launch_whose_id_flume_does_not_take() {
+        struct TakesNoId(Said, Mutex<Vec<bool>>);
+        impl Run for TakesNoId {
+            fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                let arguments = call.command().get_args();
+                let arguments: Vec<&str> = arguments.map(|each| each.to_str().unwrap()).collect();
+                let answer = if arguments[0] == "clone" {
+                    let folder = json!({"clone": {"folder": "/clones/rollway"}});
+                    Said::code(0).stdout(folder.to_string())
+                } else {
+                    let has_id = arguments.contains(&"--id");
+                    self.1.lock().unwrap().push(has_id);
+                    let made = json!({"launched": {"place": {"place": "/places/1"}}});
+                    let made = Said::code(0).stdout(made.to_string());
+                    if has_id {
+                        self.0.clone()
+                    } else {
+                        made
+                    }
+                };
+                let script = Scripted::default();
+                script.script("flume", &arguments, answer);
+                script.output(call, halt)
+            }
+        }
+        let bolt = bolt(1, "the-bolt");
+        let gives = "the attached drive d1, whose launches with an id come as its offers";
+        let gives = json!({"refused": {"refusal": {"reason": gives}}}).to_string();
+        for refused in [
+            Said::code(2).stderr("error: unexpected argument '--id' found"),
+            Said::code(1).stdout(gives),
+        ] {
+            let run = TakesNoId(refused, Mutex::default());
+            let (mut bolts, mut clones) = (Bolts::default(), Clones::default());
+            let started = bolts.start(&run, &bolt, "d1", None, None, &mut clones);
+            assert_eq!(started.unwrap().change, What::Started);
+            assert_eq!(*run.1.lock().unwrap(), [true, false]);
+        }
+    }
 
     /// While a fix of a bolt is live, flume can say that nobody asked for
     /// the merge: the bolt then does not count as unasked, or the same
@@ -1262,7 +1360,7 @@ mod tests {
         const LAUNCH: &str = "lch-6791e0ed211b1408b6d9da87523872c6";
         const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         const NEXT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let bolt = crate::commands::run::tests::bolt(1, "the-bolt");
+        let bolt = bolt(1, "the-bolt");
         let of = ("local", &bolt);
         let numbered = |held: &[(i64, &str)]| Numbered {
             launch: LAUNCH.into(),

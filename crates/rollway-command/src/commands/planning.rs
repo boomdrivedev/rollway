@@ -754,6 +754,8 @@ struct Held {
     members: Vec<MembersChange>,
     /// Each amendment of a unit's attempt that the store holds.
     amended: Vec<v1::WorkAttemptAmended>,
+    /// Each unit's last start, by the unit's id.
+    starts: BTreeMap<String, rollway_rules::records::Started>,
 }
 
 impl Held {
@@ -785,6 +787,7 @@ impl Held {
                 acts: acts.maker(None),
                 members,
                 amended: reading.amendments()?,
+                starts: reading.starts()?,
             })
         };
         store.reading(read).await.map_err(Refused::Words)
@@ -807,7 +810,12 @@ impl Held {
     /// amendment that was refused.
     fn started(&self, brief: &Brief) -> Vec<Started> {
         let refused = brief.refused_amendments.iter().cloned().collect();
-        started::started(&brief.drive, &self.standing, &self.amended, &refused)
+        started::started(
+            &brief.drive,
+            (&self.standing, &self.starts),
+            &self.amended,
+            &refused,
+        )
     }
 }
 

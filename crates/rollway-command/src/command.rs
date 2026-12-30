@@ -190,9 +190,9 @@ enum Command {
     /// Act on a bolt
     #[command(subcommand)]
     Bolt(OnBolt),
-    /// One pass over a drive with no cloud: record each launch and end of
-    /// the plan's units from flume's store, ask flume to run each unit whose
-    /// turn has come, and record each start
+    /// One pass over a drive with no cloud: record the end of each unit's
+    /// launch from flume's store, put the start of each unit whose turn has
+    /// come into the plan, and ask flume to run it
     Run {
         /// The recipient of each place's ends, a terminal's session or a
         /// role's address, else the one that flume finds, else rollway

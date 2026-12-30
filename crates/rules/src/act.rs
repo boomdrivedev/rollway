@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: nineteen events of Rollway's store, each read with
+//! next elaboration: twenty events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -29,6 +29,10 @@ pub enum Act {
     CloseBolt(OnBolt),
     /// `v1.UnitStarted`.
     StartUnit(OnUnit),
+    /// `v1.WorkAttemptStarted`: a try of the plan's work started, before its
+    /// launch is asked for
+    /// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for).
+    StartTry(StartTry),
     /// `v1.UnitMerged`.
     MergeUnit(OnUnit),
     /// `v1.WorkAttemptFinished`: a launch of the plan's work ended
@@ -158,6 +162,19 @@ pub struct Work {
 pub enum WorkType {
     Unit,
     Bolt,
+}
+
+/// The arguments of `v1.WorkAttemptStarted` that the rules read: not its
+/// time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartTry {
+    pub work: Work,
+    /// The launch that will run it, by its id.
+    pub launch: String,
+    /// The number of the try, from 1.
+    pub attempt: u64,
+    /// The branch that it starts from.
+    pub branch: String,
 }
 
 /// The arguments of `v1.WorkAttemptFinished` that the rules read: neither
@@ -356,6 +373,7 @@ impl Act {
             v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
             v1::BoltClosed::NAME => Act::CloseBolt(read(name, args)?),
             v1::UnitStarted::NAME => Act::StartUnit(read(name, args)?),
+            v1::WorkAttemptStarted::NAME => Act::StartTry(read(name, args)?),
             v1::UnitMerged::NAME => Act::MergeUnit(read(name, args)?),
             v1::WorkAttemptFinished::NAME => Act::FinishTry(read(name, args)?),
             v1::WorkRetryRequested::NAME => Act::Retry(read(name, args)?),

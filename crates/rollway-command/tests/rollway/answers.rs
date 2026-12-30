@@ -10,7 +10,7 @@
 //! JSON; answers or settled answers that are null or absent are not there.
 //! A case with no standing is read against an empty plan.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_command::planning::acts::{self, Against, Amending, Failed};
 use rollway_command::planning::answers::{self, Clash};
@@ -88,7 +88,12 @@ fn answer(case: &Case) -> String {
         at: AT,
         ids: &mut ids,
     };
-    let started = started::started(&brief.drive, &case.standing, &[], &BTreeSet::new());
+    let started = started::started(
+        &brief.drive,
+        (&case.standing, &BTreeMap::new()),
+        &[],
+        &BTreeSet::new(),
+    );
     let composed = acts::composed(&brief, &case.questions, &checked, against);
     let composed = composed.and_then(|composed| {
         let amending = Amending {

@@ -184,15 +184,16 @@ async fn held(
     if !host.store.is_there() {
         return Ok(((Vec::new(), false), None));
     }
-    let (standing, amended, planned_to) = host
+    let ((standing, starts), amended, planned_to) = host
         .store
         .reading(|reading| {
             let planned_to = reading.planned_to(repository)?;
-            Ok((reading.standing()?, reading.amendments()?, planned_to))
+            let plan = (reading.standing()?, reading.starts()?);
+            Ok((plan, reading.amendments()?, planned_to))
         })
         .await?;
     let drive = host.store.drive().as_str();
-    let started = started::started(drive, &standing, &amended, refused);
+    let started = started::started(drive, (&standing, &starts), &amended, refused);
     Ok((units(&standing, repository, &started), planned_to))
 }
 

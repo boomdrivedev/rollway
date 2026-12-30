@@ -35,6 +35,16 @@ async fn starts(kit: &Kit, n: u8, place: &str, seq: u32) {
     support::write(&support::host(kit, ""), "v1.UnitStarted", started).await;
 }
 
+/// Starts the unit `n` at its first try by its launch, as a pass does before it
+/// asks flume for that launch.
+async fn starts_in_the_plan(kit: &Kit, n: u8) {
+    let started = json!({
+        "work": {"type": "unit", "id": support::id(n)}, "launch": launch(n, 1),
+        "attempt": 1, "branch": "bolt/greetings", "at": support::AT,
+    });
+    support::write(&support::host(kit, ""), "v1.WorkAttemptStarted", started).await;
+}
+
 /// A run on `rules` over the plan, in which `name-the-reader`, on [`NAMES_OLD`],
 /// has started.
 async fn over_its_work(kit: &Kit, rules: &[&str]) -> Run3 {
@@ -135,6 +145,49 @@ fn a_find_over_a_started_unit() {
             let given = std::fs::read_to_string(given).unwrap();
             let says = "name-the-reader of the bolt greetings, which has started and of which a packet asks, names";
             assert!(given.contains(says), "{named}: {given}");
+        });
+    }
+}
+
+/// A unit whose start is in the plan and whose launch flume has not confirmed is
+/// asked of as any started one, with the launch that its start names, and its
+/// answer is an amendment of that launch. Where flume refuses the launch before
+/// the answer is written, the unit is not at work any more, and nothing is.
+#[test]
+fn a_unit_whose_launch_flume_has_not_confirmed() {
+    for is_refused in [false, true] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut run = over_a_plan(&kit, &[NAMES]).await;
+            starts_in_the_plan(&kit, 0xc1).await;
+            let shown = run.finds().await;
+            assert_eq!(shown.exit, 5, "{shown:?}");
+            assert_eq!(run_file(&run.folder, "found.json")["held"], json!([]));
+            let asked = run_file(&run.folder, "questions.json");
+            let [one] = &asked["questions"].as_array().unwrap()[..] else {
+                panic!("{asked}");
+            };
+            assert_eq!(one["begun"], true);
+            assert_eq!(one["launch"], launch(0xc1, 1));
+            assert_eq!(one["rules"][0]["names"], NAMES_OLD);
+            answered(&run.folder, vec![amends(1)]);
+            if is_refused {
+                let mut end = dropped(0xc1, 22);
+                end["outcome"] = json!("refused");
+                end["words"] = json!("the disk is full");
+                end["seq"] = Value::Null;
+                support::write(&support::host(&kit, ""), "v1.WorkAttemptFinished", end).await;
+            }
+            let shown = run.changes(None).await;
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            if is_refused {
+                assert_eq!(written(&kit).await, 0);
+                let planned = run_file(&run.folder, "planned.json");
+                assert_eq!(planned["left"][0]["why"], "it is not at work any more");
+                return;
+            }
+            let made = amendments(&kit).await.remove(0);
+            assert_eq!(made.launch.0, launch(0xc1, 1));
+            assert_eq!(made.amendment.words, "Name the reader in each mail.");
         });
     }
 }
