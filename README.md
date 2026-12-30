@@ -18,9 +18,14 @@ claims that it includes, and the code follows those claims.
 
 `rollway` asks for work that a member names, reads a drive's plan and its
 proposals, takes an agent's proposal, and records each member's signed
-answer. Each command takes
-its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
-`--json` it answers with one JSON object.
+answer. With `--json` a command answers with one JSON object. Each command
+takes the first drive that one of these gives:
+
+1. `--drive`, by the drive's id or its name.
+2. The variable `ROLLWAY_DRIVE`, by either too.
+3. The repository of the folder that the command runs in, by git's remote
+   `origin`: the drive that keeps it.
+4. The computer's default drive.
 
 | Command | What it does |
 |---|---|
@@ -37,7 +42,7 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it, signed by a member's own key. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. A unit that has started is not dropped, also while flume takes its launch: `flume drop` ends its place, and the unit then comes back |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
-| `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
+| `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back, also where flume is too old for the launch or no lock records the kind. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with what changes of each unit: in a terminal with color under the unit's title, with the time of day, else each change begins with one word of what happened and wraps at the width; `--json` gives one on each line. Where a run is at work already, it shows that run's lines and makes no pass |
 | `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@9`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote, proposes it, and writes an amendment for each unit that has started and that a changed rule left behind. `walk` and `propose` are those of the versions before it |
 
@@ -240,7 +245,27 @@ reads one form of each event. Where a store holds an event in another
 form, each command is refused and says what to do: move the store's
 folder to another place and start over with an empty plan, or, where the
 cloud keeps the drive, make a new drive.
-It syncs with its object in the cloud while an account's `host.toml`
+
+A computer's drives are those that its `host.toml` files list: its own, and
+one for each account in flume's accounts. Its own is
+`$XDG_CONFIG_HOME/flume/host.toml`, else `~/.config/flume/host.toml`. It
+names the default drive, and lists each drive that no account holds, with
+the repositories that the drive keeps:
+
+```toml
+format = "weir-host-drives/1"
+default_drive = "work"
+
+[[drives]]
+id = "work"
+repositories = ["example/crew"]
+```
+
+A drive that no file lists is refused before a store is opened, `local`
+among them. The refusal names the file to write, and the lines that go in
+it.
+
+A store syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`
 takes the same rule. A command opens the store only to read it or to write it, and
@@ -252,7 +277,9 @@ has `as_last_read`. A command that only reads, `rollway plan`, `show`,
 `proposals` or `status`, answers from that copy at once where no connection
 to the cloud can be made, and waits 2 seconds for each answer of a cloud
 that it reaches. Any other command says after 2 seconds that it waits. A planning run's commands are refused there instead,
-since the run acts on what it reads.
+since the run acts on what it reads. On a computer that keeps no key for
+the cloud, no command waits for it: the first line, or the refusal, says so
+at once, and how to attach the computer again.
 
 **The member's key.** A command that needs the member's key takes the
 file that `--key` names, else asks timber, which keeps the name of the
@@ -320,7 +347,9 @@ family prints this form
 
 `kind` names the error for a program, `message` gives the reason for a
 person, and `next` lists the commands that help, each a whole command
-line, on the drive that `--drive` named. It is empty where none helps.
+line. Each of Rollway's names its drive with `--drive`, unless the folder's
+repository or the computer's default gave the drive, which the next command
+takes too. `next` is empty where none helps.
 Without `--json`, the reason is text on standard error.
 
 | `kind` | What it means |
@@ -376,8 +405,18 @@ holds the program as three archives, each
 Mac with Apple silicon. A Linux one is static, and the Mac's links the
 system's libraries alone, so each runs with nothing else installed. The
 checks of a merge build them on GitHub's machines, and the publish takes
-those files. A release follows the channel `beta`. A machine with Nix
-installs a version from the flake at its tag:
+those files. A release follows the channel `beta`.
+
+A Mac builds the two Linux archives too, so you can try a version before
+GitHub builds it. No version carries an archive that you build:
+
+```sh
+sluice exec main -- moon run rollway:dist-aarch64-linux   # or rollway:dist-x86_64-linux
+```
+
+The archive is in `crates/rollway/dist/`.
+
+A machine with Nix installs a version from the flake at its tag:
 
 ```sh
 nix profile install github:boomdrivedev/rollway/v<x.y.z>

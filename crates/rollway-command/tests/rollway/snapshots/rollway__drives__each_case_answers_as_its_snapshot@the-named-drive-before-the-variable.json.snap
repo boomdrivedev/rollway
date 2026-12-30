@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/the-named-drive-before-the-variable.json
+---
+d1 from Named

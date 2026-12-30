@@ -132,8 +132,10 @@ pub struct Launch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unlaunched {
     pub words: String,
-    /// Whether flume itself refused it, in its own words. Else nobody knows
-    /// what flume did: it did not run, did not end in time or broke.
+    /// Whether flume itself refused it, in its own words, or knows no such
+    /// option as one of the launch's. flume reads its options before it does
+    /// anything, so it then made nothing. Else nobody knows what flume did: it
+    /// did not run, did not end in time or broke.
     pub is_refusal: bool,
 }
 
@@ -162,6 +164,13 @@ pub fn finds_no_recipient(words: &str) -> bool {
 pub fn takes_no_id(words: &str) -> bool {
     words.contains("unexpected argument '--id'")
         || words.contains("whose launches with an id come as its offers")
+}
+
+/// Whether flume says in `words` that it knows no such option as one that it
+/// was given.
+fn knows_no_option(words: &str) -> bool {
+    let mut lines = words.lines();
+    lines.any(|line| line.starts_with("error: unexpected argument '"))
 }
 
 /// flume's own line where it refused a launch in `words` because of the
@@ -208,6 +217,23 @@ pub fn plainly(words: &str) -> String {
     stops().fold(words.to_owned(), |words, stop| {
         words.replace(&stop, "Flume is slow to answer")
     })
+}
+
+/// The most characters of flume's words that the plan keeps of an end.
+const RECORDED: usize = 4_000;
+
+/// flume's `words` for the end of a launch as Rollway's store takes them: with
+/// a stand-in for each path of the computer and each secret, as weir finds
+/// them (a-rule-two-tools-apply-has-one-owner), and cut to [`RECORDED`]
+/// characters, the last of which is then `…`. The cut comes last, since no
+/// beginning of cleaned words holds a path or a secret.
+pub fn recorded(words: &str) -> String {
+    let cleaned = weir_words::clean(words, &weir_words::Known::default()).words;
+    if cleaned.chars().count() <= RECORDED {
+        return cleaned;
+    }
+    let kept = cleaned.chars().take(RECORDED - 1);
+    kept.chain(['…']).collect()
 }
 
 /// The kinds of Rollway's own plugin that it launches.
@@ -1299,7 +1325,11 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         run,
         Call::new("flume launch", command, LAUNCH_FOR),
         &Halt::default(),
-    )?;
+    )
+    .map_err(|why| Unlaunched {
+        is_refusal: why.is_refusal || knows_no_option(&why.words),
+        ..why
+    })?;
     // An earlier ask of the same launch got no answer, and made the place.
     if let Some(place) = answer["already_launched"]["place"].as_str() {
         return Ok(Made {
@@ -1489,9 +1519,9 @@ mod tests {
             let answer = json!({"refused": {"refusal": {"reason": reason}}});
             Answer::code(1).stdout(answer.to_string())
         };
-        for (refused, is_refusal) in [
-            (Answer::code(2).stderr("error: unexpected argument '--id' found"), false),
-            (refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"), true),
+        for refused in [
+            Answer::code(2).stderr("error: unexpected argument '--id' found"),
+            refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"),
         ] {
             struct Refusing(Mutex<Vec<bool>>, Answer);
             impl Run for Refusing {
@@ -1503,7 +1533,7 @@ mod tests {
             let run = Refusing(Mutex::default(), refused);
             let why = launch(&run, &named).unwrap_err();
             assert!(takes_no_id(&why.words), "{why:?}");
-            assert_eq!(why.is_refusal, is_refusal);
+            assert!(why.is_refusal, "{why:?}");
             assert_eq!(*run.0.lock().unwrap(), [true]);
         }
         let answer =

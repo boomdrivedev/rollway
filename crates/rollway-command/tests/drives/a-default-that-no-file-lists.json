@@ -1,0 +1,7 @@
+{
+  "own": "format = \"weir-host-drives/1\"\ndefault_drive = \"d9\"\n\n[[drives]]\nid = \"d1\"\nname = \"work\"\n",
+  "accounts": {},
+  "named": null,
+  "variable": null,
+  "repository": null
+}

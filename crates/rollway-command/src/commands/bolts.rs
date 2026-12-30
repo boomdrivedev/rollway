@@ -27,6 +27,7 @@ use rollway_rules::{Bolt, BoltPlace, BoltStage, BoltState, Standing, Unit, UnitS
 use serde_json::{json, Value};
 use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
+use weir_resident::store::DriveId;
 
 use super::follow::{changes, quoted, waits, Change, Followed, Hold, Told, What};
 use super::known::Known;
@@ -147,20 +148,17 @@ pub(super) fn change_of(bolt: &Bolt, change: What) -> Change {
     Change::of(&bolt.repository, &branch(&bolt.name), change).titled(goal_of(bolt))
 }
 
-/// The command that drops `bolt` of the drive `drive`.
-pub(super) fn drops(bolt: &Bolt, drive: &str) -> String {
+/// The command that drops `bolt`, on the drive `named` where the command that
+/// prints it named one.
+pub(super) fn drops(bolt: &Bolt, named: Option<&DriveId>) -> String {
     let (name, repository) = (&bolt.name, &bolt.repository);
     let command = format!("rollway drop --bolt {name} --repository {repository}");
-    command_on(drive, &command)
+    command_on(named, &command)
 }
 
-/// The place of `bolt` of the drive `drive` in its repository's clone.
-pub(super) fn followed(
-    bolt: &Bolt,
-    drive: &str,
-    run: &dyn Run,
-    clones: &mut Clones,
-) -> Result<Followed, String> {
+/// The place of `bolt` in its repository's clone, with no command that drops
+/// the bolt.
+fn followed(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<Followed, String> {
     Ok(Followed {
         repository: bolt.repository.clone(),
         name: branch(&bolt.name),
@@ -170,7 +168,7 @@ pub(super) fn followed(
         id: None,
         folder: clones.folder(run, &bolt.repository)?,
         given: None,
-        drop_command: Some(drops(bolt, drive)),
+        drop_command: None,
     })
 }
 
@@ -362,15 +360,17 @@ impl Bolts {
 
     /// What is known of the place of each open bolt of `standing`. flume is
     /// asked for the status of a place only where its merge can have been
-    /// asked for: a unit of the bolt has merged and none runs.
+    /// asked for: a unit of the bolt has merged and none runs. A place that was
+    /// dropped starts again with its ends to `recipient`.
     pub(super) fn known(
         &mut self,
-        run: &dyn Run,
+        host: &Host,
         standing: &Standing,
         runs: &Runs,
-        (drive, recipient, priority): (&str, Option<&str>, Option<i64>),
+        recipient: Option<&str>,
         clones: &mut Clones,
     ) -> Vec<BoltPlace> {
+        let (run, drive) = (&*host.run, host.store.drive().as_str());
         let mut known = Vec::new();
         for bolt in standing.plan.bolts.iter().filter(|bolt| bolt.is_open()) {
             let stage = match self.places.newest(standing, &runs.entered, bolt) {
@@ -387,11 +387,11 @@ impl Bolts {
                                 quoted(launch_title(bolt).as_ref()),
                                 quoted(&folder),
                                 quoted(recipient.unwrap_or(flume::RECIPIENT).as_ref()),
-                                priority.map_or_else(String::new, |priority| format!(
+                                host.priority.map_or_else(String::new, |priority| format!(
                                     " --priority {priority}"
                                 )),
                             )),
-                            drop_command: Some(drops(bolt, drive)),
+                            drop_command: Some(drops(bolt, host.store.named())),
                             ..change_of(bolt, What::Waits).with_words(words)
                         },
                         Err(why) => {
@@ -410,7 +410,7 @@ impl Bolts {
                 Newest::Live(_) => {
                     let read = match &mut self.looked {
                         Some(looked) => Ok(looked.remove(&bolt.bolt)),
-                        None => followed(bolt, drive, run, clones)
+                        None => followed(bolt, run, clones)
                             .and_then(|unit| flume::status(run, &unit.folder, &unit.place)),
                     };
                     match read {
@@ -545,7 +545,7 @@ impl Bolts {
                     Some(why) => Err(why.to_owned()),
                 })
             }
-            None => followed(bolt, drive, run, clones)
+            None => followed(bolt, run, clones)
                 .and_then(|unit| flume::submit(run, &unit.folder, &unit.place))
                 .map(|()| format!("{words}; {NO_NUMBER}")),
         };
@@ -589,7 +589,7 @@ impl Bolts {
         numbered: Option<&Numbered>,
         clones: &mut Clones,
     ) -> Result<bool, String> {
-        let unit = followed(bolt, drive, run, clones)?;
+        let unit = followed(bolt, run, clones)?;
         let standing = numbered.and_then(|each| Some((&each.launch, each.standing()?)));
         if let Some((launch, standing)) = standing {
             flume::merge(run, drive, launch, standing.number, None)?;
@@ -699,7 +699,7 @@ pub(super) async fn take_ask_back(host: &Host, bolt: &Bolt) -> Result<Option<Tak
         Newest::Merged(..) => return Ok(Some(TakenBack::TooLate)),
         Newest::Live(_) => {}
     }
-    let unit = followed(bolt, drive, run, &mut Clones::default())?;
+    let unit = followed(bolt, run, &mut Clones::default())?;
     let Some(place) = flume::status(run, &unit.folder, &unit.place)? else {
         // It ended since the read of the records, which say how at the next.
         return Ok(Some(TakenBack::Unsure));
@@ -816,8 +816,7 @@ pub(super) fn attempts(host: &Host, bolt: &Bolt, since: &str) -> Result<usize, S
 /// The command that gives up the place of the dropped `bolt`, or none where
 /// flume names none that stands.
 pub(super) fn dropped(host: &Host, bolt: &Bolt) -> Option<String> {
-    let drive = host.store.drive().as_str();
-    let unit = followed(bolt, drive, &*host.run, &mut Clones::default()).ok()?;
+    let unit = followed(bolt, &*host.run, &mut Clones::default()).ok()?;
     let place = flume::status(&*host.run, &unit.folder, &unit.place).ok()?;
     place.map(|_| unit.flume("drop", ""))
 }
@@ -839,7 +838,7 @@ pub(super) fn waiting(host: &Host, standing: &Standing, runs: &Runs) -> Vec<Chan
         }
     }
     let clones = &mut Clones::default();
-    bolts.known(run, standing, runs, (drive, None, None), clones);
+    bolts.known(host, standing, runs, None, clones);
     let mut said: Vec<Change> = bolts.refused.into_values().collect();
     let unanswered = &mut Unanswered::of(host);
     let merges = merges(host, standing, &runs.merge_asks, clones, unanswered);
@@ -1154,7 +1153,11 @@ pub(super) fn merge_stands(
     unanswered: &mut Unanswered,
 ) -> Option<Stands> {
     let (run, drive) = (&*host.run, host.store.drive().as_str());
-    let read = followed(bolt, drive, run, clones).and_then(|unit| {
+    let read = followed(bolt, run, clones).and_then(|unit| {
+        let unit = Followed {
+            drop_command: Some(drops(bolt, host.store.named())),
+            ..unit
+        };
         let place = flume::status(run, &unit.folder, &unit.place)?;
         let told = |place: Place| {
             let is_unasked = is_unasked(run, drive, &place, ask)?;
@@ -1243,6 +1246,45 @@ mod tests {
                 let next = words.get(given.len()).map(|next| long + 1 + next.chars().count());
                 prop_assert!(next.is_none_or(|next| next > 200), "{title:?}");
             }
+        }
+    }
+
+    proptest! {
+        /// Whatever paths a goal names and wherever they stand, the title of
+        /// its launch names none, and no part of one.
+        #[test]
+        fn a_goal_that_names_paths(
+            parts in prop::collection::vec(
+                (
+                    prop::sample::select(vec!["", "(", "`", "\"", "at:", "**"]),
+                    prop::sample::select(vec![
+                        "/Users/ada/plans", "/home/ada/plans/", "~/ada/plans.md", "~ada/plans",
+                        "/tmp/ada", "file:///home/ada/plans", "Keep", "src/cart.rs",
+                    ]),
+                    prop::sample::select(vec![" ", "\n", ". ", ", ", "` "]),
+                ),
+                1..30,
+            ),
+        ) {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = parts.iter().map(|(a, b, c)| format!("{a}{b}{c}")).collect();
+            let title = launch_title(&held);
+            prop_assert!(!weir_words::holds(&title, weir_words::Held::Path), "{title:?}");
+            prop_assert!(!title.contains("ada") && !title.contains("plans"), "{title:?}");
+        }
+    }
+
+    /// Each path in a goal gives way to `<path>`, and its other words stay.
+    #[test]
+    fn a_goal_with_a_path() {
+        for (goal, title) in [
+            ("Read /Users/ada/plans first.", "Read <path> first"),
+            ("Move ~/ada/plans.md, then stop.", "Move <path>, then stop"),
+            ("Keep src/cart.rs as it is.", "Keep src/cart.rs as it is"),
+        ] {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = goal.to_owned();
+            assert_eq!(launch_title(&held), title);
         }
     }
 

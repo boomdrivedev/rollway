@@ -1,0 +1,9 @@
+{
+  "own": null,
+  "accounts": {
+    "a": "format = \"weir-attachment/1\"\nhost_id = \"hst-21fe31dfa154a261626bf854046fd227\"\naccount_id = \"a\"\ncloud_origin = \"http://127.0.0.1:9\"\n\n[[drives]]\nid = \"d1\"\n"
+  },
+  "named": null,
+  "variable": "local",
+  "repository": null
+}

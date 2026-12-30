@@ -1,7 +1,10 @@
 //! Whether each unit of a proposal names a kind of work that lands, by what
 //! flume says of the kind in the unit's repository. A unit that lands nothing
 //! never merges, so its proposal is refused before anybody signs it
-//! (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+//! (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged). A draft's
+//! units are read before the draft is written ([`check`]). A change of a unit's
+//! kind can be written where no flume is, so it is read before the yes
+//! ([`check_yes`]).
 //!
 //! flume on this host can hold no clone of a repository, or no such kind,
 //! where another host of the drive does. So a kind that flume doesn't say
@@ -10,11 +13,14 @@
 use std::collections::BTreeMap;
 
 use livestore_schema::Event as _;
+use rollway_rules::act::AnsweredUnit;
+use rollway_rules::proposal::Change;
+use rollway_rules::Standing;
 use serde_json::{json, Value};
 use weir_terminal::{Weight, Words};
 
 use super::run::Clones;
-use super::{Host, Refused};
+use super::{next_command, Host, Refused};
 use crate::draft::Resolved;
 use crate::events::v1;
 use crate::flume::{self, HeldKind};
@@ -34,9 +40,17 @@ impl Unread {
     }
 }
 
+/// A unit by its repository and its name, with the kind that a proposal gives
+/// it.
+struct Named {
+    repository: String,
+    name: String,
+    kind: String,
+}
+
 /// Each unit that `resolved` gives: those of a proposal that it makes, and
 /// those that it adds to one that waits, a reworded one among them.
-fn given(resolved: &Resolved) -> Vec<Value> {
+fn given(resolved: &Resolved) -> Vec<Named> {
     let mut units = Vec::new();
     for event in &resolved.events {
         let mut args = event.args();
@@ -48,7 +62,35 @@ fn given(resolved: &Resolved) -> Vec<Value> {
             units.push(args["change"]["unit"].take());
         }
     }
-    units
+    let text = |unit: &Value, key: &str| unit[key].as_str().unwrap_or_default().to_owned();
+    let named = units.iter().map(|unit| Named {
+        repository: text(unit, "repository"),
+        name: text(unit, "name"),
+        kind: text(unit, "kind"),
+    });
+    named.collect()
+}
+
+/// Each of `units`, those that a yes of the proposal `id` of `standing` makes
+/// or changes, whose kind a change of the proposal set, with its newest kind.
+fn changed(standing: &Standing, id: &str, units: &[AnsweredUnit]) -> Vec<Named> {
+    let Some(proposal) = standing.proposal(id) else {
+        return Vec::new();
+    };
+    let is_set = |unit: &str| {
+        let mut changes = proposal.changes.iter();
+        changes.any(|made| matches!(&made.change, Change::Kind { unit: of, .. } if of == unit))
+    };
+    let proposed = standing.proposed(id, proposal.last_change());
+    let proposed = proposed.into_iter().flat_map(|proposed| proposed.units);
+    proposed
+        .filter(|unit| units.iter().any(|named| named.unit == unit.id) && is_set(&unit.id))
+        .map(|unit| Named {
+            repository: unit.repository,
+            name: unit.name,
+            kind: unit.kind,
+        })
+        .collect()
 }
 
 /// Refuses what a draft gives, `resolved`, where a unit of it names a kind that
@@ -58,14 +100,39 @@ pub(super) fn check(host: &Host, resolved: &Resolved) -> Result<Unread, Refused>
     if resolved.after.is_err() {
         return Ok(Unread(Vec::new()));
     }
+    read(host, &given(resolved), "give it a kind that lands")
+}
+
+/// Refuses a yes of the proposal `id` of `standing`, which makes or changes
+/// `units`, where a change of the proposal gave one of them a kind that lands
+/// nothing, and warns as [`check`] does. It asks flume nothing where no change
+/// gave one of them a kind.
+pub(super) fn check_yes(
+    host: &Host,
+    standing: &Standing,
+    id: &str,
+    units: &[AnsweredUnit],
+) -> Result<Unread, Refused> {
+    let back = next_command(host, &format!("rollway send-back {id}"));
+    let todo = format!("send the proposal back with {back}, or give it a kind that lands");
+    read(host, &changed(standing, id, units), &todo)
+}
+
+/// Refuses `units` where the kind of one lands nothing, naming each such unit
+/// and `todo`, what a person does about it, and warns of each kind that flume
+/// doesn't say it of.
+fn read(host: &Host, units: &[Named], todo: &str) -> Result<Unread, Refused> {
     let mut clones = Clones::default();
     let mut held: BTreeMap<String, Result<Vec<HeldKind>, String>> = BTreeMap::new();
     let mut nothing = Vec::new();
     let mut unread: Vec<String> = Vec::new();
-    for unit in &given(resolved) {
-        let text = |key: &str| unit[key].as_str().unwrap_or_default();
-        let (repository, kind) = (text("repository"), text("kind"));
-        let held = held.entry(repository.to_owned()).or_insert_with(|| {
+    for Named {
+        repository,
+        name,
+        kind,
+    } in units
+    {
+        let held = held.entry(repository.clone()).or_insert_with(|| {
             let folder = clones.folder(&*host.run, repository)?;
             flume::held_kinds(&*host.run, &folder)
         });
@@ -85,8 +152,7 @@ pub(super) fn check(host: &Host, resolved: &Resolved) -> Result<Unread, Refused>
             }) => {
                 let why = refused.as_ref().map(|why| format!(": {why}"));
                 nothing.push(format!(
-                    "unit {} of {repository} is of the kind {kind}, which lands nothing there{}",
-                    text("name"),
+                    "unit {name} of {repository} is of the kind {kind}, which lands nothing there{}",
                     why.unwrap_or_default()
                 ));
                 continue;
@@ -103,7 +169,7 @@ pub(super) fn check(host: &Host, resolved: &Resolved) -> Result<Unread, Refused>
     }
     if !nothing.is_empty() {
         return Err(Refused::InvalidInput(format!(
-            "{}. A unit ends when its work lands, so give it a kind that lands",
+            "{}. A unit ends when its work lands, so {todo}",
             nothing.join("; ")
         )));
     }
@@ -115,13 +181,11 @@ pub(super) fn check(host: &Host, resolved: &Resolved) -> Result<Unread, Refused>
 
 #[cfg(test)]
 mod tests {
-    use weir_resident::kit::{self, Answer, Kit, Scripted, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::super::propose::propose;
     use super::super::support::{self, ROLLWAY};
     use super::*;
-
-    const FOLDER: &str = "/clones/rollway";
 
     /// A host with a draft of one unit of each of `kinds`, and a flume that
     /// gives `held` as the kinds of `ROLLWAY`.
@@ -138,18 +202,7 @@ mod tests {
             .collect();
         let draft = json!({"bolts": [], "units": units}).to_string();
         let mut host = support::host(kit, &draft);
-        let flume = support::empty_flume();
-        let gives = |answer: Value| Answer::code(0).stdout(answer.to_string());
-        flume.script(
-            "flume",
-            &["clone", "--json", ROLLWAY],
-            gives(json!({"clone": {"folder": FOLDER}})),
-        );
-        flume.script(
-            "flume",
-            &["status", "--binding", "--json", "--repository", FOLDER],
-            gives(json!({"status": {"repositories": [{"kinds": held}]}})),
-        );
+        let flume = support::flume_of_kinds(held);
         host.run = Box::new(flume.clone());
         (host, flume)
     }

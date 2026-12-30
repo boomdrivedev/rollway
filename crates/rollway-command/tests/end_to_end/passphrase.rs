@@ -18,7 +18,7 @@ use serde_json::json;
 use weir_sign::PublicKey;
 
 use crate::background::until;
-use crate::binary::{draft, example, printed, program, rollway, stand_in};
+use crate::binary::{draft, example, printed, program, rollway, scratch, stand_in};
 use crate::members::key;
 
 /// The passphrase of each key here, which the example `touches` holds too.
@@ -54,7 +54,7 @@ struct Home {
 
 impl Home {
     fn new() -> Home {
-        let folder = tempfile::TempDir::new().unwrap();
+        let folder = scratch();
         let home = folder.path();
         let made = rollway(home, &["--json", "propose"], &draft("a-drive-plans"));
         let proposal = printed(&made)["proposal"].as_str().unwrap().to_owned();
@@ -103,8 +103,10 @@ impl Home {
             .env("HOME", home)
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
-            .env("XDG_CONFIG_HOME", home.join("config"));
-        for name in ["ROLLWAY_DRIVE", "FLUME_PLACE", "FLUME_PLACE_ID", "DISPLAY"] {
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            // The `PATH` holds no git.
+            .env("ROLLWAY_DRIVE", "local");
+        for name in ["FLUME_PLACE", "FLUME_PLACE_ID", "DISPLAY"] {
             approves.env_remove(name);
         }
         for name in ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_ASKPASS_PROMPT"] {

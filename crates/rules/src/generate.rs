@@ -597,6 +597,7 @@ fn retry(standing: &Standing, seed: &Seed) -> Act {
         launch,
         words: seed.c.is_multiple_of(2).then(|| "Read the log.".to_owned()),
         request_number: is_of_merge.then_some(1),
+        member: seed.d.is_multiple_of(2).then(|| MEMBER.to_owned()),
         place: (!seed.d.is_multiple_of(2)).then(|| PLACE.to_owned()),
     })
 }
@@ -1582,10 +1583,7 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
         Act::Retry(retry) => (
             v1::WorkRetryRequested::NAME,
             read_args(retry),
-            json!({
-                "member": by_member.then_some(MEMBER),
-                "at": at,
-            }),
+            json!({"at": at}),
         ),
         Act::Remove(remove) => (
             v1::WorkRemoved::NAME,

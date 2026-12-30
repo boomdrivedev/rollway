@@ -341,6 +341,8 @@ fn a_unit_that_waits_for_planning() {
             words: None,
             head: None,
             asked: None,
+            asked_member: None,
+            asked_place: None,
         };
         standing.tries.insert(id(0xc1), vec![ended]);
         let known = standing.amended_tries(&written, refused);
@@ -702,6 +704,8 @@ fn an_ask_answers_for_a_unit_with_no_intent_in_progress() {
         words: None,
         head: None,
         asked: None,
+        asked_member: None,
+        asked_place: None,
     };
     again.tries.insert(id(0xc1), vec![ended]);
     let known = again.amended_tries(&written, &BTreeSet::new());

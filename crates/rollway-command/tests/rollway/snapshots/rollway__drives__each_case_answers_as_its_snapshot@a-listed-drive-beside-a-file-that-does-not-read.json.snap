@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/a-listed-drive-beside-a-file-that-does-not-read.json
+---
+d1 from Named
