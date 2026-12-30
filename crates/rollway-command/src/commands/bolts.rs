@@ -12,7 +12,10 @@
 //! bolt's by that id alone, whatever its name, so one that a person launched by
 //! hand is not (a-launch-belongs-to-the-unit-whose-start-names-its-id). A bolt
 //! whose launch ended with nothing merged came back, in the plan too, and
-//! has no place until a member's retry ([`super::back`]).
+//! has no place until a member's retry ([`super::back`]). A pass records the
+//! branch as made once flume's store shows the place, by the number and the
+//! time of the launch's own record there
+//! (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
 //!
 //! Rollway's store holds each ask for a bolt's merge by a number,
 //! `v1.BoltMergeRequested`, and the cancel of one,

@@ -20,7 +20,10 @@
 //!
 //! A bolt starts in the same way, before its units: its start is in the plan
 //! first, and flume is then asked for its place by the start's id, and asked
-//! again by the same id where it does not hold that launch. Where the place
+//! again by the same id where it does not hold that launch. Once flume's store
+//! shows the place, the pass records that the bolt's branch was made, once for
+//! each launch and before that launch's end
+//! (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Where the place
 //! was dropped or the launch refused, the pass writes that end, and the bolt
 //! came back: nothing of it starts until a member's retry ([`super::back`]).
 //! The pass asks for a bolt's merge once its units have ended, and closes it in
