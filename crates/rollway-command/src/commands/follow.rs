@@ -4474,19 +4474,22 @@ mod tests {
     }
 
     /// flume refuses the first read of a follow over a launch that a member took
-    /// back: it says so once, asks again, and ends once flume has answered.
+    /// back, or its host is not up yet: the follow says so once, asks again, and
+    /// ends once flume has answered.
     #[test]
     fn a_launch_taken_back_with_flume_away_at_first() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            taken_back(&host, &[]).await;
-            world.0.lock().unwrap().slow = Some(1);
-            let (said, outcome) = followed(&mut host).await;
-            assert_eq!(said, "not read  flume's store  the store is held\n");
-            done(outcome);
-            assert_eq!(world.calls("launches").len(), 3);
-            assert_eq!(world.calls("drop").len(), 0);
-        });
+        for why in ["the store is held", NOT_UP] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                taken_back(&host, &[]).await;
+                world.0.lock().unwrap().unanswered = vec![("launches", 1..2, why)];
+                let (said, outcome) = followed(&mut host).await;
+                assert_eq!(said, format!("not read  flume's store  {why}\n"));
+                done(outcome);
+                assert_eq!(world.calls("launches").len(), 3);
+                assert_eq!(world.calls("drop").len(), 0);
+            });
+        }
     }
 
     /// flume refuses to drop the place: the follow says it once, and ends with
