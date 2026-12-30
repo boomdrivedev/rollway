@@ -63,6 +63,7 @@ pub use json::{
 };
 pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};
+pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
     Policy, Standing, Unit, UnitState,
