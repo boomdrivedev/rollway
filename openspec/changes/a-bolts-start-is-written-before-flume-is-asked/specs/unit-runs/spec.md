@@ -113,12 +113,17 @@ Where flume's store ends the place of a bolt's start as dropped, refused or canc
 
 ### Requirement: One line says that a bolt came back
 
-The answer of `rollway run`, a follow and the end of a follow SHALL each say in one line that a bolt came back, after the units that did: the words of its end, the command that locks its kind where flume refused it for that, `rollway retry --bolt` and `rollway drop --bolt`. A follow SHALL say it once for each try. The JSON of `rollway run` SHALL hold it in `came_back`. A queued unit of the bolt SHALL be named as waiting for its bolt.
+The answer of `rollway run`, a follow and the end of a follow SHALL each say in one line that a bolt came back, after the units that did: the words of its end, the command that locks its kind where flume refused it for that, `rollway retry --bolt` and `rollway drop --bolt`. A follow SHALL say it once for each try. The JSON of `rollway run` SHALL hold it in `came_back`. A queued unit of the bolt SHALL be named as waiting for its bolt, where it waits neither for planning nor for Boom.
 
 #### Scenario: A follow over a bolt whose place is dropped
 
 - **WHEN** a follow runs over a bolt whose place is dropped while its unit is queued
 - **THEN** the follow says once that the bolt came back since its place was dropped, with both commands, and ends with exit 1, naming the bolt first and the unit as waiting for its bolt
+
+#### Scenario: A unit of the bolt on a replaced rule
+
+- **WHEN** a follow ends over a bolt that came back, with one queued unit on a replaced version of a rule and one that names no rule
+- **THEN** the first is named as waiting for planning, with the `rollway ask` of the rule, and the second as waiting for its bolt
 
 ### Requirement: A bolt tried again takes up its own branch
 
@@ -322,12 +327,17 @@ Where flume's store holds the landed end of the place of a bolt's start, a pass 
 
 ### Requirement: A launch gives the title that its work lands under
 
-Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and each launch of a bolt's place the bolt's goal with no full stop at its end, so that the history of main names the work by it (`flume-lands-a-place-under-its-title-and-its-kinds-type@5da0e64a820a`). Rollway SHALL add no type to a title.
+Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and each launch of a bolt's place the title of the bolt's goal with no full stop at its end, so that the history of main names the work by it (`flume-lands-a-place-under-its-title-and-its-kinds-type@5da0e64a820a`). Rollway SHALL add no type to a title.
 
 #### Scenario: A bolt and its unit
 
 - **WHEN** a pass launches a bolt whose goal is `Friends are greeted.` and its unit titled `Greet a friend`
 - **THEN** the bolt's launch gives the title `Friends are greeted`, and the unit's `Greet a friend`
+
+#### Scenario: A goal that opens with a title
+
+- **WHEN** a pass launches a bolt whose goal is `Friends are greeted`, an empty line and `Each mail says hello.`
+- **THEN** the bolt's launch gives the title `Friends are greeted`
 
 ### Requirement: An end's words are cleaned before they are written
 

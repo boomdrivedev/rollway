@@ -3897,6 +3897,38 @@ mod tests {
         });
     }
 
+    /// A retry of a bolt that came back starts no unit on a replaced rule, so the
+    /// follow says of that unit that it waits for planning, and of one with no rule
+    /// that its bolt came back.
+    #[test]
+    fn a_bolt_that_came_back_with_a_unit_on_a_replaced_rule() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let ruled = unit(&id(0xc1), Some(&bolt), "ruled", &[]);
+            let mut free = unit(&id(0xc2), Some(&bolt), "free", &[]);
+            free["claims"] = json!([]);
+            let bolts = [made_bolt(&bolt, "the-bolt")];
+            approved(&host, id(0xa1), &bolts, &[ruled, free]).await;
+            let (rule, _) = support::CLAIM.split_once('@').unwrap();
+            {
+                let mut world = world.0.lock().unwrap();
+                world.unlocked = true;
+                world.in_force = vec![format!("{rule}@222222222222")];
+            }
+            let words = left(followed(&mut host).await.1);
+            for part in [
+                "  bolt/the-bolt: ",
+                &format!("  ruled: {}", amendments::WAITS_FOR_PLANNING),
+                &format!("rollway ask {} {rule}", support::ROLLWAY),
+                "  free: its bolt came back",
+            ] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            assert_eq!(words.matches("its bolt came back").count(), 1, "{words}");
+        });
+    }
+
     /// A manual bolt whose units have landed is not asked for: the follow
     /// ends and names the approval of its head.
     #[test]

@@ -142,7 +142,7 @@ Where no try made a place, no head is named. flume then refuses a branch that an
 
 - the answer of a pass, in `came_back` after the units;
 - a follow, once for each try, by the launch in `Told::back`, as for a unit;
-- `over`, first in what is left, after the units, and a queued unit of the bolt is then left as `its bolt came back`;
+- `over`, first in what is left, after the units, and a queued unit of the bolt is then left as `its bolt came back`, unless it waits for planning or for Boom, which is said first, since a retry of the bolt does not start it;
 - `rollway status`, as today.
 
 ```text
