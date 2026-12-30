@@ -6,7 +6,7 @@ layer: 'library'
 
 tasks:
   format:
-    script: 'cargo fmt --check -p rollway-rules && biome format crates/rules/tests'
+    script: 'cargo fmt --check -p rollway-rules && biome format crates/rules/tests crates/rules/wasm-opt/package.json'
     inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

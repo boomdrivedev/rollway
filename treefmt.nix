@@ -87,8 +87,8 @@ in
   # its WebAssembly module, the rules' tables of cases, of the judge, of
   # what is due, of a unit's brief, of the readings and of what came in since
   # a proposal was made, and the test of their WebAssembly module, the
-  # command line's tables of cases of a planning run's answers,
-  # of a draft and of the settings, the examples of what an agent of a
+  # package.json that pins the modules' binaryen, the command line's tables
+  # of cases of a planning run's answers, of a draft and of the settings, the examples of what an agent of a
   # planning run writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
   # rules:format, rules:lint, command:format,
@@ -118,6 +118,7 @@ in
       "crates/rules/tests/signed/*.json"
       "crates/rules/tests/starts/*.json"
       "crates/rules/tests/wasm/*.mjs"
+      "crates/rules/wasm-opt/package.json"
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/drives/*.json"
