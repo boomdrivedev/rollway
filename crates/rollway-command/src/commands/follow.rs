@@ -1801,10 +1801,7 @@ fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Ch
     });
     let answered = units.chain(unrecorded);
     for (id, change, why) in answered.filter(|(_, _, why)| !flume::is_slow(why)) {
-        let change = Change {
-            command: flume::unlocked(why),
-            ..change.with_words(why)
-        };
+        let change = change.with_words(why);
         said.extend(once(told.entry(id.clone()).or_default(), change));
     }
     said
@@ -2101,10 +2098,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let why = refused.chain(unrecorded).find(|(id, _)| **id == unit.id);
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
         let why = match why {
-            Some((_, why)) => match flume::unlocked(why) {
-                Some(command) => format!("{why}: {command}"),
-                None => why.clone(),
-            },
+            Some((_, why)) => why.clone(),
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()

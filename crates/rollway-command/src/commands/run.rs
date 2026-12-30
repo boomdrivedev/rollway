@@ -1003,8 +1003,9 @@ impl Plan {
     /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). Then it
     /// starts each unit that is due by `next`, and asks flume for its launch
     /// once the plan holds that start. It names in `pass` each that it did not
-    /// start, or that nobody knows flume refused, or whose kind a person locks
-    /// first, with why. `places` is what is known of the bolts.
+    /// start, or that nobody knows flume refused, with why, and gives each that
+    /// flume refused, for whatever reason. `places` is what is known of the
+    /// bolts.
     async fn launch(
         &mut self,
         mut asking: Asking<'_>,
@@ -1121,9 +1122,7 @@ impl Plan {
                 asked.no_priority = asked.no_priority.take().or(place.no_priority);
                 pass.took(unit, started, None);
             }
-            Err(why) if why.is_refusal && flume::unlocked(&why.words).is_none() => {
-                asked.refused.push((Named::of(unit), why.words));
-            }
+            Err(why) if why.is_refusal => asked.refused.push((Named::of(unit), why.words)),
             Err(why) => pass.not_started.push((Named::of(unit), why.words)),
         }
     }
@@ -1354,19 +1353,13 @@ impl Pass {
         }
         let mut listed = Vec::new();
         for (unit, why) in &self.not_started {
-            let mut more = json!({ "why": why });
-            let mut lock = String::new();
-            if let Some(command) = flume::unlocked(why) {
-                lock = format!("; lock it: {command}");
-                more["command"] = json!(command);
-            }
             text.push_str(&format!(
-                "not started {} {}: {}{lock}\n",
+                "not started {} {}: {}\n",
                 unit.repository,
                 unit.name,
                 flume::plainly(why)
             ));
-            listed.push(unit.json(more));
+            listed.push(unit.json(json!({ "why": why })));
         }
         json["not_started"] = Value::Array(listed);
         let mut listed = Vec::new();
@@ -2878,6 +2871,8 @@ mod again {
         Flume, CLONE,
     };
     use super::*;
+    use crate::commands::follow::world::World;
+    use crate::commands::start::Session;
     use crate::commands::support::{
         approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
     };
@@ -3002,32 +2997,51 @@ mod again {
         });
     }
 
-    /// flume refuses the launch as no lock records the kind: the unit stays
-    /// started and is named with the command that locks it. Once a person did,
-    /// the next pass asks by the same id.
+    /// flume refuses the launch as no lock records the kind: the unit comes
+    /// back with flume's words and the command that locks it. Once a person
+    /// did, no pass asks for it again by itself, and after a retry a pass
+    /// starts its second try.
     #[test]
     fn a_kind_that_no_lock_records_and_then_does() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, flume) = planned(&kit, &[]).await;
-            let why = "the kind flume/change@5 is recorded in no lock: record it";
-            answers(&flume, 1, "first", refused(why));
-            flume.holds(5, 5, &[]);
+            let (mut host, _) = planned(&kit, &[]).await;
+            let world = World::default();
+            world.0.lock().unwrap().unlocked_kind = Some("change");
+            host.run = Box::new(world.clone());
             let answer = run(&mut host, None).await.unwrap();
-            let named = &answer.json["not_started"][0];
-            assert_eq!(named["name"], "first");
-            assert_eq!(named["why"], why);
-            let command = "flume kinds lock --host flume/change@5";
-            assert_eq!(named["command"], command);
-            assert!(answer.text().contains(command), "{}", answer.text());
-            assert_eq!(state(&host, 1).await, UnitState::Started);
+            let [back] = &answer.json["came_back"].as_array().unwrap()[..] else {
+                panic!("{}", answer.json)
+            };
+            let why = "the kind change@1 is recorded in no lock: record it";
+            let lock = "flume kinds lock --host change@1";
+            let words = format!("its launch was refused: {why}; lock its kind first: {lock}");
+            assert_eq!(back["words"], words);
+            assert_eq!(back["command"], "rollway retry first");
+            assert!(answer.text().contains(lock), "{}", answer.text());
+            assert_eq!(answer.json["not_started"], json!([]));
+            assert_eq!(state(&host, 1).await, UnitState::CameBack);
 
-            let flume = next(&mut host);
-            holds_the_bolt(&flume);
-            answers(&flume, 1, "first", took(PLACE));
-            flume.holds(5, 20, &[launch_of_first()]);
+            let ids = || {
+                let launches = world.calls("launch").into_iter();
+                let launches = launches.filter(|call| call.contains(&"first".to_owned()));
+                let given = launches.map(|call| {
+                    let at = call.iter().position(|each| each == "--id").unwrap();
+                    call[at + 1].clone()
+                });
+                given.collect::<Vec<_>>()
+            };
+            world.0.lock().unwrap().unlocked_kind = None;
+            run(&mut host, None).await.unwrap();
+            assert_eq!(ids(), [launch_of_unit(1, 1)]);
+
+            let agent = Session::Place(Some(PLACE.to_owned()));
+            let first = back::Named::Unit("first");
+            let retried = back::retry(&mut host, &agent, first, None, None).await;
+            retried.unwrap();
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["started"][0]["number"], 20);
-            assert_eq!(count_of_starts(&kit).await, 1);
+            assert_eq!(answer.json["started"][0]["name"], "first");
+            assert_eq!(ids(), [1, 2].map(|attempt| launch_of_unit(1, attempt)));
+            assert_eq!(state(&host, 1).await, UnitState::Started);
         });
     }
 

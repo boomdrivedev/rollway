@@ -32,26 +32,33 @@ use super::{
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
+use crate::flume;
 use crate::ledger;
 use crate::pages;
 use crate::sign::{self, PublicKey};
 use crate::store::drive_store::Reached;
 
 /// Each unit of `standing` that came back, by its id, with the record that
-/// says how its launch ended and the commands that answer it.
+/// says how its launch ended and the commands that answer it. Where flume
+/// refused the launch since no lock records the unit's kind, the words give the
+/// command that locks it too, which comes before a retry.
 pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     let units = standing.plan.units.iter();
     let back = units.filter_map(|unit| Some((unit, standing.came_back(&unit.id)?)));
     back.map(|(unit, last)| {
         let named = named_as(standing, unit);
         let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
+        let mut words = last.said();
+        if let Some(command) = last.words.as_deref().and_then(flume::unlocked) {
+            words.push_str(&format!("; lock its kind first: {command}"));
+        }
         // A bolt that landed has no branch for another try.
         let takes_work = bolt.is_none_or(Bolt::is_open);
         let again = takes_work.then(|| format!("rollway retry {named}"));
         let change = Change {
             command: again.map(|again| next_command(host, &again)),
             drop_command: Some(next_command(host, &format!("rollway drop --unit {named}"))),
-            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(last.said())
+            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(words)
         };
         (unit.id.clone(), change)
     })
