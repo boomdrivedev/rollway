@@ -36,9 +36,9 @@ use crate::proposing::View;
 use crate::signed::{elaboration_hash, milestones_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
-    judge_at, launch_id, Act, Bolt, Change, ClosedBy, Does, Elaboration, LookedAt, NewUnit, NoWork,
-    OwnerSource, Part, Policy, Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
-    Wait,
+    judge_at, launch_id, Act, Bolt, Change, ClosedBy, Does, Elaboration, IntentOutcome, LookedAt,
+    NewUnit, NoWork, OwnerSource, Part, Policy, Proposal, ProposedBolt, ProposedUnit, Standing,
+    Unit, UnitState, Wait,
 };
 
 /// The repositories that the acts are of.
@@ -974,7 +974,13 @@ fn elaboration_life(standing: &Standing, seed: &Seed) -> Act {
             launch: held.and_then(|held| held.launch.clone()),
             elaboration,
             closed_by: match seed.c % 3 {
-                0 => ClosedBy::Intents,
+                0 => ClosedBy::Intents {
+                    outcome: [
+                        IntentOutcome::Done,
+                        IntentOutcome::Canceled,
+                        IntentOutcome::Rejected,
+                    ][usize::from(seed.d % 3)],
+                },
                 1 => ClosedBy::Kind {
                     kind: ELABORATION_KINDS[0].to_owned(),
                 },

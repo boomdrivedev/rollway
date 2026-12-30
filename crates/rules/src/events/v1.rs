@@ -524,9 +524,22 @@ pub enum ElaborationEndedClosedBy {
     #[serde(rename = "member")]
     Member { member: Member },
     #[serde(rename = "intents")]
-    Intents,
+    Intents {
+        ///How the intent ended whose end closed the elaboration, the last one to end in Boom's log.
+        outcome: ElaborationEndedClosedByOutcome,
+    },
     #[serde(rename = "kind")]
     Kind { kind: Kind },
+}
+///How the intent ended whose end closed the elaboration, the last one to end in Boom's log.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ElaborationEndedClosedByOutcome {
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "canceled")]
+    Canceled,
+    #[serde(rename = "rejected")]
+    Rejected,
 }
 ///An elaboration as it stands, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-elaboration/1`; `elaboration`, its id; `subject`, its newest name; `intents`, in the order of the elaboration's own event, which nobody sorts, with those that joined at the end and without those that left; `kind`, as that event names it, with no version; `based_on`, in the order of that event; and `last_event`, the number, in this store, of the newest event about the elaboration. So of two members who press at once one counts, and a yes that was signed before a close opens nothing after it. No repository is in it. For example, `{"based_on":["9d1f3b5c7e902a4c6e8b0d2f4a6c8e1b"],"elaboration":"0c5e7a1b2d3f4a5b6c7d8e9f00112233","format":"rollway-elaboration/1","intents":["refunds-reach-the-buyer@51f7d3e8a2c6","checkout-in-under-a-minute@7c41d0e2a9b3"],"kind":"ruling","last_event":112,"subject":"Who checks a refund"}` gives `961bf8b2c1077f1828364d486b8816e673e6c836db4b2592f6604f29a726e413`.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2095,15 +2108,23 @@ impl ::livestore_schema::SchemaType for ElaborationEndedClosedBy {
                     <Member as ::livestore_schema::SchemaType>::schema(),
                 ),
             ]),
-            ::livestore_schema::value_schema::struct_([(
-                "by",
-                ::livestore_schema::value_schema::literal("intents"),
-            )]),
+            ::livestore_schema::value_schema::struct_([
+                ("by", ::livestore_schema::value_schema::literal("intents")),
+                (
+                    "outcome",
+                    <ElaborationEndedClosedByOutcome as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
             ::livestore_schema::value_schema::struct_([
                 ("by", ::livestore_schema::value_schema::literal("kind")),
                 ("kind", <Kind as ::livestore_schema::SchemaType>::schema()),
             ]),
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for ElaborationEndedClosedByOutcome {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["done", "canceled", "rejected"])
     }
 }
 impl ::livestore_schema::SchemaType for ElaborationHash {
@@ -2894,7 +2915,7 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "ElaborationEnded",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration ended\",\n  \"description\": \"An elaboration was closed: by a member, by the end of its intents, or by its kind once it proposed and has nothing left to do. No answer closes one, and a new yes or a sent note opens it again. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"launch\", \"closed_by\", \"boom_entry\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The launch that ran last, by its id, or null where none ran.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^lch-[0-9a-f]{32}$\"\n    },\n    \"closed_by\": {\n      \"description\": \"Who closed it, by the tag `by`: a member, the end of its intents, or its kind.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"member\"],\n          \"properties\": {\n            \"by\": { \"const\": \"member\" },\n            \"member\": { \"$ref\": \"shared.schema.json#/$defs/member\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\"],\n          \"properties\": {\n            \"by\": { \"const\": \"intents\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"kind\"],\n          \"properties\": {\n            \"by\": { \"const\": \"kind\" },\n            \"kind\": { \"$ref\": \"shared.schema.json#/$defs/kind\" }\n          }\n        }\n      ]\n    },\n    \"boom_entry\": {\n      \"description\": \"The newest entry of Boom's log when it closed, or 0 where the log was empty.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"at\": { \"description\": \"When it was closed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"launch\": \"lch-95fc5f28f57ce24c2f1c27802408ebb8\",\n      \"closed_by\": { \"by\": \"member\", \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\" },\n      \"boom_entry\": 9120,\n      \"at\": \"2026-12-16T16:00:00Z\"\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"launch\": \"lch-e6ba5e5a62452ca753d075e043efb54d\",\n      \"closed_by\": { \"by\": \"kind\", \"kind\": \"research\" },\n      \"boom_entry\": 10554,\n      \"at\": \"2026-12-27T18:00:00Z\"\n    },\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"launch\": null,\n      \"closed_by\": { \"by\": \"intents\" },\n      \"boom_entry\": 0,\n      \"at\": \"2026-12-28T12:00:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration ended\",\n  \"description\": \"An elaboration was closed: by a member, by the end of its intents, or by its kind once it proposed and has nothing left to do. No answer closes one, and a new yes or a sent note opens it again. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"launch\", \"closed_by\", \"boom_entry\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The launch that ran last, by its id, or null where none ran.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^lch-[0-9a-f]{32}$\"\n    },\n    \"closed_by\": {\n      \"description\": \"Who closed it, by the tag `by`: a member, the end of its intents, or its kind.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"member\"],\n          \"properties\": {\n            \"by\": { \"const\": \"member\" },\n            \"member\": { \"$ref\": \"shared.schema.json#/$defs/member\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"outcome\"],\n          \"properties\": {\n            \"by\": { \"const\": \"intents\" },\n            \"outcome\": {\n              \"description\": \"How the intent ended whose end closed the elaboration, the last one to end in Boom's log.\",\n              \"type\": \"string\",\n              \"enum\": [\"done\", \"canceled\", \"rejected\"]\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"kind\"],\n          \"properties\": {\n            \"by\": { \"const\": \"kind\" },\n            \"kind\": { \"$ref\": \"shared.schema.json#/$defs/kind\" }\n          }\n        }\n      ]\n    },\n    \"boom_entry\": {\n      \"description\": \"The newest entry of Boom's log when it closed, or 0 where the log was empty.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"at\": { \"description\": \"When it was closed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"launch\": \"lch-95fc5f28f57ce24c2f1c27802408ebb8\",\n      \"closed_by\": { \"by\": \"member\", \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\" },\n      \"boom_entry\": 9120,\n      \"at\": \"2026-12-16T16:00:00Z\"\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"launch\": \"lch-e6ba5e5a62452ca753d075e043efb54d\",\n      \"closed_by\": { \"by\": \"kind\", \"kind\": \"research\" },\n      \"boom_entry\": 10554,\n      \"at\": \"2026-12-27T18:00:00Z\"\n    },\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"launch\": null,\n      \"closed_by\": { \"by\": \"intents\", \"outcome\": \"canceled\" },\n      \"boom_entry\": 0,\n      \"at\": \"2026-12-28T12:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ElaborationProposed",

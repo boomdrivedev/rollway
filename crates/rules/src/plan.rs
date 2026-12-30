@@ -127,12 +127,25 @@ pub enum ClosedBy {
     Member {
         member: String,
     },
-    /// The end of its intents.
-    Intents,
+    /// The end of its intents, as the last of them to end in Boom's log ended.
+    Intents {
+        outcome: IntentOutcome,
+    },
     /// Its kind, once it proposed and has nothing left to do.
     Kind {
         kind: String,
     },
+}
+
+/// How an intent ended. After a canceled or a rejected one, none of the
+/// elaboration's later stages run
+/// (an-elaboration-stays-open-until-it-is-closed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntentOutcome {
+    Done,
+    Canceled,
+    Rejected,
 }
 
 /// Where an elaboration stands: a proposed one waits until a member answers it

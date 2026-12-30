@@ -25,7 +25,8 @@
       "elaboration": "000000000000000000000000000000e1",
       "launch": "lch-11111111111111111111111111111111",
       "closed_by": {
-        "by": "intents"
+        "by": "intents",
+        "outcome": "done"
       },
       "boom_entry": 0,
       "at": "2026-12-29T09:00:00Z"

@@ -358,6 +358,7 @@ fn an_intent_joins_and_leaves() {
         Rule::IntentLast
     );
     drive.takes(leaves, &of(page, None));
-    drive.takes(END, &closed(None, &json!({"by": "intents"}), 0));
+    let by_intents = json!({"by": "intents", "outcome": "rejected"});
+    drive.takes(END, &closed(None, &by_intents, 0));
     assert_eq!(drive.held().state, ElaborationState::Closed);
 }

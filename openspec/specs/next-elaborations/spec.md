@@ -107,6 +107,15 @@ The id of an elaboration's launch SHALL be `lch-` and the first 32 hexadecimal d
 - **WHEN** an elaboration's second launch runs, and its kind ends it from the first
 - **THEN** the rules refuse the end under the rule that a launch is not the last
 
+### Requirement: An end by the intents says how the last one ended
+
+An end by the intents SHALL hold `outcome`: `done`, `canceled` or `rejected`, how the intent ended that was the last to end in Boom's log. The standing SHALL give it with the end, so that whoever ends the elaboration's launch knows whether its later stages run: after a canceled or a rejected intent none does (`an-elaboration-stays-open-until-it-is-closed@8d209592d9d0`).
+
+#### Scenario: The last intent was rejected
+
+- **WHEN** an elaboration ends by its intents, with the outcome `rejected`
+- **THEN** the rules take it, and the standing gives the elaboration closed, by its intents, with that outcome
+
 ### Requirement: An intent joins and leaves an elaboration
 
 An intent that joins SHALL stand last in the elaboration's list, and the rules SHALL refuse one that it covers already. They SHALL refuse a member who takes off the last intent. A last intent that was rejected, which leaves with no member, SHALL leave, and the elaboration then ends by its intents.
