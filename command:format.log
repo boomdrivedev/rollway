@@ -1,0 +1,23 @@
+--- stdout ---
+Diff in /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fplans-read-better-bolts-end-clean+2F5/crates/rollway-command/src/commands/bolts.rs:1293:
+     #[test]
+     fn a_goal_that_opens_with_a_title() {
+         for (goal, title) in [
+-            ("Friends are greeted\n\nEach mail says hello.", "Friends are greeted"),
+-            ("Friends are greeted.\n\nOne.\n\nTwo.", "Friends are greeted"),
+-            ("Friends are greeted.\nEach mail says hello.", "Friends are greeted. Each mail says hello"),
++            (
++                "Friends are greeted\n\nEach mail says hello.",
++                "Friends are greeted",
++            ),
++            (
++                "Friends are greeted.\n\nOne.\n\nTwo.",
++                "Friends are greeted",
++            ),
++            (
++                "Friends are greeted.\nEach mail says hello.",
++                "Friends are greeted. Each mail says hello",
++            ),
+             ("Friends are greeted.", "Friends are greeted"),
+         ] {
+             let mut held = bolt(1, "the-bolt");

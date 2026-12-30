@@ -1,0 +1,33 @@
+--- stdout ---
+diff --git a/crates/rollway-command/src/commands/bolts.rs b/crates/rollway-command/src/commands/bolts.rs
+index 0f41a3f..b5e7152 100644
+--- a/crates/rollway-command/src/commands/bolts.rs
++++ b/crates/rollway-command/src/commands/bolts.rs
+@@ -1293,9 +1293,18 @@ mod tests {
+     #[test]
+     fn a_goal_that_opens_with_a_title() {
+         for (goal, title) in [
+-            ("Friends are greeted\n\nEach mail says hello.", "Friends are greeted"),
+-            ("Friends are greeted.\n\nOne.\n\nTwo.", "Friends are greeted"),
+-            ("Friends are greeted.\nEach mail says hello.", "Friends are greeted. Each mail says hello"),
++            (
++                "Friends are greeted\n\nEach mail says hello.",
++                "Friends are greeted",
++            ),
++            (
++                "Friends are greeted.\n\nOne.\n\nTwo.",
++                "Friends are greeted",
++            ),
++            (
++                "Friends are greeted.\nEach mail says hello.",
++                "Friends are greeted. Each mail says hello",
++            ),
+             ("Friends are greeted.", "Friends are greeted"),
+         ] {
+             let mut held = bolt(1, "the-bolt");
+--- stderr ---
+ERRO file has changed path=crates/rollway-command/src/commands/bolts.rs prev_size=62083 prev_mod_time="2026-12-30 10:46:05 -0500 EST" current_size=62224 current_mod_time="2026-12-30 10:46:06 -0500 EST"
+traversed 1718 files
+emitted 869 files for processing
+formatted 869 files (1 changed) in 1.253s
+Error: unexpected changes detected, --fail-on-change is enabled
