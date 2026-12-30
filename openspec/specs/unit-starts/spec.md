@@ -72,7 +72,7 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret. Words that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret.
 
 #### Scenario: Each start that cannot stand
 
@@ -83,6 +83,10 @@ A start SHALL be refused, with no key asked and nothing written, where its words
 
 - **WHEN** a person starts a unit whose words hold a secret
 - **THEN** it is refused with words that say so and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+
+### Requirement: A start's words may name a path
+
+A start SHALL take words that name a file or a folder of a computer by its whole path, and SHALL keep them as they were written.
 
 #### Scenario: Words that name a path
 
