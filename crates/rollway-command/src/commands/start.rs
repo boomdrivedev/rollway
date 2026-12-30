@@ -12,7 +12,9 @@
 //! background, which launches the unit, and follows the run's lines; on a
 //! drive with the cloud the broker launches it.
 //!
-//! flume alone knows the kinds, so the kind goes to it as it was typed.
+//! flume alone knows the kinds, so the kind goes to it as it was typed. A
+//! kind that flume says lands nothing is refused before anybody signs
+//! ([`super::lands`]).
 //!
 //! In a session with a place, an agent's, the same words are only proposed,
 //! and wait for a person
@@ -31,8 +33,8 @@ use super::propose::{self, Made};
 use super::starts::Starts;
 use super::watch::Written;
 use super::{
-    bolt_named, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host, Outcome,
-    Refused, PLAN,
+    bolt_named, lands, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host,
+    Outcome, Refused, PLAN,
 };
 use crate::events::v1;
 use crate::pages;
@@ -140,8 +142,11 @@ pub async fn start(
         Session::Place(id) => id.as_deref(),
     };
     let made = propose::made(host, &draft, place, standing, count)?;
+    let unread = lands::check(host, &made)?;
     if matches!(session, Session::Place(_)) {
-        return proposed(host, &made).await;
+        let mut answer = proposed(host, &made).await?;
+        unread.put(&mut answer.json);
+        return Ok(answer);
     }
 
     let Made {
@@ -199,6 +204,7 @@ pub async fn start(
             "from_before": starts.json(),
         }),
     );
+    unread.put(&mut signed.json);
     signed.pages.extend(ledger_page.clone());
     signing::put_touch(&mut signed.json, signer.public_key());
     drop(signer);
@@ -598,7 +604,7 @@ mod tests {
             assert_eq!(support::kind(refused).0, "failed");
             assert_eq!(counted.get(), Some(0), "the key was asked");
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
-            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }
 
@@ -788,6 +794,26 @@ mod tests {
         });
     }
 
+    /// Refused for a person and in a place's session, with no key asked and
+    /// nothing written.
+    #[test]
+    fn a_kind_that_lands_nothing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, keys) = host(&kit);
+            let starting = starting(&kit, "flume/research", WORDS);
+            for session in [Session::Person, Session::Place(None)] {
+                let (mut screen, _) = screen(pending());
+                let refused = start(&mut host, &session, &starting, &mut screen).await;
+                let words = flat(&printed(&refused, false).stderr);
+                assert!(words.contains("which lands nothing there"), "{words}");
+                assert_eq!(support::kind(refused).0, "invalid_input");
+            }
+            assert_eq!((keys.signatures(), &*keys.told()), (0, ""));
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
     #[test]
     fn a_follow_that_the_person_stops() {
         kit::run(Setup::default(), |kit| async move {
@@ -865,7 +891,7 @@ mod tests {
             assert_eq!(answer.json["change"], "signed");
             assert_eq!(answer.json["starts"], "cloud");
             assert_eq!(answer.json["next"], json!(["rollway plan"]));
-            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
             assert_eq!(units(&host).await[0].state, UnitState::Queued);
         });
     }
@@ -899,7 +925,7 @@ mod tests {
             assert_eq!(answer.json["waits_for_cloud"], true);
             assert_eq!(answer.json["starts"], Value::Null);
             assert_eq!(answer.json["next"], json!(["rollway plan --drive d1"]));
-            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
 
             host.store = store(None);
             let units = units(&host).await;
@@ -908,7 +934,7 @@ mod tests {
     }
 
     /// Once with no id, and once in another repository with one: each only
-    /// proposes, with no key at hand and flume asked nothing.
+    /// proposes, with no key at hand and flume asked to launch nothing.
     #[test]
     fn a_session_with_a_place_only_proposes() {
         kit::run(Setup::default(), |kit| async move {
@@ -944,7 +970,7 @@ mod tests {
                 assert!(standing.plan.units.is_empty());
             }
             assert_eq!(support::logged(&kit).await, [PROPOSED, PROPOSED].concat());
-            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }
 

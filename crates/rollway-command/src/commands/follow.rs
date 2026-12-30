@@ -2542,6 +2542,13 @@ pub(super) mod world {
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
                 }
+                "status" if arguments[1] == "--binding" => {
+                    Ok(json!({"status": {"repositories": [{"kinds": [
+                        {"kind": "flume/chore@5", "lands": true},
+                        {"kind": "flume/fix@5", "lands": true},
+                        {"kind": "flume/research@1", "lands": false},
+                    ]}]}}))
+                }
                 "status" if arguments[2] == "--line" => {
                     let place = &arguments[1];
                     self.lined.remove(place);
