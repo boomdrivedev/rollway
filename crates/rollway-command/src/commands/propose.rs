@@ -14,7 +14,7 @@ use rollway_rules::{Refusal, Standing};
 use serde_json::json;
 use weir_terminal::Weight;
 
-use super::{moment, Answer, Host, Outcome, Refused};
+use super::{lands, moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against, Given, Resolved};
 use crate::ledger::Told;
 use crate::pages;
@@ -24,8 +24,9 @@ use crate::store::tables::ProposalColumns;
 
 /// Proposes the draft of the file `file`, else of standard input, made by
 /// the place `place`: it reads the store, resolves the draft with the
-/// clock and fresh ids, writes its events, and answers each proposal that it
-/// makes or joins with its sheet, and what stays as a member made it.
+/// clock and fresh ids, checks with flume that each unit's kind lands,
+/// writes its events, and answers each proposal that it makes or joins with
+/// its sheet, and what stays as a member made it.
 pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) -> Outcome {
     let text = match file {
         Some(file) => std::fs::read_to_string(file).map_err(|error| {
@@ -58,7 +59,8 @@ pub(super) struct Read {
 }
 
 /// Writes what the draft `text` of the place `place` gives against `read`,
-/// where the rules take each event of it, and answers it.
+/// where the rules take each event of it and flume says of no kind in it that
+/// it lands nothing, and answers it.
 pub(super) async fn drafted(
     host: &mut Host,
     text: &str,
@@ -75,7 +77,10 @@ pub(super) async fn drafted(
         ids: &mut *host.ids,
     };
     let resolved = draft::resolved(text, against).map_err(Refused::InvalidInput)?;
-    written(host, &resolved, &read.acts).await
+    let unread = lands::check(host, &resolved)?;
+    let mut answer = written(host, &resolved, &read.acts).await?;
+    unread.put(&mut answer.json);
+    Ok(answer)
 }
 
 /// Writes the events of `resolved`, judged at the head, and answers what they

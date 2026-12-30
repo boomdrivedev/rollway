@@ -51,6 +51,33 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 - **WHEN** each case of the draft's table of cases, a standing and a draft, is read
 - **THEN** each answer, the proposal that it makes or the refusal's words, equals its snapshot
 
+### Requirement: A proposal whose unit names a kind that lands nothing is refused
+
+Before it writes, `rollway propose` SHALL ask flume which kinds land in each repository of the draft's units, once for each repository. Where flume says that a unit's kind lands nothing there, Rollway SHALL refuse the draft as `invalid_input` with nothing written, naming each such unit, its kind and its repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A kind that lands nothing
+
+- **WHEN** a draft gives a unit of a kind that flume says lands nothing in the unit's repository
+- **THEN** it is refused naming the unit, the kind and the repository, and the store holds the events that it held before
+
+### Requirement: A kind is read at its newest version
+
+`rollway propose` SHALL ask flume for each kind at its newest version, and for one with no source as the repository's own, else as flume's.
+
+#### Scenario: A kind with no source
+
+- **WHEN** a draft gives a unit of a kind with no source, which the repository does not hold and flume does
+- **THEN** whether it lands is read from flume's kind of that name, at its newest version
+
+### Requirement: A proposal is made where flume does not say whether a kind lands
+
+Where flume does not say whether a unit's kind lands, as where the host holds no clone of the repository, `rollway propose` SHALL write the proposal, and SHALL name the kind, the repository and why: in a warning, and with `--json` in the answer's `kinds_not_read`.
+
+#### Scenario: A kind that flume does not know
+
+- **WHEN** a draft gives a unit of a kind that flume does not hold for the repository
+- **THEN** the proposal is made, and the answer names the kind and why it is not known whether it lands
+
 ### Requirement: The proposals that wait are listed
 
 `rollway proposals` SHALL list each proposal that waits, each with its id, the repositories that it covers, how many units it adds, changes, moves and drops, why it is due, and each of its parts with its owner and its state. Given `--all`, it SHALL list every proposal, each answered one with its answer.

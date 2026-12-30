@@ -35,7 +35,7 @@ A run SHALL take the plan, and where each unit stands, from the store's log, eac
 
 ### Requirement: A start passes the kind on as it was typed
 
-Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL hold no list of the kinds that a start takes. Where Flume refuses the launch, the command SHALL give Flume's words.
+Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL hold no list of the kinds that a start takes. It SHALL refuse the kind only where Flume says that it lands nothing. Where Flume refuses the launch, the command SHALL give Flume's words.
 
 #### Scenario: A kind that Rollway never heard of
 
@@ -59,7 +59,7 @@ A start SHALL ask the person's key for one signature, by the key and the form of
 #### Scenario: No touch
 
 - **WHEN** the key does not sign
-- **THEN** the command is refused, the store holds what it held, and Flume is asked nothing
+- **THEN** the command is refused, the store holds what it held, and Flume is asked to launch nothing
 
 ### Requirement: A start says before the key signs what it starts
 
@@ -70,9 +70,18 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 - **WHEN** nothing runs the plan, which holds one approved unit that never started, and a person starts a unit with no bolt
 - **THEN** the words told are `This also starts 1 unit that you approved before:` with its title, then the line of the unit, then `Goes to main by itself once its checks pass.`
 
+### Requirement: A start of a kind that lands nothing is refused
+
+A start SHALL be refused, with no key asked and nothing written, where Flume says that its kind lands nothing in the repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A kind that lands nothing
+
+- **WHEN** a start names a kind that Flume says lands nothing in the repository, once by a person and once in a session with a place
+- **THEN** each is refused as `invalid_input` with words that name the kind and the repository, no key is asked, and nothing is written
+
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret.
 
 #### Scenario: Each start that cannot stand
 
@@ -81,8 +90,17 @@ A start SHALL be refused, with no key asked and nothing written, where its words
 
 #### Scenario: Words that the store refuses
 
-- **WHEN** a person starts a unit whose words hold a secret, and one whose words hold a path of the computer
-- **THEN** each is refused with words that say which it is and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+- **WHEN** a person starts a unit whose words hold a secret
+- **THEN** it is refused with words that say so and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+
+### Requirement: A start's words may name a path
+
+A start SHALL take words that name a file or a folder of a computer by its whole path, and SHALL keep them as they were written.
+
+#### Scenario: Words that name a path
+
+- **WHEN** a person starts a unit whose words name a file and a folder of a computer by their whole paths
+- **THEN** the unit starts, and the plan holds its words as they were written
 
 ### Requirement: A signed unit starts at once and is followed
 
@@ -106,7 +124,7 @@ Once the yes is written, on a drive with no cloud, the command SHALL say the uni
 #### Scenario: A drive with the cloud
 
 - **WHEN** a person starts a unit on a drive that an account's `host.toml` attaches to the cloud
-- **THEN** the store holds the signed yes, Flume is asked nothing, and the command says that the cloud starts the unit
+- **THEN** the store holds the signed yes, Flume is asked to launch nothing, and the command says that the cloud starts the unit
 
 ### Requirement: In a session with a place a start only proposes
 
@@ -115,4 +133,4 @@ Where `--place`, `FLUME_PLACE_ID` or `FLUME_PLACE` gives the session a place, `r
 #### Scenario: An agent types it
 
 - **WHEN** `rollway start` runs with `FLUME_PLACE` set, and again in another repository with `--place` and a place's id
-- **THEN** each exits 0 with a waiting proposal of the words and `rollway approve <id>`, the second names the place, no key is asked, and Flume is asked nothing
+- **THEN** each exits 0 with a waiting proposal of the words and `rollway approve <id>`, the second names the place, no key is asked, and Flume is asked to launch nothing

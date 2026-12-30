@@ -73,7 +73,10 @@ The draft's fields:
     else of one that the plan that waits for it makes, else of an open
     bolt of the plan there. `null` puts the unit in no bolt. Give `bolt`
     always.
-  - `kind` is the unit's kind, such as `change` or `chore`.
+  - `kind` is the unit's kind, such as `change` or `chore`. Rollway
+    refuses a kind that flume says lands nothing in the repository. Where
+    flume does not say, the unit is proposed, and `kinds_not_read` in the
+    JSON names the kind and why.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
     the unit's name, and the first two lines of the words after it. Of a

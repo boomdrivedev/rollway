@@ -1269,6 +1269,30 @@ pub(crate) fn title_of(words: &str, name: &str) -> String {
         .map_or_else(|| title(name), str::to_owned)
 }
 
+/// The most characters that flume takes of the title of a launch.
+const LANDS_UNDER: usize = 200;
+
+/// `said`, a title or a goal, as a launch gives it to flume, for its work to
+/// land under: one line, cut after a whole word where it is longer than
+/// flume takes, and `name` in plain words where it says nothing.
+pub(crate) fn lands_under(said: &str, name: &str) -> String {
+    let words = shown(said);
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        return title(name);
+    }
+    let Some((end, _)) = line.char_indices().nth(LANDS_UNDER) else {
+        return line;
+    };
+    // The cut is after a word also where the limit falls on a space.
+    let cut = if line[end..].starts_with(' ') {
+        end
+    } else {
+        line[..end].rfind(' ').unwrap_or(end)
+    };
+    line[..cut].to_owned()
+}
+
 /// The title of `unit`.
 fn unit_title(unit: &ProposedUnit) -> String {
     title_of(&unit.words, &unit.name)
