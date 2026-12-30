@@ -523,7 +523,7 @@ While the store holds an act that cannot be judged, no command SHALL write an ev
 
 ### Requirement: The tables hold the plan as the rules leave it in the store's order
 
-The store's tables SHALL hold the plan, its proposals with their parts and answers, and each bolt's owner that Rollway's rules leave, judging each event's act in the store's order against what the events before it left. Each event SHALL change them only as its act does, and by what it adds: a proposal's place, point and reasons, an answer's notes, each act's signature, a unit's launch, place, branch, where a unit or a bolt landed, a policy's setter, a bolt owner's branch, and each event's time.
+The store's tables SHALL hold the plan, its proposals with their parts and answers, and each bolt's owner that Rollway's rules leave, judging each event's act in the store's order against what the events before it left. Each event SHALL change them only as its act does, and by what it adds: a proposal's place, point and reasons, an answer's notes, each act's signature, a unit's place and branch, where a unit or a bolt landed, a policy's setter, a bolt owner's branch, and each event's time.
 
 #### Scenario: Read back as written
 
@@ -539,11 +539,6 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 
 - **WHEN** a queued unit is started by a `v1.UnitStarted` and merged by a `v1.UnitMerged`
 - **THEN** the tables give the unit merged with its place, branch and revision
-
-#### Scenario: A unit's try
-
-- **WHEN** a queued unit is started by a `v1.WorkAttemptStarted` and merged by a `v1.UnitMerged`
-- **THEN** the tables give the unit merged with its launch, its branch and its revision, and no place
 
 #### Scenario: A bolt's owner read back
 
@@ -576,12 +571,12 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 
 ### Requirement: The tables hold each try that merged nothing
 
-The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the launch, the place where its start named one, and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
 
 #### Scenario: A try read back
 
 - **WHEN** a started unit's launch ends dropped, and the unit is tried again with words
-- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its branch, the place where its start named one, and the retry's words and time
+- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its place and the retry's words and time
 
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
@@ -613,7 +608,7 @@ The store's tree, by whose heads a signed act says how far its member read, SHAL
 
 #### Scenario: An event that Rollway reads nowhere
 
-- **WHEN** the store's order holds a `v1.BoltBranchCreated` and then a `v1.ProposalMade`
+- **WHEN** the store's order holds a `v1.WorkAttemptStarted` and then a `v1.ProposalMade`
 - **THEN** the tables hold the proposal, waiting, and a yes that reads up to the last of them counts
 
 #### Scenario: An event of a name that the build does not know
