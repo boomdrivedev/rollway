@@ -1,17 +1,22 @@
-//! `rollway run`: one pass over a drive with no cloud, where Rollway asks
-//! flume to run each unit whose turn has come and writes each unit's start
-//! and each end of its launch
+//! `rollway run`: one pass over a drive with no cloud, where Rollway puts
+//! the start of each unit whose turn has come into the plan, asks flume to run
+//! the unit, and writes the end of each launch
 //! (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci). On a drive
 //! with the cloud the broker does both, so the pass is refused there
 //! (each-drive-has-one-broker-that-hands-its-work-to-its-machines).
 //!
 //! A pass reads the launches and ends of flume's store past Rollway's
-//! position and writes the runs that they give, asks flume for each launch,
-//! and reads and writes again. Each run is written from flume's store alone
-//! with the number of its record, in one commit for each read, so a pass
-//! that stops at any point loses nothing and starts no unit twice
-//! (a-reader-keeps-its-own-position). The store is shut while flume works
-//! (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+//! position and writes the ends of the plan's units, in one commit for each
+//! read (a-reader-keeps-its-own-position). It then asks flume again for each
+//! launch that the plan names and flume does not hold. Last it writes the
+//! start of each unit that is due, with the id of its launch, and only then
+//! asks flume for that launch
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). A launch is a
+//! unit's by that id alone
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id), and flume makes
+//! one place of it however often it is asked. So a pass that stops at any
+//! point loses nothing and starts no unit twice. The store is shut while
+//! flume works (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 //!
 //! It also starts the place of each bolt, asks for its merge once its units
 //! have ended, and closes it in the plan once it has merged, by what
@@ -58,7 +63,7 @@ pub(super) const LANDED: &str =
     "its bolt has landed without it, so a new plan moves it to another bolt or drops it";
 
 /// Why nothing is asked of flume for work that a pass found due, and that a
-/// member dropped before its launch.
+/// member dropped before its start.
 const DROPPED: &str =
     "it was dropped from the plan before flume was asked for it, so nothing starts it";
 
@@ -168,8 +173,9 @@ pub(super) fn has_no_cloud(host: &Host) -> Result<(), Refused> {
 /// Makes one pass, over what is known of the plan's `bolts`.
 ///
 /// It is refused until its first read is written. From the first launch
-/// on, flume holds what the pass did, so it answers whatever fails, and
-/// names each launch that is not recorded, which the next pass reads.
+/// on, the plan and flume hold what the pass did, so it answers whatever
+/// fails, and names each unit whose launch flume did not take, which the next
+/// pass asks for again.
 pub(super) async fn pass(
     host: &mut Host,
     recipient: Option<&str>,

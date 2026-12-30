@@ -10,8 +10,8 @@
 //! new commits of its branch, the moment of the look and what was said of it
 //! before, on plain values, so that a page can take the same records. The
 //! loop beside it makes the calls: it reads flume's launches past the last
-//! one that it read, which give each start and each end, and what the places
-//! of the plan that run do, those alone, after 2 seconds, and up to 10 where
+//! one that it read, which give the place of each launch and each end, and
+//! what the places of the plan that run do, those alone, after 2 seconds, and up to 10 where
 //! nothing changes. Each place is read in a task of its own, in flume's
 //! short form where that says enough ([`super::places`]), so a slow place
 //! holds back no other and no launch. It reads from the host's clone the
@@ -367,7 +367,7 @@ pub enum What {
     Held,
     /// flume did not start it.
     NotStarted,
-    /// Its start or its end is in flume's store and not in the plan.
+    /// Its end is in flume's store and not in the plan.
     NotRecorded,
     /// flume, or a store, refused to say how it stands. Nothing of it is
     /// lost.

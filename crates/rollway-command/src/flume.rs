@@ -17,8 +17,11 @@
 //! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
 //! ([`line`]) first, which costs flume a tenth of its whole status. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
-//! answer names. The pass reads flume's store again after its launches, so it
-//! finds that place there.
+//! answer names. A unit's start is in the plan before its launch is asked for
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for), and flume's
+//! store gives the launch by the id that the start names
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id), so the pass finds
+//! that place there, or asks for the same launch again.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1844,11 +1847,11 @@ mod tests {
         {
             let words = weir_bounded::stopped(read, "the host", limit);
             assert!(is_slow(&words), "{words}");
-            let within = format!("flume launched it, and its start is not recorded: {words}");
+            let within = format!("its end is not recorded: {words}");
             assert!(is_slow(&within), "{within}");
             assert_eq!(
                 plainly(&within),
-                "flume launched it, and its start is not recorded: Flume is slow to answer"
+                "its end is not recorded: Flume is slow to answer"
             );
         }
         for words in [
